@@ -27,7 +27,9 @@ Core packages hold reusable behavior. MCP packages expose that behavior to VS Co
 Model Context Protocol, the tool interface used by the four seeded servers. The Delivery engine runs
 once per Mac, serves every registered project on its pages, and publishes Changes to GitHub; it
 uses the Memory core for agent memory, and its Memory page is where people review memory. Tools
-support the repository rather than the product runtime.
+support the repository rather than the product runtime. Delivery opens each project from its
+[home store](../setup/operating-owlbear.md#project-stores). Removed subsystems are listed in the
+[parking index](../PARKED.md).
 
 ```text
 owlbear command -> Delivery engine -> pages, agent sessions, GitHub

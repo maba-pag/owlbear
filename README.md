@@ -130,7 +130,9 @@ The full walkthrough with expected output at each step is in
 ## What setup changes
 
 OwlBear keeps its runtime, versions, logs, each project's Delivery state and the shared settings
-repository's checkout under `~/.owlbear/`.
+repository's checkout under `~/.owlbear/`. See [Project stores](setup/operating-owlbear.md#project-stores) if an
+older version left a store in the clone.
+
 Only with your yes does it add:
 
 - `~/.local/bin/owlbear`, a link to the command, and the zsh completion in `~/.owlbear/`.
