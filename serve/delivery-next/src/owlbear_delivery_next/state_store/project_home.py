@@ -314,7 +314,7 @@ def observe_home(target: Path) -> Iterator[None]:
                 msg = f"{target} cannot be checked after format validation: {failure(exc)}"
                 raise StoreError(msg) from exc
             msg = f"{target} appeared during format validation"
-            raise StoreError(msg)
+            raise StoreError(msg) from None
         try:
             image = fd_tree.stat_at(fd, MARKER)
             text = fd_tree.read_at(fd, MARKER)
