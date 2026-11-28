@@ -310,23 +310,23 @@ def _canonical(path: Path) -> tuple[Path, Path, str | None]:
         msg = f"{path} does not exist"
         raise RegistryError(msg) from exc
     _owned(work)
-    with _git_images(work) as store:
-        _owned(store.parent)
-        with _source_images(store) as folder_fd:
-            pid = clone_id(store)
-            if folder_fd is not None:
-                try:
-                    project_home.check_clone(store, folder_fd, pid)
-                except StoreError as exc:
-                    raise RegistryError(str(exc)) from (exc.__cause__ or exc)
-            if clone_id(store) != pid:
-                msg = f"{store}'s clone id changed during canonical validation: nothing was registered"
-                raise RegistryError(msg)
-    if pid is not None:
-        try:
-            project_home.check_home(project_home.home(pid))
-        except StoreError as exc:
-            raise RegistryError(str(exc)) from exc
+    try:
+        with contextlib.ExitStack() as held, _git_images(work) as store:
+            _owned(store.parent)
+            with _source_images(store) as folder_fd:
+                pid = clone_id(store)
+                if folder_fd is not None:
+                    try:
+                        project_home.check_clone(store, folder_fd, pid)
+                        if pid is not None:
+                            held.enter_context(project_home.observe_home(project_home.home(pid)))
+                    except StoreError as exc:
+                        raise RegistryError(str(exc)) from (exc.__cause__ or exc)
+                if clone_id(store) != pid:
+                    msg = f"{store}'s clone id changed during canonical validation: nothing was registered"
+                    raise RegistryError(msg)
+    except StoreError as exc:
+        raise RegistryError(str(exc)) from exc
     return work, store, pid
 
 

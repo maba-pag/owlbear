@@ -298,10 +298,17 @@ def _home_directory(target: Path, *, create: bool) -> Iterator[int]:
                 raise StoreError(msg)
 
 
-def check_home(target: Path) -> None:
-    """Validate a present home marker without creating or changing it."""
-    with contextlib.suppress(FileNotFoundError), _home_directory(target, create=False) as fd:
+@contextlib.contextmanager
+def observe_home(target: Path) -> Iterator[None]:
+    """Keep the home directory and marker observation through the caller's remaining checks."""
+    with contextlib.ExitStack() as held:
         try:
+            fd = held.enter_context(_home_directory(target, create=False))
+        except FileNotFoundError:
+            yield
+            return
+        try:
+            image = fd_tree.stat_at(fd, MARKER)
             text = fd_tree.read_at(fd, MARKER)
             if text is not None:
                 format_marker.supported_format(text)
@@ -311,6 +318,16 @@ def check_home(target: Path) -> None:
         except StoreError as exc:
             msg = f"{target / MARKER}: {exc}"
             raise StoreError(msg) from exc
+        yield
+        if not fd_tree.same_image_at(fd, MARKER, image):
+            msg = f"{target / MARKER} changed during format validation"
+            raise StoreError(msg)
+
+
+def check_home(target: Path) -> None:
+    """Validate a present home marker without creating or changing it."""
+    with observe_home(target):
+        pass
 
 
 def _init_home(target: Path) -> None:
