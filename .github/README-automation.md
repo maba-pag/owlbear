@@ -120,9 +120,9 @@ off (TD-408). pre-commit.ci is not installed, since its hook updates cannot be s
 
 ## Reviews
 
-A pull request a chat opens by hand merges after green CI and a Copilot review of its latest commit, every finding
-fixed or answered (D-01M5WWSS2EB4SDWNWSEXWWBGH2), guided by the
-[review brief](instructions/code-review.instructions.md). CodeRabbit is not used: no pull request requests or waits for
+A pull request a chat opens by hand follows the [merge and review rule](copilot-instructions.md#2-repository-branches).
+Copilot reviews follow the [review brief](instructions/code-review.instructions.md).
+CodeRabbit is not used: no pull request requests or waits for
 its review, and the repository keeps no configuration for it (D-01M7919Z20SC94TVE353NWQ2Y5).
 
 Copilot code review prepares its runner with [Copilot setup steps](workflows/copilot-setup-steps.yml), the file GitHub
