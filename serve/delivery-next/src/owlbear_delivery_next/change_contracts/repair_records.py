@@ -11,7 +11,6 @@ from owlbear_delivery_next.change_contracts.preparation import Preparation
 
 type Phase = Literal["running", "asked", "approved", "applied", "unchanged", "stopped"]
 type Fix = Literal["none", "patch", "profile-check", "check-later", "retry", "preparation"]
-KEPT = "refs/owlbear/repair/"  # + the Change's slug: a fix waiting for the owner's yes stays reachable
 
 
 class PreparationProposal(BaseModel):
@@ -81,7 +80,7 @@ class Repair(BaseModel):
     paths: list[str] = Field(default_factory=list)  # what the fix changes
     base: str = ""  # the copy's baseline: the step worktree's whole state when the repair began
     target: str = ""  # the actual configured target commit this diagnosis must compare with
-    commit: str = ""  # the fix, committed by Delivery on that baseline; kept under ``KEPT`` until it ends
+    commit: str = ""  # the fix committed by Delivery on that baseline
     applied: str = ""  # its commit on the Change's branch
     applied_at: datetime | None = None
     approved_configuration: str = ""  # the whole Change digest covered by this repair's owner approval

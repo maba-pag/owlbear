@@ -183,6 +183,13 @@ def rerun_offer(c: Change) -> tuple[int, str] | None:
     return None
 
 
+def stop_action(c: Change, stop: Stop) -> str:
+    """The action to display, including for an older exhausted inventory stop."""
+    if offer := rerun_offer(c):
+        return offer[1]
+    return asking.PAUSE_OR_ABANDON if asking.inventory_stop(c) else stop.action
+
+
 def _rerun(c: Change, item: Recovery) -> None:
     if c.stop is None or (item.stop_at is not None and item.stop_at != c.stop.at):
         return

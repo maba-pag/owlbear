@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 READ_BACK = "-typed-"  # the cause infix of a project-check read-back (``project_checks``): never a question of its own
 LIMIT = 2  # questions one cause may put to the owner
 RERUN = "Run the step again"
+PAUSE_OR_ABANDON = "Pause or abandon the Change"
 TERMINAL = frozenset({"pause", "abandon"})
 DECLARED = "gate:follow:declared-"
 TOOLS = "missing-tool:"
@@ -223,5 +224,5 @@ def stop(c: Change, cause: str, reason: str, detail: str, now: datetime) -> None
     )
     c.outcome = Outcome(exit=Exit.STOP, cause=cause, reason=said, who="you", at=now)
     if inventory_stop(c):
-        c.stop.action = "Pause or abandon the Change"
+        c.stop.action = PAUSE_OR_ABANDON
         c.stop.resume = "An applicable Delivery fix is installed, or the Change is paused or abandoned"

@@ -93,7 +93,7 @@ def evidence(c: Change) -> dict[str, str] | None:
     """The recorded stop, independent of pauses, settings and whether a continuation is safe."""
     if not (c.stop and c.outcome and c.outcome.exit == Exit.STOP):
         return None
-    return {"reason": c.stop.reason, "action": (loop.rerun_offer(c) or (None, c.stop.action))[1]}
+    return {"reason": c.stop.reason, "action": loop.stop_action(c, c.stop)}
 
 
 def retained(c: Change) -> dict[str, str] | None:

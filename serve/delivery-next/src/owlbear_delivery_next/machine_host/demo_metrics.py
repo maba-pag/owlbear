@@ -1,6 +1,6 @@
 """The demo's Metrics scenario: spend ledger runs and their sessions' logs for the two example projects.
 
-8 agents in the two example projects, 4 models, 5 steps and "No step", 14 days of 2 runs each, 7 tools covering every
+7 agents in the two example projects, 4 models, 5 steps and "No step", 14 days of runs, 7 tools covering every
 outcome, and session logs: compactions with timing shares for 4 agents, a compacted session without a share, and an
 agent whose sessions are readable but never compacted. Context at start is measured for every role but the updater,
 in both projects, over the last 10 days only (older sessions ran before measuring began), with one failed read and a
@@ -43,7 +43,7 @@ WINDOWS = {"claude-opus-5.5": 952_000, "gpt-6.1-sol": 400_000, "claude-haiku-5.5
 MEASURED = 10  # days back that context at start was measured: older sessions ran before this release
 TIER = "default"  # a tier context_start.Start writes: "default" or "long"
 UNKNOWN = 5  # the run whose usage could not be read: its credits are unknown
-FAILED = 3  # days back that the preparer's context read failed
+FAILED = 4  # days back that the preparer's context read failed
 KEPT = "skills: 2100 tokens stay in their category, which nesting does not name"
 
 
