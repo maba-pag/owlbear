@@ -306,7 +306,15 @@ def observe_home(target: Path) -> Iterator[None]:
             fd = held.enter_context(_home_directory(target, create=False))
         except FileNotFoundError:
             yield
-            return
+            try:
+                target.lstat()
+            except FileNotFoundError:
+                return
+            except OSError as exc:
+                msg = f"{target} cannot be checked after format validation: {failure(exc)}"
+                raise StoreError(msg) from exc
+            msg = f"{target} appeared during format validation"
+            raise StoreError(msg)
         try:
             image = fd_tree.stat_at(fd, MARKER)
             text = fd_tree.read_at(fd, MARKER)
