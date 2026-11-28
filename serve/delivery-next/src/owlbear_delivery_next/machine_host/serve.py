@@ -45,11 +45,6 @@ if TYPE_CHECKING:
 
 PROVISION_RETRY = 600  # seconds between tries to clone the shared repository
 SLOW = 2.0  # seconds: a read of the API that took longer gets a line in the host's log
-# Seconds a busy thread keeps the interpreter before another gets it. A page's read gives the interpreter up at each of
-# its hundreds of file and database calls and waits this long to get it back while any other thread of the host is
-# busy: at Python's 5 ms a list read of 50 ms took 6 s beside one busy thread, at 0.5 ms half a second, and the busy
-# thread kept over nine tenths of its speed.
-SWITCH = 0.0005
 
 
 def timed(served: ASGIApp, say: Callable[[str], None]) -> ASGIApp:
@@ -166,7 +161,10 @@ def serve(*, run: bool = False, handing: bool = False) -> int:
     if lock_fd is None:
         sys.stdout.write(f"OwlBear is already running: {link(running()) or '(starting)'}\n")
         return 0
-    sys.setswitchinterval(SWITCH)
+    # A page's read gives the interpreter up at each of its hundreds of file and database calls. While another thread
+    # of the host is busy it gets it back only when that thread is asked to yield, after this interval: Python's 5 ms
+    # made a 50 ms list read take seconds.
+    sys.setswitchinterval(0.0005)
     given = handover.taken() if handing else None
     unmigrated = alias.complete()  # before any store opens: a half-done first migration, and the mark (§3, §4)
     pruned, unpruned = _pruned()
