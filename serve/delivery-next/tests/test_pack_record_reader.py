@@ -120,8 +120,6 @@ def test_regular_missing_and_malformed_record_contracts(tmp_path):
     path.write_text("{")
     with pytest.raises(ValueError, match="Expecting"):
         pack_state.observed(tmp_path)
-    with pytest.raises(ValueError, match="Expecting"):
-        pack_run_record.settle(tmp_path, receipted=lambda _d: "")
     assert pack_state.read_version(path) == (pack_state.blank(), "")
     assert path.read_text() == "{"
 

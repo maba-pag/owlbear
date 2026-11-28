@@ -2413,13 +2413,11 @@ def test_a_host_stop_during_publication_waits_for_the_owner_instead_of_failing(t
     assert fakes.github.calls == ["create", "merge", "delete"]  # the open pull request was found again
 
 
-def test_settling_a_publication_the_host_stopped_leaves_it_whole_and_its_copy_still_waits_for_the_owners_retry(
-    tmp_path, checkout, clone, monkeypatch
-):
+def test_a_restored_publication_still_waits_for_the_owners_retry(tmp_path, checkout, clone, monkeypatch):
     """Review on 7679: no session runs while a run is published, and the Job's own startup returns it to the owner.
 
-    So settling leaves the record as main wrote it, context and publication whole; a byte copy of the store asks the
-    owner again, keeps the one lease the stop was held under, and retries only when he answers.
+    A byte copy of the store asks the owner again, keeps the one lease the stop was held under, and retries only
+    when he answers.
     """
     fakes = Fakes(clone)
     store = Store(tmp_path / "store")
@@ -2435,12 +2433,9 @@ def test_settling_a_publication_the_host_stopped_leaves_it_whole_and_its_copy_st
     monkeypatch.setattr(session_slots.project_home, "current", lambda repo: repo)
     session_slots.unloaded(owner, "p", store.root)  # the stop is held while the store cannot open
     [a] = owner.read()["sessions"]
-    before = (store.root / pack_job.FILE).read_bytes()
-    assert pack_run_record.settle(store.root, receipted=lambda found: owner.receipted("p", found)) is False
-    assert (store.root / pack_job.FILE).read_bytes() == before
 
     home = tmp_path / "home"
-    shutil.copytree(store.root, home)  # the offline move's byte copy: every file a new one
+    shutil.copytree(store.root, home)  # restoring a backup creates new files
     again = pack_job.Job(Store(home), fakes.live(checkout))
     (q,) = again.read()["questions"]
     assert (again.read()["state"], q["kind"]) == ("waiting", "publish")

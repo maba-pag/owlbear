@@ -254,18 +254,6 @@ def audit_replay() -> Namespace:
 
 
 @app.command
-def prepare() -> Namespace:
-    """Before a reboot: bind the clone's store id and fence the offline move."""
-    return Namespace(command="prepare")
-
-
-@app.command
-def finish() -> Namespace:
-    """After a reboot: prove the preparation and move the store; the source stays in place."""
-    return Namespace(command="finish")
-
-
-@app.command
 def impeccable(  # noqa: PLR0913 - one parameter per option
     *,
     install: bool = False,

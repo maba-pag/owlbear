@@ -17,7 +17,7 @@ import pytest
 
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.project_host import host
-from owlbear_delivery_next.state_store import project_home, project_move
+from owlbear_delivery_next.state_store import project_home
 from owlbear_delivery_next.state_store.database import StoreError
 from owlbear_delivery_next.state_store.store import Store
 
@@ -49,33 +49,13 @@ def folder(tmp_path: Path) -> Path:
     return folder
 
 
-def test_a_fifo_move_record_refuses_without_blocking(folder):
-    os.mkfifo(folder / project_move.MOVE_RECORD)
-    fd = os.open(folder, os.O_RDONLY)
-    try:
-        outcome = _within(10, lambda: project_move.record_at(folder, fd))
-    finally:
-        os.close(fd)
-
-    assert isinstance(outcome, StoreError)
-    assert _is_fifo(folder / project_move.MOVE_RECORD)
-
-
-def test_an_absent_move_record_is_none(folder):
-    fd = os.open(folder, os.O_RDONLY)
-    try:
-        assert project_move.record_at(folder, fd) is None
-    finally:
-        os.close(fd)
-
-
 def test_a_fifo_clone_id_refuses_without_blocking(folder):
-    os.mkfifo(folder / project_move.CLONE_ID)
+    os.mkfifo(folder / project_home.CLONE_ID)
 
     outcome = _within(10, lambda: project_home.clone_id(folder))
 
     assert isinstance(outcome, StoreError)
-    assert _is_fifo(folder / project_move.CLONE_ID)
+    assert _is_fifo(folder / project_home.CLONE_ID)
 
 
 def test_a_regular_clone_id_is_read_back(folder):

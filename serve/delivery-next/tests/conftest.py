@@ -56,10 +56,7 @@ from owlbear_delivery_next.state_store import (
     backlog_issues,
     decision_cache,
     decision_store,
-    legacy_family,
     machine_settings,
-    offline_protocol,
-    project_home,
     spend_ledger,
 )
 from owlbear_delivery_next.state_store.store import Lock, Store
@@ -132,47 +129,6 @@ def chat_replied() -> Callable[[str, str, object], None]:
 def machine_home() -> Path:
     """This machine's real home, for a test that reads what is installed there and never writes."""
     return MACHINE_HOME
-
-
-@pytest.fixture
-def legacy_project_clone(tmp_path):
-    """A local legacy clone with one run log and its fixed clone identity."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _git(repo, "init", "-q")
-    folder = repo / ".git" / "owlbear-delivery"
-    (folder / "changes" / "c1").mkdir(parents=True)
-    (folder / "changes" / "c1" / "runner.log").write_text("ran\n")
-    (folder / "clone-id").write_text("abc123\n")
-    return repo, folder
-
-
-@pytest.fixture
-def offline_move_steps(monkeypatch):
-    """Production Prepare/Finish with synthetic boot sessions and an empty legacy-gap witness."""
-
-    def prepare(repo):
-        monkeypatch.setattr(offline_protocol, "boot_session", lambda: "AAAAAAAA-0000-4000-8000-000000000001")
-        offline_protocol.prepare_clone(repo, gaps=lambda: ())
-
-    def finish(repo):
-        monkeypatch.setattr(offline_protocol, "boot_session", lambda: "BBBBBBBB-0000-4000-8000-000000000002")
-        return offline_protocol.finish_clone(repo, gaps=lambda: ())
-
-    return prepare, finish
-
-
-@pytest.fixture
-def offline_move(offline_move_steps):
-    """Prepare only once, then finish through the production offline entry point."""
-    prepare, finish = offline_move_steps
-
-    def move(repo):
-        if not (project_home.clone_dir(repo) / offline_protocol.PREPARED).exists():
-            prepare(repo)
-        return finish(repo)
-
-    return move
 
 
 @pytest.fixture
@@ -1089,108 +1045,6 @@ def _offline_account(setting: str, origin: account.Origin, *, until: float | Non
         return Access.LOCAL
     login = account.FALLBACK if setting == account.REPOSITORY_OWNER else setting
     return Access(login, "chosen offline in tests", origin.host, f"tok-{login}", "gh")
-
-
-AUDITED_COMMIT = "51aa0e1c6"
-LEGACY_V1_COMMIT = "e58e0ace4eadf44fabc775fa82adfdb2bac265e0"
-AUDITED_PACKAGE = "serve/delivery-next/src/owlbear_delivery_next"
-GIT_IDENTITY = ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid")
-
-
-def commit_package(package: Path) -> None:
-    """Commit every change in a fixture checkout so the gate sees a clean build."""
-    subprocess.run(  # noqa: S603 - Fixture Git add argv with package operands; no shell.
-        [resolve_git_executable(), "-C", str(package), "add", "-A"], check=True, capture_output=True
-    )
-    commit = [resolve_git_executable(), "-C", str(package), *GIT_IDENTITY, "commit", "-q", "-m", "fixture"]
-    subprocess.run(  # noqa: S603 - commit_package builds Git commit argv with fixed GIT_IDENTITY/message and a temporary package path; no shell.
-        commit, check=True, capture_output=True
-    )
-
-
-@pytest.fixture
-def audited_package(tmp_path: Path) -> Path:
-    """A clean git checkout holding the audited source bytes of 51aa0e1c6, read from that commit."""
-    return checkout_package(tmp_path, AUDITED_COMMIT, legacy_family.FILES)
-
-
-@pytest.fixture
-def legacy_v1_package(tmp_path: Path) -> Path:
-    """A clean git checkout holding the source bytes of the v1.0 cold channel, read from e58e0ace4."""
-    return checkout_package(tmp_path / "v1", LEGACY_V1_COMMIT, legacy_family.LEGACY_V1_FILES)
-
-
-def checkout_package(root: Path, commit: str, files: tuple[str, ...]) -> Path:
-    """Write the named package files of one commit into a fresh clean git checkout under root."""
-    package = root / "owlbear_delivery_next"
-    package.mkdir(parents=True)
-    subprocess.run(  # noqa: S603 - Fixture Git init argv with package operands; no shell.
-        [resolve_git_executable(), "init", "-q", str(package)], check=True, capture_output=True
-    )
-    for rel in files:
-        show = [resolve_git_executable(), "-C", str(Path(__file__).parent), "show", f"{commit}:{AUDITED_PACKAGE}/{rel}"]
-        blob = subprocess.run(  # noqa: S603 - checkout_package supplies the audited fixture commit and package-relative file operands to Git show; no shell.
-            show, capture_output=True, check=True
-        ).stdout
-        (package / rel).parent.mkdir(parents=True, exist_ok=True)
-        (package / rel).write_bytes(blob)
-    commit_package(package)
-    return package
-
-
-@pytest.fixture
-def audited_binding(audited_package: Path, tmp_path: Path, monkeypatch) -> legacy_family.Binding:
-    """Bind the gate to the audited checkout through a launcher that runs the interpreter which loaded it."""
-    return _bind(audited_package, tmp_path, monkeypatch)
-
-
-@pytest.fixture
-def legacy_v1_binding(legacy_v1_package: Path, tmp_path: Path, monkeypatch) -> legacy_family.Binding:
-    """Bind the gate to the v1.0 checkout through the same launcher shape as the audited binding."""
-    return _bind(legacy_v1_package, tmp_path / "v1", monkeypatch)
-
-
-@pytest.fixture
-def current_package(tmp_path: Path) -> Path:
-    """A clean checkout of the candidate bytes copied from the working tree; the real tree is only read."""
-    source = Path(__file__).resolve().parents[1] / "src" / "owlbear_delivery_next"
-    package = tmp_path / "current" / "owlbear_delivery_next"
-    package.mkdir(parents=True)
-    subprocess.run(  # noqa: S603 - Fixture Git init argv with package operands; no shell.
-        [resolve_git_executable(), "init", "-q", str(package)], check=True, capture_output=True
-    )
-    for rel in legacy_family.CURRENT_FILES:
-        (package / rel).parent.mkdir(parents=True, exist_ok=True)
-        (package / rel).write_bytes((source / rel).read_bytes())
-    commit_package(package)
-    return package
-
-
-@pytest.fixture
-def current_binding(current_package: Path, tmp_path: Path, monkeypatch) -> legacy_family.Binding:
-    """Bind the gate to the clean candidate checkout through the same launcher shape as the audited binding."""
-    return _bind(current_package, tmp_path / "current", monkeypatch)
-
-
-@pytest.fixture
-def release_binding(tmp_path: Path, monkeypatch) -> Callable[[str], legacy_family.Binding]:
-    """Bind the gate to a clean checkout of one shipped release commit's audited family files."""
-
-    def bind(commit: str) -> legacy_family.Binding:
-        root = tmp_path / commit[:12]
-        return _bind(checkout_package(root, commit, legacy_family.FILES), root, monkeypatch)
-
-    return bind
-
-
-def _bind(package: Path, root: Path, monkeypatch) -> legacy_family.Binding:
-    launcher = root / "owlbear"
-    launcher.parent.mkdir(parents=True, exist_ok=True)
-    launcher.write_text(f"#!{sys.executable}\n")
-    launcher.chmod(0o755)
-    binding = legacy_family.Binding(launcher, Path(sys.executable), package)
-    monkeypatch.setattr(legacy_family, "live_binding", lambda: binding)
-    return binding
 
 
 @pytest.fixture(scope="session")

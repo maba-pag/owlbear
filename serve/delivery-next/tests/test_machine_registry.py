@@ -6,12 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from owlbear_delivery_next.commands import cli
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.machine_host import environment
-from owlbear_delivery_next.state_store import fd_tree, offline_protocol, project_home, project_move, registry
+from owlbear_delivery_next.state_store import fd_tree, project_home, registry
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT
 from owlbear_delivery_next.state_store.registry import RegistryError
 
@@ -138,7 +137,7 @@ def test_a_registration_check_that_fails_says_the_whole_error(tmp_path, monkeypa
         retry = "nothing was registered; check the clone and retry"
         assert str(raised.value) == f"{work}'s clone is no longer admissible: {retry}: RegistryError: {whole_error}"
         return
-    monkeypatch.setattr(*((project_move, "pin") if site == "source" else (registry, "store_of")), refused)
+    monkeypatch.setattr(*((project_home, "pin") if site == "source" else (registry, "store_of")), refused)
     with pytest.raises(RegistryError) as raised:
         registry.register(work)
     where = (
@@ -220,8 +219,6 @@ def _change_registration_owner(store, damage):
         (store / MARKER).write_text("1000\n")
     else:
         (store / "clone-id").write_text("foreign-owner\n")
-        if damage == "clone-id-and-deleted-config":
-            (store / "config.json").unlink()
     return (store,)
 
 
@@ -230,7 +227,7 @@ def _owner_files(folders):
 
 
 @pytest.mark.parametrize("action", ["register", "adopt"])
-@pytest.mark.parametrize("field", [project_move.CLONE_ID, project_move.MOVE_RECORD])
+@pytest.mark.parametrize("field", [project_home.CLONE_ID, project_home.MOVE_RECORD])
 @pytest.mark.parametrize("alias", [False, True], ids=["gitfile", "directory-alias"])
 def test_registry_publication_refuses_a_git_mapping_changed_during_final_source_reads(
     tmp_path, monkeypatch, action, field, alias
@@ -394,7 +391,7 @@ def test_registry_publication_refuses_a_linked_worktree_common_dir_redirect_duri
 
     def read(dfd, name):
         value = real_read(dfd, name)
-        if enabled and not fired and name == project_move.MOVE_RECORD:
+        if enabled and not fired and name == project_home.MOVE_RECORD:
             fired.append(True)
             control.write_text(mapping)
         return value
@@ -411,7 +408,7 @@ def test_registry_publication_refuses_a_linked_worktree_common_dir_redirect_duri
 
 
 @pytest.mark.parametrize("action", ["register", "adopt"])
-@pytest.mark.parametrize("field", [project_move.CLONE_ID, project_move.MOVE_RECORD])
+@pytest.mark.parametrize("field", [project_home.CLONE_ID, project_home.MOVE_RECORD])
 def test_registry_publication_keeps_a_newer_ordinary_marker_installed_during_later_reads(
     tmp_path, monkeypatch, action, field
 ):
@@ -475,7 +472,7 @@ def test_registry_publication_rechecks_id_after_an_absent_receipt_lookup(tmp_pat
 
     def read(dfd, name):
         text = real_read(dfd, name)
-        if enabled and not fired and name == project_move.MOVE_RECORD:
+        if enabled and not fired and name == project_home.MOVE_RECORD:
             fired.append(True)
             replacement = store / "owner-id"
             replacement.write_text("foreign-owner\n")
@@ -497,14 +494,10 @@ def test_registry_publication_rechecks_id_after_an_absent_receipt_lookup(tmp_pat
     assert registry.load().projects == ([old] if action == "adopt" else [])
 
 
-@pytest.mark.usefixtures("current_binding")
-@pytest.mark.parametrize("switched", [False, True], ids=["ordinary", "real-prepare-finish"])
 @pytest.mark.parametrize("action", ["register", "adopt"])
-@pytest.mark.parametrize(
-    "damage", ["clone-id", "missing-id", "future-format", "clone-id-and-deleted-config", "work-path", "git-common-dir"]
-)
+@pytest.mark.parametrize("damage", ["clone-id", "missing-id", "future-format", "work-path", "git-common-dir"])
 def test_registration_rechecks_the_admitted_clone_after_the_registry_temporary_is_synced(
-    tmp_path, monkeypatch, switched, action, damage
+    tmp_path, monkeypatch, action, damage
 ):
     home = local_home.root()
     work = clone(tmp_path / "work")
@@ -512,16 +505,10 @@ def test_registration_rechecks_the_admitted_clone_after_the_registry_temporary_i
     store.mkdir()
     (store / "clone-id").write_text("owned\n")
     (store / MARKER).write_text("7\n")
-    (store / "config.json").write_text(json.dumps({"format": 1, "widths": [1600]}))
     if action == "adopt":
         (store / "clone-id").write_text("old\n")
         old = registry.register(work)
         (store / "clone-id").write_text("owned\n")
-    if switched:
-        monkeypatch.setattr(offline_protocol, "boot_session", lambda: "AAAAAAAA-0000-4000-8000-000000000001")
-        assert cli.main(["--repo", str(work), "prepare"]) == 0
-        monkeypatch.setattr(offline_protocol, "boot_session", lambda: "BBBBBBBB-0000-4000-8000-000000000002")
-        assert cli.main(["--repo", str(work), "finish"]) == 0
     assert registry.canonical(work) == (work, store)
     machine = home / registry.MACHINE
     before = machine.read_bytes() if machine.exists() else None

@@ -7,18 +7,14 @@ from pydantic import ValidationError
 
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.profile_record import PROFILE_FORMAT, Profile, RoleModel
-from owlbear_delivery_next.commands import cli
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.settings import carried, roles
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT, Agent, GlobalLayer, Layer, resolve
 from owlbear_delivery_next.state_store import layers as layers_mod
-from owlbear_delivery_next.state_store import offline_protocol, profile_share, project_home, roles_move
+from owlbear_delivery_next.state_store import profile_share, project_home, roles_move
 from owlbear_delivery_next.state_store import store as store_mod
 from owlbear_delivery_next.state_store.store import Store, StoreError, read_layer, update_layer
-
-BEFORE = "AAAAAAAA-0000-4000-8000-000000000001"
-AFTER = "BBBBBBBB-0000-4000-8000-000000000002"
 
 
 @pytest.fixture
@@ -237,32 +233,15 @@ def _old_profile(root, roles_: object) -> None:
     (root / "profile.json").write_text(json.dumps(raw))
 
 
-@pytest.fixture
-def boot(monkeypatch) -> dict:
-    state = {"id": BEFORE}
-    monkeypatch.setattr(offline_protocol, "boot_session", lambda: state["id"])
-    return state
-
-
-def _prepare_reboot_finish(repo, boot, *, finish_code: int = 0) -> None:
-    """The manual move a clone's old store needs before any Store.open: prepare, reboot, finish."""
-    assert cli.main(["--repo", str(repo), "prepare"]) == 0
-    boot["id"] = AFTER
-    assert cli.main(["--repo", str(repo), "finish"]) == finish_code
-
-
-@pytest.mark.usefixtures("current_binding")
 @pytest.mark.parametrize("existing", [False, True], ids=["empty-config", "owner-config"])
-def test_a_format_1_profile_fills_only_missing_settings_once_and_owner_clears_stick(repo, boot, existing):
-    root = repo / ".git" / "owlbear-delivery"
+def test_a_format_1_profile_fills_only_missing_settings_once_and_owner_clears_stick(repo, existing):
+    root = project_home.located(repo)
     old = {"builder": {"model": "m-1", "effort": "low"}, "reviewer": {"model": "r-1", "effort": "max"}}
     _old_profile(root, old)
     if existing:
         own = Layer(agents={"builder": Agent(model="own")}, widths=[1600])
         (root / "config.json").write_text(own.model_dump_json())
-    _prepare_reboot_finish(repo, boot)
     store = Store.open(repo)
-    root = store.root  # moved into ~/.owlbear (TD-334)
 
     assert roles.chosen(store.settings(), StepKind.BUILD) == RoleModel(model="own" if existing else "m-1", effort="low")
     assert roles.chosen(store.settings(), StepKind.REVIEW) == RoleModel(model="r-1", effort="max")
@@ -524,25 +503,16 @@ def test_an_owner_clear_after_an_applied_role_move_survives_a_lost_marker(repo, 
 
 
 @pytest.mark.parametrize("bad", [{"builder": {"model": "auto", "effort": "low"}}, None])  # a bad role, not a mapping
-@pytest.mark.usefixtures("current_binding")
-def test_invalid_old_roles_are_refused_and_never_copied(repo, boot, bad, capsys):
-    """The manual move refuses through the same check as ``Store.open``, where the other invalid shapes are proved."""
-    root = repo / ".git" / "owlbear-delivery"
+def test_invalid_old_roles_are_refused_and_the_profile_is_kept(repo, bad):
+    root = project_home.located(repo)
     _old_profile(root, bad)
     original = (root / "profile.json").read_bytes()
-    _prepare_reboot_finish(repo, boot, finish_code=1)
-    error = capsys.readouterr().err
-    assert any(reason in error for reason in ("role overrides", "cannot be migrated"))
     with pytest.raises(StoreError, match=r"role overrides|cannot be migrated"):
         Store.open(repo)
 
-    target = project_home.located(repo)
-    assert target != root
-    assert (root / "format").read_text().strip() == "999"
     assert (root / "profile.json").read_bytes() == original
-    assert (target / "profile.json").read_bytes() == original
-    assert not (target / "config.json").exists()
-    assert not (target / profile_share.ROLES_MOVED).exists()
+    assert not (root / "config.json").exists()
+    assert not (root / profile_share.ROLES_MOVED).exists()
 
 
 def test_a_damaged_old_profile_is_not_marked_moved_and_its_roles_come_back_once_repaired(repo):
