@@ -15,8 +15,16 @@ implementation instructions.
   Review against the requested outcome and its acceptance criteria.
 - Review planning-only changes for feasible dependencies, complete contracts and discriminating
   acceptance evidence. Do not report unimplemented planned features as code defects.
-- Prioritize concrete correctness, security, data-loss, custody, stale-approval and replay failures.
-  Explain the plausible trigger and consequence; avoid speculative redesign or stylistic preferences.
+- Report a finding only for a failure that was observed, or whose trigger occurs in normal use of OwlBear by its
+  one owner on his laptop, and whose consequence matters: the requested behaviour is not delivered, data is lost,
+  something is published or merged wrongly, or a secret is exposed. Name the actor or input, how it reaches the
+  changed code, and the consequence.
+- A race, or a file, marker or directory that is replaced between two reads, is no finding unless it has occurred
+  or is realistic in normal use and its effect is one of those consequences. Damage done by hand to OwlBear's own
+  files is no finding. For such cases a verbose error where the failure surfaces is enough: do not ask for handling.
+- Say for each finding whether it is a blocker (the requested behaviour is not delivered, or one of those
+  consequences) or a suggestion (everything else). When unsure, make it a suggestion. Avoid speculative redesign
+  and stylistic preferences.
 - Check whether tests exercise the real behavior and meaningful negative cases. Passing counts,
   mocks above the behavior under review and worker summaries do not prove end-to-end acceptance.
 - Distinguish source inspection, reported test results and checks actually executed. Missing proof
