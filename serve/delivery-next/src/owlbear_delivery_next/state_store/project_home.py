@@ -1,47 +1,37 @@
-"""Where a project's live Delivery state lives (TD-334): ``~/.owlbear/projects/<id>/``, one folder per project.
-
-The clone keeps only ``<git common dir>/owlbear-delivery/``, holding the project's id (``clone-id``) and a format
-marker every older runtime refuses, so a moved or renamed clone keeps its project and a re-clone gets a new one.
-A store still in the clone moves to its folder once, on first open, by ``project_move``; a move cut short resumes
-on the next open only when its record proves it. Before any move, every lock file in the clone is taken exclusively
-without waiting; a held one refuses the move, so a running writer cannot update the old path while it moves.
-"""
+"""Locate a project's Delivery state in ``~/.owlbear/projects/<id>/`` by its Git clone id."""
 
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import json
 import os
 import secrets
 import stat
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.local_system.git_files import git_common_dir
-from owlbear_delivery_next.local_system.maintenance import Maintenance, MaintenanceError
-from owlbear_delivery_next.local_system.storage_io import open_lock
-from owlbear_delivery_next.state_store import fd_tree, format_marker, pack_run_record, project_move, project_switch
-from owlbear_delivery_next.state_store.database import (
-    MARKER,
-    MIGRATE,
-    STORE_FORMAT,
-    FormatTooNewError,
-    StoreError,
-)
-from owlbear_delivery_next.state_store.offline_proof import OfflineProof, require_identity, require_proof
+from owlbear_delivery_next.state_store import fd_tree, format_marker
+from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, FormatTooNewError, StoreError
 
 STORE_DIR = "owlbear-delivery"
 PROJECTS = "projects"
 MACHINE = "machine.json"  # the registry (``state_store.registry``); read here only to tell a project from leftovers
 CLONE_ID = "clone-id"
-MOVE_LOCK = "move.lock"
-KEPT = frozenset({CLONE_ID, MARKER, MOVE_LOCK})  # what stays in the clone
+MOVE_RECORD = "move.json"
+CLONE_METADATA = {CLONE_ID, MARKER, MOVE_RECORD, "prepare.json"}
 
-if TYPE_CHECKING:
-    from collections.abc import Callable
+
+def pin(folder: Path) -> int | None:
+    """Pin a clone folder without following links; return None only when absent."""
+    try:
+        return os.open(folder, fd_tree.DIR_FLAGS)
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        msg = f"{folder} cannot be opened as a directory: {failure(exc)}"
+        raise StoreError(msg) from exc
 
 
 def clone_dir(cwd: Path) -> Path:
@@ -51,7 +41,7 @@ def clone_dir(cwd: Path) -> Path:
 
 def clone_id(folder: Path) -> str | None:
     """The id written into the clone's folder, or None when there is none."""
-    fd = project_move.pin(folder)
+    fd = pin(folder)
     if fd is None:
         return None
     try:
@@ -63,13 +53,21 @@ def clone_id(folder: Path) -> str | None:
 
 
 def _clone_id_at(folder: Path, folder_fd: int) -> str | None:
-    return project_switch.clone_id_at(folder, folder_fd)
+    try:
+        text = fd_tree.read_at(folder_fd, CLONE_ID)
+    except (OSError, UnicodeError) as exc:
+        msg = f"{folder / CLONE_ID} is unreadable: {failure(exc)}"
+        raise StoreError(msg) from exc
+    if text and not text.endswith("\n"):
+        msg = f"{folder / CLONE_ID} is incomplete: its write was cut short; nothing was changed"
+        raise StoreError(msg)
+    return (text or "").strip() or None
 
 
 def _pin(folder: Path) -> int:
-    fd = project_move.pin(folder)
+    fd = pin(folder)
     if fd is None:
-        msg = f"{folder} is missing: nothing was moved"
+        msg = f"{folder} disappeared before its project could be opened"
         raise StoreError(msg)
     return fd
 
@@ -79,9 +77,9 @@ def _durable_id(folder: Path, folder_fd: int) -> str | None:
 
     Complete bytes alone prove nothing: a file whose sync failed reads the same, so it is synced again first.
     """
-    path = folder / project_move.CLONE_ID
+    path = folder / CLONE_ID
     try:
-        fd = os.open(project_move.CLONE_ID, fd_tree.FILE_FLAGS | os.O_NONBLOCK, dir_fd=folder_fd)
+        fd = os.open(CLONE_ID, fd_tree.FILE_FLAGS | os.O_NONBLOCK, dir_fd=folder_fd)
     except FileNotFoundError:
         return None
     except OSError as exc:
@@ -101,7 +99,7 @@ def _durable_id(folder: Path, folder_fd: int) -> str | None:
             raise StoreError(msg) from exc
     finally:
         os.close(fd)
-    now = fd_tree.stat_at(folder_fd, project_move.CLONE_ID)
+    now = fd_tree.stat_at(folder_fd, CLONE_ID)
     if now is None or fd_tree.ident(now) != held:
         msg = f"{path} was replaced while its id was made durable: nothing was registered; both are kept"
         raise StoreError(msg)
@@ -116,10 +114,10 @@ def _ensure_at(folder: Path, folder_fd: int) -> str:
     if found := _durable_id(folder, folder_fd):
         return found
     with contextlib.suppress(FileExistsError):  # another opener's id came first; it is read below
-        fd_tree.create_at(folder_fd, project_move.CLONE_ID, secrets.token_hex(8) + "\n")
+        fd_tree.create_at(folder_fd, CLONE_ID, secrets.token_hex(8) + "\n")
     if found := _durable_id(folder, folder_fd):
         return found
-    msg = f"{folder / project_move.CLONE_ID} is empty: remove it, then start again"
+    msg = f"{folder / CLONE_ID} is empty: remove it, then start again"
     raise StoreError(msg)
 
 
@@ -144,13 +142,6 @@ def ensure_id(folder: Path) -> str:
         return found
     finally:
         os.close(fd)
-
-
-def ensure_pinned(folder: Path, folder_fd: int) -> str:
-    """The clone's id, made on the descriptor the caller already pinned to *folder*; refused if the path moved."""
-    found = _ensure_at(folder, folder_fd)
-    _same_folder(folder, folder_fd)
-    return found
 
 
 def home(pid: str) -> Path:
@@ -183,307 +174,131 @@ def registered(pid: str) -> bool | None:
     return any(isinstance(p, dict) and p.get("id") == pid for p in projects)
 
 
-def _switched_to(target: Path, rec: dict) -> None:
-    """Refuse a SWITCHED receipt that names a store other than *target*, the one the project's id lays out."""
-    if rec["target"] != str(target):
-        msg = f"{target.parent} switched to {rec['target']}, not {target}: nothing was changed; check the receipt"
+def _marker_at(folder: Path, folder_fd: int) -> int | None:
+    try:
+        text = fd_tree.read_at(folder_fd, MARKER)
+        return None if text is None else int(text)
+    except (OSError, ValueError) as exc:
+        msg = f"{folder / MARKER} is unreadable: {failure(exc)}"
+        raise StoreError(msg) from exc
+
+
+def _phase(folder_fd: int) -> str | None:
+    text = fd_tree.read_at(folder_fd, MOVE_RECORD)
+    if text is None:
+        return None
+    record = json.loads(text)
+    phase = record.get("phase") if isinstance(record, dict) else None
+    return phase if isinstance(phase, str) else "unknown"
+
+
+def _holds_state(names: list[str], metadata: set[str]) -> bool:
+    return any(name not in metadata and not name.endswith(".lock") and not name.startswith(".tmp-") for name in names)
+
+
+def _home_exists(target: Path) -> bool:
+    try:
+        return _holds_state([entry.name for entry in target.iterdir()], set())
+    except FileNotFoundError:
+        return False
+
+
+def _admit_home(folder: Path, folder_fd: int, pid: str | None) -> bool:
+    """Refuse an old or unfinished store. True means the clone holds only a retained source."""
+    target = home(pid) if pid else None
+    has_home = target is not None and _home_exists(target)
+    try:
+        phase = _phase(folder_fd)
+    except (OSError, ValueError) as exc:
+        msg = f"Store move record {folder / MOVE_RECORD} is unreadable: {failure(exc)}."
+        if has_home:
+            msg += f" Cannot open {target} without a finished move. OwlBear v1.337 or older finishes the move."
+        raise StoreError(msg) from exc
+    if has_home and phase == "switched":
+        return True
+    if has_home and phase is not None:
+        msg = (
+            f"Unfinished store move in {folder / MOVE_RECORD} (phase {phase!r}); the copy at {target} "
+            "is not the current store. OwlBear v1.337 or older finishes the move."
+        )
         raise StoreError(msg)
+    if not has_home and (phase is not None or _holds_state(os.listdir(folder_fd), CLONE_METADATA)):
+        msg = f"Legacy store found in {folder}. OwlBear v1.337 or older moves it to the home folder."
+        raise StoreError(msg)
+    return False
+
+
+def check_clone(folder: Path, folder_fd: int, pid: str | None) -> int | None:
+    """Check whether the clone may open. None means its retained source marker is ignored."""
+    if _admit_home(folder, folder_fd, pid):
+        return None
+    marker = _marker_at(folder, folder_fd) or 0
+    if marker > STORE_FORMAT:
+        msg = f"{folder / MARKER} has format {marker}, newer than {STORE_FORMAT}"
+        raise FormatTooNewError(msg)
+    return marker
 
 
 def current(cwd: Path) -> Path | None:
-    """The project's store as it lies now, without moving or creating anything; None for a clone with none.
-
-    A switched store is named only while the target still is the copy the switch recorded.
-    """
+    """Locate the clone's home store even if its format prevents opening it."""
     folder = clone_dir(cwd)
-    folder_fd = project_move.pin(folder)
+    folder_fd = pin(folder)
     if folder_fd is None:
         return None
     try:
-        rec = project_move.record_at(folder, folder_fd)
-        if project_move.left_at(folder_fd) and not (rec and rec["phase"] == project_move.SWITCHED):
-            return folder  # not moved yet, or its copy is not yet the authority
-        if rec and rec["phase"] == project_move.SWITCHED:
-            project_switch.prepared_prior(folder_fd)
-            project_switch.source_format(folder_fd)
         pid = _clone_id_at(folder, folder_fd)
+        _admit_home(folder, folder_fd, pid)
         _same_folder(folder, folder_fd)
-        if not pid:
-            return None
-        target = home(pid)
-        if rec and rec["phase"] == project_move.SWITCHED:
-            _switched_to(target, rec)
-
-            def validate() -> None:
-                project_switch.source_state((folder, folder_fd), pid, rec)
-
-            project_switch.require_switched(target, rec, validate=validate)
-            _same_folder(folder, folder_fd)
-        return target
+        return home(pid) if pid else None
     finally:
         os.close(folder_fd)
 
 
-def _is_lock(name: str) -> bool:
-    return name == "lock" or name.endswith(".lock") or name == MIGRATE
+def _make_dir(parent_fd: int, name: str) -> None:
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(name, 0o700, dir_fd=parent_fd)
+        os.fsync(parent_fd)
 
 
-def _fence(folder_fd: int) -> list[int]:
-    """Hold every lock file in the clone exclusively, without waiting; a busy one refuses the move.
-
-    A live host, a change's writer, a profile writer or a database operation (``migrate.lock`` shared) each hold
-    their lock, so none can write to the old path while it moves. The walk is by descriptor and never follows a
-    link; the descriptors stay open through the move.
-    """
-    held: list[int] = []
+def _init_home(target: Path) -> None:
+    """Create the normal home folder and its marker, keeping an existing supported format."""
+    root = local_home.root()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root_fd = os.open(root, fd_tree.DIR_FLAGS)
     try:
-        _hold(folder_fd, "", held)
-    except BaseException:
-        for fd in held:
-            os.close(fd)
-        raise
-    return held
-
-
-def _hold(dfd: int, rel: str, held: list[int]) -> None:
-    names = set(os.listdir(dfd))
-    if not rel:
-        names.add(MIGRATE)  # always fenced: created when missing, as the database's shared lock needs it
-    for name in sorted(names):
-        if name == project_move.MOVE_LOCK:
-            continue
-        if _is_lock(name):
-            _lock_at(dfd, name, rel + name, held)
-            continue
-        st = fd_tree.stat_at(dfd, name)
-        if st is not None and stat.S_ISDIR(st.st_mode):
-            sub = fd_tree.open_dir(dfd, name)
+        _make_dir(root_fd, PROJECTS)
+        parent_fd = os.open(PROJECTS, fd_tree.DIR_FLAGS, dir_fd=root_fd)
+        try:
+            _make_dir(parent_fd, target.name)
+            target_fd = os.open(target.name, fd_tree.DIR_FLAGS, dir_fd=parent_fd)
             try:
-                _hold(sub, f"{rel}{name}/", held)
+                try:
+                    format_marker.ensure_home(target_fd)
+                except StoreError as exc:
+                    msg = f"{target / MARKER}: {exc}"
+                    raise type(exc)(msg) from exc
             finally:
-                os.close(sub)
-
-
-def _lock_at(dfd: int, name: str, path: str, held: list[int]) -> None:
-    try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CREAT, 0o600, dir_fd=dfd)
-    except OSError as exc:
-        msg = f"{path} cannot be locked ({exc.strerror}): nothing was moved"
-        raise StoreError(msg) from exc
-    if not stat.S_ISREG(os.fstat(fd).st_mode):  # a special file would block a lock or a read: refused, untouched
-        os.close(fd)
-        msg = f"{path} is not a regular file: nothing was moved"
-        raise StoreError(msg)
-    held.append(fd)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError as exc:
-        msg = f"{path} is held by a running process: nothing was moved"
-        raise StoreError(msg) from exc
-
-
-def _has_locks(folder_fd: int) -> bool:
-    return any(_is_lock(n) and n != project_move.MOVE_LOCK for n in os.listdir(folder_fd))
-
-
-def _publish_markers(
-    folder_fd: int, tfd: int, previous: int, *, moved: bool, guard: Callable[[], None] | None = None
-) -> None:
-    """Write the target's format through the descriptor already validated: the name is never reopened here."""
-    format_marker.ensure_target(tfd, previous, before_create=guard)
-    # a moved clone keeps the fence: its retained source must not be opened again as a store by an older runtime
-    fd_tree.write_at(folder_fd, MARKER, f"{project_move.FENCE if moved else STORE_FORMAT}\n", before_replace=guard)
-
-
-def _publish_proven(source: tuple[Path, int], pfd: int, target: Path, rec: dict, previous: int) -> None:
-    """Publish markers only while the held source witnesses and target authority remain valid."""
-    _, folder_fd = source
-    tfd = project_switch.check_switched(target, pfd, rec)
-    try:
-        expected = project_switch.admission_state(source, (target, tfd), rec)
-
-        def guard() -> None:
-            project_switch.require_admission(source, (target, tfd), rec, expected)
-
-        _publish_markers(folder_fd, tfd, previous, moved=True, guard=guard)
-        project_switch.require_admission(
-            source, (target, tfd), rec, (expected[0], f"{project_move.FENCE}\n", expected[2])
-        )
+                os.close(target_fd)
+        finally:
+            os.close(parent_fd)
     finally:
-        os.close(tfd)
+        os.close(root_fd)
 
 
 def located(cwd: Path) -> Path:
-    """The project's store folder, created when new; a store still in the clone moves there first.
-
-    Raises:
-        FormatTooNewError: A newer runtime marked the clone's folder.
-        StoreError: The clone's store must move and no offline proof exists, or a lock is held.
-    """
-    return _open(cwd, None)
-
-
-def migrated(cwd: Path, proof: OfflineProof) -> Path:
-    """Prepared-and-finished move entry: the store moves to its folder under *proof*, which only ``finish`` issues."""
-    return _open(cwd, proof)
-
-
-def _marker_at(folder_fd: int) -> int:
-    try:
-        text = fd_tree.read_at(folder_fd, MARKER)
-        return 0 if text is None else int(text)
-    except (OSError, ValueError) as exc:
-        msg = "store format marker is unreadable"
-        raise StoreError(msg) from exc
-
-
-def _refuse_links(folder: Path, folder_fd: int, names: list[str]) -> None:
-    for name in names:
-        st = fd_tree.stat_at(folder_fd, name)
-        if st is not None and stat.S_ISLNK(st.st_mode):
-            msg = f"{folder / name} holds a link: refusing to move it; nothing was moved"
-            raise StoreError(msg)
-
-
-def _format_at(folder_fd: int, proof: OfflineProof | None) -> int:
-    """The store's format for this open: the prior format a proof names, else the clone's own marker, unfenced."""
-    if proof is not None:
-        return format_marker.prior_format(proof.previous)
-    found = _marker_at(folder_fd)
-    if found > STORE_FORMAT:
-        msg = f"store format {found} is newer than {STORE_FORMAT}"
-        raise FormatTooNewError(msg)
-    return found
-
-
-def _generation_at(folder: Path, folder_fd: int, proof: OfflineProof) -> None:
-    """Refuse unless the pinned folder still holds the exact preparation and the fence that finish verified."""
-    try:
-        prepared = fd_tree.read_at(folder_fd, project_move.PREPARED)
-        marker = fd_tree.read_at(folder_fd, MARKER)
-    except (OSError, ValueError) as exc:
-        msg = f"{folder} holds an unexpected entry where its preparation belongs: nothing was changed"
-        raise StoreError(msg) from exc
-    if prepared != proof.prepared or marker is None or marker.strip() != project_move.FENCE:
-        msg = f"{folder} is not the folder finish verified as prepared and fenced: nothing was changed; start again"
-        raise StoreError(msg)
-
-
-def _settle_pack_run(folder: Path, folder_fd: int, proof: OfflineProof | None) -> None:
-    """Settle through the held source only; receipt lookup is read-only and precedes the final custody check."""
-    if project_move.record_at(folder, folder_fd) is not None:
-        return
-    clone = _clone_id_at(folder, folder_fd)
-
-    def receipted(digest: str) -> str:
-        if clone is None:
-            msg = f"{folder} has no clone id to read its Impeccable receipt by: nothing was moved"
-            raise StoreError(msg)
-        return Maintenance.lookup_receipt(clone, digest)
-
-    def guard() -> None:
-        _same_folder(folder, folder_fd)
-        if proof is not None:
-            require_identity(folder, folder_fd, proof)
-            _generation_at(folder, folder_fd, proof)
-        if _clone_id_at(folder, folder_fd) != clone:
-            msg = f"{folder} changed its clone id during receipt lookup: nothing was changed"
-            raise StoreError(msg)
-
-    try:
-        pack_run_record.settle(folder, receipted=receipted, folder_fd=folder_fd, guard=guard)
-    except (OSError, ValueError, MaintenanceError) as exc:
-        msg = f"the Impeccable run record in {folder} could not be settled: {failure(exc)}; nothing was moved"
-        raise StoreError(msg) from exc
-
-
-def _open(cwd: Path, proof: OfflineProof | None) -> Path:
+    """Open or initialize the clone's home store. Never copy or move clone state."""
     folder = clone_dir(cwd)
     folder.mkdir(mode=0o700, exist_ok=True)
     folder_fd = _pin(folder)
     try:
-        if proof is not None:
-            # Both checks run before anything in the folder is read for admission or written.
-            require_identity(folder, folder_fd, proof)
-            _generation_at(folder, folder_fd, proof)  # the verified preparation and fence, not a reused inode
-            fd_tree.refuse_quarantined(folder_fd, folder)
-            _settle_pack_run(folder, folder_fd, proof)
-            require_identity(folder, folder_fd, proof)
-            _generation_at(folder, folder_fd, proof)
-        rec = project_move.record_at(folder, folder_fd)
-        if rec and rec["phase"] == project_move.SWITCHED:
-            project_switch.prepared_prior(folder_fd)  # before even the clone id is synced or repaired
-        pid = _ensure_at(folder, folder_fd)
-        target = home(pid)
-        lock = open_lock(folder_fd, blocking=True, name=project_move.MOVE_LOCK)
-        try:
-            rec = project_move.record_at(folder, folder_fd)
-            fd_tree.refuse_quarantined(folder_fd, folder)  # before anything is recorded, fenced or moved
-            if rec is not None and rec["phase"] == project_move.SWITCHED:
-                _open_switched(folder, folder_fd, target, rec, project_switch.prepared_prior(folder_fd))
-                return target
-            found = _format_at(folder_fd, proof)
-            left = project_move.left_at(folder_fd)
-            _refuse_links(folder, folder_fd, left)
-            pending = bool(left) or rec is not None
-            if pending:
-                require_proof(folder, folder_fd, target, proof)  # refused before anything is fenced or moved
-            held = _fence(folder_fd) if pending or _has_locks(folder_fd) else []  # nothing to fence otherwise
-            try:
-                _move_and_publish(folder, folder_fd, target, proof, rec, found, pending=pending)
-            finally:
-                for fd in held:
-                    os.close(fd)
-        finally:
-            os.close(lock)
+        marker = check_clone(folder, folder_fd, _clone_id_at(folder, folder_fd))
+        target = home(_ensure_at(folder, folder_fd))
+        _same_folder(folder, folder_fd)
+        _init_home(target)
+        if marker is not None and marker != STORE_FORMAT:
+            fd_tree.write_at(
+                folder_fd, MARKER, f"{STORE_FORMAT}\n", before_replace=lambda: _same_folder(folder, folder_fd)
+            )
+        return target
     finally:
         os.close(folder_fd)
-    return target
-
-
-def _move_and_publish(  # noqa: PLR0913, PLR0917
-    folder: Path,
-    folder_fd: int,
-    target: Path,
-    proof: OfflineProof | None,
-    rec: dict | None,
-    found: int,
-    *,
-    pending: bool,
-) -> None:
-    """Move the store into *target* when pending, then publish its markers, re-pinning the parent after the move."""
-    pfd = project_move.pin_parent(target)
-    try:
-        if pending:
-            project_move.relocate(folder, folder_fd, target, pfd, rec, proof, found)
-    finally:
-        os.close(pfd)
-    pfd = project_move.pin_parent(target)  # re-pinned: the path may have been swapped during the move
-    try:
-        if pending:
-            _publish_proven((folder, folder_fd), pfd, target, project_move.record_at(folder, folder_fd), found)
-        else:
-            project_move.make_dir(pfd, target.name)
-            tfd = fd_tree.open_dir(pfd, target.name)
-            try:
-                _publish_markers(folder_fd, tfd, found, moved=proof is not None)
-            finally:
-                os.close(tfd)
-    finally:
-        os.close(pfd)
-
-
-def _open_switched(folder: Path, folder_fd: int, target: Path, rec: dict, previous: int) -> None:
-    """Admit the switched target by identity, keeping the source fenced; the source is never read or moved again."""
-    project_switch.source_format(folder_fd)
-    _switched_to(target, rec)
-    held = _fence(folder_fd)  # the old path stays locked for as long as this process runs
-    try:
-        pfd = project_move.pin_parent(target)
-        try:
-            _publish_proven((folder, folder_fd), pfd, target, rec, previous)
-        finally:
-            os.close(pfd)
-    finally:
-        for fd in held:
-            os.close(fd)

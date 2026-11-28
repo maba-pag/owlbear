@@ -41,10 +41,8 @@ from owlbear_delivery_next.settings.config import Agent, Layer
 from owlbear_delivery_next.state_store import (
     backlog_migrate,
     github_writer,
-    offline_protocol,
     prefs_import,
     profile_share,
-    project_home,
 )
 from owlbear_delivery_next.state_store.backlog import Backlog, BacklogError
 from owlbear_delivery_next.state_store.config_save import Prepared
@@ -281,30 +279,6 @@ def _overridden(layer: Layer, overrides: list[tuple[Role, RoleModel]]) -> Layer:
     return layer.model_copy(update={"agents": agents})
 
 
-def prepare_move(repo: Path) -> int:
-    """Bind the clone's store id, then record its boot session and fence the move; nothing is copied or switched."""
-    try:
-        offline_protocol.prepare_clone(repo)
-    except StoreError as exc:
-        sys.stderr.write(f"{exc}\n")
-        return 1
-    sys.stdout.write("prepared: reboot, then run owlbear-next finish; nothing has moved\n")
-    return 0
-
-
-def finish_move(repo: Path) -> int:
-    """After a reboot: prove the preparation, switch to the target store and keep the old source in place."""
-    source = project_home.clone_dir(repo)
-    try:
-        offline_protocol.finish_clone(repo)
-        store = Store.open(repo)
-    except StoreError as exc:
-        sys.stderr.write(f"{exc}\n")
-        return 1
-    sys.stdout.write(f"moved: authoritative store {store.root}; retained non-authoritative source {source}\n")
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
     """Run one command; a usage error exits 2."""
     a = project_commands.app.meta(argv)
@@ -326,8 +300,6 @@ def run(a: argparse.Namespace) -> int:  # noqa: PLR0911 - one branch per command
         say, repo = lambda t: sys.stdout.write(t + "\n"), a.repo.resolve()
         found = setup.project_folder(repo, a.folder, setup.ask_tty, say)
         return setup.run(repo, a.confirm, yes=a.yes, local_files=a.local_files) if found else 1
-    if a.command in {"prepare", "finish"}:
-        return (prepare_move if a.command == "prepare" else finish_move)(a.repo.resolve())
     if a.command == "audit-replay":
         ok, text = audit_replay.run(a.repo.resolve())
         sys.stdout.write(text + "\n")

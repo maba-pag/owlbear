@@ -27,13 +27,11 @@ from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.settings import migrations
-from owlbear_delivery_next.state_store import offline_protocol, profile_share, project_home, project_move
+from owlbear_delivery_next.state_store import profile_share, project_home
 from owlbear_delivery_next.state_store import store as store_mod
 from owlbear_delivery_next.state_store.store import FormatTooNewError, LockHeldError, Store, StoreError
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
-BOOT_BEFORE = "11111111-1111-1111-1111-111111111111"
-BOOT_AFTER = "22222222-2222-2222-2222-222222222222"
 HOLD = """\
 import sys
 from pathlib import Path
@@ -100,58 +98,51 @@ def test_every_worktree_opens_the_same_store_in_the_projects_folder(repo, store)
     folder = repo / ".git" / "owlbear-delivery"
     pid = (folder / "clone-id").read_text().strip()
     assert Store.open(repo.parent / "wt").root == store.root == local_home.root() / "projects" / pid
-    names = sorted(p.name for p in folder.iterdir() if p.name not in {"move.lock", "prepare.json"})
+    names = sorted(p.name for p in folder.iterdir())
     assert names == ["clone-id", "format"]  # no draft is left beside the id
-
-
-def offline_move(repo, monkeypatch):
-    """Prepare, then finish after a different boot session: the production path, with synthetic witnesses only."""
-    monkeypatch.setattr(offline_protocol, "boot_session", lambda: BOOT_BEFORE)
-    offline_protocol.prepare_clone(repo, gaps=lambda: ())
-    monkeypatch.setattr(offline_protocol, "boot_session", lambda: BOOT_AFTER)
-    return offline_protocol.finish_clone(repo, gaps=lambda: ())
-
-
-def test_a_store_in_the_clone_moves_to_its_folder_once_and_older_runtimes_refuse_the_clone(repo, monkeypatch):
-    folder = repo / ".git" / "owlbear-delivery"
-    (folder / "changes" / "c1").mkdir(parents=True)
-    (folder / "changes" / "c1" / "runner.log").write_text("ran\n")
-    (folder / "clone-id").write_text("abc123\n")
-    (folder / "format").write_text("6\n")
-    assert project_home.current(repo) == folder  # an older host may still run on it: nothing moves
-    offline_move(repo, monkeypatch)
-    store = Store.open(repo)
-    assert (store.root, project_home.current(repo)) == ((local_home.root() / "projects" / "abc123"),) * 2
-    assert (store.root / "changes" / "c1" / "runner.log").read_text() == "ran\n"
-    assert (store.root / "format").read_text() == "6\n"  # the target keeps the prior format
-    assert (folder / "format").read_text() == f"{project_move.FENCE}\n"  # retained source stays fenced, not 7
-    (folder / "late.json").write_text("{}")  # a writer that missed the fence: the retained source is not authority
+    (folder / "format").write_text("999\n")
+    (folder / "move.json").write_text(json.dumps({"phase": "switched", "target": str(store.root)}))
+    legacy = folder / "delivery.db"
+    legacy.write_text("retained copy")
     assert Store.open(repo).root == store.root
-    assert (folder / "late.json").read_text() == "{}"  # kept at its original path, never merged
-    assert not (store.root / "late.json").exists()
+    assert project_home.current(repo) == store.root
+    assert legacy.read_text() == "retained copy"
+    assert (folder / "format").read_text() == "999\n"
 
 
-def test_a_move_across_volumes_copies_first_and_old_locks_and_racing_ids_never_split_the_store(repo, monkeypatch):
-    """Sol: a stale lock an older process made is dropped; an id another opener created first is the one used."""
-    folder = repo / ".git" / "owlbear-delivery"
-    (folder / "changes" / "c1").mkdir(parents=True)
-    (folder / "changes" / "c1" / "runner.log").write_text("ran\n")
-    (folder / "delivery.db").write_text("db")
-    monkeypatch.setattr(project_home.secrets, "token_hex", lambda _n: "mine")
-    (folder / "clone-id").write_text("theirs\n")  # another opener linked its id first
-    offline_move(repo, monkeypatch)
-    root = Store.open(repo).root
-    assert (root.name, (root / "delivery.db").read_text(), (root / "changes" / "c1" / "runner.log").read_text()) == (
-        "theirs", "db", "ran\n"
-    )  # fmt: skip
-    assert (folder / project_move.MOVE_RECORD).exists()  # the retained source is kept whole, never removed
-    assert ((folder / "delivery.db").read_text(), (folder / "changes" / "c1" / "runner.log").read_text()) == (
-        "db",
-        "ran\n",
+def test_an_unfinished_store_copy_is_not_opened(repo, store):
+    store.db.check()
+    copied = store.db.path.read_bytes()
+    folder = project_home.clone_dir(repo)
+    record = folder / "move.json"
+    (folder / "format").write_text("999\n")
+    record.write_text(json.dumps({"phase": "copying", "target": str(store.root)}))
+
+    with pytest.raises(StoreError) as caught:
+        Store.open(repo)
+
+    assert str(caught.value) == (
+        f"Unfinished store move in {record} (phase 'copying'); the copy at {store.root} is not the current store. "
+        "OwlBear v1.337 or older finishes the move."
     )
-    (root / "migrate.lock").touch()
-    (folder / "migrate.lock").write_text("")  # an older chat server's fallback made it again
-    assert (Store.open(repo).root, (folder / "migrate.lock").exists()) == (root, True)
+    assert json.loads(record.read_text())["phase"] == "copying"
+    assert store.db.path.read_bytes() == copied
+
+
+def test_an_in_clone_store_is_not_hidden_by_an_empty_home_store(repo):
+    folder = project_home.clone_dir(repo)
+    legacy = folder / "changes" / "old" / "change.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"format": 6}')
+    (folder / "clone-id").write_text("legacy-project\n")
+    target = project_home.home("legacy-project")
+
+    with pytest.raises(StoreError) as caught:
+        Store.open(repo)
+
+    assert str(caught.value) == f"Legacy store found in {folder}. OwlBear v1.337 or older moves it to the home folder."
+    assert legacy.read_text() == '{"format": 6}'
+    assert not target.exists()
 
 
 @pytest.mark.parametrize(("marker", "action"), [("99\n", "Upgrade OwlBear"), ("x\n", "Restore the previous state")])

@@ -1,7 +1,6 @@
 """A missing publication marker is created exclusively; an owner's collided marker stays authoritative."""
 
 import errno
-import json
 import os
 import stat
 import subprocess
@@ -9,23 +8,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from tests import publication_offline
-from tests.publication_offline import prepare
 
-from owlbear_delivery_next.commands import cli
-from owlbear_delivery_next.state_store import fd_tree, format_marker, offline_protocol, project_home, project_move
+from owlbear_delivery_next.state_store import fd_tree, format_marker
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, FormatTooNewError, StoreError
-from owlbear_delivery_next.state_store.store import Store
-
-
-@pytest.fixture
-def repo(tmp_path):
-    return publication_offline.repo(tmp_path)
-
-
-@pytest.fixture
-def boot(monkeypatch):
-    return publication_offline.boot(monkeypatch)
 
 
 def _owner_after_absence(monkeypatch, target: Path, text: bytes) -> list[int]:
@@ -58,7 +43,7 @@ def test_a_future_marker_created_after_absence_is_never_overwritten(tmp_path, mo
     tfd = os.open(target, fd_tree.DIR_FLAGS)
     try:
         with pytest.raises(FormatTooNewError, match=f"store format {value} is newer than 7"):
-            format_marker.ensure_target(tfd, 7)
+            format_marker.ensure_home(tfd)
     finally:
         os.close(tfd)
 
@@ -107,7 +92,7 @@ def test_a_supported_owner_marker_keeps_its_bytes_and_inode_and_is_synced(tmp_pa
     events = _observe_syncs(monkeypatch, target)
     tfd = os.open(target, fd_tree.DIR_FLAGS)
     try:
-        format_marker.ensure_target(tfd, 7)
+        format_marker.ensure_home(tfd)
     finally:
         os.close(tfd)
 
@@ -118,19 +103,15 @@ def test_a_supported_owner_marker_keeps_its_bytes_and_inode_and_is_synced(tmp_pa
     assert sorted(p.name for p in target.iterdir()) == [MARKER]
 
 
-@pytest.mark.parametrize("previous", [0, 1, STORE_FORMAT])
-def test_a_genuinely_absent_marker_is_created_with_its_prior_format_and_synced(
-    tmp_path, monkeypatch, creation_io, previous
-):
+def test_a_genuinely_absent_marker_is_created_at_the_current_format_and_synced(tmp_path, monkeypatch, creation_io):
     events = _observe_syncs(monkeypatch, tmp_path)
     tfd = os.open(tmp_path, fd_tree.DIR_FLAGS)
     try:
-        format_marker.ensure_target(tfd, previous)
-        format_marker.written_format(tfd, previous)
+        format_marker.ensure_home(tfd)
     finally:
         os.close(tfd)
 
-    assert (tmp_path / MARKER).read_text() == f"{previous or STORE_FORMAT}\n"
+    assert (tmp_path / MARKER).read_text() == f"{STORE_FORMAT}\n"
     _assert_durable(events, tmp_path)
     assert sorted(p.name for p in tmp_path.iterdir()) == [MARKER]
     _closed(creation_io)
@@ -143,7 +124,7 @@ def test_an_invalid_regular_collision_is_not_absence_and_is_kept(tmp_path, monke
     tfd = os.open(tmp_path, fd_tree.DIR_FLAGS)
     try:
         with pytest.raises(StoreError):
-            format_marker.ensure_target(tfd, 7)
+            format_marker.ensure_home(tfd)
     finally:
         os.close(tfd)
 
@@ -194,7 +175,7 @@ def test_a_failed_marker_fdopen_handover_closes_its_owned_descriptor(tmp_path, m
     tfd = os.open(tmp_path, fd_tree.DIR_FLAGS)
     try:
         with pytest.raises(expected) as caught:
-            format_marker.ensure_target(tfd, 7)
+            format_marker.ensure_home(tfd)
         assert caught.value.__cause__ is error if failure == "oserror" else caught.value is error
         _closed(marker_io)
     finally:
@@ -285,7 +266,7 @@ fd_tree.read_at = read
 tfd = os.open(target, fd_tree.DIR_FLAGS)
 try:
     try:
-        format_marker.ensure_target(tfd, 7)
+        format_marker.ensure_home(tfd)
     except StoreError:
         pass
     else:
@@ -344,7 +325,7 @@ def test_a_sync_error_never_cleans_up_an_owner_replacement(tmp_path, monkeypatch
     tfd = os.open(tmp_path, fd_tree.DIR_FLAGS)
     try:
         with pytest.raises(StoreError, match=r"not finished|could not be made durable"):
-            format_marker.ensure_target(tfd, 7)
+            format_marker.ensure_home(tfd)
     finally:
         os.close(tfd)
 
@@ -379,7 +360,7 @@ def test_a_marker_changed_during_its_sync_is_not_admitted(tmp_path, monkeypatch,
     tfd = os.open(tmp_path, fd_tree.DIR_FLAGS)
     try:
         with pytest.raises(StoreError, match="changed while it was made durable"):
-            format_marker.ensure_target(tfd, 7)
+            format_marker.ensure_home(tfd)
     finally:
         os.close(tfd)
     assert changed == [change]
@@ -387,182 +368,3 @@ def test_a_marker_changed_during_its_sync_is_not_admitted(tmp_path, monkeypatch,
         assert marker.read_bytes() == (b"6\n" if change == "edit" else b"7\n")
     else:
         assert not marker.exists()
-
-
-@pytest.fixture
-def prepared_repo(repo, boot, current_binding):
-    assert current_binding.interpreter == Path(sys.executable)
-    source = project_home.clone_dir(repo)
-    prepare(repo, boot)
-    return repo, source, project_home.home(project_home.clone_id(source))
-
-
-@pytest.fixture
-def switched_repo(prepared_repo):
-    repo, source, target = prepared_repo
-    assert cli.main(["--repo", str(repo), "finish"]) == 0
-    assert Store.open(repo).root == target
-    assert json.loads((source / project_move.MOVE_RECORD).read_text())["phase"] == project_move.SWITCHED
-    return repo, source, target
-
-
-def test_public_switched_store_repair_refuses_a_future_collision_without_fallback(switched_repo, monkeypatch):
-    repo, source, target = switched_repo
-    (target / MARKER).unlink()
-    saved = {name: (source / name).read_bytes() for name in (MARKER, project_move.MOVE_RECORD, project_move.PREPARED)}
-    owner = _owner_after_absence(monkeypatch, target, b"8\n")
-
-    def no_fallback(*_args, **_kwargs):
-        pytest.fail("a refused switched marker started a fresh preparation or relocation")
-
-    monkeypatch.setattr(offline_protocol, "prepare_clone", no_fallback)
-    monkeypatch.setattr(offline_protocol, "finish_clone", no_fallback)
-    monkeypatch.setattr(project_move, "relocate", no_fallback)
-    with pytest.raises(FormatTooNewError, match="store format 8 is newer than 7"):
-        Store.open(repo)
-
-    assert owner
-    assert (target / MARKER).read_bytes() == b"8\n"
-    assert fd_tree.ident((target / MARKER).stat()) == owner
-    assert {name: (source / name).read_bytes() for name in saved} == saved
-    assert (target / "config.json").exists()
-
-
-@pytest.mark.parametrize("collision", [False, True], ids=["existing", "collided"])
-def test_public_switched_store_makes_an_owner_marker_durable_without_replacement(switched_repo, monkeypatch, collision):
-    repo, _, target = switched_repo
-    if collision:
-        (target / MARKER).unlink()
-        owner = _owner_after_absence(monkeypatch, target, b"7\n")
-    else:
-        owner = fd_tree.ident((target / MARKER).stat())
-    before = (target / "config.json").read_bytes()
-    events = _observe_syncs(monkeypatch, target)
-
-    assert Store.open(repo).root == target
-
-    assert (target / MARKER).read_bytes() == b"7\n"
-    assert fd_tree.ident((target / MARKER).stat()) == owner
-    assert (target / "config.json").read_bytes() == before
-    _assert_durable(events, target)
-
-
-@pytest.mark.parametrize("when", ["existing", "collision"])
-def test_public_finish_syncs_the_marker_and_directory_before_switched(prepared_repo, monkeypatch, when):
-    repo, source, target = prepared_repo
-    real_ensure, real_save = format_marker.ensure_target, project_move._save  # noqa: SLF001 - publication boundary
-    owner: list[int] = []
-    events = _observe_syncs(monkeypatch, target)
-    switches = []
-
-    def ensure(tfd, previous, **kwargs):
-        if not owner and when == "existing":
-            (target / MARKER).write_text("7\n")
-            owner.extend(fd_tree.ident((target / MARKER).stat()))
-        real_ensure(tfd, previous, **kwargs)
-
-    if when == "collision":
-        owner = _owner_after_absence(monkeypatch, target, b"7\n")
-
-    def save(folder, folder_fd, rec, **kwargs):
-        if rec["phase"] == project_move.SWITCHED:
-            _assert_durable(events, target)
-            if owner:
-                assert fd_tree.ident((target / MARKER).stat()) == owner
-            switches.append(rec["phase"])
-        real_save(folder, folder_fd, rec, **kwargs)
-
-    monkeypatch.setattr(format_marker, "ensure_target", ensure)
-    monkeypatch.setattr(project_move, "_save", save)
-
-    assert cli.main(["--repo", str(repo), "finish"]) == 0
-    assert switches == [project_move.SWITCHED]
-    assert json.loads((source / project_move.MOVE_RECORD).read_text())["phase"] == project_move.SWITCHED
-    assert (target / MARKER).read_text() == "7\n"
-
-
-def test_public_finish_refuses_a_future_collision_before_switched(prepared_repo, monkeypatch, capsys):
-    repo, source, target = prepared_repo
-    owner = _owner_after_absence(monkeypatch, target, b"8\n")
-
-    assert cli.main(["--repo", str(repo), "finish"]) == 1
-
-    assert "store format 8 is newer than 7" in capsys.readouterr().err
-    assert owner
-    assert (target / MARKER).read_bytes() == b"8\n"
-    assert fd_tree.ident((target / MARKER).stat()) == owner
-    assert json.loads((source / project_move.MOVE_RECORD).read_text())["phase"] == project_move.COPYING
-
-
-@pytest.mark.parametrize("where", ["marker", "directory"])
-def test_public_finish_refuses_a_collided_marker_whose_sync_failed(prepared_repo, monkeypatch, capsys, where):
-    repo, source, target = prepared_repo
-    owner = _owner_after_absence(monkeypatch, target, b"7\n")
-    real_sync = os.fsync
-    failures = []
-
-    def sync(fd):
-        if owner and not failures:
-            want = owner if where == "marker" else fd_tree.ident(target.stat())
-            if fd_tree.ident(os.fstat(fd)) == want:
-                failures.append(where)
-                raise OSError(errno.EIO, "injected collided marker sync failure")
-        real_sync(fd)
-
-    monkeypatch.setattr(os, "fsync", sync)
-
-    assert cli.main(["--repo", str(repo), "finish"]) == 1
-
-    assert "could not be made durable" in capsys.readouterr().err
-    assert failures == [where]
-    assert (target / MARKER).read_bytes() == b"7\n"
-    assert fd_tree.ident((target / MARKER).stat()) == owner
-    assert json.loads((source / project_move.MOVE_RECORD).read_text())["phase"] == project_move.COPYING
-
-
-@pytest.mark.parametrize(
-    "tamper",
-    [
-        (b"8\n", "store format 8 is newer than 7", False),
-        (b"\xff\n", "format marker is not a regular file", False),
-        (None, "changed while it was published", True),
-        (b"8", "store format 8 is newer than 7", True),
-        (b"6", "changed while it was published", True),
-    ],
-)
-def test_public_finish_still_validates_the_marker_after_the_publication_sync(
-    prepared_repo, monkeypatch, capsys, tamper
-):
-    marker, message, after = tamper
-    repo, source, target = prepared_repo
-    real_sync = project_move._sync_published  # noqa: SLF001 - the final publication-sync boundary
-    owner: list[int] = []
-
-    def sync(pfd, published, tfd):
-        if after:
-            real_sync(pfd, published, tfd)
-        if marker is None:
-            (target / MARKER).unlink()
-        elif after:
-            (target / MARKER).write_bytes(marker)
-            owner.extend(fd_tree.ident((target / MARKER).stat()))
-        else:
-            replacement = target / "owner"
-            replacement.write_bytes(marker)
-            replacement.replace(target / MARKER)
-            owner.extend(fd_tree.ident((target / MARKER).stat()))
-        if not after:
-            real_sync(pfd, published, tfd)
-
-    monkeypatch.setattr(project_move, "_sync_published", sync)
-    assert cli.main(["--repo", str(repo), "finish"]) == 1
-    assert message in capsys.readouterr().err
-
-    if marker is None:
-        assert not (target / MARKER).exists()
-    else:
-        assert owner
-        assert (target / MARKER).read_bytes() == marker
-        assert fd_tree.ident((target / MARKER).stat()) == owner
-    assert json.loads((source / project_move.MOVE_RECORD).read_text())["phase"] == project_move.COPYING
-    assert (source / "changes/c1/notes.txt").read_text() == "regular payload\n"

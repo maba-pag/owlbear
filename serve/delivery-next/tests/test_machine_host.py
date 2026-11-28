@@ -407,7 +407,7 @@ def test_a_project_that_did_not_load_counts_its_runners_until_a_host_confirms_th
 def legacy_pack_folder(tmp_path, name: str, *, format_too_new: bool = True) -> tuple[dict, Path]:
     """A registered clone whose store will not open (format 99), with its store folder for a pre-ledger pack record."""
     entry = registry.register(clone(tmp_path / name))
-    folder = Path(entry.path) / ".git" / "owlbear-delivery"
+    folder = project_home.located(Path(entry.path))
     if format_too_new:
         (folder / "format").write_text("99\n")
     return entry, folder
@@ -779,11 +779,13 @@ def test_clones_sharing_a_settings_folder_are_each_others_peers(machine):
 def test_a_project_whose_lock_cannot_be_taken_fails_alone(tmp_path, http, machine):
     bad = registry.register(clone(tmp_path / "bad"))
     registry.register(clone(tmp_path / "good"))
-    lock = Path(bad.path) / ".git" / "owlbear-delivery" / "host.lock"
+    lock = project_home.located(Path(bad.path)) / "host.lock"
     lock.symlink_to(tmp_path / "elsewhere")
     machine.load_all()
     shown = {p["name"]: p for p in http.get("/api/next/projects").json()["projects"]}
-    assert (shown["bad"]["state"], "host.lock cannot be locked" in shown["bad"]["reason"]) == ("failed", True)
+    assert shown["bad"]["state"] == "failed"
+    assert "its host lock cannot be taken: OSError:" in shown["bad"]["reason"]
+    assert "'host.lock'" in shown["bad"]["reason"]
     assert shown["good"]["state"] == "loaded"
 
 

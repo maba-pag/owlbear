@@ -9,19 +9,16 @@ starting on a line of its own.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
 from importlib import import_module
 from importlib.resources import files
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system.storage_io import read_regular
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 IMPORT = r"""(?:\bfrom|\bimport)\s*\(?\s*["']\./([^"'/]+)["']"""  # a page module's import of a sibling module
 MODULES = (
@@ -105,69 +102,31 @@ def _pages() -> list[str]:
 def _project(pid: str, path: Path) -> list[str]:
     """A registered project's store and settings formats, read without opening or migrating anything."""
     from owlbear_delivery_next.state_store import project_home  # noqa: PLC0415
+    from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, StoreError  # noqa: PLC0415
 
-    clone = None
-    problems = []
+    found = []
     if path.is_dir():
         try:
             clone = project_home.clone_dir(path)
-        except (OSError, subprocess.SubprocessError) as exc:
-            problems.append(f"its clone could not be inspected: {failure(exc)}")
-    found: list[str] | None = None
-
-    def inspect(retained: Path) -> None:
-        nonlocal found
-        found = _project_formats(pid, path, clone, retained, None)
-
-    retained, problem = _receipt(pid, clone, inspect=inspect) if clone is not None else (None, None)
-    if found is None:
-        found = _project_formats(pid, path, clone, retained, problem)
-    return problems + ([problem] if problem is not None else []) + found
-
-
-def _project_formats(pid: str, path: Path, clone: Path | None, retained: Path | None, problem: str | None) -> list[str]:
-    from owlbear_delivery_next.state_store import project_home  # noqa: PLC0415
-    from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT  # noqa: PLC0415
-    from owlbear_delivery_next.state_store.project_move import FENCE  # noqa: PLC0415
-
-    markers = [project_home.home(pid) / MARKER, *([clone / MARKER] if clone is not None else [])]
-    found = []
-    for marker in markers:
-        try:
-            raw = read_regular(marker)
-            value = int(raw.decode("utf-8")) if raw is not None else 0
-        except (OSError, ValueError) as exc:
-            found.append(f"{marker} is unreadable: {failure(exc)}")
-            continue
-        if clone is not None and marker == clone / MARKER and retained is not None:
-            if value != int(FENCE):
-                found.append(f"{marker} has format {value}, but its SWITCHED receipt needs {FENCE}")
-            continue  # the fenced clone is a retained source; the project's store is checked instead
-        if value > STORE_FORMAT:
-            if clone is not None and marker == clone / MARKER and value == int(FENCE):
-                if problem is None:
-                    found.append(
-                        f"its store has format {FENCE}, newer than this version's {STORE_FORMAT} "
-                        "and no completed move names it"
-                    )
-                continue
-            found.append(f"its store has format {value}, newer than this version's {STORE_FORMAT}")
-    # a validated switch leaves the source's config as a retained copy: the target's config is the one that counts
-    own = [clone / "config.json"] if clone and retained is None else []
-    shared, problems = _shared(path)
-    layers = [project_home.home(pid) / "config.json", *own, *shared]
-    return found + problems + _formats("its settings", layers)
-
-
-def _receipt(pid: str, clone: Path, *, inspect: Callable[[Path], None] | None = None) -> tuple[Path | None, str | None]:
-    """The project's store the clone's move receipt names (None without a receipt), and why the receipt is unsound."""
-    from owlbear_delivery_next.state_store import switched_authority  # noqa: PLC0415
-    from owlbear_delivery_next.state_store.database import StoreError  # noqa: PLC0415
-
+            if (fd := project_home.pin(clone)) is not None:
+                try:
+                    project_home.check_clone(clone, fd, pid)
+                finally:
+                    os.close(fd)
+        except (OSError, subprocess.SubprocessError, StoreError) as exc:
+            found.append(f"its clone could not be inspected: {failure(exc)}")
+    root = project_home.home(pid)
+    marker = root / MARKER
     try:
-        return switched_authority.retained_target(clone, pid, inspect=inspect), None
-    except StoreError as exc:
-        return None, failure(exc)
+        raw = read_regular(marker)
+        value = int(raw.decode("utf-8")) if raw is not None else 0
+    except (OSError, ValueError) as exc:
+        found.append(f"{marker} is unreadable: {failure(exc)}")
+    else:
+        if value > STORE_FORMAT:
+            found.append(f"its store has format {value}, newer than this version's {STORE_FORMAT}")
+    shared, problems = _shared(path)
+    return found + problems + _formats("its settings", [root / "config.json", *shared])
 
 
 def _shared(path: Path) -> tuple[list[Path], list[str]]:

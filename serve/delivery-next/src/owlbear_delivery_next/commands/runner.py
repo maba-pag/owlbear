@@ -399,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     sessions.GRANT = args.sessions
     repo = args.repo.resolve()
-    found = project_home.current(repo)  # before Store.open, which may write or move it
+    found = project_home.current(repo)  # before Store.open, which may initialize it
     if found and host.stale(host.running(Store(found))):
         _out(f"{args.change}: {host.RESTART}")
         return 1

@@ -23,10 +23,9 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
 from owlbear_delivery_next.settings.config import MachineValues
-from owlbear_delivery_next.state_store import fd_tree, project_home, project_move, switched_authority
+from owlbear_delivery_next.state_store import fd_tree, project_home
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, StoreError
 from owlbear_delivery_next.state_store.git_images import GitImages
-from owlbear_delivery_next.state_store.offline_proof import same_folder
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -219,16 +218,23 @@ def _marker_at(store: Path, folder_fd: int | None) -> int:
         raise RegistryError(msg) from exc
 
 
+def _same_folder(folder: Path, folder_fd: int) -> bool:
+    try:
+        return os.path.samestat(folder.stat(follow_symlinks=False), os.fstat(folder_fd))
+    except FileNotFoundError:
+        return False
+
+
 @contextlib.contextmanager
 def _source_images(store: Path) -> Iterator[int | None]:
     """Keep canonical source images stable through all later validation reads, without creating a store."""
     folder_fd = None
     try:
-        folder_fd = project_move.pin(store)
+        folder_fd = project_home.pin(store)
         images = (
             {
                 name: fd_tree.stat_at(folder_fd, name)
-                for name in (MARKER, project_move.CLONE_ID, project_move.MOVE_RECORD, ".")
+                for name in (MARKER, project_home.CLONE_ID, project_home.MOVE_RECORD, ".")
             }
             if folder_fd is not None
             else {}
@@ -243,12 +249,12 @@ def _source_images(store: Path) -> Iterator[int | None]:
             raise RegistryError(msg)
         if not all(fd_tree.same_image_at(folder_fd, name, before) for name, before in images.items()):
             found = _marker_at(store, folder_fd)
-            if found > STORE_FORMAT and found != int(project_move.FENCE):
+            if found > STORE_FORMAT:
                 msg = f"{store} has format {found}, newer than {STORE_FORMAT}: nothing was registered"
                 raise RegistryError(msg)
             msg = f"{store}'s source witnesses changed during canonical validation: nothing was registered"
             raise RegistryError(msg)
-        if not same_folder(store, folder_fd):
+        if not _same_folder(store, folder_fd):
             msg = f"{store} no longer names the source being validated: nothing was registered"
             raise RegistryError(msg)
     except (OSError, StoreError) as exc:
@@ -285,9 +291,9 @@ def _git_images(work: Path) -> Iterator[Path]:
             yield store
             references.confirm()
             if (
-                not same_folder(work, work_fd)
-                or not same_folder(gitdir, git_fd)
-                or not same_folder(store.parent, common_fd)
+                not _same_folder(work, work_fd)
+                or not _same_folder(gitdir, git_fd)
+                or not _same_folder(store.parent, common_fd)
             ):
                 msg = f"{work}'s Git directory binding changed during validation: nothing was registered"
                 raise RegistryError(msg)
@@ -307,39 +313,16 @@ def _canonical(path: Path) -> tuple[Path, Path, str | None]:
     with _git_images(work) as store:
         _owned(store.parent)
         with _source_images(store) as folder_fd:
-            found = _marker_at(store, folder_fd)
             pid = clone_id(store)
-            switched = _switched(store, pid)  # any move receipt is validated, whatever the marker says
-            if not switched and clone_id(store) != pid:
+            if folder_fd is not None:
+                try:
+                    project_home.check_clone(store, folder_fd, pid)
+                except StoreError as exc:
+                    raise RegistryError(str(exc)) from (exc.__cause__ or exc)
+            if clone_id(store) != pid:
                 msg = f"{store}'s clone id changed during canonical validation: nothing was registered"
                 raise RegistryError(msg)
-            if switched and found != int(project_move.FENCE):
-                msg = (
-                    f"{work}'s Delivery state has a SWITCHED receipt but format {found}, "
-                    f"not {project_move.FENCE}: refusing"
-                )
-                raise RegistryError(msg)
-            if found > STORE_FORMAT and (found != int(project_move.FENCE) or not switched):
-                msg = f"{work}'s Delivery state has format {found}, newer than {STORE_FORMAT}: this OwlBear is older"
-                raise RegistryError(msg)
             return work, store, pid
-
-
-def _switched(store: Path, pid: str | None) -> bool:
-    """Whether the *store*'s move receipt is a valid SWITCHED one naming its project's store; False when there is none.
-
-    Raises:
-        RegistryError: A receipt exists but is bad, pending or names another store, or the clone has no id.
-    """
-    if pid is None:
-        if os.path.lexists(store / project_move.MOVE_RECORD):
-            msg = f"{store} has a move receipt but no clone id: nothing was registered"
-            raise RegistryError(msg)
-        return False
-    try:
-        return switched_authority.retained_target(store, pid) is not None
-    except StoreError as exc:
-        raise RegistryError(failure(exc)) from exc
 
 
 def clone_id(store: Path) -> str | None:

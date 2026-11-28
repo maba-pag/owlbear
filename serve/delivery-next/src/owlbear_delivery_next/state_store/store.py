@@ -136,8 +136,8 @@ class Store:
         """Open or create the store for the clone containing *cwd* and gate its format.
 
         A *repair* open keeps an uninspectable old profile in ``deferred_roles`` instead of raising, so the owner's
-        profile repair can replace it; the caller raises it when the profile itself is readable. Any other refused
-        move, such as a failed settings write, always raises.
+        profile repair can replace it; the caller raises it when the profile itself is readable.
+        Any other refusal, such as a failed settings write, always raises.
         """
         try:
             shared = data_repo.locate()

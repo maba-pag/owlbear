@@ -25,8 +25,8 @@ from owlbear_delivery_next.machine_host.versions import Choice
 from owlbear_delivery_next.project_host import pages
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
-from owlbear_delivery_next.state_store import project_home, registry, switched_authority
-from owlbear_delivery_next.state_store.database import STORE_FORMAT, StoreError
+from owlbear_delivery_next.state_store import project_home, registry
+from owlbear_delivery_next.state_store.database import STORE_FORMAT
 
 
 def always(_older: str, _newer: str) -> bool:
@@ -581,16 +581,15 @@ def test_selfcheck_reads_registered_formats_then_refuses_newer_store_and_setting
     assert any("have format 99, newer" in line for line in found)
 
 
-@pytest.mark.parametrize("fails", ["import", "machine", "marker", "receipt", "settings"])
+@pytest.mark.parametrize("fails", ["import", "machine", "marker", "settings"])
 def test_the_selfcheck_says_each_failure_whole(tmp_path, monkeypatch, capsys, whole_error, fails):
-    """#971: a module that does not import, an unreadable ``machine.json``, store marker or settings layer, and an
-    unsound move receipt: each said with its type and notes, as the update's step line reads them."""
+    """#971: a module that does not import, an unreadable ``machine.json``, store marker or settings layer:
+    each said with its type and notes, as the update's step line reads them."""
     clone = registered(tmp_path, marker=STORE_FORMAT)
     pid = registry.load().projects[0].id
     marker, layer = project_home.home(pid) / "format", project_home.home(pid) / "config.json"
     layer.write_text(json.dumps({"format": CONFIG_FORMAT}))
-    error = {"import": RuntimeError, "machine": ValueError, "marker": OSError, "receipt": StoreError,
-             "settings": OSError}[fails](whole_error)  # fmt: skip
+    error = {"import": RuntimeError, "machine": ValueError, "marker": OSError, "settings": OSError}[fails](whole_error)
     error.add_note("a note on the failure")
     whole = f"{type(error).__name__}: {whole_error}\na note on the failure"
 
@@ -609,9 +608,6 @@ def test_the_selfcheck_says_each_failure_whole(tmp_path, monkeypatch, capsys, wh
     elif fails == "marker":
         monkeypatch.setattr(selfcheck, "read_regular", lambda path: failing() if path == marker else reading(path))
         said = f"{clone}: {marker} is unreadable: {whole}"
-    elif fails == "receipt":
-        monkeypatch.setattr(switched_authority, "retained_target", failing)
-        said = f"{clone}: {whole}"
     else:
         monkeypatch.setattr(Path, "read_text", lambda path, **kw: failing() if path == layer else read_text(path, **kw))
         said = f"{clone}: {layer} is unreadable: {whole}"
@@ -657,7 +653,7 @@ def test_selfcheck_refuses_missing_direct_or_transitively_imported_page_modules(
 
 def test_the_selfcheck_reads_settings_in_format_23_and_refuses_the_next_one(tmp_path):
     clone = registered(tmp_path)
-    folder = project_home.clone_dir(clone)
+    folder = project_home.home(registry.load().projects[0].id)
     folder.mkdir(exist_ok=True)
     switched = {
         "format": 23, "load_user_instructions": True, "load_user_skills": False, "load_user_memory": False,
