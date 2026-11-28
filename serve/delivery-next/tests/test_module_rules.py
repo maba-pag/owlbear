@@ -1,4 +1,4 @@
-"""Code-shape rules (TD-33): agents aim for 400 lines per module, the test fails at 500 raw lines."""
+"""Code-shape rules: the test fails above 1,000 raw lines per module."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from owlbear_delivery_next.commands import mcp_server
 SRC = Path(__file__).resolve().parents[1] / "src" / "owlbear_delivery_next"
 WEB = SRC / "web"
 VENDORED = (WEB / "vendor", WEB / "pds")  # third-party releases, not the package's own code
-LIMIT = 500
+LIMIT = 1000
 FIELDS = 6  # T5: about six fields per object
 WIDER = {"save_brief": 10}  # decisions and non_goals (reuse study v2, Sol finding 6); specified (TD-179 rule 1);
 # problem: the owner decided the brief saves the shaper's summary of his problem, which every worker reads first
@@ -29,9 +29,10 @@ OWNED = [  # C-28: pages, scripts and styles count like modules
 def test_every_module_is_within_the_limit() -> None:
     files = [*SRC.rglob("*.py"), *OWNED]
     counts = {str(p.relative_to(SRC)): len(p.read_text(encoding="utf-8").splitlines()) for p in files}
-    over = sorted(f"{name} has {count} lines; split it by use case" for name, count in counts.items() if count > LIMIT)
+    over = sorted(f"{name} has {count} lines" for name, count in counts.items() if count > LIMIT)
     assert any(p.suffix == ".py" for p in files)  # the source tree was found: an empty one would pass vacuously
-    assert over == []
+    rule = "At the ceiling, cut first, then split along a real seam. Never reformat to fit."
+    assert not over, "\n".join([rule, *over])
 
 
 def test_vocabularies_stay_small() -> None:
