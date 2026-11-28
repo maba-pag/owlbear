@@ -24,7 +24,8 @@ from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
 from owlbear_delivery_next.change_contracts.visual_records import OwnerCriterion, ShapingCapture, VisualResult
-from owlbear_delivery_next.change_flow import repair_recovery, shaping_capture
+from owlbear_delivery_next.change_flow import asking as question_gate
+from owlbear_delivery_next.change_flow import shaping_capture
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -856,7 +857,7 @@ def inventory_recovery_browser(page_url, pds, case, monkeypatch, expect):
     if case == "inventory-unset":
         monkeypatch.setattr(machine_settings, "BASE", None)
     if case == "inventory-unavailable":
-        monkeypatch.setattr(repair_recovery, "FIXED", (1310, 1312))
+        monkeypatch.setattr(question_gate, "FIXED", ())
     if case == "inventory-ask":
         monkeypatch.setattr(
             config,

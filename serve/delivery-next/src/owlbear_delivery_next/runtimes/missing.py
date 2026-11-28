@@ -1,6 +1,6 @@
 """The missing-tool report's cases (TD-36), in order.
 
-A guard denial, missing executable setup, one of the step's own checks that cannot finish (setup for repair, unless its
+A guard denial, missing executable setup, one of the step's own checks that cannot finish (a setup stop, unless its
 text names the network: #1065), a temporary failure, a tool only a VS Code window has, nowhere. Delivery never grants a
 tool, and a window-only tool is asked of the owner, naming it, never run elsewhere (D-01M5WG7TB1292KJ05CH0R11WE0).
 """
@@ -79,7 +79,7 @@ def checked(tool: str, checks: tuple[str, ...]) -> bool:
 
 
 def setup(cause: str, reason: str) -> StepResult:
-    """A setup problem: never retried as temporary and never back to the brief; it goes to repair (#1065)."""
+    """A setup problem stops rather than retrying as temporary or going back to the brief."""
     return StepResult(exit=Exit.RETRY, cause=cause, reason=reason, setup=True, operational=True)
 
 
@@ -140,7 +140,7 @@ def _classify(run: Run, p: MissingTool, enclosing: StepKind, now: datetime) -> S
 
 
 def _nowhere(tool: str, said: str, enclosing: StepKind, subject: str) -> StepResult:
-    """No runtime here has it: a plan, build, review or check has a setup problem for repair (#1066).
+    """No runtime here has it: a plan, build, review or check stops with a setup problem.
 
     A brief challenge's step back becomes its round's finding (``steps.brief_round``); the brief changes in chat.
     """

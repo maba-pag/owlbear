@@ -2,7 +2,7 @@ import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { live } from "/assets/lit-html/3.3.3/directives/live.js";
 import { repeat } from "/assets/lit-html/3.3.3/directives/repeat.js";
 import { EFFORTS, INHERIT, SOURCES, state, shown } from "./state.mjs";
-import { own, inherited, edit, layerValue, preview, drafted, followsBuilder } from "./layers.mjs";
+import { own, inherited, edit, layerValue, preview, drafted } from "./layers.mjs";
 import { levels, arrows } from "./cost.mjs";
 import { at } from "./sections.mjs";
 import { PLAIN_NAMES, PREF_NAMES, USER_NAMES } from "./names.mjs";
@@ -19,10 +19,8 @@ function source(key, inUse, needed = true, format = (v) => v) {
 }
 
 // D-01M61SEXPFT9MXZGQHYVYFQ77C: what an unset Global value leaves to the layers below, while Global's own is unset.
-// None while the repairer's model, effort and context follow the builder's: its row and in-use lines say so.
 function unsetWarning(key) {
   if (state.layer !== "global" || layerValue("global", key) !== null || !required(key)) return nothing;
-  if (/^agents\.repairer\.(model|effort|context)$/.test(key) && followsBuilder()) return nothing;
   const text = key === "curator_threshold" || key.startsWith("memory.")
     ? "Unset: no machine or project can set it, so it stays unset"
     : key.startsWith("final_review.") ? "Unset: it then takes the builder's value"
@@ -331,13 +329,8 @@ export function subagentsCell(role) {
   source(`agents.${key}`, state.loaded.settings.agents[role].subagents));
 }
 
-// What a blank model, effort or context of *role* gives in the edited layer. The repairer's are the builder's as
-// edited while all three of its own are unset; once one is set, an inherited builder value no longer applies
-// (D-01M6SY11CY5SN5ZKYJNM0K6BDM).
 function below(role, field) {
-  if (role !== "repairer") return inherited().agents[role][field];
-  if (followsBuilder(field)) return own(`builder.${field}`).trim() || inherited().agents.builder[field];
-  return inherited().sources[`agents.repairer.${field}`] === "builder" ? null : inherited().agents.repairer[field];
+  return inherited().agents[role][field];
 }
 
 // The model a role runs with in the edited layer: its own draft or saved value, else what it inherits.

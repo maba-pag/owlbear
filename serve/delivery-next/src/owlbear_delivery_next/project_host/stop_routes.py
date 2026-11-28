@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import Exit, Record
-from owlbear_delivery_next.change_flow import asking, delivery_target, repair_recovery, stuck
+from owlbear_delivery_next.change_flow import asking, delivery_target, loop
 from owlbear_delivery_next.local_system import codebase
 from owlbear_delivery_next.project_host import runner_end
 from owlbear_delivery_next.state_store import work_block
@@ -40,13 +40,9 @@ def clearable(c: Change) -> str | None:
         return "This stop ends only when you abandon or pause the Change; answer its question"
     if runner_end.unverified(c):
         return "This stop clears itself once the host sees none of the step's processes"
-    if (asking.inventory_stop(c) or stuck.exhausted(c)) and repair_recovery.offered(c) is None:
-        return (
-            "No repair ran for this step; an unchanged rerun cannot resolve it. Pause or abandon the Change"
-            if asking.inventory_stop(c)
-            else "The repair ended without resolving this cause; an unchanged rerun cannot resolve it"
-        )
-    return None
+    if asking.inventory_stop(c) and not asking.inventory_remedy(c):
+        return "An unchanged rerun cannot resolve this stop. Pause or abandon the Change"
+    return c.stop.action if asking.historical_repair_stop(c) else None
 
 
 def _wait(block: work_block.Block) -> str | None:
@@ -73,12 +69,11 @@ def shown(c: Change, store: Store) -> dict[str, Any] | None:
     if clearable(c):
         return None
     block = work_block.of_store(store)
-    remedy = repair_recovery.offered(c)
-    continuation = repair_recovery.action(c, remedy) if remedy else ""
+    remedy, continuation = loop.rerun_offer(c) or (None, "")
     fixed = (
         (
-            f"OwlBear {repair_recovery.version(c)} stopped this step. "
-            if repair_recovery.version(c)
+            f"OwlBear {c.stop.runtime} stopped this step. "
+            if c.stop.runtime
             else "An earlier OwlBear stopped this step. "
         )
         + f"The running {codebase.release()} contains the fix for Delivery defect #{remedy}."
@@ -98,7 +93,7 @@ def evidence(c: Change) -> dict[str, str] | None:
     """The recorded stop, independent of pauses, settings and whether a continuation is safe."""
     if not (c.stop and c.outcome and c.outcome.exit == Exit.STOP):
         return None
-    return {"reason": c.stop.reason, "action": stuck.action(c)}
+    return {"reason": c.stop.reason, "action": (loop.rerun_offer(c) or (None, c.stop.action))[1]}
 
 
 def retained(c: Change) -> dict[str, str] | None:
@@ -135,8 +130,7 @@ def router(store: Store, read: Callable[[str], Change], wake: Callable[[], None]
                 c = store.read(slug)
                 if why := clearable(c) or unset(store):
                     raise HTTPException(409, why)
-                remedy = repair_recovery.offered(c)
-                action = repair_recovery.action(c, remedy) if remedy else c.stop.action
+                remedy, action = loop.rerun_offer(c) or (None, c.stop.action)
                 if (action, c.stop.at, remedy) != (body.action, body.at, body.remedy):
                     raise HTTPException(409, "The stop changed since the page showed it; reload")
                 store.put_inbox(slug, Recovery(at=datetime.now(UTC), action=action, stop_at=c.stop.at, remedy=remedy))

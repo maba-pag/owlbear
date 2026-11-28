@@ -55,10 +55,8 @@ from owlbear_delivery_next.change_flow import (
     picks,
     plan_rounds,
     rebuilds,
-    repair_recovery,
     round_flow,
     shaping_capture,
-    stuck,
 )
 from owlbear_delivery_next.change_flow.moves import ask, enter, fix_task, go, open_task, resolved
 
@@ -126,8 +124,12 @@ class StepResult(Record):
     operational: bool = False  # about the session's tools, not its work: a plan challenge passes it on as it is
     challenged: bool = False  # the plan challenge's findings sent the plan back (TD-188)
     ungated: bool = False  # a task loop or the owner's Fix it governs the repair: no round gate (TD-193, TD-208)
-    setup: bool = False  # a setup problem: no retry, no step back; it goes to repair (#1065)
-    root: str = ""  # the owner question's cause a setup result repairs, so its repair's question counts with it (#1064)
+    setup: bool = False  # a setup problem stops the step without retrying or going back
+    root: str = ""  # the identity of the check or task that reported a missing tool
+
+    def evidence(self) -> str:
+        """The reason and any separate raw error, without repeating an error already included."""
+        return f"{self.reason}\n{self.detail}" if self.detail and self.detail not in self.reason else self.reason
 
 
 def waiting_consent(c: Change) -> bool:
@@ -161,7 +163,37 @@ def usage_gated(c: Change) -> bool:
     return q is None or not any(x.next == "accept" for x in q.options)  # a held result is his yes or no (#1168)
 
 
-DECISIONS = frozenset({"retry", "accept", "repair", "reconsider", "another", "rebuild", stuck.APPLY, stuck.DECLINE})
+DECISIONS = frozenset({"retry", "accept", "repair", "reconsider", "another", "rebuild", "repair-apply", "repair-stop"})
+
+LAST_ROUND = 1399
+
+
+def rerun_offer(c: Change) -> tuple[int, str] | None:
+    """The specific continuation for an older merge-inventory or last-round stop."""
+    if asking.inventory_remedy(c):
+        return asking.MERGE_BASIS, "Recheck merge checks and continue"
+    if (
+        plan_rounds.last_stop(c)
+        and c.stop
+        and c.stop.action == asking.RERUN
+        and not (c.finished_at or c.intent.abandoned_at or c.pending_child or c.pending_question or c.amending)
+        and all(q.answer is not None for q in c.questions)
+    ):
+        return LAST_ROUND, plan_rounds.ANOTHER
+    return None
+
+
+def _rerun(c: Change, item: Recovery) -> None:
+    if c.stop is None or (item.stop_at is not None and item.stop_at != c.stop.at):
+        return
+    if item.remedy is not None:
+        if item.stop_at != c.stop.at or (item.remedy, item.action) != rerun_offer(c):
+            return
+    elif item.action != c.stop.action or asking.inventory_stop(c) or asking.historical_repair_stop(c):
+        return
+    if plan_rounds.last_stop(c):
+        plan_rounds.another(c)
+    c.stop = c.outcome = None
 
 
 def owner_gated(c: Change) -> bool:
@@ -261,7 +293,7 @@ def fold(  # noqa: C901, PLR0912 - per item kind
                             text=item.note, channel=item.channel, at=item.at, passed=item.passed, inputs=item.inputs
                         )
             case Recovery():
-                repair_recovery.consume(c, item, unchanged=not stuck.exhausted(c))
+                _rerun(c, item)
             case ConsentItem() if waiting_consent(c):  # a consent a restart retired, or older, counts for nothing
                 c.consent = MergeConsent(head=item.head, at=item.at, channel=item.channel, delta=item.delta)
                 if c.outcome and c.outcome.cause == CONSENT:
@@ -351,9 +383,7 @@ def _decided(c: Change, q: Question, item: AnswerItem, target: str, *, gate: boo
     q.effect_observed_at = item.at
     if not gate:
         return  # the Change moved on since it asked
-    if stuck.owned(c, q.id):  # #1066: the owner's yes or no on a proven fix
-        stuck.decided(c, target, item.at)
-    elif (q.cause or "").startswith(disputes.PREFIX):  # TD-176: the owner's decision on one upheld finding
+    if (q.cause or "").startswith(disputes.PREFIX):  # TD-176: the owner's decision on one upheld finding
         disputes.decided(c, q, target, item.at, item.text)
     elif (q.cause or "").startswith(round_flow.PREFIX):  # TD-208: another round, or a retry of the work
         round_flow.decided(c, q, target)
@@ -394,20 +424,15 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
     c = change.model_copy(deep=True)
     result = asking.scoped(c, result)
     kind = c.step.kind
-    refreshing = (
-        repair_recovery.pending_ci(c)
-        and result.exit == Exit.PENDING
-        and result.waiting in {Waiting.CI, Waiting.CHECK_START, Waiting.NETWORK}
-    )
-    if result.exit not in EXITS[kind] and not refreshing:
+    if result.exit not in EXITS[kind]:
         msg = f"{kind} has no {result.exit} exit"
         raise ValueError(msg)
     c.outcome = Outcome(exit=result.exit, cause=result.cause, reason=result.reason, who=result.who,
                         waiting=result.waiting, wake_at=result.wake_at, denial=result.denial,
                         challenged=result.challenged, at=now)  # fmt: skip
     budgets.streaks(c, result)
-    if result.setup:  # D-01M6RT5QHWHB0ZHBBY0BE34FBE: never retried as temporary, never back to the brief
-        stuck.start(c, result.cause or "", result.reason, now, root=result.root)
+    if result.setup:
+        asking.stop(c, result.cause or "", "Delivery could not set up this step", result.evidence(), now)
         curation_flow.fixed(c, change.step, now)
         return c
     match result.exit:

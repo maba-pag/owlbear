@@ -27,7 +27,6 @@ AGENTS = (  # (agent, step, its sessions' logs: "compacts", "never" compacts, or
     ("reviewer", "review", "compacts"),
     ("challenger", "plan", "never"),
     ("preparer", "check", None),
-    ("repairer", "build", None),
     ("updater", "", None),
 )
 MODELS = ("claude-opus-5.5", "gpt-6.1-sol", "claude-haiku-5.5", "gpt-6-luna")

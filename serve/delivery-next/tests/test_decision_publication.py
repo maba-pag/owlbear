@@ -734,10 +734,10 @@ def _unavailable(reason: str, note: str = "NOTE-MARK"):
 
 
 @pytest.mark.parametrize("fails", ["save", "items"])
-def test_a_day_of_the_same_failed_recovery_repairs_though_its_notes_said_different_words(
+def test_a_day_of_the_same_failed_recovery_stops_though_its_notes_said_different_words(
     picking, monkeypatch, whole_error, fails
 ):
-    """#971: a failed save's notes differ each time; the wait signs the error without them, so a day of it repairs,
+    """#971: a failed save's notes differ each time; the wait signs the error without them, so a day of it stops,
     keeping the last one whole."""
     approvable(picking, 1, LASTING)
 
@@ -766,9 +766,9 @@ def test_a_day_of_the_same_failed_recovery_repairs_though_its_notes_said_differe
 
     c = picking.store.read(picking.slug)
     budget = c.budgets.causes[f"network:{c.step.kind}:decisions"]
-    assert (budget.since, budget.attempts, c.outcome.exit) == (first_at, 2, Exit.RETRY)
+    assert (budget.since, budget.attempts, c.outcome.exit) == (first_at, 2, Exit.STOP)
     reason = f"{decision_publication.UNSAVED}: DecisionsUnavailable: {whole_error}\nthe fetch was cut off"
     since = f"{first_at:%Y-%m-%d %H:%M}"
     assert c.questions == []
-    assert c.repairs.current.cause == f"network:{c.step.kind}:decisions"
-    assert c.repairs.current.evidence == f"network keeps failing for {c.step.kind} since {since}; last error: {reason}"
+    assert c.outcome.cause == f"network:{c.step.kind}:decisions"
+    assert f"network keeps failing for {c.step.kind} since {since}; last error: {reason}" in c.stop.reason

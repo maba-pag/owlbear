@@ -139,7 +139,7 @@ def lines(log: Path) -> list[str]:
     return [line.split()[0] for line in log.read_text().splitlines()] if log.exists() else []
 
 
-def assert_setup_repair(c, result, cause):
+def assert_setup_stop(c, result, cause):
     assert (result.exit, result.cause, result.setup, result.operational, result.question, result.stop) == (
         Exit.RETRY,
         cause,
@@ -148,13 +148,10 @@ def assert_setup_repair(c, result, cause):
         None,
         None,
     )
-    repaired = loop.apply(c, result, datetime.now(UTC))
-    assert (repaired.step, repaired.brief, repaired.stop) == (c.step, c.brief, None)
-    assert (repaired.repairs.current.phase, repaired.repairs.current.cause, repaired.repairs.current.evidence) == (
-        "running",
-        cause,
-        result.reason,
-    )
+    stopped = loop.apply(c, result, datetime.now(UTC))
+    assert (stopped.step, stopped.brief) == (c.step, c.brief)
+    assert (stopped.outcome.exit, stopped.outcome.cause) == (Exit.STOP, cause)
+    assert result.reason in stopped.stop.reason
 
 
 @pytest.mark.parametrize(
@@ -225,7 +222,7 @@ def test_a_live_copy_must_point_every_declared_live_resource_elsewhere(env):
     assert preparation.refusals(copy, rules, {}) == ["its isolation TEST_DB points at the live TEST_DB"]
     prepare._write(store, "c1", prepare.Prepared(check="visual", option=copy))  # noqa: SLF001 - as accepted
     result = prepare.launch(store, change(repo), settings(copy, isolation=[]), lambda _e: None)
-    assert_setup_repair(change(repo), result, "project-env:check:preparation-unsafe")
+    assert_setup_stop(change(repo), result, "project-env:check:preparation-unsafe")
     assert "copy: its isolation TEST_DB equals the live value" in result.reason
     assert "its isolation TEST_DB points at the live TEST_DB" in result.reason
     assert lines(log) == []  # nothing exported
@@ -349,21 +346,21 @@ def test_a_recipe_names_a_declared_permitted_option_and_edits_only_its_setup_fil
     ]
 
 
-def test_with_no_safe_option_delivery_repairs_and_starts_no_preparer(tmp_path):
+def test_with_no_safe_option_delivery_stops_and_starts_no_preparer(tmp_path):
     unsafe = settings(option(tmp_path), data_classes=[])
     asked = prepare.unsafe(unsafe, LIVE)
-    assert_setup_repair(change(tmp_path), asked, "project-env:check:preparation-unsafe")
+    assert_setup_stop(change(tmp_path), asked, "project-env:check:preparation-unsafe")
     assert "copy: data classes customers are not permitted" in asked.reason
     assert prepare.unsafe(settings(option(tmp_path)), LIVE) is None
 
 
-def test_without_a_declared_option_no_check_launches_and_repair_proposes_one(env):
+def test_without_a_declared_option_no_check_launches(env):
     repo, store, _log, tmp = env
     asked = prepare.unsafe(settings(), LIVE)
-    assert_setup_repair(change(repo), asked, "project-env:check:preparation-missing")
+    assert_setup_stop(change(repo), asked, "project-env:check:preparation-missing")
     assert asked.reason == (
         "Checks cannot run: this project has no safe test copy set up, and Delivery never runs a check on live data. "
-        "No test preparation option is declared (TD-96). Delivery will propose one for your approval"
+        "No test preparation option is declared. Declare one before running the step again"
     )
     c = change(repo)
     assert not prepare.reusable(store, c, settings(), LIVE)  # a last recipe without a preparation never relaunches
@@ -487,12 +484,12 @@ def test_a_snapshot_changed_after_it_was_frozen_is_never_restored(env):
     )
 
 
-def test_a_revoked_permission_repairs_and_a_changed_option_prepares_again(env):
+def test_a_revoked_permission_stops_and_a_changed_option_prepares_again(env):
     repo, store, log, tmp = env
     c = change(repo)
     prepare._write(store, "c1", prepare.Prepared(check="visual", option=option(tmp)))  # noqa: SLF001 - as accepted
     revoked = prepare.launch(store, c, settings(option(tmp), data_classes=[]), lambda _e: None)
-    assert_setup_repair(c, revoked, "project-env:check:preparation-unsafe")
+    assert_setup_stop(c, revoked, "project-env:check:preparation-unsafe")
     assert "copy: data classes customers are not permitted" in revoked.reason
     assert lines(log) == []
     changed = prepare.launch(store, c, settings(option(tmp, seed=run(tmp, "other"))), lambda _e: None)
@@ -864,7 +861,7 @@ def test_a_live_copy_pointing_at_live_is_refused_and_never_exported(env):
 
     prepare._write(store, "c1", prepare.Prepared(check="visual", option=copy))  # noqa: SLF001 - as accepted
     unsafe = prepare.launch(store, change(repo), settings(copy), lambda _e: None)
-    assert_setup_repair(change(repo), unsafe, "project-env:check:preparation-unsafe")
+    assert_setup_stop(change(repo), unsafe, "project-env:check:preparation-unsafe")
     assert f"copy: {why[0]}" in unsafe.reason
     alongside = prepare.launch(store, change(repo), settings(copy, data), lambda _e: None)
     assert (alongside.exit, alongside.reason) == (Exit.RETRY, "the preparation option copy is no longer permitted")

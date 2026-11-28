@@ -213,7 +213,7 @@ def disputed(c: Change, task: Task | None, payload: object, result: StepResult) 
     A tool only a VS Code window has stays reserved, replying without it where it would offer a new plan. A brief
     conflict keeps its step back, so the runner starts the brief's amendment; its evidence names the request. A plan
     that cannot carry the request, and a brief conflict whose amendment the owner already declined, are Delivery's
-    own: they go to repair with the request and the report whole.
+    own: they stop the step with the request and the report whole.
     """
     p = payload
     if task is None or task.item is None:

@@ -16,8 +16,7 @@ from owlbear_delivery_next.change_contracts.decision_records import Decision as 
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_contracts.permissions import Policy
-from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_flow import answer_kinds, loop, quality, stuck, worktree
+from owlbear_delivery_next.change_flow import answer_kinds, loop, quality, worktree
 from owlbear_delivery_next.local_system import lint
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.runtimes import sdk_adapter, session_result, step_answers
@@ -25,9 +24,7 @@ from owlbear_delivery_next.runtimes.results import Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store import spend_ledger
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import approvals, exception_workers, exceptions, repair_copy, session_choice
-from owlbear_delivery_next.workflow_steps.step_repair import _apply as apply_repair
-from owlbear_delivery_next.workflow_steps.step_repair import _proven as prove_repair
+from owlbear_delivery_next.workflow_steps import approvals, exception_workers, exceptions, session_choice
 
 from .test_approval_view import big
 from .test_change_page_view import opened
@@ -156,43 +153,6 @@ def test_a_merged_target_update_in_the_builders_shared_file_needs_no_approval(pr
     assert submit(gate(path, c, base))[1]
 
 
-@pytest.mark.parametrize("earlier_unapproved", [False, True])
-def test_an_approved_repair_covers_its_patch_but_not_earlier_unapproved_configuration(
-    project,
-    tmp_path,
-    earlier_unapproved,
-) -> None:
-    path, c, base = project
-    if earlier_unapproved:
-        commit(path, {"pyproject.toml": MANIFEST.replace("100", "110")})
-    stuck.start(c, "project-env:build:check-fixture", "The declared check needs repair", NOW)
-    r = c.repairs.current
-    store, lock, at = Store(tmp_path / "store"), Lock(c.slug), tmp_path / "repair"
-    r.base, r.fix = repair_copy.copy(path, at), "patch"
-    content = (at / "pyproject.toml").read_text()
-    content = (
-        content.replace("dependencies = []", 'dependencies = ["requests"]')
-        if earlier_unapproved
-        else content.replace("100", "110")
-    )
-    (at / "pyproject.toml").write_text(content)
-    if not earlier_unapproved:
-        (at / "lefthook.yml").write_text("pre-commit:\n  commands: {}\n")
-    try:
-        prove_repair(store, lock, c, (path, at), ("true",), 60.0, Profile())
-        assert r.phase == "asked"
-        if not earlier_unapproved:
-            assert any("lefthook.yml" in why for why in r.held)
-        c = loop.fold(c, [AnswerItem(question=r.question, option="yes", at=NOW)], NOW)
-        assert c.repairs.current.phase == "approved"
-        apply_repair(store, lock, c, path, Profile())
-    finally:
-        repair_copy.drop(path, at)
-    approved = c.repairs.done[-1].approved_configuration
-    assert bool(approved) is not earlier_unapproved
-    assert submit(gate(path, c, base))[1] is not earlier_unapproved
-
-
 def test_requests_refuse_empty_or_unshowable_changes_without_asking(project) -> None:
     path, c, base = project
     g = gate(path, c, base)
@@ -202,7 +162,7 @@ def test_requests_refuse_empty_or_unshowable_changes_without_asking(project) -> 
     )
     assert result.exit == Exit.RETRY
     assert "no unapproved" in result.reason
-    for content in ("x" * (repair_copy.SHOWN + 1), b"\x00binary"):
+    for content in ("x" * (approvals.SHOWN + 1), b"\x00binary"):
         commit(path, {"lefthook.yml": content})
         g = gate(path, c, base)
         g.call(approval_tools.REQUEST, {"why": WHY})

@@ -45,7 +45,6 @@ from owlbear_delivery_next.change_flow import (
     brief_starts,
     delivery_target,
     loop,
-    repair_recovery,
     worktree,
 )
 from owlbear_delivery_next.change_flow.brief_tools import BriefDraft
@@ -388,7 +387,6 @@ def test_status_reads_the_host_lock_and_shows_host_down(store):
         "  project-auditor: gpt-6.1-sol effort medium",
         "  audit-verifier: gpt-6.1-sol effort medium",
         "  quality-judge: gpt-6.1-sol effort medium",
-        "  repairer: claude-opus-5.5 effort medium (builder)",  # D-01M6SY11CY5SN5ZKYJNM0K6BDM: the builder's, unset
     ]
 
 
@@ -467,19 +465,21 @@ def test_a_file_added_under_a_covered_directory_voids_a_passing_answer():
     assert check.action(c, live=True, paths=added) == "keep"
 
 
-def test_a_runner_gone_without_an_exit_is_charged_once_and_the_fourth_asks(store, tmp_path):
+def test_a_runner_gone_without_an_exit_is_charged_once_and_the_second_stops(store, tmp_path):
     fake = Fake(store, tmp_path)
     save(store, asking(fake).model_copy(update={"outcome": None}))
     clock, spawn = [NOW], fake.host.spawn
     fake.host.spawn = lambda s: spawn(s).model_copy(update={"started_at": clock[0] + timedelta(seconds=1)})
     assert fake.host.tick(NOW) == ["c1"]
-    for n in range(1, 5):
+    for n in range(1, 3):
         fake.live.clear()
         clock[0] = NOW + timedelta(minutes=n)
-        assert fake.host.tick(clock[0]) == (["c1"] if n < 4 else [])
-        assert fake.host.tick(clock[0]) == []  # the replacement is alive; nothing is charged twice
+        assert fake.host.tick(clock[0]) == (["c1"] if n == 1 else [])
+        assert fake.host.tick(clock[0]) == []  # nothing is charged twice
     c = store.read("c1")
-    assert (c.outcome.exit, c.outcome.cause) == (Exit.ASK, "liveness:build:runner-gone")
+    assert (c.outcome.exit, c.outcome.cause) == (Exit.STOP, "liveness:build:runner-gone")
+    assert c.stop.action == question_gate.RERUN
+    assert "the runner ended without recording an exit" in c.stop.reason
     later = NOW + timedelta(hours=1)
     committed = apply(c, StepResult(exit=Exit.DONE), later)
     rec = RunnerRecord(pid=1, created=1.0, started_at=later - timedelta(seconds=5))
@@ -622,7 +622,7 @@ def test_a_recipe_for_another_check_or_other_inputs_is_kept_as_context_and_an_ag
     assert (f"command `{previous.command}`" in told) == (previous.check == after.step.task)
 
 
-def test_a_project_without_a_preparation_option_repairs_and_neither_reuses_nor_prepares(store, tmp_path, reusable):
+def test_a_project_without_a_preparation_option_stops_and_neither_reuses_nor_prepares(store, tmp_path, reusable):
     _fake, agents = reusable
     assert (
         store.save(
@@ -633,11 +633,10 @@ def test_a_project_without_a_preparation_option_repairs_and_neither_reuses_nor_p
     step(store, tmp_path)
     after = store.read("c1")
     assert (agents, after.env, after.outcome.exit, after.outcome.cause) == (
-        [], None, Exit.RETRY, "project-env:check:preparation-missing"
+        [], None, Exit.STOP, "project-env:check:preparation-missing"
     )  # fmt: skip
-    assert after.stop is None
-    assert after.repairs.current.cause == after.outcome.cause
-    assert after.repairs.current.phase == "running"
+    assert after.stop.action == question_gate.RERUN
+    assert "No test preparation option is declared" in after.stop.reason
 
 
 def test_a_failed_launch_forgets_the_recipe_so_an_agent_prepares_again(store, tmp_path, monkeypatch):
@@ -1317,7 +1316,7 @@ def test_inventory_stop_recovery_requires_its_fix_and_keeps_answers_and_pause(st
     c.intent.paused_at = NOW
     c.pending_question = None
     if case in {"absent", "queued-absent"}:
-        monkeypatch.setattr(repair_recovery, "FIXED", (1310, 1312))
+        monkeypatch.setattr(question_gate, "FIXED", ())
     if case == "refused":
         c.questions[-1].answer.option = "no"
     if case == "new":
@@ -1325,7 +1324,7 @@ def test_inventory_stop_recovery_requires_its_fix_and_keeps_answers_and_pause(st
         c.stop = None
         q = c.questions[-1].model_copy(update={"answer": None})
         assert question_gate.offered(c, q, NOW) is None
-        assert "No repair ran for this step" in c.stop.reason
+        assert "Delivery stops this step" in c.stop.reason
         assert "Delivery handles it now" not in c.stop.reason
         assert 1342 in c.stop.fixed_defects
     save(store, c)

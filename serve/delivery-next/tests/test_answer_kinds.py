@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Origin, Scope, State, new_id
 from owlbear_delivery_next.change_contracts import amend_tools, pick_tools, tools
-from owlbear_delivery_next.change_contracts.inbox import AnswerItem, IntentItem
+from owlbear_delivery_next.change_contracts.inbox import AnswerItem, IntentItem, Recovery
 from owlbear_delivery_next.change_contracts.models import (
     Answer,
     Change,
@@ -30,7 +30,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
 )
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_flow import amending, answer_kinds, loop, stuck
+from owlbear_delivery_next.change_flow import amending, answer_kinds, loop
 from owlbear_delivery_next.commands import chat_client, cli, mcp_server, runner
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.processes import Termination
@@ -474,7 +474,7 @@ def failed_check(run: Asking):
     return run.step()
 
 
-def test_a_clarification_still_unchecked_after_network_repair_is_checked_before_any_worker_runs(picking, monkeypatch):
+def test_an_unchecked_clarification_is_checked_before_any_worker_runs_after_a_network_stop(picking, monkeypatch):
     run = Asking(picking, monkeypatch)
     c = failed_check(run)
     assert all(x not in "\n".join(step_input.brief(c)) for x in (ASKED, WORDS, SAID))  # no role reads it unchecked
@@ -483,9 +483,8 @@ def test_a_clarification_still_unchecked_after_network_repair_is_checked_before_
     picking.store.write(Lock(picking.slug), c)
     picking.picks.append("error")
     c = run.step(c.outcome.wake_at)
-    assert (c.outcome.exit, loop.open_question(c), run.held) == (Exit.RETRY, None, [])
-    assert c.repairs.current.cause == cause
-    stuck.applied(c, "a" * 40, c.outcome.at)
+    assert (c.outcome.exit, loop.open_question(c), run.held, c.outcome.cause) == (Exit.STOP, None, [], cause)
+    c = loop.fold(c, [Recovery(at=c.stop.at, action=c.stop.action, stop_at=c.stop.at)], c.stop.at)
     picking.store.write(Lock(picking.slug), c)
     picking.picks.append(verdict())
 

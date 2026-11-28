@@ -9,13 +9,12 @@ from pydantic import ValidationError
 from owlbear_delivery_next.change_contracts.models import Effort, Role, StepKind
 from owlbear_delivery_next.change_contracts.profile_record import RoleModel
 from owlbear_delivery_next.change_contracts.user_config import UserConfig
-from owlbear_delivery_next.settings.config import SettingsUnset
+from owlbear_delivery_next.settings.config import ROLES, SettingsUnset
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.permissions import Level
     from owlbear_delivery_next.settings.config import Settings
 
-ROLES: tuple[Role, ...] = get_args(Role.__value__)  # their values come from the settings layers, none from code
 EFFORTS: tuple[str, ...] = get_args(Effort.__value__)
 SESSIONS: dict[str, Role] = {
     StepKind.PLAN: "planner",
@@ -51,7 +50,6 @@ SESSIONS: dict[str, Role] = {
     "exception-judgment": "quality-judge",
     "pds-update": "updater",  # the PDS update's page edits
     "pds-challenge": "challenger",  # a PDS update, before it is published
-    "step-repair": "repairer",  # a stuck step's repair in a throwaway copy (#1066)
 }
 
 

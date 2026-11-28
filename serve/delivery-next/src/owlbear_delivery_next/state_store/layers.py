@@ -25,6 +25,17 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.settings.migrations import Migrations
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+# These keys belong to parked sets and are ignored in files written by earlier versions.
+_PARKED_KEYS = ("agents.repairer",)
+
+
+def _validate[T: Record](model: type[T], data: dict) -> T:
+    if issubclass(model, Layer):
+        for key in _PARKED_KEYS:
+            section, field = key.split(".")
+            if isinstance(values := data.get(section), dict):
+                values.pop(field, None)
+    return model.model_validate(data)
 
 
 def _parse[T: Record](raw: str, name: str, model: type[T], current: int, forward: Migrations) -> T:
@@ -52,7 +63,7 @@ def _parse[T: Record](raw: str, name: str, model: type[T], current: int, forward
             data = forward[version](data)
             version += 1
             data["format"] = version
-        return model.model_validate(data)
+        return _validate(model, data)
     except ValidationError as exc:
         if written < current:
             msg = f"state of {name} cannot be migrated to format {current}: {failure(exc)}"
