@@ -110,6 +110,41 @@ def test_every_worktree_opens_the_same_store_in_the_projects_folder(repo, store)
     assert (folder / "format").read_text() == "999\n"
 
 
+def test_an_unfinished_store_copy_is_not_opened(repo, store):
+    store.db.check()
+    copied = store.db.path.read_bytes()
+    folder = project_home.clone_dir(repo)
+    record = folder / "move.json"
+    (folder / "format").write_text("999\n")
+    record.write_text(json.dumps({"phase": "copying", "target": str(store.root)}))
+
+    with pytest.raises(StoreError) as caught:
+        Store.open(repo)
+
+    assert str(caught.value) == (
+        f"Unfinished store move in {record} (phase 'copying'); the copy at {store.root} is not the current store. "
+        "OwlBear v1.337 or older finishes the move."
+    )
+    assert json.loads(record.read_text())["phase"] == "copying"
+    assert store.db.path.read_bytes() == copied
+
+
+def test_an_in_clone_store_is_not_hidden_by_an_empty_home_store(repo):
+    folder = project_home.clone_dir(repo)
+    legacy = folder / "changes" / "old" / "change.json"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text('{"format": 6}')
+    (folder / "clone-id").write_text("legacy-project\n")
+    target = project_home.home("legacy-project")
+
+    with pytest.raises(StoreError) as caught:
+        Store.open(repo)
+
+    assert str(caught.value) == f"Legacy store found in {folder}. OwlBear v1.337 or older moves it to the home folder."
+    assert legacy.read_text() == '{"format": 6}'
+    assert not target.exists()
+
+
 @pytest.mark.parametrize(("marker", "action"), [("99\n", "Upgrade OwlBear"), ("x\n", "Restore the previous state")])
 def test_unusable_store_format_is_refused_with_its_stop(repo, store, marker, action):
     (store.root / "format").write_text(marker)
