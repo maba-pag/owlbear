@@ -183,17 +183,13 @@ def _marker_at(folder: Path, folder_fd: int) -> int | None:
         raise StoreError(msg) from exc
 
 
-def _phase(folder: Path, folder_fd: int) -> str | None:
-    try:
-        text = fd_tree.read_at(folder_fd, MOVE_RECORD)
-        if text is None:
-            return None
-        record = json.loads(text)
-        phase = record.get("phase") if isinstance(record, dict) else None
-        return phase if isinstance(phase, str) else "unknown"
-    except (OSError, ValueError) as exc:
-        msg = f"{folder / MOVE_RECORD} is unreadable: {failure(exc)}"
-        raise StoreError(msg) from exc
+def _phase(folder_fd: int) -> str | None:
+    text = fd_tree.read_at(folder_fd, MOVE_RECORD)
+    if text is None:
+        return None
+    record = json.loads(text)
+    phase = record.get("phase") if isinstance(record, dict) else None
+    return phase if isinstance(phase, str) else "unknown"
 
 
 def _holds_state(names: list[str], metadata: set[str]) -> bool:
@@ -209,9 +205,15 @@ def _home_exists(target: Path) -> bool:
 
 def check_clone(folder: Path, folder_fd: int, pid: str | None) -> int | None:
     """Check where the clone may open, without changing either store. None means ignore the retained clone marker."""
-    phase = _phase(folder, folder_fd)
     target = home(pid) if pid else None
     has_home = target is not None and _home_exists(target)
+    try:
+        phase = _phase(folder_fd)
+    except (OSError, ValueError) as exc:
+        msg = f"Store move record {folder / MOVE_RECORD} is unreadable: {failure(exc)}."
+        if has_home:
+            msg += f" Cannot open {target} without a finished move. OwlBear v1.337 or older finishes the move."
+        raise StoreError(msg) from exc
     if has_home and phase == "switched":
         return None
     if has_home and phase is not None:
