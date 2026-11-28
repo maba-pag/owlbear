@@ -75,6 +75,17 @@ def test_a_reclone_at_the_same_path_shows_as_replaced_until_adopted_or_removed(t
     assert registry.replaced(old) == f"{work.resolve()} is gone; Remove the project"
     clone(work)
     assert registry.replaced(old) == f"the clone at {work.resolve()} is not the one registered; Remove or Adopt it"
+    store = project_home.clone_dir(work)
+    pid = project_home.ensure_id(store)
+    (store / project_home.MOVE_RECORD).write_text('{"phase":"switched"}')
+    (store / MARKER).write_text("999\n")
+    home = project_home.home(pid)
+    home.mkdir(parents=True)
+    (home / MARKER).write_text("99\n")
+    with pytest.raises(RegistryError, match="store format 99 is newer"):
+        registry.adopt(old.id)
+    assert registry.load().projects == [old]
+    (home / MARKER).write_text("7\n")
     new = registry.adopt(old.id)
     assert (new.id != old.id, registry.replaced(new), registry.load().projects) == (True, None, [new])
     registry.remove(new.id)

@@ -1,10 +1,18 @@
 """Validate the authoritative home store's format and create a missing marker without replacing an existing one."""
 
+from __future__ import annotations
+
 import contextlib
 import os
+from typing import TYPE_CHECKING
 
+from owlbear_delivery_next.git.command_failure import failure
+from owlbear_delivery_next.local_system.storage_io import read_regular
 from owlbear_delivery_next.state_store import fd_tree
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, FormatTooNewError, StoreError
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def supported_format(text: object) -> int:
@@ -28,6 +36,21 @@ def supported_format(text: object) -> int:
         msg = f"format {value} is not a supported store format (1 to {STORE_FORMAT}): refusing it"
         raise StoreError(msg)
     return value
+
+
+def check_home(folder: Path) -> None:
+    """Validate a present home marker without creating or changing it."""
+    path = folder / MARKER
+    try:
+        raw = read_regular(path)
+        if raw is not None:
+            supported_format(raw.decode())
+    except (OSError, ValueError) as exc:
+        msg = f"{path} is unreadable: {failure(exc)}"
+        raise StoreError(msg) from exc
+    except StoreError as exc:
+        msg = f"{path}: {exc}"
+        raise StoreError(msg) from exc
 
 
 def ensure_home(tfd: int) -> None:

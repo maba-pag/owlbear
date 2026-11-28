@@ -25,7 +25,7 @@ from owlbear_delivery_next.machine_host.versions import Choice
 from owlbear_delivery_next.project_host import pages
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
-from owlbear_delivery_next.state_store import project_home, registry
+from owlbear_delivery_next.state_store import format_marker, project_home, registry
 from owlbear_delivery_next.state_store.database import STORE_FORMAT
 
 
@@ -577,8 +577,10 @@ def test_selfcheck_reads_registered_formats_then_refuses_newer_store_and_setting
     (store / "config.json").write_text(json.dumps({"format": 99}))
     found = selfcheck.problems()
 
-    assert f"{clone}: its store has format 99, newer than this version's {STORE_FORMAT}" in found
+    assert f"{clone}: {store / 'format'}: store format 99 is newer than {STORE_FORMAT}" in found
     assert any("have format 99, newer" in line for line in found)
+    (store / "format").write_text("+7\n")
+    assert any("not a supported store format" in line for line in selfcheck.problems())
 
 
 @pytest.mark.parametrize("fails", ["import", "machine", "marker", "settings"])
@@ -596,7 +598,7 @@ def test_the_selfcheck_says_each_failure_whole(tmp_path, monkeypatch, capsys, wh
     def failing(*_args, **_kwargs):
         raise error
 
-    importing, reading, read_text = selfcheck.import_module, selfcheck.read_regular, Path.read_text
+    importing, reading, read_text = selfcheck.import_module, format_marker.read_regular, Path.read_text
     if fails == "import":
         monkeypatch.setattr(
             selfcheck, "import_module", lambda name: failing() if name.endswith(".commands.runner") else importing(name)
@@ -606,7 +608,7 @@ def test_the_selfcheck_says_each_failure_whole(tmp_path, monkeypatch, capsys, wh
         monkeypatch.setattr(registry.Machine, "model_validate_json", failing)
         said = f"{local_home.root() / registry.MACHINE} is unreadable: {whole}"
     elif fails == "marker":
-        monkeypatch.setattr(selfcheck, "read_regular", lambda path: failing() if path == marker else reading(path))
+        monkeypatch.setattr(format_marker, "read_regular", lambda path: failing() if path == marker else reading(path))
         said = f"{clone}: {marker} is unreadable: {whole}"
     else:
         monkeypatch.setattr(Path, "read_text", lambda path, **kw: failing() if path == layer else read_text(path, **kw))
