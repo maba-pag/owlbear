@@ -317,14 +317,17 @@ def _canonical(path: Path) -> tuple[Path, Path, str | None]:
             if folder_fd is not None:
                 try:
                     project_home.check_clone(store, folder_fd, pid)
-                    if pid is not None:
-                        project_home.check_home(project_home.home(pid))
                 except StoreError as exc:
                     raise RegistryError(str(exc)) from (exc.__cause__ or exc)
             if clone_id(store) != pid:
                 msg = f"{store}'s clone id changed during canonical validation: nothing was registered"
                 raise RegistryError(msg)
-            return work, store, pid
+    if pid is not None:
+        try:
+            project_home.check_home(project_home.home(pid))
+        except StoreError as exc:
+            raise RegistryError(str(exc)) from exc
+    return work, store, pid
 
 
 def clone_id(store: Path) -> str | None:

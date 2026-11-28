@@ -272,6 +272,7 @@ def _home_directory(target: Path, *, create: bool) -> Iterator[int]:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with contextlib.ExitStack() as held:
         fd = None
+        pinned = []
         for folder in (root, root / PROJECTS, target):
             entry = folder if fd is None else folder.name
             if create and fd is not None:
@@ -284,15 +285,17 @@ def _home_directory(target: Path, *, create: bool) -> Iterator[int]:
                 msg = f"{folder} cannot be opened as a directory: {failure(exc)}"
                 raise StoreError(msg) from exc
             held.callback(os.close, fd)
+            pinned.append((folder, fd))
         yield fd
-        try:
-            same = os.path.samestat(target.lstat(), os.fstat(fd))
-        except OSError as exc:
-            msg = f"{target} cannot be checked after format validation: {failure(exc)}"
-            raise StoreError(msg) from exc
-        if not same:
-            msg = f"{target} was replaced during format validation"
-            raise StoreError(msg)
+        for folder, fd in pinned:
+            try:
+                same = os.path.samestat(folder.lstat(), os.fstat(fd))
+            except OSError as exc:
+                msg = f"{folder} cannot be checked after format validation: {failure(exc)}"
+                raise StoreError(msg) from exc
+            if not same:
+                msg = f"{folder} was replaced during format validation"
+                raise StoreError(msg)
 
 
 def check_home(target: Path) -> None:
@@ -327,13 +330,19 @@ def located(cwd: Path) -> Path:
     folder_fd = _pin(folder)
     try:
         marker = check_clone(folder, folder_fd, _clone_id_at(folder, folder_fd))
-        target = home(_ensure_at(folder, folder_fd))
-        _same_folder(folder, folder_fd)
+        pid = _ensure_at(folder, folder_fd)
+        target = home(pid)
+
+        def recheck() -> None:
+            _same_folder(folder, folder_fd)
+            if check_clone(folder, folder_fd, pid) != marker:
+                msg = f"{folder / MARKER} changed during store opening; the marker was kept"
+                raise StoreError(msg)
+
+        recheck()
         _init_home(target)
         if marker is not None and marker != STORE_FORMAT:
-            fd_tree.write_at(
-                folder_fd, MARKER, f"{STORE_FORMAT}\n", before_replace=lambda: _same_folder(folder, folder_fd)
-            )
+            fd_tree.write_at(folder_fd, MARKER, f"{STORE_FORMAT}\n", before_replace=recheck)
         return target
     finally:
         os.close(folder_fd)

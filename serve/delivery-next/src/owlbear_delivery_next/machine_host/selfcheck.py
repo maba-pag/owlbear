@@ -115,12 +115,14 @@ def _project(pid: str, path: Path) -> list[str]:
         except (OSError, subprocess.SubprocessError, StoreError) as exc:
             found.append(f"its clone could not be inspected: {failure(exc)}")
     root = project_home.home(pid)
+    shared, problems = _shared(path)
+    found.extend(problems)
+    found.extend(_formats("its settings", [root / "config.json", *shared]))
     try:
         project_home.check_home(root)
     except StoreError as exc:
         found.append(str(exc))
-    shared, problems = _shared(path)
-    return found + problems + _formats("its settings", [root / "config.json", *shared])
+    return found
 
 
 def _shared(path: Path) -> tuple[list[Path], list[str]]:
