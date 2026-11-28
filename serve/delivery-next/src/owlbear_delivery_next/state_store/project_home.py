@@ -8,16 +8,12 @@ import os
 import secrets
 import stat
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.local_system.git_files import git_common_dir
 from owlbear_delivery_next.state_store import fd_tree, format_marker
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, FormatTooNewError, StoreError
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
 
 STORE_DIR = "owlbear-delivery"
 PROJECTS = "projects"
@@ -264,88 +260,29 @@ def _make_dir(parent_fd: int, name: str) -> None:
         os.fsync(parent_fd)
 
 
-@contextlib.contextmanager
-def _home_directory(target: Path, *, create: bool) -> Iterator[int]:
-    """Pin each component from the OwlBear home to the project without following links."""
-    root = local_home.root()
-    if create:
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with contextlib.ExitStack() as held:
-        fd = None
-        pinned = []
-        for folder in (root, root / PROJECTS, target):
-            entry = folder if fd is None else folder.name
-            if create and fd is not None:
-                _make_dir(fd, folder.name)
-            try:
-                fd = os.open(entry, fd_tree.DIR_FLAGS, dir_fd=fd)
-            except FileNotFoundError:
-                raise
-            except OSError as exc:
-                msg = f"{folder} cannot be opened as a directory: {failure(exc)}"
-                raise StoreError(msg) from exc
-            held.callback(os.close, fd)
-            pinned.append((folder, fd))
-        yield fd
-        for folder, fd in pinned:
-            try:
-                same = os.path.samestat(folder.lstat(), os.fstat(fd))
-            except OSError as exc:
-                msg = f"{folder} cannot be checked after format validation: {failure(exc)}"
-                raise StoreError(msg) from exc
-            if not same:
-                msg = f"{folder} was replaced during format validation"
-                raise StoreError(msg)
-
-
-@contextlib.contextmanager
-def observe_home(target: Path) -> Iterator[None]:
-    """Keep the home directory and marker observation through the caller's remaining checks."""
-    with contextlib.ExitStack() as held:
-        try:
-            fd = held.enter_context(_home_directory(target, create=False))
-        except FileNotFoundError:
-            yield
-            try:
-                target.lstat()
-            except FileNotFoundError:
-                return
-            except OSError as exc:
-                msg = f"{target} cannot be checked after format validation: {failure(exc)}"
-                raise StoreError(msg) from exc
-            msg = f"{target} appeared during format validation"
-            raise StoreError(msg) from None
-        try:
-            image = fd_tree.stat_at(fd, MARKER)
-            text = fd_tree.read_at(fd, MARKER)
-            if text is not None:
-                format_marker.supported_format(text)
-        except (OSError, UnicodeError) as exc:
-            msg = f"{target / MARKER} is unreadable: {failure(exc)}"
-            raise StoreError(msg) from exc
-        except StoreError as exc:
-            msg = f"{target / MARKER}: {exc}"
-            raise StoreError(msg) from exc
-        yield
-        if not fd_tree.same_image_at(fd, MARKER, image):
-            msg = f"{target / MARKER} changed during format validation"
-            raise StoreError(msg)
-
-
-def check_home(target: Path) -> None:
-    """Validate a present home marker without creating or changing it."""
-    with observe_home(target):
-        pass
-
-
 def _init_home(target: Path) -> None:
     """Create the normal home folder and its marker, keeping an existing supported format."""
-    with _home_directory(target, create=True) as fd:
+    root = local_home.root()
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root_fd = os.open(root, fd_tree.DIR_FLAGS)
+    try:
+        _make_dir(root_fd, PROJECTS)
+        parent_fd = os.open(PROJECTS, fd_tree.DIR_FLAGS, dir_fd=root_fd)
         try:
-            format_marker.ensure_home(fd)
-        except StoreError as exc:
-            msg = f"{target / MARKER}: {exc}"
-            raise type(exc)(msg) from exc
+            _make_dir(parent_fd, target.name)
+            target_fd = os.open(target.name, fd_tree.DIR_FLAGS, dir_fd=parent_fd)
+            try:
+                try:
+                    format_marker.ensure_home(target_fd)
+                except StoreError as exc:
+                    msg = f"{target / MARKER}: {exc}"
+                    raise type(exc)(msg) from exc
+            finally:
+                os.close(target_fd)
+        finally:
+            os.close(parent_fd)
+    finally:
+        os.close(root_fd)
 
 
 def located(cwd: Path) -> Path:
@@ -355,19 +292,13 @@ def located(cwd: Path) -> Path:
     folder_fd = _pin(folder)
     try:
         marker = check_clone(folder, folder_fd, _clone_id_at(folder, folder_fd))
-        pid = _ensure_at(folder, folder_fd)
-        target = home(pid)
-
-        def recheck() -> None:
-            _same_folder(folder, folder_fd)
-            if check_clone(folder, folder_fd, pid) != marker:
-                msg = f"{folder / MARKER} changed during store opening; the marker was kept"
-                raise StoreError(msg)
-
-        recheck()
+        target = home(_ensure_at(folder, folder_fd))
+        _same_folder(folder, folder_fd)
         _init_home(target)
         if marker is not None and marker != STORE_FORMAT:
-            fd_tree.write_at(folder_fd, MARKER, f"{STORE_FORMAT}\n", before_replace=recheck)
+            fd_tree.write_at(
+                folder_fd, MARKER, f"{STORE_FORMAT}\n", before_replace=lambda: _same_folder(folder, folder_fd)
+            )
         return target
     finally:
         os.close(folder_fd)

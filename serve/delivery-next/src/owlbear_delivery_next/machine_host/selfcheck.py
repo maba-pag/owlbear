@@ -18,6 +18,7 @@ from importlib.resources import files
 from pathlib import Path
 
 from owlbear_delivery_next.git.command_failure import failure
+from owlbear_delivery_next.local_system.storage_io import read_regular
 
 IMPORT = r"""(?:\bfrom|\bimport)\s*\(?\s*["']\./([^"'/]+)["']"""  # a page module's import of a sibling module
 MODULES = (
@@ -101,7 +102,7 @@ def _pages() -> list[str]:
 def _project(pid: str, path: Path) -> list[str]:
     """A registered project's store and settings formats, read without opening or migrating anything."""
     from owlbear_delivery_next.state_store import project_home  # noqa: PLC0415
-    from owlbear_delivery_next.state_store.database import StoreError  # noqa: PLC0415
+    from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, StoreError  # noqa: PLC0415
 
     found = []
     if path.is_dir():
@@ -115,14 +116,17 @@ def _project(pid: str, path: Path) -> list[str]:
         except (OSError, subprocess.SubprocessError, StoreError) as exc:
             found.append(f"its clone could not be inspected: {failure(exc)}")
     root = project_home.home(pid)
-    shared, problems = _shared(path)
-    found.extend(problems)
-    found.extend(_formats("its settings", [root / "config.json", *shared]))
+    marker = root / MARKER
     try:
-        project_home.check_home(root)
-    except StoreError as exc:
-        found.append(str(exc))
-    return found
+        raw = read_regular(marker)
+        value = int(raw.decode("utf-8")) if raw is not None else 0
+    except (OSError, ValueError) as exc:
+        found.append(f"{marker} is unreadable: {failure(exc)}")
+    else:
+        if value > STORE_FORMAT:
+            found.append(f"its store has format {value}, newer than this version's {STORE_FORMAT}")
+    shared, problems = _shared(path)
+    return found + problems + _formats("its settings", [root / "config.json", *shared])
 
 
 def _shared(path: Path) -> tuple[list[Path], list[str]]:
