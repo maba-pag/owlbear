@@ -23,7 +23,7 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
 from owlbear_delivery_next.settings.config import MachineValues
-from owlbear_delivery_next.state_store import fd_tree, format_marker, project_home
+from owlbear_delivery_next.state_store import fd_tree, project_home
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, StoreError
 from owlbear_delivery_next.state_store.git_images import GitImages
 
@@ -318,7 +318,7 @@ def _canonical(path: Path) -> tuple[Path, Path, str | None]:
                 try:
                     project_home.check_clone(store, folder_fd, pid)
                     if pid is not None:
-                        format_marker.check_home(project_home.home(pid))
+                        project_home.check_home(project_home.home(pid))
                 except StoreError as exc:
                     raise RegistryError(str(exc)) from (exc.__cause__ or exc)
             if clone_id(store) != pid:

@@ -100,7 +100,7 @@ def _pages() -> list[str]:
 
 def _project(pid: str, path: Path) -> list[str]:
     """A registered project's store and settings formats, read without opening or migrating anything."""
-    from owlbear_delivery_next.state_store import format_marker, project_home  # noqa: PLC0415
+    from owlbear_delivery_next.state_store import project_home  # noqa: PLC0415
     from owlbear_delivery_next.state_store.database import StoreError  # noqa: PLC0415
 
     found = []
@@ -116,7 +116,7 @@ def _project(pid: str, path: Path) -> list[str]:
             found.append(f"its clone could not be inspected: {failure(exc)}")
     root = project_home.home(pid)
     try:
-        format_marker.check_home(root)
+        project_home.check_home(root)
     except StoreError as exc:
         found.append(str(exc))
     shared, problems = _shared(path)
