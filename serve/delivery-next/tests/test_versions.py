@@ -25,7 +25,7 @@ from owlbear_delivery_next.machine_host.versions import Choice
 from owlbear_delivery_next.project_host import pages
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
-from owlbear_delivery_next.state_store import format_marker, project_home, registry
+from owlbear_delivery_next.state_store import fd_tree, project_home, registry
 from owlbear_delivery_next.state_store.database import STORE_FORMAT
 
 
@@ -598,7 +598,7 @@ def test_the_selfcheck_says_each_failure_whole(tmp_path, monkeypatch, capsys, wh
     def failing(*_args, **_kwargs):
         raise error
 
-    importing, reading, read_text = selfcheck.import_module, format_marker.read_regular, Path.read_text
+    importing, reading, read_text = selfcheck.import_module, fd_tree.read_at, Path.read_text
     if fails == "import":
         monkeypatch.setattr(
             selfcheck, "import_module", lambda name: failing() if name.endswith(".commands.runner") else importing(name)
@@ -608,7 +608,13 @@ def test_the_selfcheck_says_each_failure_whole(tmp_path, monkeypatch, capsys, wh
         monkeypatch.setattr(registry.Machine, "model_validate_json", failing)
         said = f"{local_home.root() / registry.MACHINE} is unreadable: {whole}"
     elif fails == "marker":
-        monkeypatch.setattr(format_marker, "read_regular", lambda path: failing() if path == marker else reading(path))
+
+        def read(fd, name):
+            if name == marker.name and os.path.samestat(marker.parent.stat(), os.fstat(fd)):
+                failing()
+            return reading(fd, name)
+
+        monkeypatch.setattr(fd_tree, "read_at", read)
         said = f"{clone}: {marker} is unreadable: {whole}"
     else:
         monkeypatch.setattr(Path, "read_text", lambda path, **kw: failing() if path == layer else read_text(path, **kw))

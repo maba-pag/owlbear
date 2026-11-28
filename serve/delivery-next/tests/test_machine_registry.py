@@ -86,6 +86,13 @@ def test_a_reclone_at_the_same_path_shows_as_replaced_until_adopted_or_removed(t
         registry.adopt(old.id)
     assert registry.load().projects == [old]
     (home / MARKER).write_text("7\n")
+    moved = home.rename(home.with_name("moved"))
+    home.symlink_to(moved, target_is_directory=True)
+    with pytest.raises(RegistryError, match="cannot be opened as a directory"):
+        registry.adopt(old.id)
+    assert registry.load().projects == [old]
+    home.unlink()
+    moved.rename(home)
     new = registry.adopt(old.id)
     assert (new.id != old.id, registry.replaced(new), registry.load().projects) == (True, None, [new])
     registry.remove(new.id)

@@ -7,7 +7,6 @@ import os
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.local_system.storage_io import read_regular
 from owlbear_delivery_next.state_store import fd_tree
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, FormatTooNewError, StoreError
 
@@ -42,15 +41,28 @@ def check_home(folder: Path) -> None:
     """Validate a present home marker without creating or changing it."""
     path = folder / MARKER
     try:
-        raw = read_regular(path)
-        if raw is not None:
-            supported_format(raw.decode())
-    except (OSError, ValueError) as exc:
+        fd = os.open(folder, fd_tree.DIR_FLAGS)
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        msg = f"{folder} cannot be opened as a directory: {failure(exc)}"
+        raise StoreError(msg) from exc
+    try:
+        text = fd_tree.read_at(fd, MARKER)
+        if text is not None:
+            supported_format(text)
+        same = os.path.samestat(folder.lstat(), os.fstat(fd))
+    except (OSError, UnicodeError) as exc:
         msg = f"{path} is unreadable: {failure(exc)}"
         raise StoreError(msg) from exc
     except StoreError as exc:
         msg = f"{path}: {exc}"
         raise StoreError(msg) from exc
+    finally:
+        os.close(fd)
+    if not same:
+        msg = f"{folder} was replaced during format validation"
+        raise StoreError(msg)
 
 
 def ensure_home(tfd: int) -> None:
