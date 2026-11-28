@@ -266,7 +266,8 @@ def _init_home(target: Path) -> None:
                 try:
                     format_marker.ensure_home(target_fd)
                 except StoreError as exc:
-                    raise type(exc)(f"{target / MARKER}: {exc}") from exc
+                    msg = f"{target / MARKER}: {exc}"
+                    raise type(exc)(msg) from exc
             finally:
                 os.close(target_fd)
         finally:
