@@ -161,6 +161,10 @@ def serve(*, run: bool = False, handing: bool = False) -> int:
     if lock_fd is None:
         sys.stdout.write(f"OwlBear is already running: {link(running()) or '(starting)'}\n")
         return 0
+    # A page's read gives the interpreter up at each of its hundreds of file and database calls. While another thread
+    # of the host is busy it gets it back only when that thread is asked to yield, after this interval: Python's 5 ms
+    # made a 50 ms list read take seconds.
+    sys.setswitchinterval(0.0005)
     given = handover.taken() if handing else None
     unmigrated = alias.complete()  # before any store opens: a half-done first migration, and the mark (§3, §4)
     pruned, unpruned = _pruned()
