@@ -203,8 +203,8 @@ def _home_exists(target: Path) -> bool:
         return False
 
 
-def check_clone(folder: Path, folder_fd: int, pid: str | None) -> int | None:
-    """Check where the clone may open, without changing either store. None means ignore the retained clone marker."""
+def _admit_home(folder: Path, folder_fd: int, pid: str | None) -> bool:
+    """Refuse an old or unfinished store. True means the clone holds only a retained source."""
     target = home(pid) if pid else None
     has_home = target is not None and _home_exists(target)
     try:
@@ -215,7 +215,7 @@ def check_clone(folder: Path, folder_fd: int, pid: str | None) -> int | None:
             msg += f" Cannot open {target} without a finished move. OwlBear v1.337 or older finishes the move."
         raise StoreError(msg) from exc
     if has_home and phase == "switched":
-        return None
+        return True
     if has_home and phase is not None:
         msg = (
             f"Unfinished store move in {folder / MOVE_RECORD} (phase {phase!r}); the copy at {target} "
@@ -225,6 +225,13 @@ def check_clone(folder: Path, folder_fd: int, pid: str | None) -> int | None:
     if not has_home and (phase is not None or _holds_state(os.listdir(folder_fd), CLONE_METADATA)):
         msg = f"Legacy store found in {folder}. OwlBear v1.337 or older moves it to the home folder."
         raise StoreError(msg)
+    return False
+
+
+def check_clone(folder: Path, folder_fd: int, pid: str | None) -> int | None:
+    """Check whether the clone may open. None means its retained source marker is ignored."""
+    if _admit_home(folder, folder_fd, pid):
+        return None
     marker = _marker_at(folder, folder_fd) or 0
     if marker > STORE_FORMAT:
         msg = f"{folder / MARKER} has format {marker}, newer than {STORE_FORMAT}"
@@ -233,14 +240,14 @@ def check_clone(folder: Path, folder_fd: int, pid: str | None) -> int | None:
 
 
 def current(cwd: Path) -> Path | None:
-    """Locate the clone's home store without creating or opening it."""
+    """Locate the clone's home store even if its format prevents opening it."""
     folder = clone_dir(cwd)
     folder_fd = pin(folder)
     if folder_fd is None:
         return None
     try:
         pid = _clone_id_at(folder, folder_fd)
-        check_clone(folder, folder_fd, pid)
+        _admit_home(folder, folder_fd, pid)
         _same_folder(folder, folder_fd)
         return home(pid) if pid else None
     finally:

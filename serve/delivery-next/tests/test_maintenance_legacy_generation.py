@@ -83,7 +83,7 @@ def start_updates(machines, *, slots: int = 1) -> Machine:
 def store_too_new(tmp_path: Path, name: str):
     """A registered project whose store will not open, so its pack record is read without opening the store."""
     entry = registry.register(clone(tmp_path / name))
-    folder = Path(entry.path) / ".git" / "owlbear-delivery"
+    folder = project_home.located(Path(entry.path))
     (folder / "format").write_text("99\n")
     return entry, folder
 

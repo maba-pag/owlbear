@@ -9,6 +9,7 @@ starting on a line of its own.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -106,7 +107,12 @@ def _project(pid: str, path: Path) -> list[str]:
     found = []
     if path.is_dir():
         try:
-            project_home.current(path)
+            clone = project_home.clone_dir(path)
+            if (fd := project_home.pin(clone)) is not None:
+                try:
+                    project_home.check_clone(clone, fd, pid)
+                finally:
+                    os.close(fd)
         except (OSError, subprocess.SubprocessError, StoreError) as exc:
             found.append(f"its clone could not be inspected: {failure(exc)}")
     root = project_home.home(pid)
