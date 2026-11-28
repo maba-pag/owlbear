@@ -13,8 +13,10 @@ OwlBear is a laptop-resident AI development system built around VS Code and GitH
 Uncoordinated repository maintenance reaches `main` through a pull request: its required `CI` check must pass on a
 branch that is up to date with `main`, and it merges with a merge commit (TD-278). Changes come from Delivery or from
 chats run by hand; the Copilot cloud agent doesn't work on this repository (D-01M5ZEKEK1AKGQ726K7KVAC3C9). A pull
-request a chat opens by hand merges after green CI and a Copilot review of its latest commit, every finding fixed or
-answered (D-01M5WWSS2EB4SDWNWSEXWWBGH2); no pull request requests or waits for a CodeRabbit review
+request a chat opens by hand merges after green CI and a Copilot review of its latest commit. Fix a finding only if
+the failure was observed or its trigger occurs in normal use, and its consequence matters: the requested behaviour
+is not delivered, data is lost, something is published or merged wrongly, or a secret is exposed. Close any other
+finding with one line that says why. No pull request requests or waits for a CodeRabbit review
 (D-01M7919Z20SC94TVE353NWQ2Y5). A chat-authored pull request that changes runtime code gets `release:minor`, one that
 changes only docs or tests none, and `release:major` only on the owner's word (TD-314). Target delivery uses the
 branch, worktree, and integration target in its per-change coordination record; never substitute `main` by
@@ -24,8 +26,8 @@ consumer branch and no sync workflow (TD-203).
 When authorized to handle a pull request by hand, fix in-scope CI failures and address feedback without waiting for
 direction. Reply and resolve fixed threads; ask the owner about an upheld rejection, feedback that contradicts
 the approved brief, or CI that still fails after repair retries.
-Reply to every human comment, whether or not it mentions OwlBear. Act on genuine bot findings and record
-"no action needed" for bot notices.
+Reply to every human comment, whether or not it mentions OwlBear. Act on bot findings that pass that test and record
+"no action needed" for the others and for bot notices.
 For Delivery shell guard findings, fix regressions, incorrect denials and issues a worker could plausibly hit
 after a hook fails. For exotic shell constructs, point to the limits in issue #864.
 
