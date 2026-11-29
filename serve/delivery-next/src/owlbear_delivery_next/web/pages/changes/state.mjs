@@ -103,13 +103,13 @@ export function formsOf(d) {
 // where he is looking; the poll keeps it until the forms change, then a definite one moves to the top of its Change
 // and stays there until he acts, or opens another (#914). True once the host took it. The clicked control and the
 // form show the send (sending/feedback.mjs): an accepted one holds its form for its checkmark before the reread.
-// A press on a card of the list names *keep*, which takes a definite refusal's reason instead: the card shows it.
-export function send(path, body, d, form = "", keep = null) {
-  return sendTo(`/changes/${d.slug}${path}`, body, d, form, keep);
+// "Mark done" pressed on a card of the list (*card*) keeps a definite refusal by that card's release look instead.
+export function send(path, body, d, form = "", card = false) {
+  return sendTo(`/changes/${d.slug}${path}`, body, d, form, card);
 }
 
 // The same, through a route that names the Change in its body (*url* from the host's root).
-export async function sendTo(url, body, d, form = "", keep = null) {
+export async function sendTo(url, body, d, form = "", card = false) {
   const sending = begin(form);
   if (!sending) return false;  // its control is still sending: one request per click
   try {
@@ -117,8 +117,8 @@ export async function sendTo(url, body, d, form = "", keep = null) {
   } catch (e) {
     sending.failed(e);
     if (e instanceof HostDown || e instanceof Restarted) return failed(e) && false;
-    if (keep && !(e instanceof Slow)) {
-      keep(e.message);
+    if (card && !(e instanceof Slow)) {
+      state.onCards.set(d.key, e.message);
       show();
       return false;
     }
