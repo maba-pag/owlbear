@@ -52,7 +52,7 @@ from owlbear_delivery_next.project_host import (
     token_guard,
 )
 from owlbear_delivery_next.project_host.admission import admitted
-from owlbear_delivery_next.project_host.change_view import shown_suppressions, summary
+from owlbear_delivery_next.project_host.change_view import row, shown_suppressions, summary
 from owlbear_delivery_next.project_host.launches import Launches, Refused
 from owlbear_delivery_next.runtimes import chat_contact, readiness, spend_logs
 from owlbear_delivery_next.runtimes.vscode_adapter import open_chat
@@ -246,9 +246,6 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         except StoreError as exc:
             raise HTTPException(409, failure(exc)) from exc
 
-    def summary_of(slug: str, *, tools: bool = False) -> dict[str, Any]:
-        return summary(store, slug, host.activity(slug), datetime.now(UTC), tools=tools)
-
     def put(slug: str, item: InboxItem) -> dict[str, str]:
         if not isinstance(item, AnswerItem):
             store.put_inbox(slug, item)
@@ -327,7 +324,11 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     @router.get("/changes")
     def changes(request: Request) -> list[dict[str, Any]]:
         chat = request.headers.get(chat_contract.HEADER)  # a chat's status holds each Change's tool use; no page does
-        return [for_chat(summary_of(slug, tools=chat is not None), chat) for slug in store.slugs()]
+        with store.db.read():  # one hold of the database's fence for every row's reads
+            return [
+                for_chat(summary(store, slug, host.activity(slug), datetime.now(UTC), tools=chat is not None), chat)
+                for slug in store.slugs()
+            ]
 
     router.add_api_route("/project", project_notes.reader(store, host), methods=["GET"])
 
@@ -345,7 +346,8 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     def detail(slug: str) -> dict[str, Any]:
         c = read(slug)
         o = c.outcome
-        events = store.events(slug)
+        act = host.activity(slug)  # read once: it holds the Change's events
+        events = list(act.events)
         merge = offer(c, events)
         q = loop.open_question(c) if not merge else None
         q = q.model_copy(update={"options": held.offered(store, c, q)}) if q else None
@@ -367,10 +369,10 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         ]
         prefs, fault = display_prefs(store)
         return (
-            summary_of(slug)
+            row(store, c, act, datetime.now(UTC))
             | shown_suppressions(store, c)
             | {
-                "brief": brief_view.shown(store, c, paused=host.activity(slug).paused),
+                "brief": brief_view.shown(store, c, paused=act.paused),
                 "criteria": [k.model_dump() for k in c.brief.criteria],
                 "plan": [t.model_dump() for t in c.plan.tasks] if c.plan else [],
                 "plan_versions": versions.plan(c),

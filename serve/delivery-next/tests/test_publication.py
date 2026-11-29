@@ -4133,8 +4133,9 @@ def _profile_error_after_activity(cx, monkeypatch, whole_error):
     monkeypatch.setattr("owlbear_delivery_next.state_store.store.ACTIVITY_LIMIT", 1)
     for i in range(3):
         cx.store.log(Lock("c1"), "c1", {"event": "ci", "passed": [str(i)]})
+    host = scheduler.Host(cx.store, cx.repo)  # never started; its activity holds the events, as a running host's
     client = TestClient(
-        api.create_app(cx.store, "t", Host()), base_url="http://127.0.0.1", headers={"authorization": "Bearer t"}
+        api.create_app(cx.store, "t", host), base_url="http://127.0.0.1", headers={"authorization": "Bearer t"}
     )
     assert client.get("/api/next/changes/c1").json()["diagnostics"][0]["reason"] == whole_error
 

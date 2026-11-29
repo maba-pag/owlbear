@@ -2,6 +2,7 @@ import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { here, machineState } from "/assets/ui.mjs";
 import { DIALOG, state, send, starts, draft } from "./state.mjs";
 import { button, field, hd, text, list, panel, info, refusal, row, toggle } from "./widgets.mjs";
+import { beside } from "./beside.mjs";
 import { merging } from "./forms.mjs";
 import { reviseBrief } from "./shaping.mjs";
 import { detailsOn } from "./details.mjs";
@@ -79,9 +80,26 @@ function pickedItem(project, x) {
   return html`<a href=${here({ project, decision: x.id }, "/decisions")}>${x.title}</a>${was}`;
 }
 
+// What the brief shows from the project's decisions: where each picked decision applies, and the read-backs that
+// wait. Read beside the detail, for the brief version and the pick it shows, and only while one of the two can show:
+// the details are on, and the picked decisions' list is open or read-backs are due.
+const decisions = beside("decisions", (got) => `${got.version} ${got.picked_at}`);
+
+function decisionsOf(d, on) {
+  const p = d.brief.picked, listed = p?.status === "ok" && p.decisions.length && state.opened.has(`${d.key}:picked`);
+  if (!on || !(listed || d.brief.read_backs_due)) return decisions.drop();
+  return decisions.read(d, `${d.brief.version} ${d.brief.picked_at}`);
+}
+
+// Why an answer of that read holds no decisions: the read failed, or the decisions can't be read now.
+function unread(got) {
+  return got instanceof Error ? got.message : got?.unavailable;
+}
+
 // The decisions in force this version's work follows, as Delivery's picker chose them (TD-459). Without the details
-// one line counts them; with them they fold under their count, grouped by where each applies, each linked.
-function picked(d, on) {
+// one line counts them; with them they fold under their count, grouped by where each applies, each linked. *got* is
+// the decisions' read: until it answers for this pick, the list shows them by title alone.
+function picked(d, on, got) {
   const p = d.brief.picked, title = "Decisions this work follows", n = p?.decisions.length;
   if (!p || (!on && p.status !== "ok")) return nothing;
   if (!on) return text(`This version follows ${n} decision${n === 1 ? "" : "s"}.`);
@@ -90,12 +108,12 @@ function picked(d, on) {
     return part(title, text(`The pick failed: ${p.reason}. Pick the decisions again under Open items.`));
   }
   if (!n) return part(title, text("None of the decisions in force governs it."));
-  const items = d.brief.picked_items, why = d.brief.picked_unavailable;
+  const why = unread(got), items = got?.picked_items;
   const groups = items ? SCOPES.map(([scope, name]) => {
     const held = items.filter((x) => x.scope === scope);
     if (!held.length) return nothing;
     return [hd(5, `${name} (${held.length})`, "xs"), list(held.map((x) => pickedItem(d.project, x)))];
-  }) : [text(`They can't be grouped or linked: ${why}.`), list(p.decisions)];
+  }) : [text(why ? `They can't be grouped or linked: ${why}.` : "Reading where each applies"), list(p.decisions)];
   return html`<section>${toggle(`${d.key}:picked`, `${title} (${n})`, groups)}</section>`;
 }
 
@@ -145,14 +163,18 @@ const KINDS = { safety: "Safety or irreversible", blocked: "Blocks work", uncert
   improvement: "Improvement" };
 
 // Read-backs waiting that apply to this Change (TD-427): at most three, optional; the rest wait on the Decisions page.
-function readBacks(d) {
-  const r = d.brief.read_backs;
-  if (!r?.items.length) return nothing;
-  const rows = r.items.map((i) => [`${KINDS[i.kind] ?? i.kind}: ${i.title}`, `${i.statement} — ${i.why}`]);
-  return html`<section class="read-backs">${hd(4, "Decisions waiting to be read back", "sm")}
-    ${text("Optional: approving does not wait on them, and each rule stays in force as recorded until you answer.")}
-    ${saidList(rows)}<p-text size="sm"><a href=${here({}, "/decisions")}>Answer them on the Decisions page</a>${
-      r.more ? ` (${r.more} more wait there)` : ""}</p-text></section>`;
+// They come with the decisions' read (*got*). While they are due, their place says that they are being read, so
+// nobody approves in the belief that none waits, and why they can't be read.
+function readBacks(d, got) {
+  const why = unread(got), items = got?.read_backs?.items ?? [], more = got?.read_backs?.more;
+  if (!d.brief.read_backs_due || (got && !why && !items.length)) return nothing;
+  const rows = items.map((i) => [`${KINDS[i.kind] ?? i.kind}: ${i.title}`, `${i.statement} — ${i.why}`]);
+  const body = !got ? text("Reading whether any wait. Approving does not wait on them.")
+    : why ? text(`They can't be read: ${why}. Approving does not wait on them.`)
+      : html`${text("Optional: approving does not wait on them, and each rule stays in force as recorded until you "
+        + "answer.")}${saidList(rows)}<p-text size="sm"><a href=${here({}, "/decisions")}>Answer them on the Decisions
+        page</a>${more ? ` (${more} more wait there)` : ""}</p-text>`;
+  return html`<section class="read-backs">${hd(4, "Decisions waiting to be read back", "sm")}${body}</section>`;
 }
 
 // A new shaping chat on the saved brief, offered only while the brief may take a revision; *form* is the key of the
@@ -230,15 +252,15 @@ function chatReceipt(d) {
 }
 
 export function approval(d) {
-  const version = d.brief.version, key = `${d.key}:approve:${version}`, on = detailsOn();
+  const version = d.brief.version, key = `${d.key}:approve:${version}`, on = detailsOn(), got = decisionsOf(d, on);
   // TD-249: off until its loop ended on this version; the wait line says the rest while its challenge waits
   const why = d.brief.challenge_waits && !d.brief.capture?.running ? "" : d.brief.approve_off;
   const act = (v) => [v.actions.includes("approve") ? approveButton(d) : nothing,
     v.actions.includes("challenge") ? challengeButton(d) : nothing];
   return panel(`Brief v${version}${d.brief.title ? `: ${d.brief.title}` : ""}`, key,
     html`<div class="brief">${d.brief.outcome ? text(d.brief.outcome, { size: "md" }) : nothing}${agreement(d)}
-      ${picked(d, on)}${technical(d)}${currentPages(d.key, d.brief.capture, d.brief.visual)}${on ? readBacks(d)
-        : nothing}</div>`,
+      ${picked(d, on, got)}${technical(d)}${currentPages(d.key, d.brief.capture, d.brief.visual)}${on
+        ? readBacks(d, got) : nothing}</div>`,
     text("Nothing is built until you approve. You approve the whole brief, including the collapsed technical "
       + "details; your own choices stay yours to change. Approval authorises work within this brief, not new "
       + `product commitments. To change the brief before approving, ${d.brief.unrevisable === ""
@@ -287,7 +309,7 @@ export function briefInfo(d) {
   const on = detailsOn();
   return info(`Brief v${v}${at ? `, approved ${at}` : ""}`, html`<div class="brief">
     ${d.brief.outcome ? text(d.brief.outcome) : nothing}${chatReceipt(d)}
-    ${agreement(d, true)}${picked(d, on)}${technical(d)}
+    ${agreement(d, true)}${picked(d, on, decisionsOf(d, on))}${technical(d)}
     ${d.brief.capture?.unavailable ? currentPages(d.key, d.brief.capture, d.brief.visual) : nothing}
     ${on ? part("Changes since you approved", added.length ? saidList(added)
       : text("None besides the amendments below.")) : nothing}

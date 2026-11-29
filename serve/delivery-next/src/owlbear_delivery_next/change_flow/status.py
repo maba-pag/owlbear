@@ -16,7 +16,7 @@ from owlbear_delivery_next.change_flow.loop import CONSENT, stop_action
 from owlbear_delivery_next.local_system.mask import redact
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from owlbear_delivery_next.change_contracts.models import Actor, Change, Outcome, Stop
 
@@ -250,7 +250,7 @@ def _episode(c: Change, now: datetime) -> tuple[str, bool]:
 def card(  # noqa: PLR0913 - the data repository's push state is observed apart from the Change
     c: Change,
     activity: Activity,
-    events: list[dict[str, Any]],
+    events: Sequence[dict[str, Any]],
     now: datetime,
     tool: dict[str, Any] | None = None,
     *,
@@ -300,7 +300,7 @@ def unpublished(c: Change, pending: Callable[[], str] | None = None) -> list[str
     return [f"Project decisions not yet pushed: {titles}: {why}; the data repository's next save pushes them"]
 
 
-def _left(events: list[dict[str, Any]], since: datetime | None) -> str:
+def _left(events: Sequence[dict[str, Any]], since: datetime | None) -> str:
     """A visual round running in waves: the judges not yet ended when its latest wave started (TD-336)."""
     wave = next((e for e in reversed(events) if e.get("event") == "wave"), None)
     if wave and since and datetime.fromisoformat(wave["at"]) >= since:

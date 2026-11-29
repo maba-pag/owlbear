@@ -21,11 +21,10 @@ from owlbear_delivery_next.change_contracts import models as m
 from owlbear_delivery_next.change_contracts.round_records import FINAL, RoundFinding, RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow import answer_kinds, round_flow
 from owlbear_delivery_next.change_flow.moves import ask
-from owlbear_delivery_next.change_flow.status import Activity
-from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api
-from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.state_store.store import Lock, Store
+
+from .test_approval_view import Host
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -33,16 +32,6 @@ if TYPE_CHECKING:
 NOW = datetime(2026, 11, 2, 9, 55, tzinfo=UTC)
 STOPPED = "The Spotter stopped this step for irreversible harm: it would force-push over main."
 SLUG = "steer"
-
-
-class Host:
-    maintenance = None
-    failed = ""
-    wake = type("W", (), {"set": staticmethod(lambda: None)})()
-    record = HostRecord(url="http://127.0.0.1:9/", token="tok", pid=1, started_at=NOW, code=CURRENT)  # noqa: S106
-
-    def activity(self, _slug: str) -> Activity:
-        return Activity(host_up=True)
 
 
 def stopped() -> m.Change:
@@ -61,7 +50,7 @@ def page_url(tmp_path) -> Iterator[tuple[Store, str]]:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         server = uvicorn.Server(
-            uvicorn.Config(api.create_app(store, "tok", Host()), log_level="warning", timeout_keep_alive=60)
+            uvicorn.Config(api.create_app(store, "tok", Host(store)), log_level="warning", timeout_keep_alive=60)
         )
         thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
