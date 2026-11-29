@@ -14,10 +14,11 @@ export const REVERT = "Reversing the merge needs a revert you make yourself.";
 // per form (drafts: form key -> its fields), which toggles are open (by their summary), and the notes above.
 // unread: the shown projects the last refresh could not read (id -> why), their Changes kept as last read.
 // A detail kept as last read is marked `old`; only a read of its own replaces it.
+// onCards: why the host refused a press on a card of the list, by Change; it shows by that Change's release look.
 export const state = {
   changes: null, detail: null, notes: [], selected: null, started: null, error: null, seen: "",
-  stale: false, refused: null, elsewhere: null, drafts: new Map(), opened: new Set(), doneOpen: false, choosing: false,
-  unread: new Map(),
+  stale: false, refused: null, drafts: new Map(), opened: new Set(), doneOpen: false, choosing: false,
+  unread: new Map(), onCards: new Map(),
 };
 // The page's other mutable values, in an object since a module cannot reassign another's binding.
 export const page = { busy: false, again: false, lastSeen: null, arrived: false, skipped: false };
@@ -111,14 +112,14 @@ export async function sendTo(url, body, d, form = "") {
   const sending = begin(form);
   if (!sending) return false;  // its control is still sending: one request per click
   const card = state.selected !== d.key;  // pressed on a card of the list (its release look), not in the open Change
-  if (state.elsewhere?.key === d.key) state.elsewhere = null;
+  state.onCards.delete(d.key);
   try {
     await call(url, body, d.project);
   } catch (e) {
     sending.failed(e);
     if (e instanceof HostDown || e instanceof Restarted) return failed(e) && false;
     if (card && !(e instanceof Slow)) {  // a definite reason stays by that card, not in the banner
-      state.elsewhere = { key: d.key, text: e.message };
+      state.onCards.set(d.key, e.message);
       show();
       return false;
     }

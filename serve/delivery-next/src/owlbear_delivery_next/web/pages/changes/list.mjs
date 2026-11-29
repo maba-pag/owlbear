@@ -239,8 +239,9 @@ export async function refresh() {
       return;
     }
     [state.changes, state.notes, state.unread] = [rows, notes, failing];
-    const kept = state.elsewhere?.key;  // a card's refused press: its reason goes once its look does
-    if (kept && !rows.some((c) => c.key === kept && c.release_look)) state.elsewhere = null;
+    for (const key of [...state.onCards.keys()]) {  // a card's refused press: its reason goes once its look does
+      if (!rows.some((c) => c.key === key && c.release_look)) state.onCards.delete(key);
+    }
     const unread = state.selected && failing.has(parts(state.selected)[0]);  // absent only once its project answers
     if (state.selected && !unread && !rows.some((c) => c.key === state.selected)) {  // gone, or a stale link
       [state.selected, state.detail] = [null, null];
