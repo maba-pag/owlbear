@@ -15,6 +15,7 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import codebase, local_home
 from owlbear_delivery_next.local_system.git_files import probe_in
 from owlbear_delivery_next.settings import profile
+from owlbear_delivery_next.state_store import profile_share
 from owlbear_delivery_next.state_store.store import LockHeldError, StoreError
 
 if TYPE_CHECKING:
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.store import Store
 
 WAITING = "The look is due once an OwlBear release containing this Change is installed."
+UNCHECKED = "The release look is not checked yet: a save into the shared data folder is running."
+SAVE_RAN = "Nothing was marked done: a save into the shared data folder was running. Press again."
 LOG = logging.getLogger(__name__)
 
 
@@ -56,8 +59,12 @@ def _contains(root: Path, tag: str, commit: str) -> bool:
     return code == 0
 
 
-def shown(store: Store, c: Change) -> dict[str, str | bool] | None:
-    """The pending look, or none; installation failures stay visible without permitting acknowledgement."""
+def shown(store: Store, c: Change, *, kept: bool = True) -> dict[str, str | bool] | None:
+    """The pending look, or none; installation failures stay visible without permitting acknowledgement.
+
+    A page shows it on every refresh, so it never waits for a save in the shared data folder and then rests on
+    the profile read before the save. Marking it done takes no *kept* profile: during a save it is not ready.
+    """
     look = c.release_look
     if (
         c.step.mode == "abandon"
@@ -69,7 +76,7 @@ def shown(store: Store, c: Change) -> dict[str, str | bool] | None:
     ):
         return None
     try:
-        prof = store.read_profile()
+        prof = profile_share.polled(store, kept=kept)
         if prof is None or profile.value(prof, profile.REPO).lower() != owner_look.REPOSITORY:
             return None
         if look.version != c.brief.version:
@@ -85,8 +92,11 @@ def shown(store: Store, c: Change) -> dict[str, str | bool] | None:
             return {"ready": False, "text": WAITING}
         ready = _contains(root, root.name, look.commit)
     except (RuntimeError, StoreError) as exc:
-        LOG.exception("The release look for %s could not check its installation", c.slug)
-        return {"ready": False, "error": True, "text": f"The release look could not be checked: {failure(exc)}"}
+        said = UNCHECKED if kept else SAVE_RAN
+        if not isinstance(exc, profile_share.ProfileUnreadError):  # a running save is no fault: nothing to log
+            LOG.exception("The release look for %s could not check its installation", c.slug)
+            said = f"The release look could not be checked: {failure(exc)}"
+        return {"ready": False, "error": True, "text": said}  # an error keeps its Change under "Needs you"
     return {"ready": ready, "text": f"{root.name} is installed. Take your look at this Change." if ready else WAITING}
 
 
@@ -104,7 +114,7 @@ def router(store: Store, read: Callable[[str], Change]) -> APIRouter:
                 c = store.read(slug)
                 if c.release_look and c.release_look.done_at:
                     return {"accepted": "release-look"}
-                state = shown(store, c)
+                state = shown(store, c, kept=False)  # only a profile read for this press lets it write
                 if c.release_look is None or state is None or not state["ready"]:
                     raise HTTPException(409, str(state["text"]) if state else "No release look is due")
                 c.release_look.done_at = datetime.now(UTC)

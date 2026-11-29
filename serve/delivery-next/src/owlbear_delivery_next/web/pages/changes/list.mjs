@@ -53,7 +53,7 @@ function card([c, label, variant]) {
     <p class=${whole ? "says whole" : "says"}>${stage && !step && stage !== label
       ? html`<span class="stage">${stage}</span> \u00b7 ` : nothing}${rest}</p>
     ${c.action && groupOf(label) !== "working" ? html`<p class="next">Next: ${c.action}</p>` : nothing}
-    ${current ? nothing : releaseLook(c)}
+    ${current ? nothing : releaseLook(c, true)}
     ${bits.length ? html`<p class="meta">${bits.join(" \u00b7 ")}</p>` : nothing}
     ${(c.overlaps || []).map((o) => html`<p class="meta">${o}</p>`)}
     ${(c.decisions || []).map((d) => html`<p class="meta">${d}</p>`)}
@@ -239,6 +239,9 @@ export async function refresh() {
       return;
     }
     [state.changes, state.notes, state.unread] = [rows, notes, failing];
+    for (const key of state.onCards.keys()) {  // a card's refused press: its reason goes once its look does
+      if (!rows.some((c) => c.key === key && c.release_look)) state.onCards.delete(key);
+    }
     const unread = state.selected && failing.has(parts(state.selected)[0]);  // absent only once its project answers
     if (state.selected && !unread && !rows.some((c) => c.key === state.selected)) {  // gone, or a stale link
       [state.selected, state.detail] = [null, null];

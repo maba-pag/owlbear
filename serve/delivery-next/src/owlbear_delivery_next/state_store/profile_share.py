@@ -51,6 +51,13 @@ ABSENT = profile_authority.ABSENT
 CONFIG_WAITING = "the project settings change is not published yet; the legacy preference import completes after it"
 
 
+class ProfileUnreadError(StoreError):
+    """A read that does not wait met a save in the shared data folder and may answer nothing kept."""
+
+
+_polled: dict[Path, Profile | StoreError | None] = {}  # per store: the last outcome of a read that does not wait
+
+
 def path(store: Store) -> Path:
     """Where the project's profile is: in its shared folder, else in the clone's store."""
     return store.shared.root / store.name / PROFILE if store.shared else store.root / PROFILE
@@ -336,8 +343,35 @@ def read(store: Store) -> Profile | None:
         raise StoreError(msg) from exc
 
 
+def polled(store: Store, *, kept: bool = True) -> Profile | None:
+    """The profile for a caller that must not wait for a save in the shared data folder, such as a page's poll.
+
+    With a shared repository it reads under the readers' hold of the repository-wide lock, which never waits and
+    which a save excludes. While a save holds the lock it answers the store's last outcome, an error included.
+    It raises `ProfileUnreadError` when a save runs and no outcome is kept yet, or the caller takes no *kept* one:
+    a write must rest on a profile read for it.
+    """
+    if not store.shared:
+        return store.read_profile()
+    try:
+        with store.shared.quiet() as free:
+            if free:
+                _polled[store.root] = _read_unlocked(store)
+    except StoreError as exc:
+        _polled[store.root] = exc
+    except (OSError, ValueError) as exc:  # a `DataRepoError` is a `ValueError`
+        _polled[store.root] = StoreError(f"the profile could not be read: {failure(exc)}")
+    else:
+        if not free and (not kept or store.root not in _polled):
+            msg = "the profile is not read now: a save into the shared data folder is running"
+            raise ProfileUnreadError(msg)
+    if isinstance(outcome := _polled[store.root], StoreError):
+        raise outcome.with_traceback(None)
+    return outcome
+
+
 def _read_unlocked(store: Store) -> Profile | None:
-    """The coherent reader for a caller already holding the profile's writer lock."""
+    """The coherent reader for a caller already holding the profile's writer lock, or the readers' hold of it."""
     source = path(store)
     return merged(store, _read(source)) if _present(source) else None
 

@@ -67,14 +67,21 @@ function said(line, label) {
 
 const PAUSED = /· paused by you/;
 
-export function releaseLook(d) {
+// The pending release look of a finished Change, on its card (*card*) and in its detail. "Mark done" refused on the
+// card keeps its reason by the look, in both places, until he presses "Mark done" for that Change again.
+export function releaseLook(d, card = false) {
   if (!d.release_look) return nothing;
   // The one button on a card that writes: off while its project is not read, as what shows of it is as last read.
   const why = state.unread.get(d.project);
   const off = why === undefined ? {}
     : { disabled: true, title: `Shown as last read: its project was not read (${why})` };
+  const kept = state.onCards.get(d.key);
+  const done = () => {
+    state.onCards.delete(d.key);
+    return send("/release-look", {}, d, "", card);
+  };
   return html`<p class="next">${d.release_look.text} ${d.release_look.ready
-    ? button("Mark done", () => send("/release-look", {}, d), off) : nothing}</p>`;
+    ? button("Mark done", done, off) : nothing}</p>${kept === undefined ? nothing : refusal(kept)}`;
 }
 
 export function badge(c) {

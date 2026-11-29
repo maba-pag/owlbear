@@ -14,10 +14,11 @@ export const REVERT = "Reversing the merge needs a revert you make yourself.";
 // per form (drafts: form key -> its fields), which toggles are open (by their summary), and the notes above.
 // unread: the shown projects the last refresh could not read (id -> why), their Changes kept as last read.
 // A detail kept as last read is marked `old`; only a read of its own replaces it.
+// onCards: why the host refused "Mark done" pressed on a card of the list, by Change; it shows by that release look.
 export const state = {
   changes: null, detail: null, notes: [], selected: null, started: null, error: null, seen: "",
   stale: false, refused: null, drafts: new Map(), opened: new Set(), doneOpen: false, choosing: false,
-  unread: new Map(),
+  unread: new Map(), onCards: new Map(),
 };
 // The page's other mutable values, in an object since a module cannot reassign another's binding.
 export const page = { busy: false, again: false, lastSeen: null, arrived: false, skipped: false };
@@ -102,19 +103,27 @@ export function formsOf(d) {
 // where he is looking; the poll keeps it until the forms change, then a definite one moves to the top of its Change
 // and stays there until he acts, or opens another (#914). True once the host took it. The clicked control and the
 // form show the send (sending/feedback.mjs): an accepted one holds its form for its checkmark before the reread.
-export function send(path, body, d, form = "") {
-  return sendTo(`/changes/${d.slug}${path}`, body, d, form);
+// "Mark done" pressed on a card of the list (*card*) keeps a definite refusal by that card's release look instead.
+export function send(path, body, d, form = "", card = false) {
+  return sendTo(`/changes/${d.slug}${path}`, body, d, form, card);
 }
 
 // The same, through a route that names the Change in its body (*url* from the host's root).
-export async function sendTo(url, body, d, form = "") {
+export async function sendTo(url, body, d, form = "", card = false) {
   const sending = begin(form);
   if (!sending) return false;  // its control is still sending: one request per click
   try {
     await call(url, body, d.project);
   } catch (e) {
     sending.failed(e);
-    if (e instanceof HostDown || e instanceof Restarted || state.selected !== d.key) return failed(e) && false;
+    if (e instanceof HostDown || e instanceof Restarted) return failed(e) && false;
+    if (card) {  // *d* is a list row, without a detail's forms: a timeout says so in the banner
+      if (e instanceof Slow) return failed(e) && false;
+      state.onCards.set(d.key, e.message);
+      show();
+      return false;
+    }
+    if (state.selected !== d.key) return failed(e) && false;  // he opened another Change meanwhile
     const unsure = e instanceof Slow;
     state.refused = { key: d.key, forms: formsOf(d), form, text: unsure ? e.reread : e.message, unsure };
     show();
