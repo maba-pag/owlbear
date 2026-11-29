@@ -21,7 +21,6 @@ const AGENT_NAMES = {
   "project-auditor": "project auditor",
   "audit-verifier": "audit verifier",
   "quality-judge": "quality judge",
-  repairer: "repairer (the builder's while its model, effort and context are unset)",
 };
 export function agentName(role) {
   if (!Object.hasOwn(AGENT_NAMES, role)) throw new Error(`No Settings name is known for the agent "${role}"`);

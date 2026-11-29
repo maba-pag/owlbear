@@ -10,7 +10,7 @@ from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Optio
 from owlbear_delivery_next.change_flow import exception_gate, loop, quality, worktree
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.state_store.store import StoreError
-from owlbear_delivery_next.workflow_steps import exception_advice, repair_copy
+from owlbear_delivery_next.workflow_steps import exception_advice
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,6 +21,9 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.repair_records import Repair
     from owlbear_delivery_next.runtimes.session_result import Run
     from owlbear_delivery_next.state_store.store import Store
+
+
+SHOWN = 20000  # a longer diff is never approved from the owner's answer
 
 
 class Requests:
@@ -49,13 +52,13 @@ class Requests:
         if worktree.git(path, "status", "--porcelain").strip():
             return _refused(c, marker, "Commit first: approval shows committed changes, not dirty working edits.")
         paths = list(configuration.paths) if configuration else []
-        diff, cut = repair_copy.shown(path, base, head, paths) if paths else ("", False)
+        diff = worktree.git(path, "diff", base, head, "--", *paths).rstrip("\n") if paths else ""
         shown = "\n\n".join(
             f"{item['place']}: {item['directive']}\nCovered code:\n{item['code']}\n"
             f"Judge refused: {item['refusal']['reason']}"
             for item in items
         )
-        if cut or len(diff) + len(shown) > repair_copy.SHOWN or "\0" in shown:
+        if "Binary files" in diff or len(diff) + len(shown) > SHOWN or "\0" in shown:
             return _refused(c, marker, "The change is too long or binary to show whole; approval was not asked.")
         advice = self._advice(c, path, configuration, head) if configuration else ""
         text = (

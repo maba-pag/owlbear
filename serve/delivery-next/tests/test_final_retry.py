@@ -27,7 +27,7 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
 from owlbear_delivery_next.change_contracts.round_records import FINAL, Completion, RoundFinding, RoundLoop, RoundPolicy
-from owlbear_delivery_next.change_flow import loop, rebuilds, round_flow, stuck
+from owlbear_delivery_next.change_flow import loop, rebuilds, round_flow
 from owlbear_delivery_next.change_flow.moves import ask
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import cli, runner
@@ -38,7 +38,7 @@ from owlbear_delivery_next.runtimes import step_input
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings.profile import confirm
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import held, publish, retry, review, step_repair
+from owlbear_delivery_next.workflow_steps import held, publish, retry, review
 
 NOW = datetime(2026, 10, 17, 3, tzinfo=UTC)
 K = StepKind
@@ -313,7 +313,7 @@ def test_page_rebuild_preserves_kept_work_and_restarts_selected_tasks(tmp_path, 
     assert at(c) == (K.BUILD, "t1", None)
 
 
-def test_rebuild_checks_bind_new_spans_in_build_and_repair_witnesses(tmp_path, clone):
+def test_rebuild_checks_bind_new_spans_in_build(tmp_path, clone):
     profile = confirm(Profile(), "check:.", "uv run test --changed", NOW)
     command = "cd . && uv run test --changed"
     t1 = build(clone, Task(id="t1", title="one", scope=["."], checks=[command]), "old_module.py", "v = 1\n")
@@ -344,24 +344,6 @@ def test_rebuild_checks_bind_new_spans_in_build_and_repair_witnesses(tmp_path, c
     assert root is not None
     assert root[1] == t1.spans
     assert old not in parts.checks[0]
-    t2.checks = list(required)
-    stuck.start(c, "project-env:build:check-pytest", "check needs repair", NOW)
-    repair = c.repairs.current
-    assert repair is not None
-    repair.base = t2.base
-    witness = step_repair._witness(c, profile, clone)  # noqa: SLF001
-    root = check_hint.changed_runner(witness[0])
-    assert root is not None
-    assert root[1] == t1.spans
-    (clone / "serve/tools").mkdir(parents=True)
-    (clone / "serve/tools/pyproject.toml").write_text("[project\n")
-    git(clone, "add", "serve/tools/pyproject.toml")
-    git(clone, "commit", "-qm", "malformed original runner manifest")
-    t2.checks = list(required)
-    witness = step_repair._witness(c, profile, clone)  # noqa: SLF001
-    assert f"--keep-span {t1.spans[0]}" in witness[0]
-    assert witness[0].count("--keep-span") == len(t1.spans)
-    assert "TOMLDecodeError" in repair.evidence
     c.step = Step(kind=K.REVIEW, mode="final")
     review.started(c, None, clone, settings)
     assert lp.rebuild == []

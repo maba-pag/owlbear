@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from owlbear_delivery_next.change_contracts import approval_tools, project_audit_tools, repair_tools, tools
+from owlbear_delivery_next.change_contracts import approval_tools, project_audit_tools, tools
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.commands import mcp_server, setup
@@ -26,7 +26,7 @@ from owlbear_delivery_next.workflow_steps import sessions
 
 AGENTS = (
     "builder", "planner", "reviewer", "challenger", "design-judge", "preparer", "updater", "test-reviewer",
-    "test-curator", "picker", "curator", "auditor", "project-auditor", "audit-verifier", "quality-judge", "repairer",
+    "test-curator", "picker", "curator", "auditor", "project-auditor", "audit-verifier", "quality-judge",
 )  # fmt: skip
 PENDING: set[str] = {"spotter", "retro", "retro-review"}  # every worker role has its own agent file (TD-106);
 # Improvement's come with their slices (item 9)
@@ -59,7 +59,6 @@ VOCABULARY = SDK_TOOLS | MEMORY_TOOLS | CURATOR_TOOLS | CHAT_TOOLS | WINDOW_TOOL
 VOCABULARY |= {tools.FIRST_LOOK, tools.SCAN_DESIGN, tools.LOOKUP} | COPILOT_MEMORY
 VOCABULARY |= {
     project_audit_tools.SET_TARGET.name,
-    repair_tools.PROGRESS.name,
     approval_tools.REQUEST.name,
     "judge_exceptions",
 }
@@ -148,7 +147,7 @@ def test_the_launcher_comes_from_the_role_setting_never_from_an_agent_file() -> 
     assert {r for r in AGENTS if set(preload.tools(r)) & {"task", "read_agent", "list_agents", "write_agent"}} == set()
 
 
-WITHIN = ("builder", "planner", "reviewer", "preparer", "test-curator", "updater", "repairer")  # inside approved work
+WITHIN = ("builder", "planner", "reviewer", "preparer", "test-curator", "updater")  # inside approved work
 
 
 def test_roles_within_approved_work_carry_the_boundary_and_change_workers_the_lookup() -> None:
@@ -174,7 +173,6 @@ def test_judges_are_never_offered_or_told_of_a_question() -> None:
             "project-auditor",
             "audit-verifier",
             "quality-judge",
-            "repairer",
         }
         assert asks == (role not in never), role
         # the updater's stops are the job's; a test reviewer only reports (TD-339); the picker only picks

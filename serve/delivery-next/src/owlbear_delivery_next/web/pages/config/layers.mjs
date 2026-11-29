@@ -267,31 +267,11 @@ export function layerValue(layer, path) {
   return at(built[layer].value, path) ?? null;
 }
 
-const IDENTITY = ["model", "effort", "context"];
-
-// D-01M6SY11CY5SN5ZKYJNM0K6BDM: whether the repairer's model, effort and context are unset at every layer, the edited
-// layer's unsaved edits applied, so that all three are the builder's (config.py's _repairer). The edited layer's own
-// *cleared* field counts as unset: what clearing it would give.
-export function followsBuilder(cleared) {
-  return IDENTITY.every((field) => ["project", "machine", "global"].every((layer) => {
-    const path = `agents.repairer.${field}`;
-    if (layer !== state.layer) return (at(state.loaded[layer], path) ?? null) === null;
-    return field === cleared || layerValue(layer, path) === null;
-  }));
-}
-
 // What *path* resolves to once the edited layer's unsaved edits are saved, as { value, from }; null while they leave
-// it as saved. The final review's values and the repairer's model, effort and context fall back to the builder's, as
-// the server resolves them; a builder edit moves them only while they take the builder's.
+// it as saved. The final review's values fall back to the builder's.
 export function preview(path) {
   const layer = state.layer, saved = state.loaded[layer];
   const moved = (p) => JSON.stringify(layerValue(layer, p)) !== JSON.stringify(at(saved, p) ?? null);
-  const [head, role, field] = path.split(".");
-  if (head === "agents" && role === "repairer" && IDENTITY.includes(field)) {
-    const follows = followsBuilder(), builder = IDENTITY.some((f) => moved(`agents.builder.${f}`));
-    if (!IDENTITY.some((f) => moved(`agents.repairer.${f}`)) && !(follows && builder)) return null;
-    return (follows ? walk(`agents.builder.${field}`, "builder") : walk(path)) ?? { value: null };
-  }
   const builder = path.startsWith("final_review.") ? `agents.builder.${path.slice("final_review.".length)}` : null;
   const own = walk(path);
   if (!moved(path) && !(builder && moved(builder) && own === null)) return null;

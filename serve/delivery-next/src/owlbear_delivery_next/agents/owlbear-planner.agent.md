@@ -109,7 +109,7 @@ End the step with exactly one call:
 - `ask_question`: an owner decision the plan depends on.
 - `report_wrong_premise`: the brief cannot be delivered as written, with the evidence. Use stage
   `setup` when something outside the brief and plan is missing or broken (a PR not merged, a
-  profile entry or setting, a tool, a check that cannot finish): Delivery repairs it. Use stage
+  profile entry or setting, a tool, a check that cannot finish): Delivery stops the step with the error. Use stage
   `brief` only when what the owner gets must change. With stage `brief` you may add
   `amendment`: each brief item to change (a criterion, the UI flag, a visual state, a person
   check, a scope line or a brief decision; never the outcome or non-goals), what it should say and

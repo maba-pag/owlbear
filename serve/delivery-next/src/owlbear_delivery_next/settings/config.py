@@ -42,7 +42,8 @@ CONFIG_FORMAT = 23  # 3 renamed the designer to design-judge (TD-169); 4 minutes
 # 22 the account a project's GitHub writes are made by (TD-402);
 # 23 the shaper's wait before Delivery starts a missing brief challenge (D-01M6P1685N1R5W2PPV5SHKR2H0)
 CARRIED_FORMAT = 10  # a Global layer below it has not had the built-in values carried in (``settings_carry.carry``)
-ROLES: tuple[Role, ...] = get_args(Role.__value__)
+ROLES: tuple[Role, ...] = tuple(role for role in get_args(Role.__value__) if role != "repairer")
+type SettingsRole = Literal[*ROLES]
 type Source = Literal["default", "global", "machine", "project", "builder"]
 type Channel = Literal["minor", "major"]  # every minor version, or major versions only (TD-300)
 type Curate = Literal["off", "on", "paused"]  # an automatic curation trigger: off, on, or on even while paused
@@ -119,7 +120,7 @@ class Layer(Record):
     prefs: Prefs | None = None  # R15: layered per field, project over machine over global; never a code default
     prefs_imported: bool = False  # R15: the legacy import filled this project layer; a retry never fills again
     roles_moved: bool = False  # the old profile's roles were merged in the same write; kept by every later write
-    agents: dict[Role, Agent] = Field(default_factory=dict)
+    agents: dict[SettingsRole, Agent] = Field(default_factory=dict)
     widths: list[int] | None = None
     preparations: list[Preparation] | None = None  # TD-96: the project's test-copy options, owner-declared
     data: DataPermissions | None = None  # TD-96: the owner's standing permissions for those test copies
@@ -277,26 +278,6 @@ class Effective(Record):
 LOOPED: tuple[Role, ...] = ("shaper", "planner", "builder", "updater")  # whose work runs a challenge loop (TD-209)
 UNTIMED: tuple[Role, ...] = ("shaper", "spotter")  # the shaping chat has no session limit; a Spotter look is no session
 TIMED = ("minutes", "subagents")
-IDENTITY = ("model", "effort", "context")
-REPAIR_ONLY = "agents.repairer."  # unset, these hold only a repair (D-01M6SY11CY5SN5ZKYJNM0K6BDM)
-
-
-def holds_work(key: str) -> bool:
-    """Whether an unset *key* holds a project's work, or only the repairs that read it."""
-    return not key.startswith(REPAIR_ONLY)
-
-
-def _repairer(roles: dict[Role, dict[str, Any]], sources: dict[str, Source]) -> None:
-    """The repairer's model, effort and context, all unset at every level, are the builder's.
-
-    One of them set makes the three its own: the others must then be set too (D-01M6SY11CY5SN5ZKYJNM0K6BDM).
-    """
-    own, builder = roles["repairer"], roles["builder"]
-    if all(own[n] is None for n in IDENTITY):
-        for n in IDENTITY:
-            own[n] = builder[n]
-            if builder[n] is not None:
-                sources[f"agents.repairer.{n}"] = "builder"
 
 
 def used(role: Role) -> tuple[str, ...]:
@@ -419,7 +400,6 @@ def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | No
         }
         for role in ROLES
     }  # fmt: skip
-    _repairer(roles, sources)
     every = {r: Effective.model_validate(v) for r, v in roles.items()}  # set round values hold together, used or not
     agents = {r: e for r, e in every.items() if all(roles[r][n] is not None for n in used(r))}
     general = {

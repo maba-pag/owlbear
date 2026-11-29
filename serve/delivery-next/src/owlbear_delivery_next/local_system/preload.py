@@ -39,7 +39,6 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "project-auditor": (),  # the audit job selects its procedure
     "quality-judge": (),
     "audit-verifier": (),  # audit-verify selects the shared audit and verification procedure
-    "repairer": ("owlbear-module-design", "owlbear-acceptance-criteria"),  # it fixes code and checks, as the builder
 }
 UI: dict[str, tuple[str, ...]] = {"builder": ("owlbear-interface-design",)}  # added when the brief has a UI (TD-76)
 JUDGED = ("owlbear-acceptance-criteria", "owlbear-review-judgment")  # no code to judge: no module design (TD-166)

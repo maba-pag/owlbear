@@ -23,7 +23,6 @@ from owlbear_delivery_next.change_flow import (
     quality,
     repairs,
     shaping_capture,
-    stuck,
     worktree,
 )
 from owlbear_delivery_next.change_flow.curation_flow import CURATE
@@ -79,11 +78,9 @@ from owlbear_delivery_next.workflow_steps import (
     project_checks,
     publish,
     queue,
-    repair_recovery,
     review,
     session_choice,
     sessions,
-    step_repair,
     unset_settings,
     visual,
     watched,
@@ -463,8 +460,6 @@ def _run(store: Store, lock: Lock, change: Change, step: Step | None, repo: Path
     try:
         if prepare.ran(store, lock, change, repo, runnable=step is not None):  # a gone check's end; a test copy
             _out(f"{change.slug}: test preparation ran")
-        elif step is not None and stuck.bound(change):  # a stuck step's repair runs first (#1066)
-            step_repair.run(store, lock, change, repo)
         elif step is not None and check.capturing(change):
             _visual(store, lock, change, repo)
         elif step is not None and before.due(change):
@@ -474,11 +469,10 @@ def _run(store: Store, lock: Lock, change: Change, step: Step | None, repo: Path
         elif step.kind == StepKind.TESTS or change.amending is not None:
             (curation.run if step.kind == StepKind.TESTS else amendment.run)(store, lock, change, repo)
         elif step.kind in AGENT:
-            if (ready := repair_recovery.ready(store, lock, change, repo)) is not None:
-                agent = _reused(store, lock, ready)
-                agent = agent or prepare.refused(store, lock, ready) or review.completed(store, lock, ready, repo)
-                agent = agent or plan_round.continued(store, lock, ready, repo)
-                agent or _agent(store, lock, ready, repo)
+            agent = _reused(store, lock, change)
+            agent = agent or prepare.refused(store, lock, change) or review.completed(store, lock, change, repo)
+            agent = agent or plan_round.continued(store, lock, change, repo)
+            agent or _agent(store, lock, change, repo)
         elif shaping_capture.owed(change):  # the draft's pages, before its challenge and the chat's wait
             _out(f"{change.slug}: {captures.at_target(store, lock, change, repo)}")
         elif step.kind == StepKind.SHAPE and brief_round.due(change):  # TD-221: before approval

@@ -193,10 +193,10 @@ def test_an_unconfirmed_check_is_proposed_or_repaired_before_any_session(  # noq
         assert c.questions[-1].subject == "reserved"
         assert named in text
     else:
-        assert (c.outcome.exit, c.questions, c.step.kind) == (Exit.RETRY, [], StepKind.PLAN)
-        assert c.repairs.current.cause.startswith(ASKED)
+        assert (c.outcome.exit, c.questions, c.step.kind) == (Exit.STOP, [], StepKind.PLAN)
+        assert c.outcome.cause.startswith(ASKED)
         assert (
-            c.repairs.current.evidence == "No check command was detected for `.`: propose one for the project profile."
+            "No check command was detected for `.`. Set one in the project profile before rerunning." in c.stop.reason
         )
 
 

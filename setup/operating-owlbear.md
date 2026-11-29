@@ -528,24 +528,13 @@ Run `owlbear quality lint [--base REF]` by hand without the host. It includes co
 untracked changes against the merge-base with `REF`, defaulting to the profile's target branch. It prints each
 linter's result and exits 1 for problems or 2 when a tool cannot run.
 
-Delivery repairs a stuck step in a temporary copy and proves its fix with the step's checks.
-A new or broadened lint or type suppression needs your yes/no: the question shows its exact line, reason,
-proof and complete patch. Yes applies the fix and runs the step again. No stops and keeps the
-patch in the repair record and stop details. A skip, a removed assertion or a deleted test is
-never applied; its refused patch is kept too. Keeping an existing suppression on an edited line
-does not count as adding one. Design-pack CI repairs use the same distinction and show the
-whole candidate before asking you to approve a suppression.
+Delivery stops when it cannot set up a step or when the same cause blocks a plan, build, review or check step twice.
+The Changes page shows the whole error. After you resolve it, use **Run the step again**. Existing pauses stay in force.
+Earlier repair records remain visible. Design-pack CI repairs are separate and show the whole candidate before
+asking you to approve a suppression.
 
-When a repair stops on a Delivery defect, its stop records the OwlBear version.
-A newer version alone does not permit the same attempt again. Once the running release contains the
-applicable fix, Changes offers its recovery action. Confirm it to continue with the repair history intact;
-existing pauses still hold. An amendment in progress continues where it stopped, rather than starting over.
-A recovered CI task refreshes its check evidence before a fresh builder runs.
-An older exhausted merge-check inventory stop with no repair run offers **Recheck merge checks and continue**
-only when the running source contains its applicable fix. This keeps both earlier answers and their allowance.
-Delivery rereads GitHub and enforces every merge gate, then follows the merge setting; existing pauses still hold.
-Pause cannot undo a merge; reversal needs a revert. Without an applicable fix, an unchanged retry is unavailable.
-The recorded stop remains visible even while paused or when no recovery can run.
+An exhausted merge-check inventory stop offers **Pause or abandon the Change**, not a rerun.
+The recorded stop remains visible even while paused.
 
 When your answer on Changes leaves brief work for the shaper, Delivery posts one continuation
 to the chat that saved that brief version. The brief panel says whether it posted, waits for
