@@ -533,11 +533,8 @@ The Changes page shows the whole error. After you resolve it, use **Run the step
 Earlier repair records remain visible. Design-pack CI repairs are separate and show the whole candidate before
 asking you to approve a suppression.
 
-An older exhausted merge-check inventory stop offers **Recheck merge checks and continue**
-only when the running source contains its applicable fix. This keeps both earlier answers and their allowance.
-Delivery rereads GitHub and enforces every merge gate, then follows the merge setting; existing pauses still hold.
-Pause cannot undo a merge; reversal needs a revert. Without an applicable fix, an unchanged retry is unavailable.
-The recorded stop remains visible even while paused or when no recovery can run.
+An exhausted merge-check inventory stop offers **Pause or abandon the Change**, not a rerun.
+The recorded stop remains visible even while paused.
 
 When your answer on Changes leaves brief work for the shaper, Delivery posts one continuation
 to the chat that saved that brief version. The brief panel says whether it posted, waits for

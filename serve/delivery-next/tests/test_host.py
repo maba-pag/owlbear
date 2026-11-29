@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.change_contracts.amendment_records import Amending
 from owlbear_delivery_next.change_contracts.evidence import check_inputs, next_check
-from owlbear_delivery_next.change_contracts.inbox import AnswerItem, CheckResult, IntentItem, Recovery
+from owlbear_delivery_next.change_contracts.inbox import AnswerItem, CheckResult, IntentItem
 from owlbear_delivery_next.change_contracts.merge_records import Pullback
 from owlbear_delivery_next.change_contracts.models import (
     VISUAL,
@@ -1295,67 +1295,29 @@ def inventory_stopped(c):
     return c
 
 
-@pytest.mark.parametrize(
-    "case",
-    [
-        "fixed",
-        "absent",
-        "stale",
-        "generic",
-        "chat",
-        "queued",
-        "new",
-        "refused",
-        "queued-absent",
-        "queued-stale",
-    ],
-)
-def test_inventory_stop_recovery_requires_its_fix_and_keeps_answers_and_pause(store, tmp_path, monkeypatch, case):
+def test_exhausted_inventory_stop_keeps_its_evidence_and_cannot_rerun(store, tmp_path):
     fake = Fake(store, tmp_path)
     c = inventory_stopped(asking(fake))
     c.intent.paused_at = NOW
     c.pending_question = None
-    if case in {"absent", "queued-absent"}:
-        monkeypatch.setattr(question_gate, "FIXED", ())
-    if case == "refused":
-        c.questions[-1].answer.option = "no"
-    if case == "new":
-        c.outcome = None
-        c.stop = None
-        q = c.questions[-1].model_copy(update={"answer": None})
-        assert question_gate.offered(c, q, NOW) is None
-        assert "Delivery stops this step" in c.stop.reason
-        assert "Delivery handles it now" not in c.stop.reason
-        assert 1342 in c.stop.fixed_defects
+    c.outcome = None
+    c.stop = None
+    q = c.questions[-1].model_copy(update={"answer": None})
+    assert question_gate.offered(c, q, NOW) is None
+    assert "Delivery stops this step" in c.stop.reason
+    assert c.stop.action == "Pause or abandon the Change"
+    assert c.stop.resume == "The Change is paused or abandoned"
     save(store, c)
-    page = client(store, fake, **({"x-owlbear-use": "chat"} if case == "chat" else {}))
+    page = client(store, fake)
     detail = page.get("/api/next/changes/c1").json()
     assert detail["stop_evidence"]["reason"] == c.stop.reason
-    if case in {"absent", "new", "refused", "queued-absent"}:
-        assert detail["recovery"] is None
-    else:
-        assert detail["recovery"]["action"] == "Recheck merge checks and continue"
-    body = {"action": "Recheck merge checks and continue", "at": NOW.isoformat(), "remedy": 1342}
-    if case == "stale":
-        body["at"] = (NOW - timedelta(seconds=1)).isoformat()
-    if case in {"generic", "queued"}:
-        body = {"action": question_gate.RERUN, "at": NOW.isoformat()}
-    if case.startswith("queued"):
-        store.put_inbox(
-            "c1",
-            Recovery(
-                at=NOW,
-                action=body["action"],
-                remedy=body.get("remedy"),
-                stop_at=NOW - timedelta(seconds=1) if case == "queued-stale" else NOW,
-            ),
-        )
-    else:
-        response = page.post("/api/next/changes/c1/recovery", json=body)
-        assert response.status_code == (200 if case == "fixed" else 403 if case == "chat" else 409)
+    assert detail["recovery"] is None
+    body = {"action": question_gate.RERUN, "at": NOW.isoformat()}
+    response = page.post("/api/next/changes/c1/recovery", json=body)
+    assert response.status_code == 409
     with store.lock("c1") as lock:
         after = store.fold(lock, "c1", NOW)[0]
-    assert (after.stop is None) is (case == "fixed")
+    assert after.stop == c.stop
     assert after.intent.paused_at == NOW
     assert after.questions == c.questions
     assert after.budgets == c.budgets

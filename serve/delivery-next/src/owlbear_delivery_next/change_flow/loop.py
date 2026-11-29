@@ -169,9 +169,7 @@ LAST_ROUND = 1399
 
 
 def rerun_offer(c: Change) -> tuple[int, str] | None:
-    """The specific continuation for an older merge-inventory or last-round stop."""
-    if asking.inventory_remedy(c):
-        return asking.MERGE_BASIS, "Recheck merge checks and continue"
+    """The specific continuation for an older last-round stop."""
     if (
         plan_rounds.last_stop(c)
         and c.stop

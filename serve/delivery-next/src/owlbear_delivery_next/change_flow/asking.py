@@ -66,46 +66,12 @@ def inventory_stop(c: Change) -> bool:
     )
 
 
-MERGE_BASIS = 1342
-FIXED = (MERGE_BASIS,)
-
-
 def historical_repair_stop(c: Change) -> bool:
     """Whether this stop belongs to a completed repair saved by an earlier release."""
     if not (c.stop and c.outcome and c.outcome.exit == Exit.STOP) or c.stop.action == RERUN or c.repairs.current:
         return False
     r = next((r for r in reversed(c.repairs.done) if r.cause == c.outcome.cause), None)
     return bool(r and r.phase in {"stopped", "applied"} and c.stop.kind == kind_of(r.cause))
-
-
-def inventory_remedy(c: Change) -> bool:
-    """Only the old inventory stop can continue on the corrected merge-check basis."""
-    q = next((q for q in reversed(c.questions) if (q.cause or "").startswith(DECLARED) and q.answer), None)
-    if not inventory_stop(c) or q is None or c.stop is None or c.outcome is None:
-        return False
-    expected = ", ".join(q.id for q in c.questions if root(q) == DECLARED.rstrip("-"))
-    return bool(
-        legacy_inventory(q)
-        and q.ci_basis is None
-        and q.cause == c.outcome.cause
-        and c.stop.action == RERUN
-        and c.stop.resume == "the step runs again"
-        and c.stop.reason.startswith("Delivery could not resolve this by itself.\n\nDetails: ")
-        and c.stop.reason.endswith(f"It reached you twice already ({expected}): Delivery handles it now.")
-        and not any(r.step in {StepKind.FOLLOW, StepKind.MERGE} for r in c.repairs.done)
-        and MERGE_BASIS in FIXED
-        and MERGE_BASIS not in (c.stop.fixed_defects or [])
-        and not (
-            c.finished_at
-            or c.intent.abandoned_at
-            or c.pending_child
-            or c.pending_question
-            or c.blocked
-            or c.amending
-            or c.queue
-        )
-        and all(q.answer is not None for q in c.questions)
-    )
 
 
 def root(q: Question) -> str:
@@ -220,9 +186,8 @@ def stop(c: Change, cause: str, reason: str, detail: str, now: datetime) -> None
         resume="the step runs again",
         at=now,
         runtime=codebase.release(),
-        fixed_defects=list(FIXED),
     )
     c.outcome = Outcome(exit=Exit.STOP, cause=cause, reason=said, who="you", at=now)
     if inventory_stop(c):
         c.stop.action = PAUSE_OR_ABANDON
-        c.stop.resume = "An applicable Delivery fix is installed, or the Change is paused or abandoned"
+        c.stop.resume = "The Change is paused or abandoned"

@@ -40,7 +40,7 @@ def clearable(c: Change) -> str | None:
         return "This stop ends only when you abandon or pause the Change; answer its question"
     if runner_end.unverified(c):
         return "This stop clears itself once the host sees none of the step's processes"
-    if asking.inventory_stop(c) and not asking.inventory_remedy(c):
+    if asking.inventory_stop(c):
         return "An unchanged rerun cannot resolve this stop. Pause or abandon the Change"
     return c.stop.action if asking.historical_repair_stop(c) else None
 
