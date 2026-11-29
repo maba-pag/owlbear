@@ -38,7 +38,7 @@ def row(store: Store, c: Change, act: Activity, now: datetime) -> dict[str, Any]
     s = status(c, act, now, tool)
     out = {"slug": slug, "handle": c.handle, "step": c.step.kind, **asdict(s)}
     out["title"] = c.brief.title
-    out |= card(c, act, list(act.events), now, tool, pending=store.shared.pending if store.shared else None)
+    out |= card(c, act, act.events, now, tool, pending=store.shared.pending if store.shared else None)
     out["progress"] = asdict(progress(c))
     out["spend"] = c.spend.model_dump()
     out["pullback"] = c.pullback.model_dump(mode="json") if c.pullback else None
