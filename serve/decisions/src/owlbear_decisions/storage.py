@@ -9,6 +9,7 @@ import re
 import secrets
 import stat
 import threading
+import time
 from dataclasses import dataclass, field
 from io import StringIO
 from typing import TYPE_CHECKING
@@ -29,6 +30,11 @@ _FENCE = "---\n"
 _YAML_LOCAL = threading.local()
 _TEMPORARY = re.compile(r"^\..+\.tmp$")  # `_replace`'s temporary files while a write is in flight
 _IGNORED = frozenset({".DS_Store"})
+_LINK = "symlinks are not decision files"
+RACY_NS = 2_000_000_000  # a file time this close to a read's start can hide a same-size rewrite in one clock tick
+_now = time.time_ns
+# per decisions folder and file name: the record of the file a decision was read from, and that decision
+_parsed: dict[Path, dict[str, tuple[tuple[int, ...], Decision]]] = {}
 # the lifecycle only moves forward; a retired decision stays retired and a successor carries any change
 _NEXT = {
     State.DRAFT: {State.DRAFT, State.IN_FORCE, State.WITHDRAWN},
@@ -131,41 +137,53 @@ def read(path: Path) -> Decision:
     (`_regular_text`): a link, a pipe or a folder at its name is refused as unreadable, never read through or waited on.
     """
     if path.is_symlink():
-        msg = "symlinks are not decision files"
-        raise DecisionFileError(msg)
+        raise DecisionFileError(_LINK)
+    return _opened(path)[0]
+
+
+def _opened(path: Path) -> tuple[Decision, os.stat_result]:
+    """The decision in *path*, whose name must be `<id>.md`, and the record of the file it was read from."""
     try:
-        text = _regular_text(path)
+        text, found = _regular_text(path)
     except (OSError, UnicodeDecodeError) as exc:
         msg = f"unreadable: {type(exc).__name__}"
         raise DecisionFileError(msg) from exc
-    return parse_named(text, path.name)
+    return parse_named(text, path.name), found
+
+
+def stamp(found: os.stat_result) -> tuple[int, ...]:
+    """What tells an unchanged file: kind and permissions, device, inode, size, both times, owner and group."""
+    times, owner = (found.st_mtime_ns, found.st_ctime_ns), (found.st_uid, found.st_gid)
+    return (found.st_mode, found.st_dev, found.st_ino, found.st_size, *times, *owner)
 
 
 class NotRegularFileError(OSError):
     """A decision file's name holds something other than a regular file: a pipe, a folder or a device."""
 
 
-def _regular_text(path: Path) -> str:
-    """*path*'s text, decoded as `Path.read_text(encoding="utf-8")` does, from a regular file only.
+def _regular_text(path: Path) -> tuple[str, os.stat_result]:
+    """*path*'s text, decoded as `Path.read_text(encoding="utf-8")` does, from a regular file only, and its record.
 
     It is opened without following a link (`OSError`) and without waiting on a pipe; any other kind of file raises
     `NotRegularFileError`. The descriptor is closed on every path.
     """
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
-        _require_regular(descriptor, path)
+        found = _require_regular(descriptor, path)
         source = os.fdopen(descriptor, encoding="utf-8")
     except BaseException:
         os.close(descriptor)
         raise
     with source:
-        return source.read()
+        return source.read(), found
 
 
-def _require_regular(descriptor: int, path: Path) -> None:
-    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+def _require_regular(descriptor: int, path: Path) -> os.stat_result:
+    found = os.fstat(descriptor)
+    if not stat.S_ISREG(found.st_mode):
         msg = f"{path.name} is not a regular file"
         raise NotRegularFileError(msg)
+    return found
 
 
 def kind(path: Path) -> int | None:
@@ -185,7 +203,12 @@ def load_folder(folder: Path) -> Loaded:
     """Every entry of `<folder>/decisions/`; anything that is not a valid decision file is an error.
 
     A missing `decisions/` is an empty layer; a folder that cannot be listed raises `OSError`, never loads as empty.
+
+    A file is not opened again while it is unchanged: its decision is kept with the record of the file it was read
+    from (`stamp`), and a later load that finds that record under the name takes it. Only a file whose times were
+    at least `RACY_NS` old when the load began is kept; a file that failed never is.
     """
+    cutoff = _now() - RACY_NS  # fixed before the first look, so a slow load cannot age a young file into a kept one
     loaded = Loaded()
     directory = folder / DECISIONS_DIR
     if (mode := kind(directory)) is None:
@@ -193,17 +216,26 @@ def load_folder(folder: Path) -> Loaded:
     if not stat.S_ISDIR(mode):
         loaded.errors.append(FileError(directory, "not a folder: decisions must be a real folder"))
         return loaded
+    was, kept = _parsed.get(directory, {}), {}
     for path in sorted(directory.iterdir()):
         if ignored_name(path.name):
             continue
-        mode = path.lstat().st_mode
-        if path.suffix != ".md" or not (stat.S_ISREG(mode) or stat.S_ISLNK(mode)):
+        listed = path.lstat()
+        if path.suffix != ".md" or not (stat.S_ISREG(listed.st_mode) or stat.S_ISLNK(listed.st_mode)):
             loaded.errors.append(FileError(path, "not a decision file (expected <id>.md)"))
-            continue
-        try:
-            loaded.decisions[path] = read(path)
-        except DecisionFileError as exc:
-            loaded.errors.append(FileError(path, str(exc), exc.locations))
+        elif stat.S_ISLNK(listed.st_mode):
+            loaded.errors.append(FileError(path, _LINK))
+        elif (hit := was.get(path.name)) is not None and hit[0] == stamp(listed):
+            loaded.decisions[path], kept[path.name] = hit[1], hit
+        else:
+            try:
+                loaded.decisions[path], found = _opened(path)
+            except DecisionFileError as exc:
+                loaded.errors.append(FileError(path, str(exc), exc.locations))
+                continue
+            if max(found.st_mtime_ns, found.st_ctime_ns) < cutoff:
+                kept[path.name] = (stamp(found), loaded.decisions[path])
+    _parsed[directory] = kept
     return loaded
 
 

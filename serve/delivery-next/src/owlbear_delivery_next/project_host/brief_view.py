@@ -98,7 +98,8 @@ def decisions(store: Store, c: Change) -> dict[str, Any]:
     list no longer holds keeps its stored title with no scope. ``read_backs``: at most READ_BACKS read-backs that
     apply and how many more wait, while they are due; they never block. ``unavailable``: why the decisions can't be
     read now. The decisions load once, and only when a part needs them: each load checks the shared repository's
-    checkout and every decision file, and the first after a start or a commit there parses them all.
+    checkout and every decision file; the first after a start parses them all, and one after a commit there
+    reuses the parse of each unchanged file that was old enough when it was loaded.
     """
     p = picks.current(c)
     out = {"version": c.brief.version, "picked_at": _picked_at(c), "picked_items": None, "read_backs": None,

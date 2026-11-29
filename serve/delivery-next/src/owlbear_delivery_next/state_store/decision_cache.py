@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from owlbear_decisions.storage import DECISIONS_DIR
+from owlbear_decisions.storage import DECISIONS_DIR, RACY_NS, stamp
 from owlbear_decisions.validate import CHANGES_DIR
 from owlbear_delivery_next.state_store import decision_search
 
@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
     type Mark = tuple[tuple[object, ...], ...]
 
-RACY_NS = 2_000_000_000
 _now = time.time_ns
 
 
@@ -80,7 +79,7 @@ def search(snapshot: Snapshot, text: str, *, include_retired: bool) -> frozenset
 
 
 def clear() -> None:
-    """Forget every kept snapshot; the next read of each view parses its files."""
+    """Forget every kept snapshot; the next read of each view loads its files (unchanged ones are not parsed again)."""
     with _guard:
         _entries.clear()
 
@@ -156,8 +155,5 @@ class _Walk:
 
     def file(self, path: Path) -> None:
         found = path.lstat()
-        times = (found.st_mtime_ns, found.st_ctime_ns)
-        self.records.append(
-            (str(path), found.st_mode, found.st_dev, found.st_ino, found.st_size, *times, found.st_uid, found.st_gid)
-        )
-        self.newest = max(self.newest, *times)
+        self.records.append((str(path), *stamp(found)))
+        self.newest = max(self.newest, found.st_mtime_ns, found.st_ctime_ns)
