@@ -358,11 +358,9 @@ def polled(store: Store, *, kept: bool = True) -> Profile | None:
         with store.shared.quiet() as free:
             if free:
                 _polled[store.root] = _read_unlocked(store)
-    except FileNotFoundError:
-        _polled[store.root] = None
     except StoreError as exc:
         _polled[store.root] = exc
-    except (DataRepoError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:  # a `DataRepoError` is a `ValueError`
         _polled[store.root] = StoreError(f"the profile could not be read: {failure(exc)}")
     else:
         if not free and (not kept or store.root not in _polled):
