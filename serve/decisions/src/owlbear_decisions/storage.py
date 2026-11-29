@@ -153,8 +153,8 @@ def _opened(path: Path) -> tuple[Decision, os.stat_result]:
 
 def stamp(found: os.stat_result) -> tuple[int, ...]:
     """What tells an unchanged file: kind and permissions, device, inode, size, both times, owner and group."""
-    return (found.st_mode, found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns, found.st_ctime_ns,
-            found.st_uid, found.st_gid)  # fmt: skip
+    times, owner = (found.st_mtime_ns, found.st_ctime_ns), (found.st_uid, found.st_gid)
+    return (found.st_mode, found.st_dev, found.st_ino, found.st_size, *times, *owner)
 
 
 class NotRegularFileError(OSError):
