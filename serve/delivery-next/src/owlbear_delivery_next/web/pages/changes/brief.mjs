@@ -108,7 +108,7 @@ function picked(d, on, got) {
     return part(title, text(`The pick failed: ${p.reason}. Pick the decisions again under Open items.`));
   }
   if (!n) return part(title, text("None of the decisions in force governs it."));
-  const why = unread(got), items = why ? null : got?.picked_items;
+  const why = unread(got), items = got?.picked_items;
   const groups = items ? SCOPES.map(([scope, name]) => {
     const held = items.filter((x) => x.scope === scope);
     if (!held.length) return nothing;
@@ -166,7 +166,7 @@ const KINDS = { safety: "Safety or irreversible", blocked: "Blocks work", uncert
 // They come with the decisions' read (*got*). While they are due, their place says that they are being read, so
 // nobody approves in the belief that none waits, and why they can't be read.
 function readBacks(d, got) {
-  const why = unread(got), items = why ? [] : got?.read_backs?.items ?? [], more = got?.read_backs?.more;
+  const why = unread(got), items = got?.read_backs?.items ?? [], more = got?.read_backs?.more;
   if (!d.brief.read_backs_due || (got && !why && !items.length)) return nothing;
   const rows = items.map((i) => [`${KINDS[i.kind] ?? i.kind}: ${i.title}`, `${i.statement} — ${i.why}`]);
   const body = !got ? text("Reading whether any wait. Approving does not wait on them.")
