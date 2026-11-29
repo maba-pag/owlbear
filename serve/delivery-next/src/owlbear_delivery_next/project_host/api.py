@@ -246,9 +246,6 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         except StoreError as exc:
             raise HTTPException(409, failure(exc)) from exc
 
-    def summary_of(slug: str, *, tools: bool = False) -> dict[str, Any]:
-        return summary(store, slug, host.activity(slug), datetime.now(UTC), tools=tools)
-
     def put(slug: str, item: InboxItem) -> dict[str, str]:
         if not isinstance(item, AnswerItem):
             store.put_inbox(slug, item)
@@ -328,7 +325,10 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     def changes(request: Request) -> list[dict[str, Any]]:
         chat = request.headers.get(chat_contract.HEADER)  # a chat's status holds each Change's tool use; no page does
         with store.db.read():  # one hold of the database's fence for every row's reads
-            return [for_chat(summary_of(slug, tools=chat is not None), chat) for slug in store.slugs()]
+            return [
+                for_chat(summary(store, slug, host.activity(slug), datetime.now(UTC), tools=chat is not None), chat)
+                for slug in store.slugs()
+            ]
 
     router.add_api_route("/project", project_notes.reader(store, host), methods=["GET"])
 
