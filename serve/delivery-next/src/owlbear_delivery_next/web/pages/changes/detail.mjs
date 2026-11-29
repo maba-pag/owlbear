@@ -75,13 +75,13 @@ export function releaseLook(d, card = false) {
   const why = state.unread.get(d.project);
   const off = why === undefined ? {}
     : { disabled: true, title: `Shown as last read: its project was not read (${why})` };
-  const said = state.onCards.get(d.key);
+  const kept = state.onCards.get(d.key);
   const done = () => {
     state.onCards.delete(d.key);
     return send("/release-look", {}, d, "", card);
   };
   return html`<p class="next">${d.release_look.text} ${d.release_look.ready
-    ? button("Mark done", done, off) : nothing}</p>${said === undefined ? nothing : refusal(said)}`;
+    ? button("Mark done", done, off) : nothing}</p>${kept === undefined ? nothing : refusal(kept)}`;
 }
 
 export function badge(c) {
