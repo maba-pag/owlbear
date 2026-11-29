@@ -73,8 +73,10 @@ export function releaseLook(d) {
   const why = state.unread.get(d.project);
   const off = why === undefined ? {}
     : { disabled: true, title: `Shown as last read: its project was not read (${why})` };
+  // A press on a card that the host refused keeps its reason here, on the card and in the Change's detail.
   return html`<p class="next">${d.release_look.text} ${d.release_look.ready
-    ? button("Mark done", () => send("/release-look", {}, d), off) : nothing}</p>`;
+    ? button("Mark done", () => send("/release-look", {}, d), off) : nothing}</p>${
+    state.elsewhere?.key === d.key ? refusal(state.elsewhere.text) : nothing}`;
 }
 
 export function badge(c) {
