@@ -1468,8 +1468,11 @@ class Host:
     wake = type("W", (), {"set": lambda _self: None})()
     record = None
 
-    def activity(self, _slug):
-        return Activity(host_up=True)
+    def __init__(self, store=None):
+        self.store = store
+
+    def activity(self, slug):  # as the real host: the activity holds the Change's events
+        return Activity(host_up=True, events=tuple(self.store.events(slug)) if self.store else ())
 
 
 def test_consent_api_accepts_only_the_offered_head(tmp_path):
@@ -4171,9 +4174,8 @@ def _profile_error_after_activity(cx, monkeypatch, whole_error):
     monkeypatch.setattr("owlbear_delivery_next.state_store.store.ACTIVITY_LIMIT", 1)
     for i in range(3):
         cx.store.log(Lock("c1"), "c1", {"event": "ci", "passed": [str(i)]})
-    client = TestClient(
-        api.create_app(cx.store, "t", Host()), base_url="http://127.0.0.1", headers={"authorization": "Bearer t"}
-    )
+    app = api.create_app(cx.store, "t", Host(cx.store))
+    client = TestClient(app, base_url="http://127.0.0.1", headers={"authorization": "Bearer t"})
     assert client.get("/api/next/changes/c1").json()["diagnostics"][0]["reason"] == whole_error
 
 

@@ -52,7 +52,7 @@ from owlbear_delivery_next.project_host import (
     token_guard,
 )
 from owlbear_delivery_next.project_host.admission import admitted
-from owlbear_delivery_next.project_host.change_view import shown_suppressions, summary
+from owlbear_delivery_next.project_host.change_view import row, shown_suppressions, summary
 from owlbear_delivery_next.project_host.launches import Launches, Refused
 from owlbear_delivery_next.runtimes import chat_contact, readiness, spend_logs
 from owlbear_delivery_next.runtimes.vscode_adapter import open_chat
@@ -368,10 +368,10 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         ]
         prefs, fault = display_prefs(store)
         return (
-            summary_of(slug)
+            row(store, c, act, datetime.now(UTC))
             | shown_suppressions(store, c)
             | {
-                "brief": brief_view.shown(store, c, paused=host.activity(slug).paused),
+                "brief": brief_view.shown(store, c, paused=act.paused),
                 "criteria": [k.model_dump() for k in c.brief.criteria],
                 "plan": [t.model_dump() for t in c.plan.tasks] if c.plan else [],
                 "plan_versions": versions.plan(c),
@@ -480,6 +480,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     router.include_router(release_look.router(store, read))
     router.include_router(change_view.router(store, read))
     router.include_router(backlog_routes.router(store, start_chat, lambda: host.record.project))
+    router.include_router(brief_view.router(store, read))
     router.include_router(memory_routes.router(store))
     router.include_router(decision_routes.project(store, lambda: host.repo))
     if host is not None and host.maintenance is not None:

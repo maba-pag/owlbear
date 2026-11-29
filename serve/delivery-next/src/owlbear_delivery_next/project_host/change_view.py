@@ -32,24 +32,33 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.store import Store
 
 
+def row(store: Store, c: Change, act: Activity, now: datetime) -> dict[str, Any]:
+    """The status row of a loaded Change, as the list and its detail both show it; *act* holds its events."""
+    slug, tool = c.slug, store.now(c.slug)
+    s = status(c, act, now, tool)
+    out = {"slug": slug, "handle": c.handle, "step": c.step.kind, **asdict(s)}
+    out["title"] = c.brief.title
+    out |= card(c, act, list(act.events), now, tool, pending=store.shared.pending if store.shared else None)
+    out["progress"] = asdict(progress(c))
+    out["spend"] = c.spend.model_dump()
+    out["pullback"] = c.pullback.model_dump(mode="json") if c.pullback else None
+    out["release_look"] = release_look.shown(store, c)
+    return out
+
+
 def summary(store: Store, slug: str, act: Activity, now: datetime, *, tools: bool = False) -> dict[str, Any]:
-    """One Change's status row; its tool use only with *tools*, for a chat: a page reads that apart (`router`)."""
+    """One Change's row in the list; its tool use only with *tools*, for a chat: a page reads that apart (`router`).
+
+    The watcher counts and the open question are the list's own: the detail holds both in full.
+    """
     try:
         c = store.read(slug)
     except StoreError as exc:
         s = unloadable(exc.stop(now).model_copy(update={"reason": failure(exc)}))
         return {"slug": slug, **asdict(s)}
-    tool = store.now(slug)
-    s = status(c, act, now, tool)
-    out = {"slug": slug, "handle": c.handle, "step": c.step.kind, **asdict(s)}
-    out["title"] = c.brief.title
-    out |= card(c, act, store.events(slug), now, tool, pending=store.shared.pending if store.shared else None)
-    out["progress"] = asdict(progress(c))
-    out["spend"] = c.spend.model_dump()
+    out = row(store, c, act, now)
     if tools:
         out["tool_use"] = tool_use(store, slug)
-    out["pullback"] = c.pullback.model_dump(mode="json") if c.pullback else None
-    out["release_look"] = release_look.shown(store, c)
     out["watcher"] = watch_reports.counts(store.db, slug)  # observed calls writing outside, unresolved ones apart
     if q := loop.open_question(c):
         options = [o.model_dump(include={"id", "label"}) for o in held.offered(store, c, q)]

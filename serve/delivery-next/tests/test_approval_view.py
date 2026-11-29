@@ -56,8 +56,11 @@ class Host:
     wake = type("W", (), {"set": staticmethod(lambda: None)})()
     record = HostRecord(url="http://127.0.0.1:9/", token="tok", pid=1, started_at=NOW, code=CURRENT)  # noqa: S106
 
-    def activity(self, _slug: str) -> Activity:
-        return Activity(host_up=True)
+    def __init__(self, store: Store | None = None) -> None:
+        self.store = store
+
+    def activity(self, slug: str) -> Activity:  # as the real host: the activity holds the Change's events
+        return Activity(host_up=True, events=tuple(self.store.events(slug)) if self.store else ())
 
 
 def change() -> m.Change:
@@ -108,7 +111,7 @@ def served(app: FastAPI, *, keep_alive: int = 60) -> Iterator[str]:
 def page_url(tmp_path) -> Iterator[tuple[Store, str]]:
     store = Store(tmp_path)
     store.write(Lock("flip"), change())
-    with served(api.create_app(store, "tok", Host())) as base:
+    with served(api.create_app(store, "tok", Host(store))) as base:
         yield store, base
 
 

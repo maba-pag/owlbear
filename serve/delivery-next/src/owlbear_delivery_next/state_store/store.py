@@ -469,9 +469,11 @@ class Store:
 
     def events(self, slug: str) -> list[dict[str, Any]]:
         """Return the retained activity events, oldest first."""
-        with self.db.read() as db:
-            rows = db.execute("SELECT event FROM activity WHERE slug = ? ORDER BY id", (slug,)).fetchall()
-        return [json.loads(row[0]) for row in rows]
+        with self.db.read() as db:  # one row: beside a busy thread every row fetched waits for the interpreter
+            (events,) = db.execute(
+                "SELECT printf('[%s]', group_concat(event ORDER BY id)) FROM activity WHERE slug = ?", (slug,)
+            ).fetchone()
+        return json.loads(events)
 
     def log(self, lock: Lock, slug: str, event: dict[str, Any]) -> None:
         """Append one activity event, keeping only the last ``ACTIVITY_LIMIT``; a ``pids`` event is also kept whole."""

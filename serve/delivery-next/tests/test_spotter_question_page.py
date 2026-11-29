@@ -41,8 +41,11 @@ class Host:
     wake = type("W", (), {"set": staticmethod(lambda: None)})()
     record = HostRecord(url="http://127.0.0.1:9/", token="tok", pid=1, started_at=NOW, code=CURRENT)  # noqa: S106
 
-    def activity(self, _slug: str) -> Activity:
-        return Activity(host_up=True)
+    def __init__(self, store: Store) -> None:
+        self.store = store
+
+    def activity(self, slug: str) -> Activity:  # as the real host: the activity holds the Change's events
+        return Activity(host_up=True, events=tuple(self.store.events(slug)))
 
 
 def stopped() -> m.Change:
@@ -61,7 +64,7 @@ def page_url(tmp_path) -> Iterator[tuple[Store, str]]:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         server = uvicorn.Server(
-            uvicorn.Config(api.create_app(store, "tok", Host()), log_level="warning", timeout_keep_alive=60)
+            uvicorn.Config(api.create_app(store, "tok", Host(store)), log_level="warning", timeout_keep_alive=60)
         )
         thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
