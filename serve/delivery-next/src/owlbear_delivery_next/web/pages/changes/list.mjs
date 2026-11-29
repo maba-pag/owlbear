@@ -239,7 +239,7 @@ export async function refresh() {
       return;
     }
     [state.changes, state.notes, state.unread] = [rows, notes, failing];
-    for (const key of [...state.onCards.keys()]) {  // a card's refused press: its reason goes once its look does
+    for (const key of state.onCards.keys()) {  // a card's refused press: its reason goes once its look does
       if (!rows.some((c) => c.key === key && c.release_look)) state.onCards.delete(key);
     }
     const unread = state.selected && failing.has(parts(state.selected)[0]);  // absent only once its project answers
