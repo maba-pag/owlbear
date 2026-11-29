@@ -117,7 +117,8 @@ export async function sendTo(url, body, d, form = "", card = false) {
   } catch (e) {
     sending.failed(e);
     if (e instanceof HostDown || e instanceof Restarted) return failed(e) && false;
-    if (card && !(e instanceof Slow)) {
+    if (card) {  // *d* is a list row, without a detail's forms: a timeout says so in the banner
+      if (e instanceof Slow) return failed(e) && false;
       state.onCards.set(d.key, e.message);
       show();
       return false;
