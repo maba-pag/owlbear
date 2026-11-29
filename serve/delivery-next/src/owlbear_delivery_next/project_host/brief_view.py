@@ -111,12 +111,11 @@ def decisions(store: Store, c: Change) -> dict[str, Any]:
     except decision_store.DecisionsUnavailable as exc:
         return out | {"unavailable": str(exc)}
     if picked:
-        held = {d.id: e.decision if (e := view.snapshot.get(d.id)) else None for d in picked}
-        out["picked_items"] = [
-            {"id": d.id, "title": d.title, "scope": str(now.scope) if (now := held[d.id]) else None,
-             "state": str(now.state) if now else None}
-            for d in picked
-        ]  # fmt: skip
+        out["picked_items"] = items = []
+        for d in picked:
+            now = e.decision if (e := view.snapshot.get(d.id)) else None
+            items.append({"id": d.id, "title": d.title, "scope": str(now.scope) if now else None,
+                          "state": str(now.state) if now else None})  # fmt: skip
     if due:
         found, ignored = decisions_gate.waiting(store, view, c), read_backs.marks(store)["ignored"]
         out["read_backs"] = {"items": [read_backs.item(q, ignored) for q in found[:READ_BACKS]],
