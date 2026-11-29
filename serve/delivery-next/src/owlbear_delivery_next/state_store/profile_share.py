@@ -48,7 +48,7 @@ DETECTED = "profile.detected"  # a new marker forces the old unbound observation
 ROLES_MOVED = "roles-moved"  # marks that a format-1 profile's role overrides were merged into the settings
 UNPUBLISHED = "prefs-import.unpublished"  # the legacy import is done here but its completion was not published yet
 ABSENT = profile_authority.ABSENT
-SAVE_RUNS = "the profile is not read now: a save into the shared data folder is running"
+CONFIG_WAITING = "the project settings change is not published yet; the legacy preference import completes after it"
 
 
 class ProfileUnreadError(StoreError):
@@ -56,7 +56,6 @@ class ProfileUnreadError(StoreError):
 
 
 _polled: dict[Path, Profile | StoreError | None] = {}  # per store: the last outcome of a read that does not wait
-CONFIG_WAITING = "the project settings change is not published yet; the legacy preference import completes after it"
 
 
 def path(store: Store) -> Path:
@@ -355,7 +354,6 @@ def polled(store: Store, *, kept: bool = True) -> Profile | None:
     """
     if not store.shared:
         return store.read_profile()
-    free = False
     try:
         with store.shared.quiet() as free:
             if free:
@@ -368,7 +366,8 @@ def polled(store: Store, *, kept: bool = True) -> Profile | None:
         _polled[store.root] = StoreError(f"the profile could not be read: {failure(exc)}")
     else:
         if not free and (not kept or store.root not in _polled):
-            raise ProfileUnreadError(SAVE_RUNS)
+            msg = "the profile is not read now: a save into the shared data folder is running"
+            raise ProfileUnreadError(msg)
     if isinstance(outcome := _polled[store.root], StoreError):
         raise outcome.with_traceback(None)
     return outcome
