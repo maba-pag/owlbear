@@ -229,6 +229,7 @@ def test_a_read_error_is_not_kept_so_the_next_read_recovers(seeded, parses, monk
         return real(path)
 
     monkeypatch.setattr(storage, "_regular_text", flaky)
+    monkeypatch.setattr(storage, "_parsed", {})  # a slow seed's last save may have kept the aged file's parse
     assert "cannot be used" in outcome(seeded.shared)
     recovered = outcome(seeded.shared)
     assert recovered.get(seeded.notes.id) is not None
