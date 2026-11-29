@@ -327,7 +327,8 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     @router.get("/changes")
     def changes(request: Request) -> list[dict[str, Any]]:
         chat = request.headers.get(chat_contract.HEADER)  # a chat's status holds each Change's tool use; no page does
-        return [for_chat(summary_of(slug, tools=chat is not None), chat) for slug in store.slugs()]
+        with store.db.read():  # one hold of the database's fence for every row's reads
+            return [for_chat(summary_of(slug, tools=chat is not None), chat) for slug in store.slugs()]
 
     router.add_api_route("/project", project_notes.reader(store, host), methods=["GET"])
 

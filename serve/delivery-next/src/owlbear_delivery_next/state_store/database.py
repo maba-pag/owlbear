@@ -233,14 +233,23 @@ class Database:
 
     @contextlib.contextmanager
     def read(self) -> Iterator[sqlite3.Connection]:
-        """One reading operation."""
-        self.check()
-        with self._shared():
+        """One reading operation; the reads a thread starts inside it run under its hold of ``migrate.lock``.
+
+        A list of Changes makes hundreds of reads: each hold opens and locks two files, and beside a busy thread
+        every such call waits for the interpreter.
+        """
+        outer = not getattr(self._threads, "reading", False)
+        if outer:
+            self.check()
+        with self._shared() if outer else contextlib.nullcontext():
+            self._threads.reading = True
             try:
                 yield self._connection()
             except sqlite3.Error as exc:
                 msg = f"the Delivery database failed: {failure(exc)}"
                 raise StoreError(msg) from exc
+            finally:
+                self._threads.reading = not outer
 
     @contextlib.contextmanager
     def write(self, wait: float | None = None) -> Iterator[sqlite3.Connection]:
