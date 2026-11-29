@@ -18,11 +18,11 @@ from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.state_store import registry
 from owlbear_delivery_next.state_store.store import Lock, Store
 
-from .test_approval_view import served
+from .test_approval_view import Host, served
 from .test_improvement_page import SLUG as SPOTTED
 from .test_improvement_page import machine_page
 from .test_machine_pages import browsing, chats, clone, shaping, until
-from .test_spotter_question_page import NOW, SLUG, Host, opened, stopped
+from .test_spotter_question_page import NOW, SLUG, opened, stopped
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -48,7 +48,7 @@ def page_url(tmp_path) -> Iterator[tuple[Store, str]]:
     c = stopped()
     c.checks = [m.PersonCheck(id="feel", steps=["Flip five times"], expect="No stutter")]
     store.write(Lock(SLUG), c)
-    with served(api.create_app(store, "tok", Host())) as base:
+    with served(api.create_app(store, "tok", Host(store))) as base:
         yield store, base
 
 
