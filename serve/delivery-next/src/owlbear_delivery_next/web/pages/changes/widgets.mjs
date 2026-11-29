@@ -4,8 +4,14 @@ import { control, press } from "/assets/page/sending/feedback.mjs";
 import { state, show, draft } from "./state.mjs";
 
 // A toggle whose open state survives every render, kept under *key*: its summary, unless that changes as it runs.
+// Opening or folding it renders the page, so what shows only while it is open is read at once.
 export function toggle(key, summary, ...children) {
-  const toggled = (e) => (e.target.open ? state.opened.add(key) : state.opened.delete(key));
+  const toggled = (e) => {
+    if (e.target.open === state.opened.has(key)) return;
+    if (e.target.open) state.opened.add(key);
+    else state.opened.delete(key);
+    show();
+  };
   return html`<details .open=${state.opened.has(key)} @toggle=${toggled}><summary>${summary}</summary>
     ${children}</details>`;
 }

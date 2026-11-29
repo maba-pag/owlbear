@@ -1,6 +1,6 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { here, machineState } from "/assets/ui.mjs";
-import { DIALOG, state, send, show, starts, draft } from "./state.mjs";
+import { DIALOG, state, send, starts, draft } from "./state.mjs";
 import { button, field, hd, text, list, panel, info, refusal, row, toggle } from "./widgets.mjs";
 import { beside } from "./beside.mjs";
 import { merging } from "./forms.mjs";
@@ -108,20 +108,13 @@ function picked(d, on, got) {
     return part(title, text(`The pick failed: ${p.reason}. Pick the decisions again under Open items.`));
   }
   if (!n) return part(title, text("None of the decisions in force governs it."));
-  const why = unread(got), items = why ? null : got?.picked_items, key = `${d.key}:picked`;
+  const why = unread(got), items = why ? null : got?.picked_items;
   const groups = items ? SCOPES.map(([scope, name]) => {
     const held = items.filter((x) => x.scope === scope);
     if (!held.length) return nothing;
     return [hd(5, `${name} (${held.length})`, "xs"), list(held.map((x) => pickedItem(d.project, x)))];
   }) : [text(why ? `They can't be grouped or linked: ${why}.` : "Reading where each applies"), list(p.decisions)];
-  const toggled = (e) => {  // opening it starts the decisions' read with this render, not with the next refresh
-    if (e.target.open === state.opened.has(key)) return;
-    if (e.target.open) state.opened.add(key);
-    else state.opened.delete(key);
-    show();
-  };
-  return html`<section><details .open=${state.opened.has(key)} @toggle=${toggled}>
-    <summary>${title} (${n})</summary>${groups}</details></section>`;
+  return html`<section>${toggle(`${d.key}:picked`, `${title} (${n})`, groups)}</section>`;
 }
 
 // A screen as the owner reads it: what it must show, then where and after which clicks.
