@@ -62,9 +62,8 @@ def _contains(root: Path, tag: str, commit: str) -> bool:
 def shown(store: Store, c: Change, *, kept: bool = True) -> dict[str, str | bool] | None:
     """The pending look, or none; installation failures stay visible without permitting acknowledgement.
 
-    A list row and a detail show it on every refresh, so it never waits for a save in the shared data folder: it
-    then rests on the profile read before the save. Without *kept* it rests on a profile read now, and during a
-    save it is not ready and says that nothing was marked done.
+    A page shows it on every refresh, so it never waits for a save in the shared data folder and then rests on
+    the profile read before the save. Marking it done takes no *kept* profile: during a save it is not ready.
     """
     look = c.release_look
     if (

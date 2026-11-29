@@ -347,10 +347,9 @@ def polled(store: Store, *, kept: bool = True) -> Profile | None:
     """The profile for a caller that must not wait for a save in the shared data folder, such as a page's poll.
 
     With a shared repository it reads under the readers' hold of the repository-wide lock, which never waits and
-    which a save excludes: both halves, their presence looked at inside the hold. The outcome (the profile, its
-    absence, or why it can't be read) is kept for the store and answered again while a save holds the lock, so an
-    error stays until a read succeeds. A save raises `ProfileUnreadError` before any outcome is kept, and for a
-    caller that takes no *kept* one: a write must rest on the profile read for it.
+    which a save excludes. While a save holds the lock it answers the store's last outcome, an error included.
+    It raises `ProfileUnreadError` when a save runs and no outcome is kept yet, or the caller takes no *kept* one:
+    a write must rest on a profile read for it.
     """
     if not store.shared:
         return store.read_profile()
