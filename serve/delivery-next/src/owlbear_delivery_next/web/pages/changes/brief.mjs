@@ -165,18 +165,14 @@ const KINDS = { safety: "Safety or irreversible", blocked: "Blocks work", uncert
 // Read-backs waiting that apply to this Change (TD-427): at most three, optional; the rest wait on the Decisions page.
 // They come with the decisions' read (*got*); while they are due and can't be read, their place says why.
 function readBacks(d, got) {
-  const why = unread(got), r = got?.read_backs, title = "Decisions waiting to be read back";
-  if (!d.brief.read_backs_due) return nothing;
-  if (why) {
-    return html`<section class="read-backs">${hd(4, title, "sm")}
-      ${text(`They can't be read: ${why}. Approving does not wait on them.`)}</section>`;
-  }
-  if (!r?.items.length) return nothing;
-  const rows = r.items.map((i) => [`${KINDS[i.kind] ?? i.kind}: ${i.title}`, `${i.statement} — ${i.why}`]);
-  return html`<section class="read-backs">${hd(4, title, "sm")}
+  const why = unread(got), r = got?.read_backs;
+  if (!d.brief.read_backs_due || !(why || r?.items.length)) return nothing;
+  const rows = why ? [] : r.items.map((i) => [`${KINDS[i.kind] ?? i.kind}: ${i.title}`, `${i.statement} — ${i.why}`]);
+  return html`<section class="read-backs">${hd(4, "Decisions waiting to be read back", "sm")}
+    ${why ? text(`They can't be read: ${why}. Approving does not wait on them.`) : html`
     ${text("Optional: approving does not wait on them, and each rule stays in force as recorded until you answer.")}
     ${saidList(rows)}<p-text size="sm"><a href=${here({}, "/decisions")}>Answer them on the Decisions page</a>${
-      r.more ? ` (${r.more} more wait there)` : ""}</p-text></section>`;
+      r.more ? ` (${r.more} more wait there)` : ""}</p-text>`}</section>`;
 }
 
 // A new shaping chat on the saved brief, offered only while the brief may take a revision; *form* is the key of the
