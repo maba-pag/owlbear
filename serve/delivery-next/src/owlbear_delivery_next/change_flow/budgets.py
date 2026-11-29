@@ -27,7 +27,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.round_records import FINAL
-from owlbear_delivery_next.change_flow import curation_flow, stuck
+from owlbear_delivery_next.change_flow import asking, curation_flow
 from owlbear_delivery_next.change_flow.moves import ask, enter, fix_task, go
 from owlbear_delivery_next.change_flow.round_marks import problem, some
 
@@ -41,7 +41,8 @@ RETRY_LIMIT = 3
 FLAKE_LIMIT = 1
 ROUND_LIMIT = 2
 DEFECT_LIMIT = 3  # the same Delivery defect in a row before asking
-REPAIR_AT = 2  # one cause stopping a step this often starts its repair (D-01M6RT5QHXFM58C9BPQXEK3QFB)
+STOP_AT = 2
+COUNTED_STEPS = frozenset({StepKind.PLAN, StepKind.BUILD, StepKind.REVIEW, StepKind.CHECK})
 WRONG_MODEL_LIMIT = 2  # wrong models in a row before asking: one rerun (owner decision 2026-10-15)
 PAUSE = timedelta(minutes=1)
 PAUSE_CAP = timedelta(minutes=30)
@@ -190,7 +191,7 @@ def _defect(c: Change, r: StepResult, now: datetime) -> None:
     b = c.budgets.causes.get(cause)
     count = b.count + 1 if b and b.signature == sig else 1
     c.budgets.causes[cause] = Budget(count=count, signature=sig, task=c.step.task, at=now)
-    if _repaired(c, r, count, now):
+    if _stop_repeated(c, r, count, now):
         return
     if count >= DEFECT_LIMIT:
         text = f"Delivery failed the same way {count} times ({cause}): {r.reason}"
@@ -213,7 +214,7 @@ def _wrong_model(c: Change, r: StepResult, now: datetime) -> None:
 
 
 def _internal(c: Change, text: str, cause: str) -> Question:
-    """Delivery's own problem: after approval the gate repairs or stops it, never asks (#1062)."""
+    """Delivery's own problem: after approval the gate stops it, never asks (#1062)."""
     return Question(step=c.step.kind, text=text, options=_resolve_or_pause(c), cause=cause, subject="internal")
 
 
@@ -302,11 +303,10 @@ def _round(c: Change, r: StepResult, now: datetime) -> None:
         s.attempt += 1
 
 
-def _repaired(c: Change, r: StepResult, count: int, now: datetime) -> bool:
-    """The second time one cause stops an agent step, Delivery repairs it (D-01M6RT5QHXFM58C9BPQXEK3QFB)."""
-    if count < REPAIR_AT or not stuck.repaired(c):
+def _stop_repeated(c: Change, r: StepResult, count: int, now: datetime) -> bool:
+    if count < STOP_AT or c.step.kind not in COUNTED_STEPS or c.tests is not None:
         return False
-    stuck.start(c, r.cause or "", f"{r.reason}\n{r.detail}" if r.detail and r.detail not in r.reason else r.reason, now)
+    asking.stop(c, r.cause or "", "The same problem stopped this step twice", r.evidence(), now)
     return True
 
 
@@ -339,7 +339,7 @@ def retry(c: Change, r: StepResult, now: datetime) -> None:
         return
     limit = FLAKE_LIMIT if s.kind == StepKind.FOLLOW else RETRY_LIMIT
     count = _count(c, r.cause, now, r.score, r.classified or r.reason)
-    if _repaired(c, r, count, now):
+    if _stop_repeated(c, r, count, now):
         return
     if count > limit:
         _exhausted(c, r, now)
@@ -364,7 +364,7 @@ def back(c: Change, r: StepResult, now: datetime) -> None:
         curation_flow.stop(c, r.reason or f"it would go back to {target}", r.cause, now)
         return
     count = _count(c, r.cause, now, r.score, r.classified or r.reason)
-    if _repaired(c, r, count, now):
+    if _stop_repeated(c, r, count, now):
         return
     if count > RETRY_LIMIT:
         _exhausted(c, r, now)

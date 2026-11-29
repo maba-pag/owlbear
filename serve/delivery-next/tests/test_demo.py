@@ -221,7 +221,8 @@ def _scenarios(found: dict[str, dict], projects: list[dict], backlog: dict, link
     assert (reviews.count("inbox") >= 3, set(reviews)) == (True, {"inbox", "open", "dropped"})
     assert {e["origin"] for e in entries} == {demo_home.PROJECTS[0][0]}  # every review links to the example shop
     assert [e for e in entries if e["status"] == "inbox" and not e["suppression_review"]] != []
-    least = {"agent": 8, "model": 3, "step": 3, "day": 14}
+    assert {row["key"] for row in found["agent"]["rows"]} == {agent for agent, _, _ in demo_metrics.AGENTS}
+    least = {"model": 3, "step": 3, "day": 14}
     assert [by for by, n in least.items() if len(found[by]["rows"]) < n] == []
     choices = found["agent"]["choices"]
     assert (choices["projects"], choices["clones"]) == (

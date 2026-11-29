@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import failures
 from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, StepKind, Stop
-from owlbear_delivery_next.change_flow import loop, stuck
+from owlbear_delivery_next.change_flow import asking, loop
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -34,7 +34,8 @@ def unverified(c: Change) -> bool:
         and c.stop.kind == ErrorKind.LIVENESS
         and c.outcome
         and c.outcome.exit == Exit.STOP
-        and not stuck.exhausted(c)
+        and c.stop.action != asking.RERUN
+        and not asking.historical_repair_stop(c)
     )
 
 
@@ -42,14 +43,12 @@ def disappeared(prior: Change, rec: RunnerRecord, now: datetime) -> bool:
     """Whether the runner ended without committing an exit while its step was runnable.
 
     A person check's environment means its preparer already exited; the visual runner captures while one exists.
-    A "before" capture (TD-24), repair application or amendment completion counts as its exit.
+    A "before" capture (TD-24) or amendment completion counts as its exit.
     """
     o, env, b = prior.outcome, prior.env, prior.before
-    repair = prior.repairs.done[-1] if prior.repairs.done else None
-    applied = bool(repair and repair.phase == "applied" and repair.applied_at and repair.applied_at >= rec.started_at)
     runner = env is None or env.check == VISUAL
     amended = any(a.ran_at and a.ran_at >= rec.started_at for a in prior.amendments)
-    exited = applied or amended or any(r and r.at >= rec.started_at for r in (o, b))
+    exited = amended or any(r and r.at >= rec.started_at for r in (o, b))
     return not exited and runner and loop.next_step(prior, now) is not None
 
 

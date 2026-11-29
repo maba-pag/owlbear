@@ -382,7 +382,9 @@ def test_a_report_in_other_words_is_asked_again_but_reaches_the_owner_at_most_tw
     assert c.questions[-1].text.startswith(f'You answered {c.questions[0].id} with "Yes: {SHOWS}"')
     third = overlap.collision(c, told("An empty chart stays visible then.").merge, SIDES)
     c = loop.apply(c, third, NOW)
-    assert (len(c.questions), c.repairs.current is not None) == (2, True)  # Delivery handles it now
+    assert len(c.questions) == 2
+    assert c.outcome.exit == Exit.STOP
+    assert "It reached you twice already" in c.stop.reason
 
 
 @pytest.mark.parametrize("choice", ["keep", "adopt"])

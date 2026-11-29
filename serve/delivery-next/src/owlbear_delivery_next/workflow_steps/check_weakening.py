@@ -1,10 +1,8 @@
 """Whether an agent's edit weakens a check or touches configuration reserved for the owner.
 
-Shared by the design-pack CI repair (``impeccable_runs.pack_repair_edits``) and a stuck step's repair (#1066). The
-weakening patterns (a deleted test, an added skip or early return, a removed assertion or test) are a quick filter,
-not a proof. Step repair asks the owner about a removed assertion or test after its witness passes; the other
-weakening reasons stop it. Design-pack repair keeps treating all weakening reasons as refusals. New suppressions
-and configuration (lint, format, CI workflow, hook or security) need the owner.
+The design-pack CI repair treats the weakening patterns (a deleted test, an added skip or early return, a
+removed assertion or test) as refusals. They are a quick filter, not a proof. New suppressions and
+configuration (lint, format, CI workflow, hook or security) need the owner.
 """
 
 from __future__ import annotations

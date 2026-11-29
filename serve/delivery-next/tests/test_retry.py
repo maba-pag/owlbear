@@ -18,7 +18,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.spend import Spend
-from owlbear_delivery_next.change_flow import budgets, loop, stuck
+from owlbear_delivery_next.change_flow import asking, budgets, loop
 from owlbear_delivery_next.change_flow.budgets import EPISODE_ASK, PAUSE, PAUSE_CAP
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.change_flow.status import Activity, card, status
@@ -52,7 +52,7 @@ def failing(n: int, reason: str = "test_a failed") -> StepResult:
     return StepResult(exit=Exit.RETRY, cause=cause, reason=reason, score=Score(failing=n, findings=["test_a"]))
 
 
-def test_network_episodes_wait_reset_on_a_new_failure_and_repair_after_a_day():
+def test_network_episodes_wait_reset_on_a_new_failure_and_stop_after_a_day():
     c, at, pauses = change(), NOW, []
     for _ in range(10):
         c = loop.apply(c, retry(ErrorKind.NETWORK, HTTP_503), at)
@@ -76,46 +76,34 @@ def test_network_episodes_wait_reset_on_a_new_failure_and_repair_after_a_day():
     c = loop.apply(c, retry(ErrorKind.NETWORK, HTTP_503), restarted)
     day = restarted + EPISODE_ASK
     c = loop.apply(c, retry(ErrorKind.NETWORK, "HTTP 504 Service Unavailable"), day)
-    cause = c.outcome.cause
-    assert (c.outcome.exit, c.questions) == (Exit.RETRY, [])
-    assert c.repairs.current.cause == cause
-    assert "Service Unavailable" in c.repairs.current.evidence
-    stuck.applied(c, "a" * 40, day)
-    assert cause not in c.budgets.causes
-    c = loop.apply(c, retry(ErrorKind.NETWORK, HTTP_503), day)
-    assert budgets.episode(c).attempts == 1
+    assert (c.outcome.exit, c.questions) == (Exit.STOP, [])
+    assert "Service Unavailable" in c.stop.reason
 
 
-def test_the_same_delivery_defect_three_times_stops_its_existing_repair_with_the_error(whole_error):
+def test_the_same_delivery_defect_twice_stops_with_the_whole_error(whole_error):
     """#971: a whole error, with its command's output and its notes, counts as the same failure each time; its
     numbers, commit ids and temporary paths never split its signature."""
     c, signatures = change(), set()
-    for n in range(1, 4):
+    for n in range(1, 3):
         error = subprocess.CalledProcessError(n, ["git", "push"], f"pushed {n:040x}\n", f"{whole_error}\n")
         error.add_note(f"seen in /tmp/run-{n}/x after {n * 7} s")
         said = failure(error)
         c = loop.apply(c, retry(ErrorKind.TOOLING, said), NOW)
         budget = c.budgets.causes[failures.cause_key(ErrorKind.TOOLING, K.BUILD, "sdk")]
         signatures.add(budget.signature)
-        assert (budget.count, c.outcome.exit) == (n, Exit.STOP if n == 3 else Exit.RETRY)
-        if n == 2:
-            evidence = c.repairs.current.evidence
-            assert evidence == said
+        assert (budget.count, c.outcome.exit) == (n, Exit.STOP if n == 2 else Exit.RETRY)
     assert len(signatures) == 1
     assert (c.questions, c.repairs.current, c.stop.action) == (
         [],
         None,
-        "Review the repair evidence; pause or abandon the Change",
+        asking.RERUN,
     )
-    assert c.repairs.done[-1].evidence == evidence
-    assert evidence in c.stop.reason
-    assert c.repairs.done[-1].stopped.startswith("its fix would put the same problem to you a third time.")
-    assert said in c.repairs.done[-1].stopped
+    assert said in c.stop.reason
 
 
-def test_a_day_of_remote_git_timeouts_that_printed_different_words_repairs_with_the_last_whole_error():
+def test_a_day_of_remote_git_timeouts_that_printed_different_words_stops_with_the_last_whole_error():
     """#971: a timed-out fetch notes what it printed before its bound, different each time; the episode signs the
-    error without it, so a day of the same timeout still repairs, with the last error kept whole."""
+    error without it, so a day of the same timeout stops with the last error kept whole."""
     c, signatures, reasons = change(), set(), []
     for at, printed in ((NOW, b"remote: Enumerating objects"), (NOW + EPISODE_ASK, b"remote: Compressing objects")):
         error = RemoteGitTimeout("remote Git read exceeded 30 s")  # as remote_git raises it
@@ -125,18 +113,15 @@ def test_a_day_of_remote_git_timeouts_that_printed_different_words_repairs_with_
         c = loop.apply(c, result, at)
         signatures.add(c.budgets.causes["network:build:git"].signature)
     budget = c.budgets.causes["network:build:git"]
-    assert (len(signatures), budget.since, budget.attempts, c.outcome.exit) == (1, NOW, 2, Exit.RETRY)
+    assert (len(signatures), budget.since, budget.attempts, c.outcome.exit) == (1, NOW, 2, Exit.STOP)
     assert reasons[1] == (
         "RemoteGitTimeout: remote Git read exceeded 30 s\n"
         "TimeoutExpired: Command '['git', 'fetch', 'origin']' timed out after 30 seconds\n"
         "stderr:\nremote: Compressing objects\nstdout:\nFetching origin"
     )
     assert c.questions == []
-    assert c.repairs.current.cause == "network:build:git"
-    assert (
-        c.repairs.current.evidence
-        == f"network keeps failing for build since 2026-10-10 12:00; last error: {reasons[1]}"
-    )
+    assert (c.outcome.cause, c.outcome.exit) == ("network:build:git", Exit.STOP)
+    assert f"network keeps failing for build since 2026-10-10 12:00; last error: {reasons[1]}" in c.stop.reason
 
 
 WRONG = "wrong model: a turn ran on gpt-6-sol, the step needs gpt-6-luna"
@@ -147,7 +132,7 @@ def wrong_model(kind: StepKind, at: datetime) -> StepResult:
     return session_result.to_result(run, kind, at)
 
 
-def test_a_wrong_model_reruns_once_after_its_wait_and_a_second_in_a_row_repairs():
+def test_a_wrong_model_reruns_once_after_its_wait_and_a_second_in_a_row_stops():
     c = loop.apply(change(), wrong_model(K.BUILD, NOW), NOW)
     wake = NOW + session_result.WRONG_MODEL_WAIT
     assert (c.outcome.exit, c.outcome.wake_at, c.step.attempt, c.questions) == (Exit.RETRY, wake, 2, [])
@@ -156,9 +141,8 @@ def test_a_wrong_model_reruns_once_after_its_wait_and_a_second_in_a_row_repairs(
     line = status(c, Activity(host_up=True), NOW + timedelta(minutes=1)).line
     assert line.endswith(f"retrying: tooling:build:wrong-model (1 of 2) at 12:05 · {c.outcome.reason}")
     c = loop.apply(c, wrong_model(K.BUILD, wake), wake)
-    assert (c.outcome.exit, c.questions) == (Exit.RETRY, [])
-    assert c.repairs.current.cause == "tooling:build:wrong-model"
-    assert c.repairs.current.evidence == f"The step ran on the wrong model again after one rerun: {WRONG}"
+    assert (c.outcome.exit, c.questions, c.outcome.cause) == (Exit.STOP, [], "tooling:build:wrong-model")
+    assert f"The step ran on the wrong model again after one rerun: {WRONG}" in c.stop.reason
 
 
 def test_a_step_between_two_wrong_models_starts_a_new_streak():
@@ -170,17 +154,12 @@ def test_a_step_between_two_wrong_models_starts_a_new_streak():
     assert (c.outcome.exit, c.questions) == (Exit.RETRY, [])
 
 
-def test_identical_check_failures_replan_once_to_split_then_repair():
-    c = change()
-    for _ in range(budgets.RETRY_LIMIT):
-        c = loop.apply(c, failing(2), NOW)
-        assert c.step.kind == K.BUILD
+def test_identical_check_failures_stop_after_one_retry():
+    c = loop.apply(change(), failing(2), NOW)
+    assert (c.outcome.exit, c.step.kind) == (Exit.RETRY, K.BUILD)
     c = loop.apply(c, failing(2), NOW)
-    assert (c.outcome.exit, c.step.kind) == (Exit.BACK, K.PLAN)
-    assert c.outcome.reason.startswith("re-plan to split the work")
-    c.step = Step(kind=K.BUILD, task="t1")
-    c = loop.apply(c, failing(2), NOW)
-    assert c.repairs.current.cause == c.outcome.cause  # then it is repaired, not asked (#1066)
+    assert (c.outcome.exit, c.step.kind, c.stop.action) == (Exit.STOP, K.BUILD, asking.RERUN)
+    assert "test_a failed" in c.stop.reason
 
 
 def scored(findings: list[str], satisfied: int = 0, reason: str = "test_a failed") -> StepResult:
@@ -193,26 +172,22 @@ def scored(findings: list[str], satisfied: int = 0, reason: str = "test_a failed
     ("before", "after", "satisfied", "expected"),
     [
         (["test_a", "test_b"], ["test_a"], 0, (Exit.RETRY, K.BUILD, 1)),
-        (["test_a", "test_b"], ["test_a", "test_c"], 0, (Exit.BACK, K.PLAN, budgets.RETRY_LIMIT + 1)),
+        (["test_a", "test_b"], ["test_a", "test_c"], 0, (Exit.STOP, K.BUILD, 2)),
         (["test_a"], ["test_a"], 1, (Exit.RETRY, K.BUILD, 1)),
     ],
     ids=["strict-subset", "swapped-failure", "more-criteria"],
 )
 def test_only_fewer_failures_or_more_satisfied_criteria_reset_the_count(before, after, satisfied, expected):
-    c = change()
-    for _ in range(budgets.RETRY_LIMIT):
-        c = loop.apply(c, scored(before), NOW)
+    c = loop.apply(change(), scored(before), NOW)
     c = loop.apply(c, scored(after, satisfied=satisfied), NOW)
     assert (c.outcome.exit, c.step.kind, c.budgets.causes[c.outcome.cause].count) == expected
 
 
 def test_different_failure_signatures_are_counted_separately():
-    c = change()
-    for _ in range(budgets.RETRY_LIMIT):
-        c = loop.apply(c, scored(["test_a"], reason="test_a failed"), NOW)
-        c = loop.apply(c, scored(["test_a"], reason="lint: unused import"), NOW)
+    c = loop.apply(change(), scored(["test_a"], reason="test_a failed"), NOW)
+    c = loop.apply(c, scored(["test_a"], reason="lint: unused import"), NOW)
     budget = c.budgets.causes[c.outcome.cause]
-    assert (c.outcome.exit, sorted(budget.counts.values())) == (Exit.RETRY, [budgets.RETRY_LIMIT] * 2)
+    assert (c.outcome.exit, sorted(budget.counts.values())) == (Exit.RETRY, [1, 1])
 
 
 def test_capacity_waits_for_its_reset_and_quota_never_asks_even_beyond_a_day():
@@ -234,9 +209,9 @@ def test_capacity_waits_for_its_reset_and_quota_never_asks_even_beyond_a_day():
 
 def test_a_new_commit_or_error_text_with_the_same_failing_check_is_not_progress():
     c = change()
-    for sha in ("1a2b3c4d", "5e6f7a8b", "9c0d1e2f", "3a4b5c6d"):
+    for sha in ("1a2b3c4d", "5e6f7a8b"):
         c = loop.apply(c, failing(2, f"test_a failed at {sha}"), NOW)
-    assert (c.outcome.exit, c.step.kind) == (Exit.BACK, K.PLAN)
+    assert (c.outcome.exit, c.step.kind) == (Exit.STOP, K.BUILD)
 
 
 def test_the_card_shows_the_latest_tool_call_only_when_newer_than_the_last_event():

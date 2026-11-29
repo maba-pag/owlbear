@@ -46,9 +46,7 @@ from owlbear_delivery_next.change_flow import (
     budgets,
     delivery_target,
     loop,
-    repair_recovery,
     round_flow,
-    stuck,
     worktree,
 )
 from owlbear_delivery_next.change_flow.status import Activity
@@ -485,27 +483,15 @@ def _c1_missing(c, tool, causes):
     payload = tools.MissingTool(tool=tool, need="capture Metrics", error="No preview command found")
     run = Run("c1-preparer", ending="missing-tool", payload=payload, termination=processes.Termination(confirmed=True))
     c = loop.apply(c, session_result.to_result(run, StepKind.CHECK, NOW), NOW)
-    repair = c.repairs.current
-    assert repair is not None
-    assert payload.tool in repair.evidence
-    assert payload.error in repair.evidence
-    causes.append((repair.cause, repair.root))
-    repair.fix = "patch"
-    stuck.asked(c, "Apply the proven preview setup fix?", NOW)
-    if len(causes) <= 2:
-        q = loop.open_question(c)
-        assert q is not None
-        assert q.subject == "reserved"
-        c, _ = loop.schedule(c, [AnswerItem(at=NOW, question=q.id, option="no")], NOW)
-    else:
-        assert c.repairs.current is None
-        assert c.outcome.exit == Exit.STOP
-        assert loop.open_question(c) is None
-        assert "third time" in c.stop.reason
+    assert c.outcome.exit == Exit.STOP
+    assert loop.open_question(c) is None
+    assert payload.tool in c.stop.reason
+    assert payload.error in c.stop.reason
+    causes.append(c.outcome.cause)
     return c
 
 
-def test_c1s_seven_questions_share_two_cause_allowances_despite_changed_evidence(tmp_path, clone):
+def test_c1s_seven_observations_keep_the_inventory_allowance_and_stop_for_missing_tools(tmp_path, clone):
     ci_head(clone, "CI 0")
     head = _commit_workflow(clone, "dynamic.yml", "on: pull_request\njobs:\n  t: {name: '${{ inputs.n }}'}\n")
     texts = profile.workflow_texts_at(clone, head)
@@ -550,33 +536,9 @@ def test_c1s_seven_questions_share_two_cause_allowances_despite_changed_evidence
             c = _c1_missing(c, next(reports), tool_causes)
         c = Change.model_validate_json(c.model_dump_json())
         counts.append(len(c.questions))
-    assert counts == [1, 2, 2, 3, 3, 4, 4]
+    assert counts == [1, 2, 2, 2, 2, 2, 2]
     assert len(set(digests)) == 4
     assert len(set(tool_causes)) == 1
-
-    # Already-saved c1 questions and an in-flight legacy repair must not acquire a fresh allowance on upgrade.
-    legacy = c.model_copy(deep=True)
-    legacy.questions = [
-        Question(
-            id=qid,
-            step=StepKind.CHECK,
-            text="Missing Metrics launch recipe",
-            options=[],
-            cause=f"scope:check:tool-{name}",
-            answer=Answer(option="replan", at=NOW),
-        )
-        for qid, name in (
-            ("q18", "launch-recipe-for-metrics-on-a-port"),
-            ("q20", "owlbear-launch-recipe-accepting-port-for"),
-        )
-    ]
-    stuck.start(legacy, "scope:check:tool-launch-recipe-for-serve-delivery-next-me", "No preview command", NOW)
-    legacy.repairs.current.fix = "patch"
-    legacy = Change.model_validate_json(legacy.model_dump_json())
-    stuck.asked(legacy, "Apply the proven preview setup fix?", NOW)
-    assert len(legacy.questions) == 2
-    assert legacy.repairs.current is None
-    assert "did not save their check/task identity" in legacy.stop.reason
 
 
 def test_c2s_q4_yes_covers_q5s_workflow_churn_without_reducing_merge_checks(tmp_path, clone):
@@ -1107,7 +1069,7 @@ def task_for(c, item, tid):
     return conversation.marker(c.slug, item, tid)
 
 
-def test_a_wrong_premise_on_a_review_request_is_repaired_or_amends_the_brief_and_never_asks():
+def test_a_wrong_premise_on_a_review_request_stops_or_amends_the_brief_and_never_asks():
     ref = ItemRef(id="t1", kind="thread", version="v1234567890", task="pr-t1-v", url="https://x/pull/7#r1")
     said = "boecht: handle min > max\n\nalso when both are negative\n\nhttps://x/pull/7#r1"
     task = Task(id="pr-t1-v", title="answer", item=ref, detail=said)
@@ -1118,10 +1080,10 @@ def test_a_wrong_premise_on_a_review_request_is_repaired_or_amends_the_brief_and
     plan = tools.WrongPremise(stage="plan", reason="needs lib/range.ts", evidence=["src/math.ts:1"])
     own = conversation.disputed(c, task, plan, replan)
     assert (own.exit, own.setup, own.question) == (Exit.RETRY, True, None)
-    repaired = loop.apply(c, own, NOW)
-    assert (repaired.repairs.current.task, repaired.questions) == (task.id, [])
+    stopped = loop.apply(c, own, NOW)
+    assert (stopped.step.task, stopped.questions, stopped.outcome.exit) == (task.id, [], Exit.STOP)
     for part in ("needs lib/range.ts", "src/math.ts:1", "also when both are negative", "https://x/pull/7#r1"):
-        assert part in repaired.repairs.current.evidence  # the Repairer gets the request and the report whole
+        assert part in stopped.stop.reason
     brief = tools.WrongPremise(stage="brief", reason="AC-2 forbids it", evidence=["src/math.ts:1"])
     assert conversation.disputed(c, task, brief, replan) is replan  # the runner starts the brief's amendment
     mark = "https://x/pull/7#r1 (request v1234567)"
@@ -4177,7 +4139,7 @@ def _profile_error_after_activity(cx, monkeypatch, whole_error):
     assert client.get("/api/next/changes/c1").json()["diagnostics"][0]["reason"] == whole_error
 
 
-def test_an_already_contained_integration_finishes_cleanly_without_a_build_commit(clone, monkeypatch):
+def test_an_already_contained_integration_finishes_cleanly_without_a_build_commit(clone):
     c = change(StepKind.BUILD, worktree=str(clone))
     c.step.task = "t1"
     built = tools.BuildResult(summary="nothing to merge", checks=[])
@@ -4204,18 +4166,7 @@ def test_an_already_contained_integration_finishes_cleanly_without_a_build_commi
     assert engine.completed_integration(c, clone).exit == Exit.DONE
     c.step.session = "unsettled-merge-report"
     assert engine.completed_integration(c, clone) is None
-    c.step = Step(kind=StepKind.PLAN)
-    stuck.start(c, "project-env:plan:setup", "no valid build task", NOW)
-    c.repairs.current.defect = "filed https://github.com/maba-pag/owlbear/issues/1373"
-    stuck.stopped(c, "nothing to fix", NOW)
-    c.stop.runtime, c.stop.fixed_defects = "v1.311", [1310, 1312, 1342, 1361]
-    monkeypatch.setattr(repair_recovery.codebase, "release", lambda: "v1.312")
-    remedy = repair_recovery.offered(c)
-    assert remedy == repair_recovery.INTEGRATION_DONE
-    label = repair_recovery.action(c, remedy)
-    c = loop.fold(c, [Recovery(at=NOW, stop_at=c.stop.at, action=label, remedy=remedy)], NOW)
-    assert (c.step.kind, c.step.task, c.stop, c.outcome) == (StepKind.BUILD, task.id, None, None)
-    task = c.plan.tasks[-1]
+    c.step.session = None
     task.base = A  # a merge its own session committed keeps the report gate
     assert engine.completed_integration(c, clone) is None
     task.base = target

@@ -9,6 +9,7 @@ environment and run committed, unedited scripts. Failed preparation keeps recipe
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -52,7 +53,7 @@ from owlbear_delivery_next.state_store.prepared import (
 from owlbear_delivery_next.state_store.prepared import (
     write as _write,
 )
-from owlbear_delivery_next.workflow_steps import before, check, engine, preparer, repair_copy, snapshot_files
+from owlbear_delivery_next.workflow_steps import before, check, engine, preparer, snapshot_files
 from owlbear_delivery_next.workflow_steps.check import PrepareError
 from owlbear_delivery_next.workflow_steps.snapshot_files import snapshots
 
@@ -175,23 +176,23 @@ def chosen(  # noqa: PLR0913, PLR0917 - the session's end, its worktree and what
 
 
 def unsafe(settings: Settings, live: Mapping[str, str] | None = None) -> loop.StepResult | None:
-    """A missing or refused test copy goes to repair before any check or preparer starts."""
+    """A missing or refused test copy stops the step before any check or preparer starts."""
     live = dict(os.environ) if live is None else live
     lead = "Checks cannot run: this project has no safe test copy set up, and Delivery never runs a check on live data"
     if not settings.preparations:
         cause = cause_key(ErrorKind.PROJECT_ENV, StepKind.CHECK, "preparation-missing")
-        said = f"{lead}. No test preparation option is declared (TD-96). Delivery will propose one for your approval"
+        said = f"{lead}. No test preparation option is declared. Declare one before running the step again"
         return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True)
     if preparation.safe(settings.preparations, settings.data, live):
         return None
     why = "; ".join(f"{o.id}: {', '.join(preparation.refusals(o, settings.data, live))}" for o in settings.preparations)
     cause = cause_key(ErrorKind.PROJECT_ENV, StepKind.CHECK, "preparation-unsafe")
-    said = f"{lead}. No declared test preparation is permitted ({why}) (TD-96). Delivery will propose a permitted one"
+    said = f"{lead}. No declared test preparation is permitted ({why}). Set up a permitted option before rerunning"
     return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True)
 
 
 def refused(store: Store, lock: Lock, c: Change) -> bool:
-    """A check with no permitted preparation enters repair instead of starting a preparer."""
+    """A check with no permitted preparation stops instead of starting a preparer."""
     asked = unsafe(store.settings()) if c.step.kind == StepKind.CHECK else None
     if asked:
         store.write(lock, loop.apply(c, asked, datetime.now(UTC)))
@@ -416,7 +417,12 @@ def _dispose_trial(store: Store, slug: str, rec: Prepared, repo: Path) -> bool:
     if not (rec.trial and not rec.open and rec.home):
         return False
     home = Path(rec.home)
-    repair_copy.drop(repo, home)
+    if home.exists():
+        with contextlib.suppress(subprocess.CalledProcessError):
+            worktree.git(repo, "worktree", "remove", "--force", str(home))
+    shutil.rmtree(home, ignore_errors=True)
+    with contextlib.suppress(subprocess.CalledProcessError):
+        worktree.git(repo, "worktree", "prune")
     if home.exists():
         msg = f"the cleaned preparation trial checkout {home} could not be removed"
         raise OSError(msg)

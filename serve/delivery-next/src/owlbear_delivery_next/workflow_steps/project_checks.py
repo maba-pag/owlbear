@@ -5,9 +5,8 @@ the plan step starts its session, each package the brief's scope touches needs a
 the root's (`.`). Otherwise the owner gets one question about the project: it names every package still unconfirmed,
 so one answer settles them all and later Changes plan without asking.
 
-A Change that creates the project has nothing a check could run on yet (#1275, D-01M7EKKBA46J9ARDGBY4NE8R67). Its
-repair defers the check (``check-later``); the Change plans and builds its first task without one, and the same gate
-returns before the next agent step, when a repair can prove a check on what was built.
+If an earlier version deferred the check (``check-later``), the Change can plan and build its first task without
+one, then the gate returns before the next agent step.
 """
 
 from __future__ import annotations
@@ -51,14 +50,6 @@ def gates(cause: str | None) -> bool:
 def deferred(change: Change) -> bool:
     """Whether a repair found that no check can pass until this Change has built the project."""
     return any(r.fix == LATER and r.phase == "applied" for r in change.repairs.done)
-
-
-def defers(change: Change) -> str:
-    """Why the running repair may not defer the check, else "": only a Change's first gate, before anything is built."""
-    r = change.repairs.current
-    if r is None or not gates(r.cause) or _BUILT in r.cause:
-        return "it deferred a project check, which only the gate before a Change's first plan allows"
-    return "it deferred the project check a second time" if deferred(change) else ""
 
 
 REPLAN = (
@@ -210,17 +201,17 @@ def _answered(
 
 
 def _first(prof: Profile, missing: list[str], cause: str) -> loop.StepResult:
-    """Once per project: yes or no on the detected commands (#1062); none detected is Delivery's to repair."""
+    """Once per project: yes or no on the detected commands (#1062); none detected stops the step."""
     typed = (
         "Use commands I type instead: one `package: command` per line (`.: command` covers every package); "
         "you see them again before anything is saved"
     )
     if not (proposed := _proposed(prof, missing)):
         named = ", ".join(f"`{h}`" for h in missing if not _detected(prof, h))
-        text = f"No check command was detected for {named}: propose one for the project profile."
+        text = f"No check command was detected for {named}. Set one in the project profile before rerunning."
         result = engine.ask(StepKind.PLAN, text, cause)
         if result.question is not None:
-            result.question.subject = "internal"  # its repair proposes a profile check, his yes or no
+            result.question.subject = "internal"
         return result
     said = {ROOT: "which covers every package"}
     named = "; ".join(f"`{c}`, {said.get(h, f'for `{h}`')}" for h, c in proposed.items())

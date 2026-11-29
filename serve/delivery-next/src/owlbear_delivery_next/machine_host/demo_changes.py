@@ -1,8 +1,8 @@
 """The demo's six example Changes, each under a fixed slug, written through Delivery's own question and stop code.
 
-Only the inputs are made up here: briefs, a challenge finding, a worker's proposal and a repair's evidence. The
+Only the inputs are made up here: briefs, a challenge finding, a worker's proposal and the error evidence. The
 questions, their options and the stop report come from ``brief_rounds.question``, ``worker_questions.admitted`` and
-``stuck.stopped``, as a running Delivery would write them.
+``asking.stop``, as a running Delivery would write them.
 """
 
 from __future__ import annotations
@@ -24,9 +24,8 @@ from owlbear_delivery_next.change_contracts.models import (
     StepKind,
     Task,
 )
-from owlbear_delivery_next.change_contracts.repair_records import Tried
 from owlbear_delivery_next.change_contracts.round_records import BRIEF, RoundFinding, RoundLoop, RoundPolicy
-from owlbear_delivery_next.change_flow import brief_rounds, loop, moves, stuck
+from owlbear_delivery_next.change_flow import asking, brief_rounds, loop, moves
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import worker_questions
 
@@ -38,7 +37,7 @@ CHANGES = (  # (project, slug): the address of each is /?change=<the project's i
     (SHOP, "example-shop-cart-badge"),  # being built
     (SHOP, "example-shop-gift-cards"),  # waiting on a disputed brief finding
     (SHOP, "example-shop-search-filters"),  # waiting on a worker's question
-    (DOCS, "example-docs-link-checker"),  # stopped after a failed repair
+    (DOCS, "example-docs-link-checker"),  # stopped after a failed check
     (DOCS, "example-docs-dark-theme"),  # paused
     (DOCS, "example-docs-install-guide"),  # done
 )
@@ -172,16 +171,13 @@ def _stopped(now: datetime) -> Change:
     c.brief.approved_at = now - timedelta(days=2)
     c.plan = _plan("Run the link checker in the docs build")
     c.step = Step(kind=StepKind.BUILD, task="t1", started_at=now - timedelta(hours=2))
-    stuck.start(c, cause_key(ErrorKind.PROJECT_ENV, StepKind.BUILD, "links"), EVIDENCE, now - timedelta(hours=1))
-    if r := c.repairs.current:  # what the repair session reported before nothing worked
-        r.found = "The download links point at a release page the site no longer has; the status page blocks robots"
-        r.tried = [
-            Tried(fix="Point the download links at the new release page", outcome="2 links fixed; 3 still failed."),
-            Tried(fix="Fix the two anchors in the upgrade guide and CLI docs", outcome="The status page timed out."),
-            Tried(fix="Retry the status page with a longer timeout", outcome="It still timed out after 30 s."),
-        ]
-        r.credits = 4.6
-    stuck.stopped(c, "nothing it tried worked", now - timedelta(minutes=50))
+    asking.stop(
+        c,
+        cause_key(ErrorKind.PROJECT_ENV, StepKind.BUILD, "links"),
+        "The same problem stopped this step twice",
+        EVIDENCE,
+        now - timedelta(minutes=50),
+    )
     return c
 
 

@@ -21,7 +21,7 @@ from owlbear_delivery_next.change_contracts import (
 JUDGES = frozenset({"challenger", "design-judge", "test-reviewer", "picker", "curator"}) | frozenset(
     {"auditor", "project-auditor", "audit-verifier", "quality-judge"}
 )
-LOOKERS = frozenset({"planner", "builder", "reviewer", "preparer", "test-curator", "repairer"})
+LOOKERS = frozenset({"planner", "builder", "reviewer", "preparer", "test-curator"})
 Args = tool_types.Args
 Spec = tool_types.Spec
 bounded = tool_types.bounded
@@ -367,7 +367,7 @@ ASK = Spec(
     "a decision reserves for him (lint, CI or hook configuration, security, project setup, a change of behaviour an "
     "`OWNER:` line states) as yes or no, in plain "
     "words. Delivery admits it before asking; a refusal returns field errors to you, and a question about getting a "
-    "tool or check working goes to Delivery's repair instead. Mark the index of the option you would take yourself; "
+    "tool or check working stops the step instead. Mark the index of the option you would take yourself; "
     "a check recommendation "
     "names its exact declared check for a measured trial. Your step ends; it resumes with the refusal or answer.",
     AskQuestion,
@@ -402,14 +402,14 @@ VERDICTS = frozenset({
 
 
 def asks(role: str, *, judging: bool = False) -> bool:
-    """Whether a session may ask; judges, the updater and repairer leave questions to Delivery."""
-    return role not in JUDGES and role not in {"updater", "repairer"} and not judging  # #1066: Delivery asks
+    """Whether a session may ask; judges and the updater leave questions to Delivery."""
+    return role not in JUDGES and role != "updater" and not judging
 
 
 def results(role: str, *, ui: bool = False, judging: bool = False) -> list[str]:
     """Delivery's tools a role's agent is offered: every step's own, the first look, the UI scan, the lookup."""
-    extra = {"repairer": [LOOKUP, PREMISE.name, "report_progress"], "project-auditor": ["set_target"]}.get(role, [])
-    if role in {PICKER, CURATOR, AUDITOR, "repairer", "project-auditor", "audit-verifier", "quality-judge"}:
+    extra = ["set_target"] if role == "project-auditor" else []
+    if role in {PICKER, CURATOR, AUDITOR, "project-auditor", "audit-verifier", "quality-judge"}:
         return [SUBMIT.name, *extra]
     extra = [FIRST_LOOK] if role == "design-judge" else [SCAN_DESIGN] if role == "builder" and ui else []
     extra += [LOOKUP] if role in LOOKERS and not judging else []

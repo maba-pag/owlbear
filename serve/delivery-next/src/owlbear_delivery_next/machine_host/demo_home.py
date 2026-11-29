@@ -25,7 +25,7 @@ from owlbear_delivery_next.github.provider import MergeMethod
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.machine_host import demo_changes
 from owlbear_delivery_next.settings import carried
-from owlbear_delivery_next.settings.config import Agent, GlobalLayer, MemoryValues, Prefs
+from owlbear_delivery_next.settings.config import GlobalLayer, MemoryValues, Prefs
 from owlbear_delivery_next.settings.improvement import CATEGORIES, Spotter
 from owlbear_delivery_next.state_store import registry
 
@@ -102,7 +102,6 @@ def _global() -> GlobalLayer:
         for role in ("retro", "retro-review", "auditor", "project-auditor", "audit-verifier", "quality-judge")
     }
     agents["shaper"] = base.agents["shaper"].model_copy(update={"challenge_wait": 15})
-    agents["repairer"] = Agent(minutes=40, subagents=True)
     machine = carried.MACHINE.model_copy(update={
         "retro_after_change": "on", "retro_when_idle": "on", "enrolled_chats": [],
         "update_check_hours_owlbear": 24, "update_check_hours_pds": 24, "update_check_hours_impeccable": 24,

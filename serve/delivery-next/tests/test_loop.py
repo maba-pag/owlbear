@@ -159,14 +159,13 @@ def test_walk_from_brief_approval_to_done():
 def test_cause_count_survives_retry_back_replan_and_an_unobserved_answer():
     cause = failures.cause_key(ErrorKind.PROJECT_ENV, K.BUILD, "TEST_API_KEY")
     c = change()
-    for exit_, extra in [(Exit.RETRY, {}), (Exit.RETRY, {}), (Exit.BACK, {"back_to": K.PLAN})]:
-        c = loop.apply(c, StepResult(exit=exit_, cause=cause, **extra), NOW)
+    c = loop.apply(c, StepResult(exit=Exit.BACK, cause=cause, back_to=K.PLAN), NOW)
     assert c.step.kind == K.PLAN
     c = loop.apply(c, StepResult(exit=Exit.DONE, plan=Plan(version=2, tasks=[Task(id="t9", title="x")])), NOW)
     assert c.step.task == "t9"
     c = loop.apply(c, StepResult(exit=Exit.RETRY, cause=cause), NOW)
-    assert c.budgets.causes[cause].count == 4  # counted through the retries, the step back and the re-plan
-    assert (c.repairs.current.cause, c.repairs.done[-1].stopped) == (cause, "the Change moved on to plan")  # #1066
+    assert c.budgets.causes[cause].count == 2
+    assert (c.outcome.exit, c.outcome.cause) == (Exit.STOP, cause)
 
 
 def test_effect_observation_clears_a_cause_once_per_answer_and_delivery_alone_clears_nothing():
@@ -266,7 +265,7 @@ def test_unread_usage_blocks_until_the_owner_runs_the_same_step_again_fresh():
         assert after.questions[-1].effect_observed_at == LATER  # never resumed as a worker's answer
 
 
-def test_unrelated_replans_do_not_preempt_a_new_cause_or_its_repair():
+def test_unrelated_replans_do_not_preempt_a_new_cause_or_its_stop():
     c = change()
     c.budgets.replans = 3
     r = StepResult(exit=Exit.BACK, back_to=K.PLAN, cause="scope:build:x")
@@ -274,7 +273,7 @@ def test_unrelated_replans_do_not_preempt_a_new_cause_or_its_repair():
     assert (c.step.kind, c.budgets.replans, c.questions) == (K.PLAN, 4, [])
     c.step = Step(kind=K.BUILD, task="t1")
     c = loop.apply(c, r, NOW)
-    assert (c.step.kind, c.repairs.current.cause, c.questions) == (K.BUILD, r.cause, [])
+    assert (c.step.kind, c.outcome.cause, c.outcome.exit, c.questions) == (K.BUILD, r.cause, Exit.STOP, [])
 
 
 def _asked(c):

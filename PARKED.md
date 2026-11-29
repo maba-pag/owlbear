@@ -35,3 +35,31 @@ Under `serve/delivery-next/tests/`:
 - `test_switched_bad_receipt_public.py`
 
 Under `tests/`: `publication_offline.py`.
+
+## step-repair
+
+The automatic diagnosis, proof and application of fixes for stuck Delivery steps.
+
+Tag: `parked/step-repair`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/step-repair -- <paths>` with their full repository-relative paths. Read the tag for the old code
+in surviving callers and mixed test files rather than overwriting them.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `agents/owlbear-repairer.agent.md`
+- `change_contracts/repair_tools.py`
+- `change_flow/repair_recovery.py`
+- `change_flow/stuck.py`
+- `workflow_steps/check_repair.py`
+- `workflow_steps/defect_issue.py`
+- `workflow_steps/preparation_repair.py`
+- `workflow_steps/repair_copy.py`
+- `workflow_steps/repair_messages.py`
+- `workflow_steps/repair_recovery.py`
+- `workflow_steps/repair_scope.py`
+- `workflow_steps/repair_witness.py`
+- `workflow_steps/step_repair.py`
+
+Under `serve/delivery-next/tests/`: `test_step_repair.py`.

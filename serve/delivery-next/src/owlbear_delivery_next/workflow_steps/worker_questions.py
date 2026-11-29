@@ -60,7 +60,7 @@ INSTRUCTION = (
     "behaviour, risk) or a reserved one (lint, format, CI or hook configuration, security, project setup, or a "
     "change of behaviour that an `OWNER:` comment line states: one "
     "concrete proposal he answers yes or no, its consequence in the effect). Any other question, such as how to get a "
-    "tool, test run or check working, is internal: Delivery repairs it without him. He cannot judge logs, test or "
+    "tool, test run or check working, is internal: the step stops without asking him. He cannot judge logs, test or "
     "function names, commands or tool internals: mark plain false when the question or an effect needs them, though "
     "a reserved proposal may name its exact file or setting after a plain explanation. When it asks again about the "
     "problem of an answered question listed below, give that id in follows and say in why why his answer did not "
@@ -143,7 +143,7 @@ def continued(store: Store, lock: Lock, c: Change, path: Path) -> bool:
     if retrying or offered:
         final.step.session = p.run.session_id
     final.step.question_errors = result.reason.splitlines() if retrying else []
-    if rejected or offered or result.setup:  # a routed question is settled by its repair (#1062)
+    if rejected or offered or result.setup:  # a setup problem stops the step without asking
         final.pending_question = None
     final.pending_child = None
     store.write(lock, final)
@@ -204,7 +204,7 @@ def settled(
     stale: list[str],
     proof: OptionProof | None,
 ) -> loop.StepResult:
-    """The verdict's route: repair for Delivery's own problem, the field errors back to the worker, or the question."""
+    """Route Delivery's own problem to a stop, field errors to the worker, or the question to the owner."""
     verdict, errors = judgment
     if verdict is not None and verdict.follows and _followed(c, verdict) is None:  # #1064: never a silent bypass
         verdict, errors = None, [f"options: admission named {verdict.follows}, which is no answered question"]
@@ -287,9 +287,9 @@ def refused(c: Change, errors: Sequence[str]) -> loop.StepResult:
 def routed(
     c: Change, proposed: tools.AskQuestion, verdict: pick_tools.QuestionJudgment, seen: Sequence[str] = ()
 ) -> loop.StepResult:
-    """A question about Delivery's own problem never reaches the owner: the step's repair takes it (#1062).
+    """A question about Delivery's own problem stops the step instead of reaching the owner.
 
-    *seen* is what admission observed, such as a failed trial of the recommended check: the repairer's evidence.
+    *seen* is what admission observed, such as a failed trial of the recommended check.
     """
     said = "\n".join([f"{proposed.question} (why: {proposed.why}) Admission: {verdict.why}", *seen])
     subject = f"question-{signature(ErrorKind.PROJECT_ENV, str(c.step.kind), proposed.question)[:8]}"

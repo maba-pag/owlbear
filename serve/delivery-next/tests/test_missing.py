@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from owlbear_delivery_next.change_contracts import permissions, tools
-from owlbear_delivery_next.change_contracts.inbox import AnswerItem, IntentItem
+from owlbear_delivery_next.change_contracts.inbox import AnswerItem, IntentItem, Recovery
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
     Change,
@@ -25,7 +25,7 @@ from owlbear_delivery_next.change_contracts.models import (
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_contracts.round_records import RoundLoop, RoundPolicy
-from owlbear_delivery_next.change_flow import brief_rounds, budgets, loop, plan_rounds, stuck, worktree
+from owlbear_delivery_next.change_flow import asking, brief_rounds, budgets, loop, plan_rounds, worktree
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.commands import runner, worker_input
 from owlbear_delivery_next.local_system.processes import Termination
@@ -82,13 +82,14 @@ def test_a_denied_tool_stays_denied_and_is_retried_within_its_budget() -> None:
         ("postgres", "postgres is not running on port 5432"),
     ],
 )
-def test_an_absent_tool_starts_setup_repair_on_its_first_report(tool, error) -> None:
+def test_an_absent_tool_stops_on_its_first_report(tool, error) -> None:
     r = to_result(run(report(tool, error)), K.BUILD, NOW)
     assert (r.exit, r.cause, r.setup) == (Exit.RETRY, f"project-env:build:tool-{missing.slug(tool)}", True)
     c = loop.apply(change(), r, NOW)
-    assert error in c.repairs.current.evidence
-    assert (c.step.kind, c.repairs.current.step, c.questions) == (K.BUILD, K.BUILD, [])
-    stuck.applied(c, "fixed-setup", NOW)
+    assert error in c.stop.reason
+    assert (c.step.kind, c.outcome.exit, c.questions) == (K.BUILD, Exit.STOP, [])
+    assert c.stop.action == asking.RERUN
+    c = loop.fold(c, [Recovery(at=NOW, action=c.stop.action, stop_at=c.stop.at)], NOW)
     assert (c.step.kind, c.step.task, loop.next_step(c, NOW)) == (K.BUILD, "t1", c.step)
 
 
@@ -105,7 +106,7 @@ def test_an_absent_file_or_another_program_is_not_this_tool_missing(tool, error)
     assert not missing.absent(tool, error)
 
 
-def test_an_unset_package_starts_setup_repair() -> None:
+def test_an_unset_package_reports_a_setup_problem() -> None:
     error = "npm ERR! enoent ENOENT: no such file or directory, open '/w/web/package.json'"
     r = to_result(run(report("npm", error, "install the web package")), K.BUILD, NOW)
     assert (r.exit, r.setup, r.back_to) == (Exit.RETRY, True, None)
@@ -127,9 +128,8 @@ def test_a_temporary_failure_retries_at_once_then_after_growing_pauses() -> None
     assert c.outcome.wake_at == NOW + 2 * budgets.PAUSE
     late = NOW + budgets.EPISODE_ASK
     c = loop.apply(c, r.model_copy(update={"wake_at": late}), late)
-    assert (c.outcome.exit, c.questions) == (Exit.RETRY, [])
-    assert c.repairs.current.cause == r.cause
-    assert error in c.repairs.current.evidence  # repair gets the real error, not just the stable reason
+    assert (c.outcome.exit, c.questions, c.outcome.cause) == (Exit.STOP, [], r.cause)
+    assert error in c.stop.reason
 
 
 @pytest.mark.parametrize("tool", ["browser", "open_browser_page", "get_task_output"])
@@ -176,9 +176,9 @@ def test_a_tool_no_runtime_has_changes_the_work_that_asked_for_it(enclosing, exi
     completed = c.plan.model_copy(deep=True)
     c = loop.apply(c, r, NOW)
     if exit_ == Exit.RETRY:
-        assert (c.repairs.current.step, c.questions) == (enclosing, [])
+        assert (c.step.kind, c.outcome.exit, c.questions) == (enclosing, Exit.STOP, [])
     if enclosing == K.CHECK:
-        stuck.applied(c, "fixed-setup", NOW)
+        c = loop.fold(c, [Recovery(at=NOW, action=c.stop.action, stop_at=c.stop.at)], NOW)
         assert (c.step.kind, c.step.task, c.plan, loop.next_step(c, NOW)) == (K.CHECK, "visual", completed, c.step)
 
 
@@ -226,15 +226,15 @@ C1_TIMEOUT = (  # nodes naming a connection or a quota are no network or capacit
 
 
 @pytest.mark.parametrize("check", [C1_CHECK, "cd . && {\nuv run test --changed;uv run lint --no-fix\n}"])
-def test_a_check_that_cannot_finish_is_repaired_and_a_network_failure_of_it_still_waits(check) -> None:
+def test_a_check_that_cannot_finish_stops_and_a_network_failure_of_it_still_waits(check) -> None:
     timed_out = run(report("uv run test --changed", C1_TIMEOUT, "run the task's check"), checks=(check,))
     r = to_result(timed_out, K.BUILD, NOW)  # c1 case 1: retried as "failed temporarily" three times
     assert (r.exit, r.setup, r.cause) == (Exit.RETRY, True, "project-env:build:check-uv-run-test-changed")
     c = loop.apply(change(), r, NOW)
-    assert (c.repairs.current.cause, c.step.kind, loop.next_step(c, NOW)) == (
+    assert (c.outcome.cause, c.step.kind, loop.next_step(c, NOW)) == (
         "project-env:build:missing-tool:build:plan-1:t1",
         K.BUILD,
-        c.step,
+        None,
     )
     for error in ("npm ERR! request to https://registry.npmjs.org failed, reason: connect ETIMEDOUT 104.16.1.35:443",
                   "Error: read ECONNRESET",
@@ -251,16 +251,16 @@ def test_a_check_that_cannot_finish_is_repaired_and_a_network_failure_of_it_stil
     assert to_result(kept, K.BUILD, NOW) == r
 
 
-def test_a_plan_missing_a_profile_entry_is_repaired_never_sent_back_to_the_brief() -> None:
+def test_a_plan_missing_a_profile_entry_stops_without_going_back_to_the_brief() -> None:
     said = "The project profile must hold a package at the repository root, checked with `uv run test --changed`"
     r = to_result(run(report("project profile packages (check commands)", said)), K.PLAN, NOW)  # c1 case 2
     c = loop.apply(change(K.PLAN), r, NOW)
-    assert (r.setup, c.repairs.current.step, c.step.kind) == (True, K.PLAN, K.PLAN)
-    assert said in c.repairs.current.evidence
+    assert (r.setup, c.outcome.exit, c.step.kind) == (True, Exit.STOP, K.PLAN)
+    assert said in c.stop.reason
 
 
 @pytest.mark.parametrize("stage", ["setup", "target"])
-def test_a_plan_missing_an_outside_pr_is_repaired_never_sent_back_to_the_brief(stage) -> None:
+def test_a_plan_missing_an_outside_pr_stops_without_going_back_to_the_brief(stage) -> None:
     said = tools.WrongPremise(  # c1 case 3, recorded as scope:plan:target and sent to shaping
         stage=stage,
         reason="The owner chose to land the exclusion on main in its own PR before re-planning. That has not happened.",
@@ -272,8 +272,8 @@ def test_a_plan_missing_an_outside_pr_is_repaired_never_sent_back_to_the_brief(s
     r = to_result(Run("s1", ending="premise", payload=said, termination=Termination(confirmed=True)), K.PLAN, NOW)
     assert plan_round.judged(c, r, said) is r  # the plan challenge counts no finding for it
     c = loop.apply(c, r, NOW)
-    assert (r.setup, c.repairs.current.step, c.step.kind, c.loops["plan"].round) == (True, K.PLAN, K.PLAN, 0)
-    assert "054e2edf6" in c.repairs.current.evidence
+    assert (r.setup, c.outcome.exit, c.step.kind, c.loops["plan"].round) == (True, Exit.STOP, K.PLAN, 0)
+    assert "054e2edf6" in c.stop.reason
     share = Run("s2", "premise", said.model_copy(update={"stage": "setup"}), termination=Termination(confirmed=True))
     assert to_result(share, K.TESTS, NOW).setup  # a test review's share too
 
@@ -341,7 +341,7 @@ def test_denials_record_the_programs_they_name() -> None:
     assert st.run.denied == {}  # a later allowed use of the program supersedes its denial
 
 
-def test_a_conversation_task_repairs_setup_and_keeps_window_tools_reserved() -> None:
+def test_a_conversation_task_stops_on_setup_and_keeps_window_tools_reserved() -> None:
     ref = ItemRef(id="t1", kind="thread", version="v", task="pr-t1-v", url="https://x/pull/7#r1")
     task = Task(id="pr-t1-v", title="answer", item=ref, detail="boecht: add a docker test\n\nhttps://x/pull/7#r1")
     p = report("matlab", "matlab: license server unknown")
@@ -349,8 +349,8 @@ def test_a_conversation_task_repairs_setup_and_keeps_window_tools_reserved() -> 
     assert (result.exit, result.setup, result.question) == (Exit.RETRY, True, None)
     c = change(task=task.id)
     c.plan.tasks = [task]
-    repaired = loop.apply(c, result, NOW)
-    assert (repaired.repairs.current.task, repaired.step.task, repaired.questions) == (task.id, task.id, [])
+    stopped = loop.apply(c, result, NOW)
+    assert (stopped.outcome.exit, stopped.step.task, stopped.questions) == (Exit.STOP, task.id, [])
     other = report("browser", "no browser tool in this session")
     window = conversation.disputed(change(), task, other, to_result(run(other), K.BUILD, NOW))
     assert options(window) == [("decline", K.BUILD), ("pause", "pause")]

@@ -1,8 +1,7 @@
 """One gate for every question recorded after brief approval (#1062, #1064; D-01M776YT24FGD86TMX9T682EHT).
 
-D-01M6RT4ADHEEH6FFAF6HVW55QZ: after approval the owner is asked only what changes what he gets and what a decision
-reserves for him; a question about Delivery's own problem (``subject="internal"``) is never recorded: its step is
-repaired (``stuck.start``), else the Change stops with the whole evidence. D-01M6RT531EE3GHW2QGQQT63GZH: one cause
+After approval the owner is asked only what changes what he gets and what a decision reserves for him;
+a question about Delivery's own problem (``subject="internal"``) stops the step with the whole evidence. One cause
 reaches him at most twice; its second question names the answer that did not resolve it, and its third goes the
 internal way. A cause is a question's root: the question a worker's re-ask follows, else its engine cause (a
 read-back of typed commands is part of the question it reads back), else the question itself. CI inventory counts
@@ -15,7 +14,6 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.failures import cause_key, kind_of
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Outcome, StepKind, Stop
-from owlbear_delivery_next.change_flow import repair_recovery, stuck
 from owlbear_delivery_next.local_system import codebase
 
 if TYPE_CHECKING:
@@ -27,6 +25,7 @@ if TYPE_CHECKING:
 READ_BACK = "-typed-"  # the cause infix of a project-check read-back (``project_checks``): never a question of its own
 LIMIT = 2  # questions one cause may put to the owner
 RERUN = "Run the step again"
+PAUSE_OR_ABANDON = "Pause or abandon the Change"
 TERMINAL = frozenset({"pause", "abandon"})
 DECLARED = "gate:follow:declared-"
 TOOLS = "missing-tool:"
@@ -53,7 +52,7 @@ def legacy_inventory(q: Question) -> bool:
 
 
 def inventory_stop(c: Change) -> bool:
-    """An exhausted inventory allowance on a nonrepairable merge step; unchanged retry cannot help."""
+    """An exhausted inventory allowance on a merge step; unchanged retry cannot help."""
     return bool(
         c.stop
         and c.outcome
@@ -65,6 +64,14 @@ def inventory_stop(c: Change) -> bool:
         and len(_counted(c, DECLARED.rstrip("-"))) >= LIMIT
         and "It reached you twice already (" in c.stop.reason
     )
+
+
+def historical_repair_stop(c: Change) -> bool:
+    """Whether this stop belongs to a completed repair saved by an earlier release."""
+    if not (c.stop and c.outcome and c.outcome.exit == Exit.STOP) or c.stop.action == RERUN or c.repairs.current:
+        return False
+    r = next((r for r in reversed(c.repairs.done) if r.cause == c.outcome.cause), None)
+    return bool(r and r.phase in {"stopped", "applied"} and c.stop.kind == kind_of(r.cause))
 
 
 def root(q: Question) -> str:
@@ -90,7 +97,7 @@ def _tool_root(c: Change) -> str:
 
 
 def scoped(c: Change, result: StepResult) -> StepResult:
-    """Bind a missing report's marker to the engine-owned check/task before recording its repair."""
+    """Bind a missing report's marker to the engine-owned check/task before stopping."""
     if result.root != f"{TOOLS}{c.step.kind}":
         return result
     key = _tool_root(c)
@@ -118,23 +125,17 @@ def offered(c: Change, q: Question, now: datetime) -> Question | None:
     if _legacy_tool(q.cause or "") and not q.follows.startswith(TOOLS):
         q = q.model_copy(update={"follows": _tool_root(c)})
     if q.subject == "internal":
-        routed(c, q.cause or "", q.text, now, root(q))
+        stop(c, q.cause or "", "Delivery could not resolve this by itself", q.text, now)
         return None
     key = root(q)
     earlier = _counted(c, key)
     if len(earlier) >= LIMIT:
         twice = ", ".join(x.id for x in earlier)
-        handling = (
-            "Delivery handles it now."
-            if stuck.repaired(c)
-            else "The repair stops with its evidence."
-            if c.repairs.current is not None
-            else "No repair ran for this step. An unchanged rerun cannot resolve it; pause or abandon the Change."
-        )
-        said = f"{q.text}\n\nIt reached you twice already ({twice}): {handling}"
+        said = f"{q.text}\n\nIt reached you twice already ({twice}). Delivery stops this step."
         if any(_legacy_tool(x.cause or "") for x in earlier):
             said += " Earlier tooling questions did not save their check/task identity; their allowance is kept."
-        routed(c, q.cause or cause_key(ErrorKind.PROJECT_ENV, c.step.kind, f"question-{key}"), said, now, key)
+        cause = q.cause or cause_key(ErrorKind.PROJECT_ENV, c.step.kind, f"question-{key}")
+        stop(c, cause, "Delivery could not resolve this by itself", said, now)
         return None
     if earlier and q.cause:  # a worker's re-ask says itself why (worker_questions.admitted)
         previous = earlier[-1]
@@ -149,7 +150,7 @@ def offered(c: Change, q: Question, now: datetime) -> Question | None:
 
 
 def _terminal(q: Question) -> bool:
-    """Only pause or abandon: how the Change ends is his alone, so no repair or stop may take the question's place."""
+    """Only pause or abandon: how the Change ends is his alone, so no stop may take the question's place."""
     return bool(q.options) and all(o.next in TERMINAL for o in q.options)
 
 
@@ -173,17 +174,6 @@ def _led(prev: Question) -> str:
     return f'You answered {prev.id} with "{said}", but the same problem stopped the work again.'
 
 
-def routed(c: Change, cause: str, evidence: str, now: datetime, key: str = "") -> None:
-    """Repair the step when a repair can run, else stop it with the whole evidence; never a question."""
-    if (r := c.repairs.current) is not None and r.cause == cause:  # the repair's own proposal, a third time
-        stuck.stopped(c, f"its fix would put the same problem to you a third time. {evidence}", now)
-        return
-    if stuck.repaired(c):
-        stuck.start(c, cause, evidence, now, root=key)
-        return
-    stop(c, cause, "Delivery could not resolve this by itself", evidence, now)
-
-
 def stop(c: Change, cause: str, reason: str, detail: str, now: datetime) -> None:
     """Stop the step for the owner's rerun, the plain reason first and the whole evidence after it."""
     kind = kind_of(cause)
@@ -196,9 +186,8 @@ def stop(c: Change, cause: str, reason: str, detail: str, now: datetime) -> None
         resume="the step runs again",
         at=now,
         runtime=codebase.release(),
-        fixed_defects=list(repair_recovery.FIXED),
     )
     c.outcome = Outcome(exit=Exit.STOP, cause=cause, reason=said, who="you", at=now)
     if inventory_stop(c):
-        c.stop.action = "Pause or abandon the Change"
-        c.stop.resume = "An applicable Delivery fix is installed, or the Change is paused or abandoned"
+        c.stop.action = PAUSE_OR_ABANDON
+        c.stop.resume = "The Change is paused or abandoned"
