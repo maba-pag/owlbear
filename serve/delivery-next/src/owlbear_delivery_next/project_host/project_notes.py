@@ -34,7 +34,7 @@ def reader(store: Store, host: Host) -> Callable[[], dict[str, list[str]]]:
         try:
             notes = profile.notes(profile_share.polled(store) or Profile())
         except profile_share.ProfileUnreadError:
-            return {"notes": [UNREAD, *failed]}
+            notes = [UNREAD]  # a running save is no failure: nothing to log, and the logged reason stays
         except StoreError as exc:
             why = failure(exc)
             notes = [f"The project profile could not be read: {why}"]
