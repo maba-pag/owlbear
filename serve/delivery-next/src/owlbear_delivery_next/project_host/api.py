@@ -480,7 +480,6 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     router.include_router(stop_routes.router(store, read, wake))
     router.include_router(release_look.router(store, read))
     router.include_router(change_view.router(store, read))
-    router.include_router(brief_view.router(store, read))
     router.include_router(backlog_routes.router(store, start_chat, lambda: host.record.project))
     router.include_router(memory_routes.router(store))
     router.include_router(decision_routes.project(store, lambda: host.repo))

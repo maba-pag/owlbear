@@ -16,7 +16,7 @@ from owlbear_delivery_next.change_flow import exception_gate, loop, quality, wor
 from owlbear_delivery_next.change_flow.progress import progress
 from owlbear_delivery_next.change_flow.status import card, status, unloadable
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.project_host import release_look
+from owlbear_delivery_next.project_host import brief_view, release_look
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
 from owlbear_delivery_next.state_store.store import StoreError
 from owlbear_delivery_next.workflow_steps import held
@@ -79,13 +79,21 @@ def tool_use(store: Store, slug: str) -> dict[str, Any]:
 
 
 def router(store: Store, read: Callable[[str], Change]) -> APIRouter:
-    """GET /changes/{slug}/tool-use: the tool use a Change's page shows with its details, read apart from them."""
+    """What a Change's page reads apart from its detail, whose every refresh would wait for it.
+
+    GET /changes/{slug}/tool-use: the tool use it shows with its details. GET /changes/{slug}/decisions: what its
+    brief shows from the project's decisions.
+    """
     routes = APIRouter()
 
     @routes.get("/changes/{slug}/tool-use")
     def shown_tool_use(slug: str) -> dict[str, Any]:
         read(slug)  # 404 for no such Change
         return tool_use(store, slug)
+
+    @routes.get("/changes/{slug}/decisions")
+    def shown_decisions(slug: str) -> dict[str, Any]:
+        return brief_view.decisions(store, read(slug))
 
     return routes
 

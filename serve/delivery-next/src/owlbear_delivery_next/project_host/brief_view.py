@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter
-
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, picks, shaping_capture, versions
 from owlbear_delivery_next.project_host import shaping_chat
@@ -14,8 +12,6 @@ from owlbear_delivery_next.state_store.briefs import unrevisable
 from owlbear_delivery_next.workflow_steps import decisions_gate
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from owlbear_delivery_next.change_contracts.models import Change
     from owlbear_delivery_next.state_store.store import Store
 
@@ -45,7 +41,7 @@ def shown(store: Store, c: Change, *, paused: bool = False) -> dict[str, Any]:
         "unrevisable": unrevisable(c),  # why no new shaping chat may revise the saved brief
         "unreviewed": brief_rounds.unreviewed(c),  # TD-255: approving needs the owner's tick
         "picked": picks.shown(c),  # TD-459: the decisions this version's work follows, by title
-        "picked_at": _picked_at(c),  # which pick the page's own read of the decisions (`router`) must describe
+        "picked_at": _picked_at(c),  # which pick the page's own read of the decisions (`decisions`) must describe
         "read_backs_due": read_backs_due(store, c),  # whether that read holds read-backs to show
         "versions": versions.brief(c),  # each version's state and the challenges that read it
     }
@@ -101,7 +97,8 @@ def decisions(store: Store, c: Change) -> dict[str, Any]:
     ``picked_items``: the current pick's decisions with the scope and state the decision list holds now; an id the
     list no longer holds keeps its stored title with no scope. ``read_backs``: at most READ_BACKS read-backs that
     apply and how many more wait, while they are due; they never block. ``unavailable``: why the decisions can't be
-    read now. The decisions load once, and only when a part needs them.
+    read now. The decisions load once, and only when a part needs them: each load checks the shared repository's
+    checkout and every decision file, and the first after a start or a commit there parses them all.
     """
     p = picks.current(c)
     out = {"version": c.brief.version, "picked_at": _picked_at(c), "picked_items": None, "read_backs": None,
@@ -125,18 +122,3 @@ def decisions(store: Store, c: Change) -> dict[str, Any]:
         out["read_backs"] = {"items": [read_backs.item(q, ignored) for q in found[:READ_BACKS]],
                              "more": max(0, len(found) - READ_BACKS)}  # fmt: skip
     return out
-
-
-def router(store: Store, read: Callable[[str], Change]) -> APIRouter:
-    """GET /changes/{slug}/decisions: read apart from the detail, whose every refresh would wait for the decisions.
-
-    Each read checks the shared repository's checkout and every decision file; the first after a start or a commit
-    there parses them all.
-    """
-    routes = APIRouter()
-
-    @routes.get("/changes/{slug}/decisions")
-    def shown_decisions(slug: str) -> dict[str, Any]:
-        return decisions(store, read(slug))
-
-    return routes
