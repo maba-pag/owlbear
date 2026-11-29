@@ -110,18 +110,19 @@ export function send(path, body, d, form = "") {
 export async function sendTo(url, body, d, form = "") {
   const sending = begin(form);
   if (!sending) return false;  // its control is still sending: one request per click
+  const card = state.selected !== d.key;  // pressed on a card of the list (its release look), not in the open Change
   if (state.elsewhere?.key === d.key) state.elsewhere = null;
   try {
     await call(url, body, d.project);
   } catch (e) {
     sending.failed(e);
     if (e instanceof HostDown || e instanceof Restarted) return failed(e) && false;
-    if (state.selected !== d.key) {  // pressed on a card: a definite reason stays by that Change, not in the banner
-      if (e instanceof Slow) return failed(e) && false;
+    if (card && !(e instanceof Slow)) {  // a definite reason stays by that card, not in the banner
       state.elsewhere = { key: d.key, text: e.message };
       show();
       return false;
     }
+    if (state.selected !== d.key) return failed(e) && false;  // he opened another Change meanwhile
     const unsure = e instanceof Slow;
     state.refused = { key: d.key, forms: formsOf(d), form, text: unsure ? e.reread : e.message, unsure };
     show();
