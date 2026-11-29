@@ -346,7 +346,8 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     def detail(slug: str) -> dict[str, Any]:
         c = read(slug)
         o = c.outcome
-        events = store.events(slug)
+        act = host.activity(slug)  # read once: it holds the Change's events
+        events = list(act.events)
         merge = offer(c, events)
         q = loop.open_question(c) if not merge else None
         q = q.model_copy(update={"options": held.offered(store, c, q)}) if q else None
@@ -479,8 +480,8 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     router.include_router(stop_routes.router(store, read, wake))
     router.include_router(release_look.router(store, read))
     router.include_router(change_view.router(store, read))
-    router.include_router(backlog_routes.router(store, start_chat, lambda: host.record.project))
     router.include_router(brief_view.router(store, read))
+    router.include_router(backlog_routes.router(store, start_chat, lambda: host.record.project))
     router.include_router(memory_routes.router(store))
     router.include_router(decision_routes.project(store, lambda: host.repo))
     if host is not None and host.maintenance is not None:

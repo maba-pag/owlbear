@@ -35,7 +35,6 @@ from owlbear_delivery_next.workflow_steps import before, check, pick, prepare, s
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
-    from typing import Any
 
     from owlbear_decisions import Decision, Queued, Snapshot
     from owlbear_delivery_next.change_contracts.decision_records import PickedDecision
@@ -57,7 +56,6 @@ UNPINNED = (
     "Decisions in force now (not pinned at approval) that it would follow:"
 )
 REPICK = "the decisions new since this Change's were picked could not be put to the picker"
-SHOWN = 3  # read-backs a checkpoint shows; the rest wait on the Decisions page (TD-427)
 
 
 @dataclass(frozen=True)
@@ -227,18 +225,6 @@ def _faults(seen: Snapshot, c: Change, keys: Iterable[str], now: datetime) -> Ga
 def waiting(store: Store, view: DataView, c: Change) -> list[Queued]:
     """The read-backs waiting on decisions in force for the Change, in queue order; they never block it."""
     return [q for q in read_backs.waiting(store, view) if reaches(q.decision, c)]
-
-
-def checkpoint(store: Store, c: Change) -> dict[str, Any] | None:
-    """At most SHOWN read-backs that apply and how many more wait, while the brief awaits approval; else None."""
-    if store.shared is None or c.step.kind is not StepKind.SHAPE or c.brief.approved_version == c.brief.version:
-        return None
-    try:
-        view = decision_store.load(store.shared, store.name)
-    except decision_store.DecisionsUnavailable:
-        return None
-    found, ignored = waiting(store, view, c), read_backs.marks(store)["ignored"]
-    return {"items": [read_backs.item(q, ignored) for q in found[:SHOWN]], "more": max(0, len(found) - SHOWN)}
 
 
 def _sections(found: Sequence[Decision], c: Change, keys: Iterable[str]) -> tuple[list[str], list[str]]:

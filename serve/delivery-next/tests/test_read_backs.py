@@ -353,14 +353,16 @@ def test_the_approval_view_shows_at_most_three_applying_read_backs_and_counts_th
     write(elsewhere, shared.root / PROJECT / "changes" / other)
     store.write(Lock("notes"), awaiting())
 
-    got = owner.get("/api/next/changes/notes").json()["brief"]["read_backs"]
+    assert owner.get("/api/next/changes/notes").json()["brief"]["read_backs_due"] is True
+    got = owner.get("/api/next/changes/notes/decisions").json()["read_backs"]
 
     assert [i["kind"] for i in got["items"]] == ["safety", "blocked", "uncertain"]
     assert elsewhere.id not in {i["id"] for i in got["items"]}
     assert got["more"] == 1
     approved = awaiting().model_copy(update={"brief": awaiting().brief.model_copy(update={"approved_version": 2})})
     store.write(Lock("notes"), approved)
-    assert owner.get("/api/next/changes/notes").json()["brief"]["read_backs"] is None
+    assert owner.get("/api/next/changes/notes").json()["brief"]["read_backs_due"] is False
+    assert owner.get("/api/next/changes/notes/decisions").json()["read_backs"] is None
 
 
 def test_read_backs_never_block_a_step_or_its_adoption_of_changed_decisions(tmp_path, shared):

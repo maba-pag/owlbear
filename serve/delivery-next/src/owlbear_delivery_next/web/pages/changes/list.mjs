@@ -12,6 +12,7 @@ import { short, split } from "./activity.mjs";
 import { badge, detailView, releaseLook } from "./detail.mjs";
 import { startedView } from "./shaping.mjs";
 import { elsewhereBanner } from "./elsewhere.mjs";
+import { forget } from "./beside.mjs";
 
 const GROUPS = { you: "Needs you", working: "Delivery is working", paused: "Paused", done: "Done" };
 
@@ -179,6 +180,7 @@ export function choose(key, push = true) {
   page.arrived = Boolean(state.selected);
   if (state.selected !== was) {
     [state.started, state.detail] = [null, null];  // a note and a detail belong to a Change
+    forget();  // and so do the reads beside the detail
     if (push) history.pushState(null, "", here({ change: state.selected }));
   }
   show();

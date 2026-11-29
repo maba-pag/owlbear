@@ -281,7 +281,7 @@ def test_picked_decisions_group_by_scope_and_link(shared_url, pds) -> None:
 
 @pytest.mark.parametrize("case", ["no-shared-data", "save-in-progress"])
 def test_an_unavailable_decision_list_is_said(c1, monkeypatch, case: str) -> None:
-    """The picked decisions can't be grouped without the list; the rest of the detail answers all the same."""
+    """The picked decisions can't be grouped without the list: their read says why, and the detail never reads it."""
     _, app = c1
     reason = "there is no shared data repository, so there are no decisions to work by"
     if case == "save-in-progress":
@@ -296,8 +296,10 @@ def test_an_unavailable_decision_list_is_said(c1, monkeypatch, case: str) -> Non
     assert detail.status_code == 200, detail.text
     brief = detail.json()["brief"]
     assert (brief["picked"]["status"], len(brief["picked"]["decisions"])) == ("ok", 96)
-    assert (brief["picked_items"], brief["picked_unavailable"]) == (None, reason)
     assert [v["n"] for v in brief["versions"]["versions"]] == [1, 2, 3, 4]
+    decisions = client.get("/api/next/changes/c1-fixture/decisions").json()
+    assert (decisions["picked_items"], decisions["unavailable"]) == (None, reason)
+    assert (decisions["version"], decisions["picked_at"]) == (brief["version"], brief["picked_at"])
 
 
 @pytest.mark.browser

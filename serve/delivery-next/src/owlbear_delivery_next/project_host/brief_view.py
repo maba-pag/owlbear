@@ -4,17 +4,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from fastapi import APIRouter
+
+from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, picks, shaping_capture, versions
 from owlbear_delivery_next.project_host import shaping_chat
-from owlbear_delivery_next.state_store import decision_store
+from owlbear_delivery_next.state_store import decision_store, read_backs
 from owlbear_delivery_next.state_store.briefs import unrevisable
 from owlbear_delivery_next.workflow_steps import decisions_gate
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from owlbear_delivery_next.change_contracts.models import Change
     from owlbear_delivery_next.state_store.store import Store
 
 PICK_AGAIN = "use Pick the decisions again under Open items"  # the page's way to the chat's retry_pick
+READ_BACKS = 3  # read-backs the approval view shows; the rest wait on the Decisions page (TD-427)
 
 
 def shown(store: Store, c: Change, *, paused: bool = False) -> dict[str, Any]:
@@ -38,9 +44,9 @@ def shown(store: Store, c: Change, *, paused: bool = False) -> dict[str, Any]:
         "revising": brief_rounds.revising(c),  # the findings the shaper revises this version for
         "unrevisable": unrevisable(c),  # why no new shaping chat may revise the saved brief
         "unreviewed": brief_rounds.unreviewed(c),  # TD-255: approving needs the owner's tick
-        "read_backs": decisions_gate.checkpoint(store, c),  # TD-427: at most three, never blocking
         "picked": picks.shown(c),  # TD-459: the decisions this version's work follows, by title
-        **placed(store, c),  # where each picked decision applies, for the page's grouped list
+        "picked_at": _picked_at(c),  # which pick the page's own read of the decisions (`router`) must describe
+        "read_backs_due": read_backs_due(store, c),  # whether that read holds read-backs to show
         "versions": versions.brief(c),  # each version's state and the challenges that read it
     }
 
@@ -79,21 +85,58 @@ def captured(c: Change) -> dict[str, Any] | None:
             "findings": r.findings}  # fmt: skip
 
 
-def placed(store: Store, c: Change) -> dict[str, Any]:
-    """The current pick's decisions with the scope and state the decision list holds now, or why it can't be read.
+def _picked_at(c: Change) -> str | None:
+    p = picks.current(c)
+    return p.at.isoformat() if p and p.at else None
 
-    An id the list no longer holds keeps its stored title with no scope; nothing is read without a picked decision.
+
+def read_backs_due(store: Store, c: Change) -> bool:
+    """Whether the approval view shows the read-backs waiting on this Change's decisions: only before approval."""
+    return store.shared is not None and c.step.kind is StepKind.SHAPE and c.brief.approved_version != c.brief.version
+
+
+def decisions(store: Store, c: Change) -> dict[str, Any]:
+    """What the brief's view shows from the project's decisions, with the brief version and pick it describes.
+
+    ``picked_items``: the current pick's decisions with the scope and state the decision list holds now; an id the
+    list no longer holds keeps its stored title with no scope. ``read_backs``: at most READ_BACKS read-backs that
+    apply and how many more wait, while they are due; they never block. ``unavailable``: why the decisions can't be
+    read now. The decisions load once, and only when a part needs them.
     """
     p = picks.current(c)
-    if p is None or not p.decisions:
-        return {"picked_items": None, "picked_unavailable": None}
+    out = {"version": c.brief.version, "picked_at": _picked_at(c), "picked_items": None, "read_backs": None,
+           "unavailable": None}  # fmt: skip
+    picked, due = p.decisions if p else [], read_backs_due(store, c)
+    if not picked and not due:
+        return out
     try:
-        seen = decision_store.load(store.shared, store.name).snapshot
+        view = decision_store.load(store.shared, store.name)
     except decision_store.DecisionsUnavailable as exc:
-        return {"picked_items": None, "picked_unavailable": str(exc)}
-    items = []
-    for d in p.decisions:
-        e = seen.get(d.id)
-        held = {"scope": str(e.decision.scope), "state": str(e.decision.state)} if e else {"scope": None, "state": None}
-        items.append({"id": d.id, "title": d.title, **held})
-    return {"picked_items": items, "picked_unavailable": None}
+        return out | {"unavailable": str(exc)}
+    if picked:
+        held = {d.id: e.decision if (e := view.snapshot.get(d.id)) else None for d in picked}
+        out["picked_items"] = [
+            {"id": d.id, "title": d.title, "scope": str(now.scope) if (now := held[d.id]) else None,
+             "state": str(now.state) if now else None}
+            for d in picked
+        ]  # fmt: skip
+    if due:
+        found, ignored = decisions_gate.waiting(store, view, c), read_backs.marks(store)["ignored"]
+        out["read_backs"] = {"items": [read_backs.item(q, ignored) for q in found[:READ_BACKS]],
+                             "more": max(0, len(found) - READ_BACKS)}  # fmt: skip
+    return out
+
+
+def router(store: Store, read: Callable[[str], Change]) -> APIRouter:
+    """GET /changes/{slug}/decisions: read apart from the detail, whose every refresh would wait for the decisions.
+
+    Each read checks the shared repository's checkout and every decision file; the first after a start or a commit
+    there parses them all.
+    """
+    routes = APIRouter()
+
+    @routes.get("/changes/{slug}/decisions")
+    def shown_decisions(slug: str) -> dict[str, Any]:
+        return decisions(store, read(slug))
+
+    return routes
