@@ -53,7 +53,7 @@ function card([c, label, variant]) {
     <p class=${whole ? "says whole" : "says"}>${stage && !step && stage !== label
       ? html`<span class="stage">${stage}</span> \u00b7 ` : nothing}${rest}</p>
     ${c.action && groupOf(label) !== "working" ? html`<p class="next">Next: ${c.action}</p>` : nothing}
-    ${current ? nothing : releaseLook(c)}
+    ${current ? nothing : releaseLook(c, true)}
     ${bits.length ? html`<p class="meta">${bits.join(" \u00b7 ")}</p>` : nothing}
     ${(c.overlaps || []).map((o) => html`<p class="meta">${o}</p>`)}
     ${(c.decisions || []).map((d) => html`<p class="meta">${d}</p>`)}
