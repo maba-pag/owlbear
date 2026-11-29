@@ -63,8 +63,8 @@ def shown(store: Store, c: Change, *, kept: bool = True) -> dict[str, str | bool
     """The pending look, or none; installation failures stay visible without permitting acknowledgement.
 
     A list row and a detail show it on every refresh, so it never waits for a save in the shared data folder: it
-    then rests on the profile read before the save. Without *kept* it rests on a profile read now, or raises
-    `ProfileUnreadError`.
+    then rests on the profile read before the save. Without *kept* it rests on a profile read now, and during a
+    save it is not ready and says that nothing was marked done.
     """
     look = c.release_look
     if (
@@ -93,12 +93,10 @@ def shown(store: Store, c: Change, *, kept: bool = True) -> dict[str, str | bool
             return {"ready": False, "text": WAITING}
         ready = _contains(root, root.name, look.commit)
     except (RuntimeError, StoreError) as exc:
-        unread = isinstance(exc, profile_share.ProfileUnreadError)  # a save runs: no fault, and nothing to log
-        if unread and not kept:
-            raise
-        if not unread:
+        said = UNCHECKED if kept else SAVE_RAN
+        if not isinstance(exc, profile_share.ProfileUnreadError):  # a running save is no fault: nothing to log
             LOG.exception("The release look for %s could not check its installation", c.slug)
-        said = UNCHECKED if unread else f"The release look could not be checked: {failure(exc)}"
+            said = f"The release look could not be checked: {failure(exc)}"
         return {"ready": False, "error": True, "text": said}  # an error keeps its Change under "Needs you"
     return {"ready": ready, "text": f"{root.name} is installed. Take your look at this Change." if ready else WAITING}
 
@@ -122,8 +120,6 @@ def router(store: Store, read: Callable[[str], Change]) -> APIRouter:
                     raise HTTPException(409, str(state["text"]) if state else "No release look is due")
                 c.release_look.done_at = datetime.now(UTC)
                 store.write(lock, c)
-        except profile_share.ProfileUnreadError as exc:
-            raise HTTPException(409, SAVE_RAN) from exc
         except (LockHeldError, StoreError) as exc:
             raise HTTPException(409, f"change: {exc}; try again") from exc
         return {"accepted": "release-look"}
