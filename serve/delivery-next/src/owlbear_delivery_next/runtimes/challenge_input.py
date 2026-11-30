@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import check_hint
-from owlbear_delivery_next.change_flow import brief_rounds, disputes, plan_rounds
+from owlbear_delivery_next.change_flow import disputes, plan_rounds
 from owlbear_delivery_next.change_flow import worktree as wt
-from owlbear_delivery_next.runtimes import proof_input
-from owlbear_delivery_next.runtimes.step_input import READ_ONLY, REVIEW_FINISH, _brief, _flat, _others
+from owlbear_delivery_next.runtimes import brief_input, proof_input, step_answers, step_decisions
+from owlbear_delivery_next.runtimes.step_input import READ_ONLY, REVIEW_FINISH, _brief, _others
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -41,12 +41,6 @@ BRIEF = {
         "So is a behaviour only a person can confirm without a person-only check. Place: the criterion id or "
         "field."
     ),
-    "lean": (
-        "Your question: lean. Judge what can go. A smaller Change that still solves the owner's problem; a "
-        "criterion that prescribes how something is built instead of what he observes; outcomes that could "
-        "ship separately, including a brief larger than one reviewable pull request (propose the split as the "
-        "fix); a decision, check or visual state nothing needs. Place: the criterion id or field."
-    ),
     "pipeline": (
         "Your question: pipeline, the handoff to planning. A planner must be able to plan this brief without "
         "discovering its extent. Findings for: a case of a set a criterion cites for which the brief does not "
@@ -56,6 +50,47 @@ BRIEF = {
         "Place: the criterion id or field."
     ),
 }
+
+BRIEF_LEAD = (
+    "Four readers challenge this version of the brief, each with one question: need, build, pipeline and Route. "
+    "The question below is yours. Read the whole brief, and read the code and configuration your question needs. "
+    "Report only problems with a consequence in ordinary use. Give each problem's place, what is wrong with "
+    "evidence, and the ordinary case in which it shows. Submit the problem, not a proposed fix. "
+    "Delivery sends every finding to the shaper."
+)
+ROUTE = (
+    "## Route\n\n"
+    "Your question: can this brief go from approval to merge as written?\n\n"
+    "1. List what the brief promises as proof and what it fences: each criterion's proof, each person check with "
+    "its steps, each visual state with its path and steps, the scope and the non-goals.\n"
+    "2. Walk each one through the stages after the approval, in the code and the configuration at this commit: "
+    "planning into tasks, the build inside the scope, each task's check commands, the capture of a visual state, "
+    "the person check and what it needs to start, publishing, the project's hooks and CI checks, the merge. "
+    "Read how Delivery does each stage and what the project's gates require; do not assume.\n"
+    "3. Report an item that cannot be carried out as written: a proof that needs something Delivery or the builder "
+    "cannot run or reach; steps that do not lead to the state they name; a check that needs data, a preview or a tool "
+    "that the brief excludes or that nothing provides; a scope that does not fit what the project's gates require.\n\n"
+    "Standing facts about Delivery:\n\n"
+    f"{proof_input.CONTEXT}\n\n"
+    "Not your question: whether the outcome is right for the owner; whether a written rule or an earlier decision "
+    "is broken; and what could be simpler."
+)
+LATER = (
+    "This is a later round. The material shows the current brief, what changed since the version last read, "
+    "and the earlier findings with their answers. Put your question only to what was added, removed or changed, "
+    "and to what in the brief depends on it. Do not look for other problems in unchanged text.\n\n"
+    "For each answer you are given to check, say whether it settles its finding. Read the finding with its answer "
+    "even if no text changed. Give the evidence in each checked entry. If a finding still holds, say why in its "
+    "checked entry, without listing it again as new. A finding listed as decided by the owner is settled: do not "
+    "report its problem again. The text of his choice is changed text like any other.\n\n"
+    "If a change brings back a problem that an earlier finding on that sentence named, or puts a different problem "
+    "on such a sentence, report it as a new finding and identify the earlier finding. The owner will decide that "
+    "point in the shaping chat."
+)
+BRIEF_FINISH = (
+    "Call `submit_result` once. Include no suggested fix. If a field is rejected, correct the field the error names "
+    "and submit again."
+)
 
 PLAN = {
     "need": (
@@ -152,43 +187,26 @@ def plan_challenge(
     )
 
 
-def brief_challenge(change: Change, worktree: Path, *, reviewer: str = "") -> str:
+def brief_challenge(change: Change, worktree: Path, *, reviewer: str) -> str:
     """Return the first message of the read-only challenge of the requested brief version, before approval."""
     head = f"You challenge brief v{change.brief.version} of the Change `{change.slug}` before it is approved, in the "
+    later = change.brief_read is not None and change.brief_read.snapshot is not None
+    question = ROUTE if reviewer == "route" else BRIEF[reviewer]
     return "\n".join(
         [
             f"{head}worktree {worktree}. You only read; there is no diff yet.",
             READ_ONLY,
             "",
-            *_brief(change, own=brief_rounds.FOUND),
-            f"Scope: {', '.join(change.brief.scope) or 'not limited'}",
-            "Person-only checks:",
-            *(proof_input.person_checks(change.checks) or ["- none"]),
-            "Visual states (rendered and judged from screenshots):",
-            *([f"- {v.name}: {v.path} · expect {_flat(v.expect)}" for v in change.brief.visual] or ["- none"]),
+            *brief_input.material(change),
+            *step_answers.answered(change),
+            *step_decisions.held(),
             "",
             "## Judge",
-            *(
-                _judge(BRIEF, reviewer)
-                if reviewer
-                else [
-                    proof_input.CONTEXT,
-                    (
-                        "Findings only for: criteria that contradict each other or the code; a criterion whose "
-                        "promised "
-                        "proof Delivery cannot execute and no feasible person-only check covers, even if a test "
-                        "or command "
-                        "exists (name the unavailable prerequisite and propose feasible acceptance with its timing); "
-                        "a behaviour only a person can confirm without a "
-                        "person-only check; repository facts the brief cites that the code does not support; what the "
-                        "owner's intent implies but the brief lacks, or what goes beyond it; a brief larger than one "
-                        "reviewable pull request (propose the split as the fix). Place: the criterion id or field."
-                    ),
-                ]
-            ),
-            *brief_rounds.challenge_lines(change),
+            LATER if later else BRIEF_LEAD,
+            *([proof_input.CONTEXT] if reviewer == "build" else []),
+            question,
             "",
             "## Finish",
-            REVIEW_FINISH,
+            BRIEF_FINISH,
         ]
     )

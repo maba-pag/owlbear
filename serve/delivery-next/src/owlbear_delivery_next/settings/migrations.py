@@ -49,52 +49,12 @@ def with_roles(layer: Layer, found: dict[Role, RoleModel]) -> Layer:
     return layer.model_copy(update={"agents": agents})
 
 
-def _challenged(brief: object) -> None:
-    if isinstance(brief, dict):
-        if "reviewed" in brief:
-            brief["challenged"] = brief.pop("reviewed")
-        for snapshot in brief.get("approved") or []:
-            _challenged(snapshot)
-
-
-def brief_challenged(data: dict[str, Any]) -> dict[str, Any]:
-    """Change format 1 to 2: the brief review is a challenge (TD-73); the field is renamed in every brief snapshot.
-
-    A format-1 consent may still carry ``queued_at`` from the removed merge queue (340cb6d59); it is dropped.
-    """
-    _challenged(data.get("brief"))
-    if isinstance(consent := data.get("consent"), dict):
-        consent.pop("queued_at", None)
-    return data
-
-
-def visual_decided(data: dict[str, Any]) -> dict[str, Any]:
-    """Change format 2 to 3: the owner decides a visual round (TD-79); a capture keeps no accept or repair answer."""
-    for capture in (data.get("visual"), data.get("before")):
-        if isinstance(capture, dict):
-            capture.pop("decision", None)
-            capture.pop("note", None)
-    return data
-
-
 def seed_dropped(data: dict[str, Any]) -> dict[str, Any]:
     """Settings format 1 to 2: declared preparation options replace the seed command (TD-96); it is dropped.
 
     A seed command names no isolation or cleanup, so it cannot become an option; the owner declares one instead.
     """
     data.pop("seed", None)
-    return data
-
-
-def rounds_kept(data: dict[str, Any]) -> dict[str, Any]:
-    """Change format 3 to 4: TD-208's loops replace TD-189's round fields on tasks and disputes; they are dropped."""
-    for task in (data.get("plan") or {}).get("tasks") or []:
-        if isinstance(task, dict):
-            task.pop("found_in", None)
-            for d in task.get("disputes") or []:
-                if isinstance(d, dict):
-                    d.pop("direct", None)
-                    d.pop("repeat_of", None)
     return data
 
 
@@ -113,11 +73,6 @@ def minutes_added(data: dict[str, Any]) -> dict[str, Any]:
 
 def labels_added(data: dict[str, Any]) -> dict[str, Any]:
     """Settings format 4 to 5: pull request labels and the marker switch (TD-308); older runtimes refuse format 5."""
-    return data
-
-
-def labelled_added(data: dict[str, Any]) -> dict[str, Any]:
-    """Change format 4 to 5: the PR its labels went on (TD-308); older runtimes refuse format 5."""
     return data
 
 
@@ -346,36 +301,6 @@ def runtime_switch_dropped(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def tests_added(data: dict[str, Any]) -> dict[str, Any]:
-    """Change format 5 to 6: a test review's record and step (TD-373); older runtimes refuse format 6."""
-    return data
-
-
-def waivers_added(data: dict[str, Any]) -> dict[str, Any]:
-    """Change format 6 to 7: the criteria the owner accepted unmet (TD-341); older runtimes refuse format 7."""
-    return data
-
-
-def held_records_added(data: dict[str, Any]) -> dict[str, Any]:
-    """Change format 7 to 8: held results kept with the Change and their receipts (RUN-04); older runtimes refuse 8."""
-    return data
-
-
-def shaping_chat_added(data: dict[str, Any]) -> dict[str, Any]:
-    """Change format 8 to 9: saving-chat bindings and one-shot hand-offs; old answers have no provenance."""
-    return data
-
-
-CHANGE: Migrations = {
-    1: brief_challenged,
-    2: visual_decided,
-    3: rounds_kept,
-    4: labelled_added,
-    5: tests_added,
-    6: waivers_added,
-    7: held_records_added,
-    8: shaping_chat_added,
-}
 PROFILE: Migrations = {
     1: roles_moved,
     2: prefs_import_added,

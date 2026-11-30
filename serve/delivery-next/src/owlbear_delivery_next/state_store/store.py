@@ -18,11 +18,10 @@ from pydantic import TypeAdapter, ValidationError
 
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, InboxItem, parse_rows
 from owlbear_delivery_next.change_contracts.models import FORMAT, Change, Record
-from owlbear_delivery_next.change_flow import answer_kinds, loop, quality, shaper_wake
+from owlbear_delivery_next.change_flow import answer_kinds, loop, quality
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
-from owlbear_delivery_next.settings import migrations
 from owlbear_delivery_next.settings.config import Layer, Settings
 from owlbear_delivery_next.state_store import config_save, profile_share, project_home, roles_move, step_pids
 from owlbear_delivery_next.state_store.database import (
@@ -256,8 +255,8 @@ class Store:
         return row[0]
 
     def read(self, slug: str) -> Change:
-        """Read one Change, migrating an older format forward."""
-        return _parse(self._record(slug), slug, Change, FORMAT, migrations.CHANGE)
+        """Read one Change in the current format."""
+        return _parse(self._record(slug), slug, Change, FORMAT, {})
 
     def rev(self, slug: str) -> int | None:
         """How often the Change's record was written; None when there is none."""
@@ -314,7 +313,7 @@ class Store:
         lock.check(change.slug)
         self._dir(change.slug)
         with self.db.write() as db:
-            put_record(db, change.slug, shaper_wake.capture(change).model_dump_json(indent=1))
+            put_record(db, change.slug, change.model_dump_json(indent=1))
 
     def slugs(self) -> list[str]:
         """Return every Change of this clone."""
@@ -460,7 +459,7 @@ class Store:
             {"event": "answer-not-applied", "at": at, "question": i.question, "reason": why} for i, why in dropped
         ]
         with self.db.write() as db:
-            put_record(db, change.slug, shaper_wake.capture(change).model_dump_json(indent=1))
+            put_record(db, change.slug, change.model_dump_json(indent=1))
             db.executemany("DELETE FROM inbox WHERE id = ?", [(row[0],) for row in rows])
             for event in events:
                 append_activity(db, slug, json.dumps(event, default=str, sort_keys=True), ACTIVITY_LIMIT)

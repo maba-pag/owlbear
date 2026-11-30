@@ -3,19 +3,13 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict
 
 
 class HeldRun(BaseModel):
     """The parts of a session's run its processing reads, with the accounting its gate would have counted (RUN-04)."""
 
     model_config = ConfigDict(extra="forbid")
-
-    @model_validator(mode="before")
-    @classmethod
-    def _runtime_dropped(cls, data: object) -> object:
-        """A hold written before the window runtime was retired names its runtime; that name is dropped (D-01M5WG8)."""
-        return {k: v for k, v in data.items() if k != "runtime"} if isinstance(data, dict) else data
 
     session_id: str
     ending: str
@@ -35,7 +29,6 @@ class HeldRun(BaseModel):
     subagents: list[dict[str, Any]] = []
     tool_calls: dict[str, dict[str, int]] = {}
     wrong: dict[str, int] = {}  # its wrong tool choices (C-28 T8); an older record kept none
-    counted: bool = False  # the usage and tool calls above were kept with the hold; an older build kept none
 
 
 class PendingChild(BaseModel):

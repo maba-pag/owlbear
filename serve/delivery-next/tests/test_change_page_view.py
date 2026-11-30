@@ -13,9 +13,9 @@ from playwright.sync_api import expect
 
 from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.models import BriefRecipe
-from owlbear_delivery_next.change_contracts.round_records import BRIEF
+from owlbear_delivery_next.change_contracts.round_records import Verdict
 from owlbear_delivery_next.change_contracts.visual_records import ShapingCapture, VisualResult
-from owlbear_delivery_next.change_flow import shaping_capture
+from owlbear_delivery_next.change_flow import brief_snapshot, shaping_capture
 from owlbear_delivery_next.project_host import brief_timer
 from owlbear_delivery_next.state_store.store import Lock
 
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.store import Store
 
 SLUG = "c1-fixture"
-UNREVIEWED = "v4 changed after its last challenge and no challenger read it: approve it as it is, or challenge it"
+UNREVIEWED = "Brief v4 changed since the last read. Route must read the changes before you can approve it."
 
 
 def capture_ended(c: Change) -> None:
@@ -59,24 +59,26 @@ def opened(c1: tuple[Store, Any], pds: Any, edit: Callable[[Change], None] | Non
 
 def revising(c: Change) -> None:
     """c1 back at brief v3, which the shaper revises for F5, which the owner kept, and F6, round 2's new finding."""
-    lp = c.loops[BRIEF]
-    c.brief.version, c.brief.challenged, c.brief.requested = 3, None, 3
-    lp.ended, lp.head, lp.unreviewed = "", "3", []
+    lp = c.brief_read
+    c.brief.version, c.brief.challenged, c.brief.requested = 3, None, None
     for f in lp.findings:
-        f.state = {"F5": "owner-fix", "F6": "open"}.get(f.id, f.state)
+        f.state = {"F5": "open", "F6": "open"}.get(f.id, f.state)
 
 
 @pytest.mark.browser
 def test_details_off_then_on(c1, pds) -> None:
     with opened(c1, pds) as page:
         detail = page.locator("#detail")
-        expect(detail.locator(".status")).to_contain_text("approve brief v4")
-        expect(detail.locator(".actions")).to_contain_text(UNREVIEWED)
+        expect(detail.locator(".status")).to_contain_text("brief v4")
+        expect(detail).to_contain_text(UNREVIEWED)
         expect(detail.locator(".brief").first).to_contain_text("The owner rarely opens Metrics")
         versions = detail.locator(".version-list > li")
         expect(versions).to_have_count(4)
         expect(versions.nth(0)).to_contain_text("v1 not challenged")
-        for n, challenge in ((1, "Challenge 1"), (2, "Challenge 2")):
+        for n, challenge in (
+            (1, "Brief challenge, round 1: read brief v2"),
+            (2, "Brief challenge, round 2: read brief v3"),
+        ):
             expect(versions.nth(n)).to_contain_text(f"v{n + 1} findings")
             expect(versions.nth(n).locator(".dot.findings")).to_have_count(1)
             expect(versions.nth(n).locator("ul")).to_have_text(challenge)
@@ -86,42 +88,37 @@ def test_details_off_then_on(c1, pds) -> None:
             ["challenge running", "waits for you", "findings", "clean", "not challenged"]
         )
         approve = versions.nth(3).get_by_role("button", name="Approve v4")
-        expect(approve).to_be_enabled()
+        expect(approve).to_be_disabled()
         expect(detail.get_by_role("button", name=re.compile(r"^Approve v[1-3]$"))).to_have_count(0)  # past versions
-        for hidden in ("Review rounds", "Decisions this work follows", "Recent activity"):
+        for hidden in ("Brief challenge findings", "Decisions this work follows", "Recent activity"):
             expect(detail.get_by_role("heading", name=hidden)).to_have_count(0)
-        expect(detail.locator(".actions")).not_to_contain_text("No review yet")  # v4 is named once, above
+        expect(detail.locator(".actions")).to_have_count(0)  # v4 is named once, in its brief panel
 
         pds.settled(page)
         switch = detail.locator("#details-switch")
         big(switch)
         big(approve)
         switch.click()
-        expect(detail.get_by_role("heading", name="Review rounds")).to_be_visible()
         expect(detail.locator("summary", has_text="Decisions this work follows")).to_have_count(0)
         expect(detail.get_by_role("heading", name="Recent activity")).to_be_visible()
-        detail.get_by_text("Finding details of the brief challenge").click()  # its findings before approval too
-        rounds = detail.locator(".rounds")
-        expect(rounds).to_contain_text("F6 (fix reported, not re-reviewed)")
-        expect(rounds).to_contain_text("Shaper: Both decisions govern how a brief is shaped")
+        expect(detail.get_by_text("Brief challenge findings", exact=True)).to_be_visible()
+        expect(detail).to_contain_text("route, F6:")
+        expect(detail).to_contain_text("Shaper's answer: Both decisions govern how a brief is shaped")
         expect(versions).to_have_count(4)  # what shows without the details stays
 
         switch.focus()
         page.keyboard.press("Space")  # the switch works from the keyboard
-        expect(detail.get_by_role("heading", name="Review rounds")).to_have_count(0)
+        expect(detail.get_by_text("Brief challenge findings", exact=True)).to_have_count(0)
 
 
 @pytest.mark.browser
 def test_the_shaper_revises_line_names_the_findings(c1, pds) -> None:
     with opened(c1, pds, revising) as page:
         items = page.locator("#detail .actions")
-        expect(items).to_contain_text(
-            "The shaper revises brief v3 for F5, F6: continue in the shaping chat, or open a new one"
-        )
+        expect(items).to_contain_text("Brief v3 has findings to settle. Continue in the shaping chat.")
         revise = page.get_by_role("button", name="Revise the brief in a new chat")
         expect(revise).to_have_count(1)  # offered once, on its line
         expect(items.get_by_role("button", name="Revise the brief in a new chat")).to_be_visible()
-        expect(page.get_by_text("Not yet: the shaper revises brief v3 for F5, F6.")).to_be_visible()
         expect(page.get_by_role("button", name="Approve v3")).to_be_disabled()
         pds.settled(page)
         big(revise)
@@ -131,64 +128,19 @@ def test_the_shaper_revises_line_names_the_findings(c1, pds) -> None:
 def test_a_version_that_waits_for_you_is_red_and_approve_is_off(c1, pds) -> None:
     def disputed(c: Change) -> None:
         revising(c)
-        for f in c.loops[BRIEF].findings:
-            f.state = {"F5": "fixed", "F6": "escalated"}.get(f.id, f.state)
+        for f in c.brief_read.findings:
+            f.state = {"F5": "settled", "F6": "escalated"}.get(f.id, f.state)
+
+            f.owner = f.state == "escalated"
 
     with opened(c1, pds, disputed) as page:
         current = page.locator("#detail .version-list > li").nth(2)
         expect(current).to_contain_text("v3 waits for you, current")
         expect(current.locator(".dot.waits")).to_have_count(1)
         expect(current.get_by_role("button", name="Approve v3")).to_be_disabled()
-        expect(page.get_by_text("Not yet: a finding of its challenge waits for your decision.")).to_be_visible()
-
-
-@pytest.mark.browser
-def test_partial_state_is_said(c1, pds) -> None:
-    """Rounds counted before versions were recorded say so."""
-
-    def legacy(c: Change) -> None:
-        c.loops[BRIEF].verdicts = []
-
-    with opened(c1, pds, legacy) as page:
-        detail = page.locator("#detail")
-        versions = detail.locator(".version-list > li")
-        expect(versions).to_have_count(4)
-        for n in range(3):
-            expect(versions.nth(n)).to_contain_text(f"v{n + 1} not recorded")
-            expect(versions.nth(n).locator(".dot.unknown")).to_have_count(1)
-        expect(versions.nth(3)).to_contain_text("v4 not challenged, current")
-        expect(detail).to_contain_text("Challenges 1 to 2 ran before versions were recorded per challenge.")
-
-
-@pytest.mark.browser
-def test_one_more_challenge_confirms_keeps_focus_and_runs(c1, pds) -> None:
-    """#966: v4's revision no challenger read gets one more challenge from its line; approval waits for its verdict."""
-    store = c1[0]
-    with opened(c1, pds) as page:
-        current = page.locator("#detail .version-list > li").nth(3)
-        challenge = current.get_by_role("button", name="Challenge v4")
-        pds.settled(page)
-        big(challenge)
-        challenge.click()
-        expect(pds.modal(page)).to_contain_text("Challenge brief v4 once more?")
-        expect(pds.modal(page)).to_contain_text("Once it runs, a pause doesn't stop it")
-        pds.settled(page)
-        for key in ["Shift+Tab"] * 3 + ["Tab"] * 3:  # the dialog keeps focus at both ends
-            page.keyboard.press(key)
-            assert page.evaluate(pds.INSIDE), key
-        page.keyboard.press("Escape")
-        page.wait_for_function("() => document.activeElement?.textContent?.trim() === 'Challenge v4'")
-        assert store.read(SLUG).step.mode is None  # declined: nothing asked
-        challenge.click()
-        pds.answer(page, "Challenge it")
-        expect(current).to_contain_text("v4 challenge running, current")
-        expect(current.locator(".dot.running")).to_have_count(1)
-        expect(current.get_by_role("button", name="Approve v4")).to_be_disabled()
-        expect(current.get_by_role("button", name="Challenge v4")).to_have_count(0)
-        expect(page.get_by_text("Not yet: the challenge of brief v4 is running.")).to_be_visible()
-        expect(page.locator("#detail .actions")).not_to_contain_text(UNREVIEWED)
-    c = store.read(SLUG)
-    assert (c.step.mode, c.brief.requested, c.brief.challenged, c.loops[BRIEF].reentry) == ("challenge", 4, None, True)
+        expect(page.locator(".actions")).to_contain_text(
+            "Your choice is needed for F6. The shaper will ask you in the shaping chat."
+        )
 
 
 @pytest.mark.browser
@@ -198,6 +150,9 @@ def test_a_version_saved_after_its_loop_ended_says_when_its_challenge_starts_and
     store, app = c1
     with store.lock(SLUG) as lock:
         c = store.read(SLUG)
+        c.brief_read.snapshot = brief_snapshot.snapshot(c)
+        c.brief_read.verdicts.append(Verdict(round=3, version=4))
+        c.brief.challenged = 4
         c.brief.recipe = BriefRecipe(
             command="npm run dev -- --port {port}", directory=".", ready_url="http://127.0.0.1:{port}/"
         )
@@ -205,11 +160,8 @@ def test_a_version_saved_after_its_loop_ended_says_when_its_challenge_starts_and
     headers = {"authorization": "Bearer tok", chat_contract.HEADER: str(chat_contract.CHAT)}
     http = TestClient(app, base_url="http://127.0.0.1", headers=headers)
     said = http.get(f"/api/next/chat/brief/{SLUG}").json()
-    fields = ("title", "outcome", "scope", "non_goals", "decisions", "criteria", "specified")
-    held = {p.id: p for p in store.read(SLUG).checks}  # what the chat keeps of its checks beyond the read-back
-    checks = [k | {"steps": held[k["name"]].steps, "expect": held[k["name"]].expect, "visual": held[k["name"]].visual}
-              for k in said["person_checks"]]  # fmt: skip
-    body = {k: said[k] for k in fields} | {"change": "c1", "person_checks": checks}
+    fields = ("title", "outcome", "scope", "non_goals", "decisions", "criteria", "specified", "person_checks")
+    body = {k: said[k] for k in fields} | {"change": "c1"}
     response = http.post("/api/next/briefs", json=body)
     assert response.status_code == 200, response.text
     assert response.json()["version"] == 5
@@ -224,14 +176,15 @@ def test_a_version_saved_after_its_loop_ended_says_when_its_challenge_starts_and
         expect(row.locator("p.next")).to_have_count(0)  # not "Continue in the shaping chat": Delivery acts next
         detail = page.locator("#detail")
         expect(detail).to_contain_text(
-            f"Brief v5's challenge starts by itself at {at}; Approve starts it now and approves it if it is clean"
+            f"Delivery will start the read of brief v5 at {at}, unless the shaper starts it first; "
+            "Approve starts it now and approves the version if the read finds nothing."
         )
         approve = detail.get_by_role("button", name="Approve v5")
         expect(approve).to_be_enabled()
         pds.settled(page)
         big(approve)
         approve.click()
-        expect(pds.modal(page)).to_contain_text("Approve brief v5 once its challenge is clean?")
+        expect(pds.modal(page)).to_contain_text("Approve brief v5 once its read is clean?")
         expect(pds.modal(page)).to_contain_text("Nothing is approved yet")
         pds.settled(page)
         for key in ["Shift+Tab"] * 3 + ["Tab"] * 3:  # the dialog keeps focus at both ends
@@ -241,12 +194,12 @@ def test_a_version_saved_after_its_loop_ended_says_when_its_challenge_starts_and
         page.wait_for_function("() => document.activeElement?.textContent?.trim() === 'Approve v5'")
         assert store.read(SLUG).brief.approve_if_clean is None  # declined: nothing asked
         approve.click()
-        pds.answer(page, "Challenge and approve")
+        pds.answer(page, "Read and approve")
         current = detail.locator(".version-list > li").nth(4)
         expect(current).to_contain_text("v5 challenge running, current")
         expect(current.locator(".dot.running")).to_have_count(1)
         expect(page.get_by_text(
-            "Not yet: the challenge of brief v5 is running; your approval takes effect if it is clean."
+            "Delivery is reading brief v5."
         )).to_be_visible()  # fmt: skip
     c = store.read(SLUG)
     assert (c.brief.approve_if_clean, c.step.mode, c.brief.requested) == (5, "challenge", 5)

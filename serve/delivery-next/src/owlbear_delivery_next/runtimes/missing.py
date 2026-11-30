@@ -140,10 +140,7 @@ def _classify(run: Run, p: MissingTool, enclosing: StepKind, now: datetime) -> S
 
 
 def _nowhere(tool: str, said: str, enclosing: StepKind, subject: str) -> StepResult:
-    """No runtime here has it: a plan, build, review or check stops with a setup problem.
-
-    A brief challenge's step back becomes its round's finding (``steps.brief_round``); the brief changes in chat.
-    """
+    """No runtime here has it: a plan, build, review or check stops with a setup problem."""
     reason = f"needs {said}, which no runtime here provides"
     cause = cause_key(ErrorKind.SCOPE, enclosing, subject)
     if enclosing in {StepKind.PLAN, StepKind.BUILD, StepKind.REVIEW, StepKind.CHECK}:

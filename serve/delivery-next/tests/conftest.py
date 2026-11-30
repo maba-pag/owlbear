@@ -24,7 +24,7 @@ from copilot.session import CopilotSession
 from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Scope, write
-from owlbear_delivery_next.change_contracts import chat_contract, pick_tools, tools
+from owlbear_delivery_next.change_contracts import brief_review, chat_contract, pick_tools, tools
 from owlbear_delivery_next.change_contracts.models import Change, StepKind, VisualState, VisualStep
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile
@@ -819,7 +819,19 @@ class Picking:
         self.told.append(cfg)
         done = Termination(confirmed=True)
         if cfg.role != tools.PICKER:
-            return Run(cfg.session_id, "result", self.verdicts.pop(0), termination=done)
+            result = self.verdicts.pop(0)
+            if cfg.submit is brief_review.SUBMIT and isinstance(result, tools.ReviewResult):
+                result = brief_review.BriefReadResult(
+                    findings=[
+                        brief_review.Finding(
+                            place=f.place,
+                            problem=f.problem,
+                            ordinary_case="The brief gives no way to check the result.",
+                        )
+                        for f in result.findings
+                    ]
+                )
+            return Run(cfg.session_id, "result", result, termination=done)
         said = self.picks.pop(0)
         if isinstance(said, str):
             return Run(cfg.session_id, said, None, detail="the runtime did not start", termination=done)
@@ -844,8 +856,8 @@ class Picking:
         return self.http.post("/api/next/briefs", json=body).json()
 
     def ask(self, version: int, rejected: dict[str, str] | None = None):
-        said = [{"finding": k, "reason": r} for k, r in (rejected or {}).items()]
-        body = {"change": "c1", "version": version, "rejected": said}
+        said = [{"finding": k, "reason": r, "disposition": "no_change"} for k, r in (rejected or {}).items()]
+        body = {"change": "c1", "version": version, "answers": said}
         return self.http.post("/api/next/briefs/challenge", json=body)
 
     def step(self) -> Change:
@@ -853,8 +865,8 @@ class Picking:
         runner._step(self.store, Lock(self.slug), c, c.step, self.repo)  # noqa: SLF001
         return self.change()
 
-    def approve(self, version: int, *, unreviewed: bool = False):
-        body = {"version": version, "unreviewed": unreviewed}
+    def approve(self, version: int):
+        body = {"version": version}
         return self.http.post(f"/api/next/changes/{self.slug}/approve-brief", json=body)
 
     def approved(self) -> Change:

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts import (
     approval_tools,
     audit_tools,
+    brief_review,
     curation_tools,
     exception_tools,
     pack_tools,
@@ -275,4 +276,6 @@ class Gate:
         )
         if isinstance(args, pack_tools.PackReview):  # TD-194: one judgement per file the updater changed
             found += pack_tools.check(args, cfg.changed)
+        if isinstance(args, brief_review.BriefReadResult):
+            found += cfg.brief_expectation.errors(args)
         return errors + found, tree

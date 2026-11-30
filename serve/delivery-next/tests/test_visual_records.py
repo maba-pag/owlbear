@@ -170,17 +170,6 @@ def test_a_round_the_owner_decided_is_kept_with_its_before_and_after_screenshots
     assert (again, images) == (decided(1, NOW), [kept / "after-home-1280.png", kept / "before-home-1280.png"])
 
 
-def test_a_change_stored_before_round_decisions_loads_without_its_old_answer(tmp_path) -> None:
-    store = Store(tmp_path / "store")
-    store.write(Lock("c1"), Change(slug="c1", visual=VisualResult(head="h", tree="t", at=NOW)))
-    with store.db.write() as db:
-        data = json.loads(db.execute("SELECT record FROM changes WHERE slug = 'c1'").fetchone()[0])
-        data["format"] = 2
-        data["visual"] |= {"decision": "accept", "note": "fine"}
-        db.execute("UPDATE changes SET record = ? WHERE slug = 'c1'", (json.dumps(data),))
-    assert store.read("c1").visual.head == "h"
-
-
 def test_each_judge_s_agreement_with_the_owner_is_counted_per_lens_and_model(shared_repo) -> None:
     def judged(n, owner, correct, design, unanchored):
         r = decided(n, NOW + timedelta(minutes=n))

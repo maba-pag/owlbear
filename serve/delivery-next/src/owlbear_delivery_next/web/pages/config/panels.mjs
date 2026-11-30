@@ -74,9 +74,9 @@ export function agentsGroup() {
       <p-text size="xs" color="contrast-medium">Findings per round: 1 to 20. "Last round at or below" must be lower
         than "ask you at or above", which may not exceed the findings per round. The final review inherits the
         builder's values.</p-text>
-      <p-text size="xs" color="contrast-medium">Challenge starts by itself after, brief challenges only, 1 to 1440:
-        when a brief version is saved after its challenge loop ended, Delivery starts its challenge this many minutes
-        after the latest save, unless the shaper asked first.</p-text>
+      <p-text>Challenge starts by itself after applies only to the brief before approval (1 to 1440 minutes).
+        When a new version is saved after a clean read, Delivery starts the next read after this wait unless the
+        shaper starts it first. It does not approve the brief.</p-text>
     </section>
     <section class="panel" aria-labelledby="at-once-title">
       <p-heading size="lg"><h2 id="at-once-title" tabindex="-1">Sessions at once</h2></p-heading>

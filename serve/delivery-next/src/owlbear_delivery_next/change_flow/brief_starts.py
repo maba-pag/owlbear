@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Waiting
-from owlbear_delivery_next.change_contracts.round_records import BRIEF
+from owlbear_delivery_next.change_flow import brief_rounds
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change
@@ -20,23 +20,21 @@ if TYPE_CHECKING:
 REFUSED = cause_key(ErrorKind.REVIEW, StepKind.SHAPE, "approval")  # the wait after his asked-for approval was refused
 
 
-def _shaped(c: Change) -> bool:
-    return c.step.kind == StepKind.SHAPE and not c.finished_at and not c.intent.abandoned_at
-
-
 def waiting(c: Change) -> bool:
-    """Whether the current brief version waits for the challenge Delivery starts: saved after its loop ended.
-
-    The save's own wait says it: a request reopens the loop before it marks the version requested, a loop's end marks
-    the version challenged, and an ended loop holds no question of its own.
-    """
-    b, lp, o = c.brief, c.loops.get(BRIEF), c.outcome
+    """Whether the draft was saved after a clean read and now waits for Route."""
+    b, o = c.brief, c.outcome
     saved = o is not None and (o.exit, o.waiting, o.who) == (Exit.PENDING, Waiting.CHAT, "you")
-    ended = lp is not None and bool(lp.ended)
-    return _shaped(c) and ended and b.version not in {b.challenged, b.approved_version} and saved
+    return bool(
+        brief_rounds.shaped(c)
+        and saved
+        and b.challenged is not None
+        and b.version not in {b.challenged, b.approved_version}
+        and not brief_rounds.pending(c)
+        and not brief_rounds.addressing(c)
+    )
 
 
 def approving(c: Change) -> bool:
     """Whether the owner's recorded approval takes effect now: the loop ended on its version and nothing was raised."""
     b = c.brief
-    return _shaped(c) and b.approve_if_clean == b.version == b.challenged != b.approved_version
+    return brief_rounds.shaped(c) and b.approve_if_clean == b.version != b.approved_version and brief_rounds.clean(c)

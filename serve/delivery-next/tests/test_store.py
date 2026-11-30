@@ -6,27 +6,24 @@ from datetime import UTC, datetime
 
 import pytest
 
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Snapshot
 from owlbear_delivery_next.change_contracts.held_records import HeldRecord, HeldRun
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, BriefApproval
 from owlbear_delivery_next.change_contracts.models import (
     FORMAT,
     Brief,
     Change,
-    Dispute,
     Exit,
-    MergeConsent,
-    Plan,
     Question,
     Step,
     StepKind,
-    Task,
 )
 from owlbear_delivery_next.change_contracts.profile_record import PROFILE_FORMAT, Profile, ProfileEntry
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_flow import loop, status
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
-from owlbear_delivery_next.settings import migrations
 from owlbear_delivery_next.state_store import profile_share, project_home
 from owlbear_delivery_next.state_store import store as store_mod
 from owlbear_delivery_next.state_store.store import FormatTooNewError, LockHeldError, Store, StoreError
@@ -223,24 +220,14 @@ def test_a_change_record_whose_format_is_not_an_integer_is_unreadable(store, fmt
         store.read("c1")
 
 
-def test_change_records_migrate_forward_or_refuse(store, monkeypatch):
+def test_change_records_refuse_other_formats(store, monkeypatch):
     save(store, Change(slug="c1"))
     monkeypatch.setattr(store_mod, "FORMAT", FORMAT + 1)
     with pytest.raises(StoreError, match="cannot be migrated"):
         store.read("c1")
-    monkeypatch.setitem(migrations.CHANGE, FORMAT, lambda data: data | {"profile_version": 7})
-    assert store.read("c1").profile_version == 7
     monkeypatch.setattr(store_mod, "FORMAT", 0)
     with pytest.raises(FormatTooNewError):
         store.read("c1")
-
-
-def test_a_change_from_format_seven_reads_with_no_held_record(store):
-    save(store, Change(slug="c1"))
-    data = json.loads(record(store, "c1")) | {"format": 7}
-    data.pop("held_fallback")
-    overwrite(store, "c1", json.dumps(data))
-    assert store.read("c1").held_fallback is None
 
 
 def test_a_change_from_a_newer_format_is_refused_even_with_a_held_record(store):
@@ -258,36 +245,6 @@ def test_a_current_held_record_with_an_unknown_field_is_written_by_another_deliv
     overwrite(store, "c1", json.dumps(data))
     with pytest.raises(StoreError, match="written by a newer or different Delivery"):
         store.read("c1")
-
-
-def test_a_format_1_record_migrates_brief_reviews_and_drops_the_merge_queue_field(store):
-    approved = Brief(version=1, challenged=None)
-    save(
-        store,
-        Change(
-            slug="c1",
-            brief=Brief(version=2, challenged=2, approved=[approved]),
-            consent=MergeConsent(head="a" * 40, at=datetime(2026, 10, 10, tzinfo=UTC)),
-        ),
-    )
-    old = json.loads(record(store, "c1"))
-    old["format"], old["brief"]["reviewed"] = 1, old["brief"].pop("challenged")
-    old["brief"]["approved"][0]["reviewed"] = old["brief"]["approved"][0].pop("challenged")
-    old["consent"]["queued_at"] = None
-    overwrite(store, "c1", json.dumps(old))
-    migrated = store.read("c1")
-    assert (migrated.brief.challenged, migrated.brief.approved) == (2, [approved])
-    assert migrated.consent.head == "a" * 40
-
-
-def test_a_format_3_change_drops_the_td_189_round_fields(store):
-    fix = Task(id="t2", title="fix", origin="review", fixes="t1", disputes=[Dispute(key="F1", finding="f", reason="r")])
-    save(store, Change(slug="c1", plan=Plan(tasks=[Task(id="t1", title="one"), fix])))
-    old = json.loads(record(store, "c1"))
-    old["format"], old["plan"]["tasks"][1]["found_in"] = 3, 2
-    old["plan"]["tasks"][1]["disputes"][0] |= {"direct": True, "repeat_of": "E1"}
-    overwrite(store, "c1", json.dumps(old))
-    assert store.read("c1").plan.tasks[1].disputes[0].key == "F1"
 
 
 def test_write_keeps_prev_and_restore_brings_it_back(store):
@@ -343,7 +300,10 @@ def test_an_open_consent_question_is_closed_and_logged_once_ask_before_merge_is_
 
 def test_interrupted_fold_never_applies_an_item_twice(store, monkeypatch):
     """The Change and the removal of the items it took commit together: a failure keeps both as they were."""
-    save(store, Change(slug="c1", brief=Brief(version=1, challenged=1)))
+    read = BriefRead(
+        policy=RoundPolicy(), snapshot=Snapshot(version=1, items={}), verdicts=[Verdict(round=1, version=1)]
+    )
+    save(store, Change(slug="c1", brief=Brief(version=1, challenged=1), brief_read=read))
     store.put_inbox("c1", BriefApproval(at=NOW, version=1))
     real = store_mod.put_record
 

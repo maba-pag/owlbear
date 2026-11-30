@@ -11,6 +11,7 @@ from pydantic import Field
 
 from owlbear_delivery_next.change_contracts import (
     approval_tools,
+    brief_review,
     build_tools,
     check_hint,
     option_records,
@@ -411,6 +412,7 @@ def results(role: str, *, ui: bool = False, judging: bool = False) -> list[str]:
 
 
 REVIEW = Spec("submit_result", "Submit your review verdict once, after reading the diff.", ReviewResult, "result")
+BRIEF_REVIEW = brief_review.SUBMIT
 VISUAL_REVIEW = Spec(
     "submit_result", "Submit your verdict once, after looking at each screenshot.", VisualReviewResult, "result"
 )

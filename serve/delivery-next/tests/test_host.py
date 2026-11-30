@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts import chat_contract
+from owlbear_delivery_next.change_contracts import brief_review, chat_contract
 from owlbear_delivery_next.change_contracts.amendment_records import Amending
 from owlbear_delivery_next.change_contracts.evidence import check_inputs, next_check
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, CheckResult, IntentItem
@@ -38,7 +38,7 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_contracts.preparation import BASE, Preparation
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_contracts.round_records import BRIEF, RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import ShapingCapture, VisualResult
 from owlbear_delivery_next.change_flow import asking as question_gate
 from owlbear_delivery_next.change_flow import (
@@ -1136,24 +1136,22 @@ def test_while_paused_only_a_cleanup_or_the_owners_brief_challenge_starts(store,
     assert fake.host.tick(NOW) == (["c1"] if runs else [])
 
 
-def test_the_owners_one_more_brief_challenge_runs_while_paused_and_what_follows_waits(store, tmp_path):
-    """#966: asked for on the Changes page, it passes the pause as the chat's request does (TD-287); planning waits."""
+def test_the_shapers_later_brief_read_runs_while_paused_and_what_follows_waits(store, tmp_path):
     fake, flag = Fake(store, tmp_path), [True]
     paused(fake, flag)
-    c = Change(slug="c1", brief=Brief(version=2, requested=2, challenged=2), step=Step(kind=StepKind.SHAPE),
-               names=Names(worktree=fake.worktree))  # fmt: skip
-    c.loops[BRIEF] = RoundLoop(subject=BRIEF, policy=RoundPolicy(max_rounds=1), round=1, head="1", ended="count",
-                               unreviewed=["v2"])  # fmt: skip
+    c = briefed(fake)
     save(store, c.model_copy(update={"outcome": Outcome(exit=Exit.PENDING, waiting=Waiting.CHAT, who="you",
                                                         reason="approve brief v2", at=NOW)}))  # fmt: skip
     http = client(store, fake)
     assert fake.host.tick(NOW) == []
-    asked = http.post("/api/next/changes/c1/challenge-brief", json={"version": 2})
-    assert asked.json() == {"accepted": "brief-challenge"}
+    asked = http.post("/api/next/briefs/challenge", json={"change": "c1", "version": 2})
+    assert asked.json()["round"] == 2
     assert fake.host.tick(NOW) == ["c1"]
     with store.lock("c1") as lock:  # the challenger's clean verdict, as brief_round.judged counts it
         c = store.read("c1")
-        brief_rounds.counted(c, [], {}, NOW)
+        active = c.brief_read.request
+        active.readers["route"] = brief_review.BriefReadResult(findings=[])
+        brief_rounds.complete(c, active, NOW)
         store.write(lock, c)
     fake.live.clear()
     assert http.post("/api/next/changes/c1/approve-brief", json={"version": 2}).json() == {"accepted": "brief-approval"}
@@ -1486,10 +1484,14 @@ def briefed(fake, *, approving: bool = False) -> Change:
     """Brief v2 saved after its loop ended on v1 (#986); *approving*: its round ended clean, the owner approving."""
     policy = RoundPolicy(max_rounds=3, max_findings=10, last_round_at=4, ask_owner_at=7)
     head, reason = ("2", "approve brief v2") if approving else ("1", "challenge brief v2, then approve it")
-    ended = RoundLoop(subject=BRIEF, policy=policy, round=2, ended="clean", head=head)
-    brief = Brief(version=2, challenged=int(head), requested=int(head), approve_if_clean=2 if approving else None)
+    ended = brief_review.BriefRead(
+        policy=policy,
+        snapshot=brief_review.Snapshot(version=int(head), items={}),
+        verdicts=[Verdict(round=1, version=1)] + ([Verdict(round=2, version=2)] if approving else []),
+    )
+    brief = Brief(version=2, challenged=int(head), requested=None, approve_if_clean=2 if approving else None)
     return Change(
-        slug="c1", handle="c1", brief=brief, loops={BRIEF: ended}, step=Step(kind=StepKind.SHAPE),
+        slug="c1", handle="c1", brief=brief, brief_read=ended, step=Step(kind=StepKind.SHAPE),
         outcome=Outcome(exit=Exit.PENDING, waiting=Waiting.CHAT, who="you", reason=reason, at=NOW),
         names=Names(worktree=fake.worktree),
     )  # fmt: skip
@@ -1509,7 +1511,7 @@ def test_a_brief_version_saved_after_its_loop_ended_has_its_challenge_started_af
     assert fake.host.tick(saved.at + timedelta(minutes=14)) == []
     assert fake.host.tick(saved.at + timedelta(minutes=15)) == ["c1"]
     c = store.read("c1")
-    assert (c.step.mode, c.brief.requested, c.loops[BRIEF].ended, c.outcome) == ("challenge", 3, "", None)
+    assert (c.step.mode, c.brief.requested, c.brief_read.request.version, c.outcome) == ("challenge", 3, 3, None)
 
 
 @pytest.mark.parametrize("pause", ["delivery", "change"])
@@ -1522,7 +1524,7 @@ def test_no_brief_challenge_starts_by_itself_while_delivery_or_the_change_is_pau
         store.put_inbox("c1", IntentItem(at=NOW, intent="pause"))
     assert fake.host.tick(later) == []
     c = store.read("c1")
-    assert (c.step.mode, c.brief.requested, c.outcome.wake_at) == (None, 1, NOW + timedelta(minutes=15))
+    assert (c.step.mode, c.brief.requested, c.outcome.wake_at) == (None, None, NOW + timedelta(minutes=15))
     if pause == "delivery":
         flag[0] = False
     else:

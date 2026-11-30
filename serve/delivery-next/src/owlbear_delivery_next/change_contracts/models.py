@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from owlbear_delivery_next.change_contracts.amendment_records import Amending, Amendment
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead
 from owlbear_delivery_next.change_contracts.curation_records import TestReview
 from owlbear_delivery_next.change_contracts.decision_records import (
     BriefDecision,
@@ -22,7 +23,6 @@ from owlbear_delivery_next.change_contracts.merge_records import CiBasis, Episod
 from owlbear_delivery_next.change_contracts.option_records import Inputs, OptionAction, OptionProof, PendingQuestion
 from owlbear_delivery_next.change_contracts.repair_records import Repairs
 from owlbear_delivery_next.change_contracts.round_records import Dispute, LeftOpen, RoundLoop
-from owlbear_delivery_next.change_contracts.shaper_records import SavingChat, ShaperNotice
 from owlbear_delivery_next.change_contracts.spend import Spend
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
 from owlbear_delivery_next.change_contracts.visual_records import (
@@ -33,7 +33,7 @@ from owlbear_delivery_next.change_contracts.visual_records import (
     VisualStep,
 )
 
-FORMAT = 9
+FORMAT = 10
 DETAIL = 60000  # one review batch: up to 20 new and 20 owner-decided findings of about 1,300 characters
 
 type Actor = Literal["you", "admin", "delivery", "github"]
@@ -152,11 +152,10 @@ class Brief(Record):
     """The user's brief: the current draft, the approved version, and each approved version's content."""
 
     version: int = 0
-    saving_chat: SavingChat | None = None
     approved_version: int | None = None
     approved_at: datetime | None = None
-    challenged: int | None = None  # the version its challenge loop ended on: approvable (TD-249, TD-208)
-    requested: int | None = None  # the version the shaper asked to be challenged (TD-249)
+    challenged: int | None = None  # the version of the last clean read
+    requested: int | None = None  # the version being read
     approve_if_clean: int | None = None  # the version the owner approves once its challenge raises nothing (#986)
     title: str = ""
     outcome: str = ""
@@ -444,7 +443,6 @@ class Change(Record):
     profile_version: int = 0
     intent: Intent = Field(default_factory=Intent)
     brief: Brief = Field(default_factory=Brief)
-    shaper_notice: ShaperNotice | None = None
     checks: list[PersonCheck] = Field(default_factory=list)
     decisions: list[Decision] = Field(default_factory=list)
     questions: list[Question] = Field(default_factory=list)
@@ -479,6 +477,7 @@ class Change(Record):
     amending: Amending | None = None  # the amendment running before the stopped step
     repairs: Repairs = Field(default_factory=Repairs)  # a stuck step's repair and those before it (#1066)
     loops: dict[str, RoundLoop] = Field(default_factory=dict)  # TD-208: each subject's challenge loop
+    brief_read: BriefRead | None = None
     left: list[LeftOpen] = Field(default_factory=list)  # every finding left open after approval, as it happened
     names: Names = Field(default_factory=Names)
     spend: Spend = Field(default_factory=Spend)

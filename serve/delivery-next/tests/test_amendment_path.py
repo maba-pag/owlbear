@@ -16,6 +16,7 @@ from owlbear_delivery_next.change_contracts.amend_tools import (
     VerdictResult,
 )
 from owlbear_delivery_next.change_contracts.amendment_records import AmendedItem
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead
 from owlbear_delivery_next.change_contracts.decision_records import BriefDecision
 from owlbear_delivery_next.change_contracts.env_records import Environment
 from owlbear_delivery_next.change_contracts.evidence import next_check, review_valid, visual_valid
@@ -37,9 +38,9 @@ from owlbear_delivery_next.change_contracts.models import (
     VisualState,
     VisualStep,
 )
-from owlbear_delivery_next.change_contracts.round_records import RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import VisualResult
-from owlbear_delivery_next.change_flow import amend_apply, amending, loop
+from owlbear_delivery_next.change_flow import amend_apply, amending, brief_snapshot, loop
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import chat_routes
@@ -554,6 +555,9 @@ def test_a_check_states_the_criteria_it_covers_and_every_shape_is_shown_where_it
 def test_his_approval_of_a_brief_version_is_the_reference_weakening_is_judged_from():
     c = change(K.SHAPE, None)
     c.brief.version = c.brief.challenged = 4  # reshaped after v3
+    c.brief_read = BriefRead(
+        policy=RoundPolicy(), snapshot=brief_snapshot.snapshot(c), verdicts=[Verdict(round=1, version=4)]
+    )
 
     c = loop.fold(c, [BriefApproval(version=4, at=NOW)], NOW)
 

@@ -18,17 +18,11 @@ function leftOpen(found) {
 export function actionItems(d) {
   const b = d.brief, shaping = d.step === "shape" && b.approved !== b.version, lines = [];
   let act = nothing;
-  if (shaping && b.unreviewed) {
-    lines.push(`v${b.version} changed after its last challenge and no challenger read it: approve it as it is, or `
-      + "challenge it");
-  }
-  if (shaping && b.revising.length) {
-    lines.push(`The shaper revises brief v${b.version} for ${b.revising.join(", ")}: continue in the shaping chat, `
-      + "or open a new one");
+  if (shaping && b.read?.findings.some((f) => f.state === "open" || f.state === "escalated")) {
+    lines.push(b.read.next);
     act = reviseButton(d);
   }
-  // The shaping chat's own state (#961) goes here.
-  const r = d.rounds, repairs = (r?.unreviewed ?? []).filter((u) => !(shaping && b.unreviewed && u.loop === "brief"));
+  const r = d.rounds, repairs = r?.unreviewed ?? [];
   for (const f of r?.standing ?? []) {
     lines.push(`${LOOPS(f.loop)} ${f.id}, ${f.state}: ${f.text}`);
   }

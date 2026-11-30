@@ -13,8 +13,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval, IntentItem
 from owlbear_delivery_next.change_contracts.models import Brief, Change
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
+from owlbear_delivery_next.change_flow import brief_snapshot
 from owlbear_delivery_next.machine_host.project import ImportWaitingError, Project
 from owlbear_delivery_next.project_host import config_routes
 from owlbear_delivery_next.state_store import database, registry
@@ -42,6 +45,9 @@ def legacy(root: Path, *, acked: bool = False) -> Path:
     (folder / "inbox").mkdir(parents=True)
     (root / "format").write_text(f"{FILE_ERA}\n")
     old = Change(slug="c1", brief=Brief(version=1, challenged=1))
+    old.brief_read = BriefRead(
+        policy=RoundPolicy(), snapshot=brief_snapshot.snapshot(old), verdicts=[Verdict(round=1, version=1)]
+    )
     item = BriefApproval(at=NOW, version=1).model_dump_json()
     (folder / "inbox" / "00000000000000000001-aaaaaaaa.json").write_text(item)
     current = old.model_copy(update={"profile_version": 2, "inbox_acked": ["00000000000000000001-aaaaaaaa.json"]})

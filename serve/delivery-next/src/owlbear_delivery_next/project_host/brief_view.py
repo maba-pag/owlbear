@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, shaping_capture, versions
-from owlbear_delivery_next.project_host import shaping_chat
 from owlbear_delivery_next.state_store import decision_store, read_backs
 from owlbear_delivery_next.state_store.briefs import unrevisable
 from owlbear_delivery_next.workflow_steps import decisions_gate
@@ -18,12 +17,11 @@ if TYPE_CHECKING:
 READ_BACKS = 3  # read-backs the approval view shows; the rest wait on the Decisions page (TD-427)
 
 
-def shown(store: Store, c: Change, *, paused: bool = False) -> dict[str, Any]:
+def shown(store: Store, c: Change) -> dict[str, Any]:
     """The detail's ``brief`` block."""
     b = c.brief
     return {
         "version": b.version,
-        "chat": shaping_chat.shown(c, paused=paused),
         "approved": b.approved_version,
         "title": b.title,
         "outcome": b.outcome,
@@ -36,9 +34,8 @@ def shown(store: Store, c: Change, *, paused: bool = False) -> dict[str, Any]:
         "visual": [s.model_dump() for s in b.visual],
         "capture": captured(c),
         **approve(c),  # TD-249, #986: why Approve is off; the shaping chat reads brief_rounds.approvable as before
-        "revising": brief_rounds.revising(c),  # the findings the shaper revises this version for
+        "read": brief_rounds.status(c),
         "unrevisable": unrevisable(c),  # why no new shaping chat may revise the saved brief
-        "unreviewed": brief_rounds.unreviewed(c),  # TD-255: approving needs the owner's tick
         "read_backs_due": read_backs_due(store, c),  # whether that read holds read-backs to show
         "versions": versions.brief(c),  # each version's state and the challenges that read it
     }
@@ -50,9 +47,11 @@ def approve(c: Change) -> dict[str, Any]:
     if capturing := shaping_capture.waiting(c):  # it holds the lock: an approval now could only say "try again"
         off = capturing
     elif waits:
-        off = "this Change is paused: resume it to approve" if c.intent.paused_at else ""
-    elif b.approve_if_clean == b.version and c.step.mode in brief_rounds.MODES:
-        off = f"the challenge of brief v{b.version} is running; your approval takes effect if it is clean"
+        off = (
+            f"Delivery will start the read of brief v{b.version} after you resume this Change; resume it to approve."
+            if c.intent.paused_at
+            else ""
+        )
     else:
         off = brief_rounds.approvable(c)
     refused = o.reason if o and o.cause == brief_starts.REFUSED else ""

@@ -111,8 +111,7 @@ def answer(store: Store, c: Change, option: str) -> Change:
     return c
 
 
-@pytest.mark.parametrize("encoding", ["current", "changed-paths", "window"])
-def test_accepting_a_held_build_reuses_its_result(gated, clone, monkeypatch, encoding):
+def test_accepting_a_held_build_reuses_its_result(gated, clone, monkeypatch):
     store, c = gated
     q = loop.open_question(c)
     assert c.outcome.exit == Exit.ASK
@@ -121,15 +120,6 @@ def test_accepting_a_held_build_reuses_its_result(gated, clone, monkeypatch, enc
     assert q.text.endswith("so it did not accept the result. Accept the result anyway?")
     assert loop.next_step(c, NOW) is None
     path = store.root / "changes" / "c1" / "held.json"
-    data = json.loads(path.read_text())
-    if encoding == "changed-paths":
-        del data["run"]["changed"]
-        data["run"]["payload"]["args"]["changed_paths"] = ["b.txt"]
-        with pytest.raises(ValidationError, match="changed_paths"):
-            tools.BuildResult.model_validate(data["run"]["payload"]["args"])  # new calls stay strict
-    elif encoding == "window":
-        data["run"]["runtime"] = "window"
-    path.write_text(json.dumps(data))
     session = c.step.session
     c = answer(store, c, "accept")
     assert (c.step.kind, c.step.task, loop.next_step(c, NOW)) == (K.BUILD, "t1", c.step)
@@ -139,8 +129,6 @@ def test_accepting_a_held_build_reuses_its_result(gated, clone, monkeypatch, enc
     assert (done.step.kind, done.step.task, done.outcome.exit) == (K.REVIEW, "t1", Exit.DONE)
     accepted = [e for e in store.events("c1") if e.get("event") == "held-accepted"]
     assert [e["session"] for e in accepted] == [session]
-    if encoding == "changed-paths":
-        assert done.plan.tasks[0].earlier == "Added b. Changed: b.txt"
     assert [e["event"] for e in store.events("c1") if e.get("event", "").startswith("held-")] == ["held-accepted"]
     assert not path.exists()
 
@@ -485,53 +473,6 @@ def test_a_held_review_whose_file_and_change_writes_both_fail_is_reported_and_le
     assert (recorded.spend.credits, recorded.counted_holds, recorded.held_fallback) == (0, [], None)
     assert review_loop(store) == (0, 0)
     assert not (store.root / "changes" / "c1" / "held.json").exists()
-
-
-@pytest.mark.parametrize(
-    ("usage", "reason"),
-    [p.values[:2] for p in REVIEW_USAGE],
-    ids=["known-usage", "unread-usage"],
-)
-def test_a_hold_an_older_build_kept_is_unread_once_and_never_zero_or_recharged(
-    tmp_path, clone, monkeypatch, usage, reason
-):
-    store, run = review_store(tmp_path, clone, usage, reason)
-    exc = sessions.UsageUnreadError(run)
-    exc.worktree = clone
-    held_file = store.root / "changes" / "c1" / "held.json"
-    real_write = Store.write
-
-    def refuse_counting(self, lock, change):  # the older build's gate and hold were written, its count never was
-        if change.counted_holds:
-            msg = "counting refused"
-            raise OSError(msg)
-        return real_write(self, lock, change)
-
-    monkeypatch.setattr(Store, "write", refuse_counting)
-    with pytest.raises(OSError, match="counting refused"):
-        held.gate_unread(store, Lock("c1"), exc)
-    monkeypatch.setattr(Store, "write", real_write)
-    real = held.Held.model_validate_json(held_file.read_text())
-    store.write(Lock("c1"), real.change)
-    data = json.loads(held_file.read_text())
-    data.pop("change")
-    data.pop("label")
-    data["run"].pop("counted")
-    held_file.write_text(json.dumps(data))
-    monkeypatch.setattr(runner.sdk_adapter, "run", lambda _cfg: pytest.fail("a legacy hold starts no session"))
-
-    for _ in range(2):  # a restart counts it once; a second one changes nothing
-        restarted = store.read("c1")
-        runner._step(store, Lock("c1"), restarted, loop.next_step(restarted, NOW), clone)  # noqa: SLF001
-    counted = store.read("c1")
-    assert (counted.spend.credits, counted.spend.unread) == (0.0, ["s1"])  # unknown, never zero
-    assert "bash" not in counted.tool_use.tools
-    assert review_loop(store) == (0, 0)
-
-    accepted = answer(store, counted, "accept")
-    runner._step(store, Lock("c1"), accepted, loop.next_step(accepted, NOW), clone)  # noqa: SLF001
-    assert review_loop(store) == (1, 1)
-    assert (store.read("c1").spend.credits, store.read("c1").spend.unread) == (0.0, ["s1"])
 
 
 def held_without_file(tmp_path, clone, monkeypatch) -> tuple[Store, Change]:

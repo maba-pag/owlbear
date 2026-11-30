@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from owlbear_delivery_next.change_contracts import tools, user_config
+from owlbear_delivery_next.change_contracts import brief_review, tools, user_config
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -50,6 +50,7 @@ class Session:
     rejectable: tuple[str, ...] = ()  # finding keys a review repair's builder may reject (TD-124)
     rechecks: tuple[str, ...] = ()  # keys of rejected findings a review rechecks or reconsiders (TD-176, TD-193)
     cap: int = 20  # new findings a review may return: the loop's max findings, none in a rejections-only check
+    brief_expectation: brief_review.Expectation = field(default_factory=brief_review.Expectation)
     plan_tasks: tuple[str, ...] = ()  # the plan tasks each final-review finding names (TD-216)
     changed: tuple[str, ...] = ()  # the files an Impeccable challenger judges one by one (TD-194)
     settled: tuple[str, ...] = ()  # finding keys the owner decided to fix: never rejected (TD-193)

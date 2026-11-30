@@ -77,3 +77,26 @@ Removed paths:
 - `serve/delivery-next/tests/test_decision_picked.py`
 
 The automatic pick and its reassessment were also removed from `workflow_steps/pick.py` under the Delivery package, which stays with the helpers that decision lookup, clarification and worker option admission use. Read the tag for that code and for the old code in surviving callers and mixed test files.
+
+## brief-loop
+
+The former challenge loop of the brief: its counted rounds, the owner's question about one upheld finding, the
+brief's reconsideration session, the approval of a version that was not read, the action for one more round, and
+the message that woke the saving chat when a verdict was ready. A brief is now read before approval, and every
+finding is settled in the shaping chat.
+
+Tag: `parked/brief-loop`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/brief-loop -- <paths>` with their full repository-relative paths.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `change_contracts/shaper_records.py`
+- `change_flow/shaper_wake.py`
+- `project_host/brief_actions.py`
+- `project_host/shaping_chat.py`
+
+The loop itself was rewritten in surviving files: `change_flow/brief_rounds.py`, `workflow_steps/brief_round.py`,
+`project_host/brief_routes.py` and `web/pages/changes/brief.mjs` under the Delivery package. Read the tag for the
+old code there and in mixed test files rather than overwriting them.

@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import APIRouter, HTTPException, Query
 
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_flow import brief_rounds, shaping_capture
+from owlbear_delivery_next.change_flow import brief_rounds, brief_snapshot, shaping_capture
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.state_store import briefs, decision_store, identities
+from owlbear_delivery_next.state_store import decision_store, identities
 from owlbear_delivery_next.workflow_steps import decisions_gate, lookup
 
 if TYPE_CHECKING:
@@ -26,20 +26,14 @@ INLINE = 4 * 1024 * 1024  # bytes of one picture the chat gets inline; a larger 
 
 def brief(change: Change) -> dict[str, Any]:
     """The Change's current brief as the chat saved it, problem, decisions and non-goals included, to read back."""
-    b = change.brief
-    out = b.model_dump(mode="json", include={"version", "title", "outcome", "problem", "scope", "non_goals"})
-    out["decisions"] = [d.model_dump(mode="json", exclude={"id", "replaces"}) for d in b.decisions]  # as drafted
-    owner, placed = set(b.specified), briefs.positions(b)  # sent back as saved: a resave keeps who stated what
-    states = [{"name": s.name, "owner": f"screen:{s.name}" in owner} for s in b.visual]
-    checks = [{"name": p.id, "covers": [placed.get(k, k) for k in p.criteria], "owner": f"check:{p.id}" in owner}
-              for p in change.checks]  # fmt: skip
-    out |= {"specified": [placed[k.id] for k in b.criteria if k.id in owner], "states": states, "person_checks": checks}
+    out = brief_snapshot.draft(change)
+    out |= {"version": change.brief.version, "states": out["visual"]}
     # a candidate the owner adopts in chat, such as a merged Change's follow-up; the rest went their path (TD-185)
     shown = {"field", "key", "remove", "old", "new", "why", "path", "actions", "steps", "covers", "visual", "question"}
     proposed = [i.model_dump(mode="json", include=shown) | {"verdict": a.verdict or "not judged"}
                 for a in change.amendments if a.state == "recorded" for i in a.items]  # fmt: skip
     out |= {"challenge": brief_rounds.status(change)}  # TD-221: the brief challenge's findings by ID
-    return out | {"criteria": [k.text for k in b.criteria], "proposed_wording": proposed}
+    return out | {"proposed_wording": proposed}
 
 
 def capture(c: Change, folder: Path) -> dict[str, Any]:
@@ -108,14 +102,21 @@ def router(store: Store, read: Callable[[str], Change], folder: Callable[[str, S
 
     @routes.get("/chat/challenge/{slug}")
     def chat_challenge(
-        slug: str, version: Annotated[int, Query(ge=0)], attempt: Annotated[int, Query(ge=0)]
+        slug: str,
+        version: Annotated[int, Query(ge=0)],
+        number: Annotated[int | None, Query(ge=0, alias="round")] = None,
     ) -> dict[str, Any]:
         c = read(slug)
-        if c.brief.version == version and c.stop and c.stop.reason.startswith(chat_contract.DECISIONS_UNREADABLE):
-            return {"running": False, "version": version, "approvable": False, "next": c.stop.reason}
-        if brief_rounds.running(c, version, attempt):
-            return {"running": True, "version": c.brief.version}
-        return {"running": False, **brief_rounds.status(c)}
+        if version != c.brief.version:
+            raise HTTPException(409, f"brief v{version} is not the current draft v{c.brief.version}")
+        status = brief_rounds.status(c)
+        if not status["round"]:
+            raise HTTPException(409, f"no read has been requested for brief v{version}")
+        if number is not None and number != status["round"]:
+            raise HTTPException(409, f"round {number} is not the current read of brief v{version}")
+        if c.stop and c.stop.reason.startswith(chat_contract.DECISIONS_UNREADABLE):
+            return status | {"running": False, "approvable": False, "next": c.stop.reason}
+        return status
 
     @routes.get("/chat/capture/{slug}")
     def chat_capture(slug: str) -> dict[str, Any]:

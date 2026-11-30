@@ -1,4 +1,4 @@
-"""The shaping chat's request for a brief challenge (TD-249): the version, with the shaper's rejections.
+"""The shaping chat's request for a brief read: the version, with the shaper's finding answers.
 
 The request is checked and recorded under the Change's lock; the host then runs the challenger, and the chat reads
 the verdict from the Change. A saved brief can also open a new shaping chat to revise it.
@@ -12,9 +12,8 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from owlbear_delivery_next.change_contracts import owner_look, tools
+from owlbear_delivery_next.change_contracts import brief_review, owner_look
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval
-from owlbear_delivery_next.change_contracts.round_records import BRIEF
 from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, shaping_capture
 from owlbear_delivery_next.settings import profile, rounds
 from owlbear_delivery_next.settings.config import SettingsUnset
@@ -37,20 +36,21 @@ REVISE = (
 
 
 class ChallengeBody(BaseModel):
-    """The brief version the shaper saved and asks to be challenged, and the findings it rejects."""
+    """The saved version to read, and one answer per outstanding finding."""
+
+    model_config = ConfigDict(extra="forbid")
 
     change: str = Field(min_length=1, max_length=20)
     version: int = Field(ge=1)
-    rejected: list[tools.Rejection] = Field(default_factory=list, max_length=20)
+    answers: list[brief_review.Answer] = Field(default_factory=list)
 
 
 class ApproveBody(BaseModel):
-    """Approve one brief version; *unreviewed* says the owner accepts a last revision no challenger judged."""
+    """Approve one exact brief version."""
 
     model_config = ConfigDict(extra="forbid")
 
     version: int = Field(ge=1)
-    unreviewed: bool = False
 
 
 def slug_of(store: Store, handle: str) -> str | None:
@@ -73,8 +73,6 @@ def refused(store: Store, c: Change, body: ApproveBody, view: DataView | None) -
     # TD-249: only a version its challenge loop ended on
     if why := shaping_capture.waiting(c) or brief_rounds.approvable(c):
         return f"brief v{brief.version} cannot be approved yet: {why}"
-    if brief_rounds.unreviewed(c) and not body.unreviewed:  # TD-255: the owner ticks that he accepts it
-        return f"brief v{brief.version}'s last revision was not reviewed; accept that to approve"
     if why := decisions_gate.unworded(view, c):
         return f"brief v{brief.version} cannot be approved yet: {why}"
     deferred = (
@@ -113,11 +111,10 @@ def asked(store: Store, c: Change, body: ChallengeBody) -> str:
         Why it is refused, or "".
     """
     try:
-        policy = rounds.pinned(c, BRIEF, store.settings(), "shaper")
+        policy = rounds.shaper(c, store.settings())
     except SettingsUnset as exc:
         return str(exc)
-    said = {r.finding: r.reason for r in body.rejected}
-    return brief_rounds.request(c, body.version, said, policy, datetime.now(UTC))
+    return brief_rounds.request(c, body.version, body.answers, policy)
 
 
 def answered(store: Store, lock: Lock, body: ApproveBody) -> tuple[str, str]:
@@ -129,10 +126,17 @@ def answered(store: Store, lock: Lock, body: ApproveBody) -> tuple[str, str]:
         Why it is refused, or "", and what was accepted.
     """
     c = store.read(lock.slug)
+    if body.version != c.brief.version:
+        return f"brief version {body.version} is not the current draft", ""
+    if not brief_rounds.shaped(c) and c.brief.approved_version == body.version and brief_rounds.clean(c):
+        return "", "brief-approval"
     if not brief_starts.waiting(c):
         return approved(store, lock, body), "brief-approval"
     if c.intent.paused_at:  # its round could not run, yet it would hold every save
-        return "this Change is paused: resume it to approve", ""
+        reason = (
+            f"Delivery will start the read of brief v{body.version} after you resume this Change; resume it to approve."
+        )
+        return reason, ""
     c.brief.approve_if_clean = body.version
     if why := asked(store, c, ChallengeBody(change=c.handle, version=body.version)):
         return why, ""
@@ -171,20 +175,17 @@ def router(
     def challenge(body: ChallengeBody) -> dict[str, Any]:
         if (slug := slug_of(store, body.change)) is None:
             raise HTTPException(422, f"change: {body.change} is not a Change here - use a handle from show_status")
-        keys = [r.finding for r in body.rejected]
-        if twice := sorted({k for k in keys if keys.count(k) > 1}):
-            raise HTTPException(422, f"rejected: {', '.join(twice)} listed twice - one entry per finding")
         try:
             with store.lock(slug) as lock:
                 c = store.read(slug)
                 if why := asked(store, c, body):
-                    raise HTTPException(409, why)
+                    raise HTTPException(422 if why.startswith("answers:") else 409, why)
                 store.write(lock, c)
         except (LockHeldError, StoreError) as exc:
             raise HTTPException(409, f"change: {exc}; try again") from exc
         wake()
         out = {"requested": True, "change": body.change, "slug": slug, "version": body.version, "paused": held()}
-        return out | brief_rounds.status(c)
+        return brief_rounds.status(c) | out
 
     return routes
 

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.change_contracts import tools
+from owlbear_delivery_next.change_contracts import brief_review, tools
 from owlbear_delivery_next.change_contracts.models import Exit, StepKind
-from owlbear_delivery_next.change_contracts.round_records import BRIEF, PLAN, ReviewerVerdict
+from owlbear_delivery_next.change_contracts.round_records import PLAN, ReviewerVerdict
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change, Step
@@ -23,11 +23,17 @@ def at_once(c: Change, step: Step) -> int:
     A planner's challenge follows in the planner's own runner, so planning before the plan's first verdict counts,
     and so does a plan step whose loop ended: its next challenge starts a new attempt at round one.
     """
-    subject = {StepKind.SHAPE: BRIEF, StepKind.PLAN: PLAN}.get(step.kind)
-    if subject is None:
+    if (
+        step.kind == StepKind.SHAPE
+        and step.mode == "challenge"
+        and c.brief_read
+        and ((active := c.brief_read.request) and not c.brief_read.snapshot)
+    ):
+        return max(1, len(brief_review.READERS) - len(active.readers))
+    if step.kind != StepKind.PLAN:
         return 1
-    planning = subject == PLAN and step.mode in {None, "challenge"}
-    if (lp := c.loops.get(subject)) is None or (planning and lp.ended):
+    planning = step.mode in {None, "challenge"}
+    if (lp := c.loops.get(PLAN)) is None or (planning and lp.ended):
         return len(ORDER) if planning else 1
     return len(ORDER) if first(lp, "challenge" if planning else step.mode) else 1
 
@@ -78,15 +84,13 @@ def merged(lp: RoundLoop) -> list[str]:
     return found
 
 
-def findings(verdict: StepResult, payload: object, *, brief: bool = False) -> Findings | None:
+def findings(verdict: StepResult, payload: object) -> Findings | None:
     """Today's complete verdicts as finding texts; None is a session failure, not a counted verdict."""
     if isinstance(payload, tools.ReviewResult) and verdict.cause is None and verdict.exit in {Exit.DONE, Exit.RETRY}:
         found = [" ".join(f"{f.place}: {f.problem} - fix: {f.fix}".split()) for f in payload.findings]
         return found, {r.finding: (bool(r.upheld), r.reason) for r in payload.rechecked}
-    if isinstance(payload, tools.WrongPremise) and verdict.exit == Exit.BACK and (brief or not verdict.operational):
+    if isinstance(payload, tools.WrongPremise) and verdict.exit == Exit.BACK and not verdict.operational:
         return [" ".join(f"premise: {payload.reason} ({'; '.join(payload.evidence)})".split())], {}
-    if brief and verdict.exit == Exit.BACK:
-        return [" ".join(f"the brief {verdict.reason}".split())], {}
     return None
 
 

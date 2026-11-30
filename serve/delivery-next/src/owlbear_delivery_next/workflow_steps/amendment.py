@@ -14,7 +14,6 @@ from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import Change, ErrorKind, Exit, Names, Outcome, StepKind, Waiting
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_contracts.round_records import BRIEF
 from owlbear_delivery_next.change_flow import amending, loop, worktree
 from owlbear_delivery_next.github.provider import ProviderError
 from owlbear_delivery_next.local_system.git_files import git_common_dir
@@ -58,7 +57,7 @@ def run(store: Store, lock: Lock, change: Change, repo: Path) -> None:
         store.write(lock, change)
         return
     if am.phase == "prepare" and a.source == "revert":
-        amending.opened(change, a, rounds.pinned(change, BRIEF, store.settings(), "shaper"))
+        amending.opened(change, a, rounds.shaper(change, store.settings()))
         a.ran_at = datetime.now(UTC)
         store.write(lock, change)
         return
@@ -91,7 +90,7 @@ def _recorded(store: Store, change: Change, a: Amendment, verdict: loop.StepResu
         amending.judged(change, payload, done.session_id, now)
     elif verdict.cause is None and verdict.exit == Exit.DONE and isinstance(payload, amend_tools.CandidateResult):
         if phase == "prepare":
-            amending.prepared(change, payload, rounds.pinned(change, BRIEF, store.settings(), "shaper"), now)
+            amending.prepared(change, payload, rounds.shaper(change, store.settings()), now)
         else:
             amending.revised(change, payload, now)
     else:  # failed: the phase stays and it runs again, or the owner is asked or stopped for it

@@ -17,7 +17,6 @@ type Ended = Literal["", "clean", "count", "max", "accepted", "retried", "restar
 MAX_FINDINGS = 20  # a review result's own cap
 FINAL = "final"  # the final review's subject
 PLAN = "plan"  # the plan challenge's subject (TD-190)
-BRIEF = "brief"  # the brief challenge's subject (TD-221)
 PACK = "pack"  # an Impeccable update's challenge (TD-220)
 PDS = "pds"  # a PDS update's challenge
 RECHECK = "rejections"  # a review step that judges only the last round's rejections, outside the count (TD-330)
@@ -122,7 +121,7 @@ class ReviewerVerdict(_Record):
 
 
 class RoundLoop(_Record):
-    """One subject's challenge loop: a root plan task, the final review, a plan, a pack update or a brief."""
+    """One subject's challenge loop: a root plan task, the final review, a plan, an amendment or a pack update."""
 
     subject: str
     attempt: int = 1

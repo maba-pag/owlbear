@@ -29,8 +29,18 @@ AMENDMENT = (
 
 def person_checks(checks: Sequence[PersonCheck]) -> list[str]:
     """The owner checks' proof, operation and criterion coverage for shaping and planning."""
-    return [
-        f"- {p.id}: covers {', '.join(p.criteria) or 'all criteria'}; expect {' '.join(p.expect.split())}"
-        + "".join(f"\n  - {' '.join(s.split())}" for s in p.steps)
-        for p in checks
-    ]
+    return [person_check(p.id, p.criteria, p.expect, p.steps) for p in checks]
+
+
+def person_check(
+    key: str,
+    criteria: Sequence[str],
+    expect: str,
+    steps: Sequence[str],
+    *,
+    visual: bool | None = None,
+) -> str:
+    """Render a check's proof and operation, with its visual mark when needed."""
+    mark = "" if visual is None else f"; visual check: {'yes' if visual else 'no'}"
+    head = f"- {key}: covers {', '.join(criteria) or 'all criteria'}{mark}; expect {' '.join(expect.split())}"
+    return head + "".join(f"\n  - {' '.join(s.split())}" for s in steps)
