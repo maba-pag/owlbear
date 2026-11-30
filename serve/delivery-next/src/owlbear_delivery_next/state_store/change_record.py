@@ -54,7 +54,7 @@ def save(
         "versions": [b.model_dump(mode="json", include=BRIEF | {"checks"}) for b in c.brief.approved],  # TD-185
         "amendments": [a.model_dump(mode="json") for a in c.amendments],
         "decisions": [d.model_dump(mode="json", include={"text", "origin", "at"}) for d in c.decisions],
-        "decisions_applied": sorted(c.decisions_baseline.said) if c.decisions_baseline else [],  # its impact (TD-428)
+        "decisions_applied": sorted(c.decisions_baseline.said) if c.decisions_baseline else [],
         "spend": c.spend.model_dump(mode="json", exclude={"last"}),
         "tool_use": c.tool_use.model_dump(mode="json"),
     }

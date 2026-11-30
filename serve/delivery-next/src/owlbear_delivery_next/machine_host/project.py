@@ -20,10 +20,10 @@ from owlbear_delivery_next.commands import setup
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
 from owlbear_delivery_next.project_host import api, session_slots
+from owlbear_delivery_next.project_host.decision_routes import OWLBEAR
 from owlbear_delivery_next.project_host.host import Host, HostRecord, RunnerRecord, running
 from owlbear_delivery_next.runtimes import readiness
 from owlbear_delivery_next.state_store import project_home, registry, work_block
-from owlbear_delivery_next.state_store.decision_impact import OWLBEAR
 from owlbear_delivery_next.state_store.store import Store, StoreError
 
 if TYPE_CHECKING:

@@ -1,7 +1,6 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { call, loaded } from "/assets/ui.mjs";
 import { actions, form } from "./actions.mjs";
-import { impact } from "./impact.mjs";
 import { at, readBack, sameAddress, STATES, show, state, untagged } from "./state.mjs";
 import { listed } from "./widgets.mjs";
 
@@ -62,7 +61,6 @@ export function detail() {
     ${listed("History", e.history, (h) => `${h.at.slice(0, 10)} ${h.commit} ${h.action}`,
       "Not committed yet.")}
     ${listed("Changes that pinned it", e.changes, change, "No Change pinned it.")}
-    ${impact(e)}
     ${form(e)}
     ${actions(e)}
   </div>`;

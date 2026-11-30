@@ -429,7 +429,7 @@ def http(monkeypatch):
     m.stop_all()
 
 
-@pytest.mark.parametrize("sent", ["10", "", "01", "²", "1" * 5000, None])
+@pytest.mark.parametrize("sent", ["11", "", "01", "²", "1" * 5000, None])
 def test_a_host_refuses_a_contract_it_does_not_serve_before_any_route_runs(tmp_path, http, shared_repo, monkeypatch,
                                                                            sent):  # fmt: skip
     monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))

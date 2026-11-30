@@ -1,7 +1,6 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { call } from "/assets/ui.mjs";
 import { refresh } from "./list.mjs";
-import { EFFECTS } from "./impact.mjs";
 import { at, DIALOG, KINDS, notify, projectName, readBack, show, state, untagged, wide, WRITE } from "./state.mjs";
 import { button, field, select } from "./widgets.mjs";
 
@@ -75,6 +74,8 @@ function begin(action) {
   state.form = { action, draft: { title: "", statement: "", rationale: "", why: "", kind: "uncertain", effect: "" } };
   show();
 }
+
+const EFFECTS = [["", "Not said"], ["forbids", "Forbids existing behaviour"], ["wording", "Wording only"]];
 
 function effect(value) {
   return EFFECTS.find(([v]) => v === value)[1].toLowerCase();

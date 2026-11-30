@@ -1,10 +1,36 @@
 {
   "replies": {
-    "GET /changes": ["[].handle", "[].slug", "[].step", "[].line", "[].action", "[].actor"],
-    "GET /chat/brief/{slug}": ["challenge.version", "challenge.round", "problem"],
-    "GET /chat/capture/{slug}": ["running", "version"],
-    "GET /chat/challenge/{slug}": ["running", "version", "round", "findings", "approvable", "next"],
-    "GET /chat/contract": ["supported"],
+    "GET /changes": [
+      "[].handle",
+      "[].slug",
+      "[].step",
+      "[].line",
+      "[].action",
+      "[].actor"
+    ],
+    "GET /chat/brief/{slug}": [
+      "challenge.version",
+      "challenge.round",
+      "problem"
+    ],
+    "GET /chat/capture/{slug}": [
+      "running",
+      "version"
+    ],
+    "GET /chat/challenge/{slug}": [
+      "running",
+      "version",
+      "round",
+      "findings",
+      "approvable",
+      "next"
+    ],
+    "GET /chat/contract": {
+      "admit_by": true,
+      "supported": [
+        12
+      ]
+    },
     "GET /chat/decisions": [
       "decisions_in_force[]",
       "decisions_in_force[].id",
@@ -26,7 +52,9 @@
       "decisions[].revision",
       "decisions[].created_at"
     ],
-    "GET /decisions/lookups/{lookup_id}": ["running"],
+    "GET /decisions/lookups/{lookup_id}": [
+      "running"
+    ],
     "GET /decisions/{decision_id}": [
       "title",
       "statement",
@@ -37,8 +65,14 @@
       "links[].type",
       "links[].id"
     ],
-    "POST /briefs/challenge": ["slug", "round", "paused"],
-    "POST /decisions/lookups": ["lookup_id"]
+    "POST /briefs/challenge": [
+      "slug",
+      "round",
+      "paused"
+    ],
+    "POST /decisions/lookups": [
+      "lookup_id"
+    ]
   },
   "routes": {
     "GET /changes": {
@@ -151,7 +185,12 @@
           "required": false,
           "schema": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         },
@@ -201,7 +240,12 @@
           "required": false,
           "schema": {
             "default": "",
-            "enum": ["", "none", "pending", "done"],
+            "enum": [
+              "",
+              "none",
+              "pending",
+              "done"
+            ],
             "type": "string"
           }
         },
@@ -247,7 +291,12 @@
           "required": false,
           "schema": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         }
@@ -282,7 +331,11 @@
                   "type": "string"
                 },
                 "origin": {
-                  "enum": ["decided", "approved", "autonomous"],
+                  "enum": [
+                    "decided",
+                    "approved",
+                    "autonomous"
+                  ],
                   "type": "string"
                 },
                 "question": {
@@ -297,11 +350,18 @@
                 },
                 "scope": {
                   "default": "change",
-                  "enum": ["change", "project"],
+                  "enum": [
+                    "change",
+                    "project"
+                  ],
                   "type": "string"
                 }
               },
-              "required": ["question", "answer", "origin"],
+              "required": [
+                "question",
+                "answer",
+                "origin"
+              ],
               "type": "object"
             },
             "maxItems": 30,
@@ -358,7 +418,11 @@
                   "type": "boolean"
                 }
               },
-              "required": ["name", "steps", "expect"],
+              "required": [
+                "name",
+                "steps",
+                "expect"
+              ],
               "type": "object"
             },
             "maxItems": 5,
@@ -395,7 +459,11 @@
                     "type": "string"
                   }
                 },
-                "required": ["command", "directory", "ready_url"],
+                "required": [
+                  "command",
+                  "directory",
+                  "ready_url"
+                ],
                 "type": "object"
               },
               {
@@ -424,7 +492,10 @@
               "additionalProperties": false,
               "properties": {
                 "do": {
-                  "enum": ["click", "type"],
+                  "enum": [
+                    "click",
+                    "type"
+                  ],
                   "type": "string"
                 },
                 "state": {
@@ -442,7 +513,11 @@
                   "type": "string"
                 }
               },
-              "required": ["state", "do", "target"],
+              "required": [
+                "state",
+                "do",
+                "target"
+              ],
               "type": "object"
             },
             "maxItems": 30,
@@ -479,14 +554,23 @@
                   "type": "string"
                 }
               },
-              "required": ["name", "path", "expect"],
+              "required": [
+                "name",
+                "path",
+                "expect"
+              ],
               "type": "object"
             },
             "maxItems": 6,
             "type": "array"
           }
         },
-        "required": ["title", "outcome", "criteria", "scope"],
+        "required": [
+          "title",
+          "outcome",
+          "criteria",
+          "scope"
+        ],
         "type": "object"
       },
       "parameters": []
@@ -503,7 +587,10 @@
                     "additionalProperties": false,
                     "properties": {
                       "disposition": {
-                        "enum": ["revised", "no_change"],
+                        "enum": [
+                          "revised",
+                          "no_change"
+                        ],
                         "type": "string"
                       },
                       "finding": {
@@ -519,7 +606,11 @@
                         "type": "string"
                       }
                     },
-                    "required": ["finding", "disposition", "reason"],
+                    "required": [
+                      "finding",
+                      "disposition",
+                      "reason"
+                    ],
                     "type": "object"
                   },
                   "type": "array"
@@ -534,7 +625,10 @@
                   "type": "integer"
                 }
               },
-              "required": ["change", "version"],
+              "required": [
+                "change",
+                "version"
+              ],
               "type": "object"
             }
           }
@@ -577,7 +671,11 @@
                     "type": "string"
                   }
                 },
-                "required": ["command", "directory", "ready_url"],
+                "required": [
+                  "command",
+                  "directory",
+                  "ready_url"
+                ],
                 "type": "object"
               },
               {
@@ -608,7 +706,11 @@
                   "type": "string"
                 }
               },
-              "required": ["name", "path", "expect"],
+              "required": [
+                "name",
+                "path",
+                "expect"
+              ],
               "type": "object"
             },
             "maxItems": 6,
@@ -619,7 +721,10 @@
               "additionalProperties": false,
               "properties": {
                 "do": {
-                  "enum": ["click", "type"],
+                  "enum": [
+                    "click",
+                    "type"
+                  ],
                   "type": "string"
                 },
                 "state": {
@@ -637,7 +742,11 @@
                   "type": "string"
                 }
               },
-              "required": ["state", "do", "target"],
+              "required": [
+                "state",
+                "do",
+                "target"
+              ],
               "type": "object"
             },
             "maxItems": 30,
@@ -647,7 +756,10 @@
             "type": "boolean"
           }
         },
-        "required": ["change", "ui"],
+        "required": [
+          "change",
+          "ui"
+        ],
         "type": "object"
       },
       "parameters": []
@@ -672,7 +784,10 @@
                 },
                 "channel": {
                   "default": "status-view",
-                  "enum": ["status-view", "chat"],
+                  "enum": [
+                    "status-view",
+                    "chat"
+                  ],
                   "type": "string"
                 },
                 "confirmed": {
@@ -695,7 +810,11 @@
                 "kind": {
                   "anyOf": [
                     {
-                      "enum": ["event", "clarification", "brief_change"],
+                      "enum": [
+                        "event",
+                        "clarification",
+                        "brief_change"
+                      ],
                       "type": "string"
                     },
                     {
@@ -753,7 +872,9 @@
                   "type": "string"
                 }
               },
-              "required": ["question"],
+              "required": [
+                "question"
+              ],
               "type": "object"
             }
           }
@@ -836,7 +957,12 @@
                             "type": "string"
                           }
                         },
-                        "required": ["file", "line", "directive", "reason"],
+                        "required": [
+                          "file",
+                          "line",
+                          "directive",
+                          "reason"
+                        ],
                         "type": "object"
                       },
                       "maxItems": 20,
@@ -849,7 +975,10 @@
                   ]
                 }
               },
-              "required": ["path", "base"],
+              "required": [
+                "path",
+                "base"
+              ],
               "type": "object"
             }
           }
@@ -871,7 +1000,9 @@
                   "type": "string"
                 }
               },
-              "required": ["question"],
+              "required": [
+                "question"
+              ],
               "type": "object"
             }
           }
@@ -893,7 +1024,9 @@
                   "type": "string"
                 }
               },
-              "required": ["question"],
+              "required": [
+                "question"
+              ],
               "type": "object"
             }
           }
@@ -914,12 +1047,19 @@
                   "type": "boolean"
                 },
                 "effect": {
-                  "enum": ["", "forbids", "wording"],
+                  "enum": [
+                    "",
+                    "forbids",
+                    "wording"
+                  ],
                   "type": "string"
                 },
                 "origin": {
                   "default": "decided",
-                  "enum": ["decided", "approved"],
+                  "enum": [
+                    "decided",
+                    "approved"
+                  ],
                   "type": "string"
                 },
                 "rationale": {
@@ -948,7 +1088,10 @@
                 },
                 "scope": {
                   "default": "here",
-                  "enum": ["here", "global"],
+                  "enum": [
+                    "here",
+                    "global"
+                  ],
                   "type": "string"
                 },
                 "statement": {
@@ -967,7 +1110,10 @@
                   "type": "string"
                 }
               },
-              "required": ["title", "statement"],
+              "required": [
+                "title",
+                "statement"
+              ],
               "type": "object"
             }
           }
@@ -981,7 +1127,12 @@
           "required": false,
           "schema": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         }
@@ -1009,7 +1160,11 @@
                   "type": "string"
                 }
               },
-              "required": ["revision", "condition", "evidence"],
+              "required": [
+                "revision",
+                "condition",
+                "evidence"
+              ],
               "type": "object"
             }
           }
@@ -1031,7 +1186,12 @@
           "required": false,
           "schema": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         }
@@ -1049,7 +1209,10 @@
                   "type": "boolean"
                 },
                 "origin": {
-                  "enum": ["approved", "autonomous"],
+                  "enum": [
+                    "approved",
+                    "autonomous"
+                  ],
                   "type": "string"
                 },
                 "reason": {
@@ -1062,7 +1225,10 @@
                   "type": "string"
                 }
               },
-              "required": ["revision", "origin"],
+              "required": [
+                "revision",
+                "origin"
+              ],
               "type": "object"
             }
           }
@@ -1084,7 +1250,12 @@
           "required": false,
           "schema": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         }
@@ -1098,7 +1269,12 @@
               "additionalProperties": false,
               "properties": {
                 "kind": {
-                  "enum": ["safety", "blocked", "uncertain", "improvement"],
+                  "enum": [
+                    "safety",
+                    "blocked",
+                    "uncertain",
+                    "improvement"
+                  ],
                   "type": "string"
                 },
                 "revision": {
@@ -1111,7 +1287,11 @@
                   "type": "string"
                 }
               },
-              "required": ["why", "kind", "revision"],
+              "required": [
+                "why",
+                "kind",
+                "revision"
+              ],
               "type": "object"
             }
           }
@@ -1133,7 +1313,12 @@
           "required": false,
           "schema": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         }
@@ -1155,7 +1340,9 @@
                   "type": "string"
                 }
               },
-              "required": ["revision"],
+              "required": [
+                "revision"
+              ],
               "type": "object"
             }
           }
@@ -1177,7 +1364,12 @@
           "required": false,
           "schema": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         }
@@ -1208,7 +1400,9 @@
                   "type": "string"
                 }
               },
-              "required": ["revision"],
+              "required": [
+                "revision"
+              ],
               "type": "object"
             }
           }
@@ -1230,7 +1424,12 @@
           "required": false,
           "schema": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         }
@@ -1246,7 +1445,11 @@
             "type": "boolean"
           },
           "kind": {
-            "enum": ["event", "clarification", "brief_change"],
+            "enum": [
+              "event",
+              "clarification",
+              "brief_change"
+            ],
             "type": "string"
           },
           "option": {
@@ -1267,7 +1470,10 @@
             "type": "string"
           }
         },
-        "required": ["question", "kind"],
+        "required": [
+          "question",
+          "kind"
+        ],
         "type": "object"
       },
       "output": {
@@ -1282,7 +1488,9 @@
             "type": "string"
           }
         },
-        "required": ["change"],
+        "required": [
+          "change"
+        ],
         "type": "object"
       },
       "output": null
@@ -1297,7 +1505,10 @@
             "type": "integer"
           }
         },
-        "required": ["change", "version"],
+        "required": [
+          "change",
+          "version"
+        ],
         "type": "object"
       },
       "output": {
@@ -1314,7 +1525,9 @@
             "type": "string"
           }
         },
-        "required": ["run_id"],
+        "required": [
+          "run_id"
+        ],
         "type": "object"
       },
       "output": {
@@ -1330,7 +1543,9 @@
             "type": "string"
           }
         },
-        "required": ["lookup_id"],
+        "required": [
+          "lookup_id"
+        ],
         "type": "object"
       },
       "output": {
@@ -1358,11 +1573,18 @@
                 "$ref": "#/$defs/Text"
               }
             },
-            "required": ["finding", "disposition", "reason"],
+            "required": [
+              "finding",
+              "disposition",
+              "reason"
+            ],
             "type": "object"
           },
           "Disposition": {
-            "enum": ["revised", "no_change"],
+            "enum": [
+              "revised",
+              "no_change"
+            ],
             "type": "string"
           },
           "Text": {
@@ -1392,7 +1614,10 @@
             "type": "integer"
           }
         },
-        "required": ["change", "version"],
+        "required": [
+          "change",
+          "version"
+        ],
         "type": "object"
       },
       "output": {
@@ -1422,7 +1647,12 @@
             "type": "string"
           }
         },
-        "required": ["decision", "revision", "condition", "evidence"],
+        "required": [
+          "decision",
+          "revision",
+          "condition",
+          "evidence"
+        ],
         "type": "object"
       },
       "output": {
@@ -1441,7 +1671,10 @@
             "type": "string"
           },
           "origin": {
-            "enum": ["approved", "autonomous"],
+            "enum": [
+              "approved",
+              "autonomous"
+            ],
             "type": "string"
           },
           "reason": {
@@ -1453,7 +1686,12 @@
             "type": "string"
           }
         },
-        "required": ["decision", "revision", "origin", "reason"],
+        "required": [
+          "decision",
+          "revision",
+          "origin",
+          "reason"
+        ],
         "type": "object"
       },
       "output": {
@@ -1475,7 +1713,12 @@
           },
           "where": {
             "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
+            "enum": [
+              "project",
+              "global",
+              "all",
+              "owlbear"
+            ],
             "type": "string"
           }
         },
@@ -1513,7 +1756,12 @@
                 "type": "string"
               }
             },
-            "required": ["file", "line", "directive", "reason"],
+            "required": [
+              "file",
+              "line",
+              "directive",
+              "reason"
+            ],
             "type": "object"
           }
         },
@@ -1539,7 +1787,10 @@
             "default": null
           }
         },
-        "required": ["path", "base"],
+        "required": [
+          "path",
+          "base"
+        ],
         "type": "object"
       },
       "output": {
@@ -1556,7 +1807,9 @@
             "type": "string"
           }
         },
-        "required": ["question"],
+        "required": [
+          "question"
+        ],
         "type": "object"
       },
       "output": {
@@ -1571,7 +1824,12 @@
             "type": "string"
           },
           "kind": {
-            "enum": ["safety", "blocked", "uncertain", "improvement"],
+            "enum": [
+              "safety",
+              "blocked",
+              "uncertain",
+              "improvement"
+            ],
             "type": "string"
           },
           "revision": {
@@ -1584,7 +1842,12 @@
             "type": "string"
           }
         },
-        "required": ["decision", "revision", "why", "kind"],
+        "required": [
+          "decision",
+          "revision",
+          "why",
+          "kind"
+        ],
         "type": "object"
       },
       "output": {
@@ -1606,7 +1869,10 @@
             "type": "string"
           }
         },
-        "required": ["decision", "revision"],
+        "required": [
+          "decision",
+          "revision"
+        ],
         "type": "object"
       },
       "output": {
@@ -1625,7 +1891,11 @@
               },
               "effect": {
                 "default": "",
-                "enum": ["", "forbids", "wording"],
+                "enum": [
+                  "",
+                  "forbids",
+                  "wording"
+                ],
                 "type": "string"
               },
               "redecide": {
@@ -1637,7 +1907,10 @@
                 "type": "string"
               }
             },
-            "required": ["decision", "revision"],
+            "required": [
+              "decision",
+              "revision"
+            ],
             "type": "object"
           }
         },
@@ -1648,7 +1921,10 @@
           },
           "origin": {
             "default": "decided",
-            "enum": ["decided", "approved"],
+            "enum": [
+              "decided",
+              "approved"
+            ],
             "type": "string"
           },
           "rationale": {
@@ -1669,7 +1945,10 @@
           },
           "scope": {
             "default": "here",
-            "enum": ["here", "global"],
+            "enum": [
+              "here",
+              "global"
+            ],
             "type": "string"
           },
           "statement": {
@@ -1686,7 +1965,10 @@
             "type": "string"
           }
         },
-        "required": ["title", "statement"],
+        "required": [
+          "title",
+          "statement"
+        ],
         "type": "object"
       },
       "output": {
@@ -1718,7 +2000,11 @@
             "type": "string"
           }
         },
-        "required": ["decision", "revision", "reason"],
+        "required": [
+          "decision",
+          "revision",
+          "reason"
+        ],
         "type": "object"
       },
       "output": {
@@ -1738,7 +2024,11 @@
                 "type": "string"
               },
               "origin": {
-                "enum": ["decided", "approved", "autonomous"],
+                "enum": [
+                  "decided",
+                  "approved",
+                  "autonomous"
+                ],
                 "type": "string"
               },
               "question": {
@@ -1753,11 +2043,18 @@
               },
               "scope": {
                 "default": "change",
-                "enum": ["change", "project"],
+                "enum": [
+                  "change",
+                  "project"
+                ],
                 "type": "string"
               }
             },
-            "required": ["question", "answer", "origin"],
+            "required": [
+              "question",
+              "answer",
+              "origin"
+            ],
             "type": "object"
           },
           "PersonCheckDraft": {
@@ -1796,7 +2093,11 @@
                 "type": "boolean"
               }
             },
-            "required": ["name", "steps", "expect"],
+            "required": [
+              "name",
+              "steps",
+              "expect"
+            ],
             "type": "object"
           }
         },
@@ -1931,7 +2232,11 @@
                 "type": "string"
               }
             },
-            "required": ["command", "directory", "ready_url"],
+            "required": [
+              "command",
+              "directory",
+              "ready_url"
+            ],
             "type": "object"
           },
           "VisualStateDraft": {
@@ -1955,14 +2260,21 @@
                 "type": "string"
               }
             },
-            "required": ["name", "path", "expect"],
+            "required": [
+              "name",
+              "path",
+              "expect"
+            ],
             "type": "object"
           },
           "VisualStepDraft": {
             "additionalProperties": false,
             "properties": {
               "do": {
-                "enum": ["click", "type"],
+                "enum": [
+                  "click",
+                  "type"
+                ],
                 "type": "string"
               },
               "state": {
@@ -1980,7 +2292,11 @@
                 "type": "string"
               }
             },
-            "required": ["state", "do", "target"],
+            "required": [
+              "state",
+              "do",
+              "target"
+            ],
             "type": "object"
           }
         },
@@ -2035,7 +2351,10 @@
             "type": "boolean"
           }
         },
-        "required": ["change", "ui"],
+        "required": [
+          "change",
+          "ui"
+        ],
         "type": "object"
       },
       "output": {

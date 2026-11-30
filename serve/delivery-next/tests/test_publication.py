@@ -3372,7 +3372,6 @@ def test_abandoning_misdelivery_preserves_target_unmerged_work_and_records_no_cr
     tmp_path,
     shared_repo,
     worktree_with_work,
-    monkeypatch,
     mode,
 ):
     clone, wt = worktree_with_work
@@ -3390,8 +3389,6 @@ def test_abandoning_misdelivery_preserves_target_unmerged_work_and_records_no_cr
     )
     store.write(Lock("c1"), c)
     cx = engine.Ctx(store, Lock("c1"), clone, prof(), gh, NOW)
-    fixed = []
-    monkeypatch.setattr(cleanup.decision_fixes, "verified", lambda *_a: fixed.append(_a[-2:]))
 
     after, result = cleanup.run(cx, c)
 
@@ -3400,14 +3397,12 @@ def test_abandoning_misdelivery_preserves_target_unmerged_work_and_records_no_cr
         assert wt.exists()
         assert git(wt, "rev-parse", "HEAD") == head
         assert not (store.root / "history.jsonl").exists()
-        assert fixed == []
         assert after.pullback is None
         return
     assert result.exit is Exit.DONE
     assert not wt.exists()
     assert any(path.endswith(".bundle") for path in result.preserved)
     assert after.pullback is None
-    assert fixed == [(None, "")]
     records = list((shared_repo[0] / "shop-site" / "changes").glob("*.json"))
     assert len(records) == 1
     record = json.loads(records[0].read_text())

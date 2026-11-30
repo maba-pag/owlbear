@@ -122,3 +122,23 @@ Under `serve/delivery-next/src/owlbear_delivery_next/`:
 Under `serve/delivery-next/tests/`:
 
 - `test_database.py`
+
+## built-work-impact
+
+The Decisions report of work built under a replaced or withdrawn rule, scheduling and ticking its fix checklists, and accepting existing code. The list of unfinished Changes that pinned a rule remains.
+
+Tag: `parked/built-work-impact`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/built-work-impact -- <paths>` with their full repository-relative paths. Read the tag for the old code in surviving callers and mixed test files rather than overwriting them.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `state_store/decision_fixes.py`
+- `state_store/decision_impact.py`
+- `project_host/impact_routes.py`
+- `web/pages/decisions/impact.mjs`
+
+Under `serve/delivery-next/tests/`: `test_fix_ticks.py`.
+
+Read the tag for its old route registration in `project_host/decision_routes.py` and `machine_host/app.py`, reply handling in `commands/chat_client.py`, and checklist updates in `workflow_steps/cleanup.py`. `test_decision_impact.py` keeps its live pinning and replacement-mark cases.

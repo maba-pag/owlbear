@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Path
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
-from owlbear_delivery_next.project_host import impact_routes
+from owlbear_delivery_next.project_host import decision_validation
 from owlbear_delivery_next.workflow_steps import lookup
 
 if TYPE_CHECKING:
@@ -32,7 +32,7 @@ class LookupBody(BaseModel):
 
 def router(shared: Callable[[], DataRepo | None], folder: Callable[[], str], store: Store | None) -> APIRouter:
     """The lookup routes over this host's lookups: one at a time (TD-336)."""
-    routes = APIRouter(route_class=impact_routes.Quiet)  # a refused question is never echoed (TD-449)
+    routes = APIRouter(route_class=decision_validation.Quiet)  # a refused question is never echoed (TD-449)
     chats = lookup.Chats()
     settings = store.settings if store else None
 

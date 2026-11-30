@@ -477,7 +477,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     router.include_router(change_view.router(store, read))
     router.include_router(backlog_routes.router(store, start_chat, lambda: host.record.project))
     router.include_router(memory_routes.router(store))
-    router.include_router(decision_routes.project(store, lambda: host.repo))
+    router.include_router(decision_routes.project(store))
     if host is not None and host.maintenance is not None:
         session_slots.restore(host.maintenance, session_slots.project(host), store.root)
     app.state.busy = audit_routes.bind(router, store, host, lambda: launches.opening)

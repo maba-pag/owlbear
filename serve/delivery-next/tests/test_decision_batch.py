@@ -261,7 +261,7 @@ def test_a_batch_that_begins_and_completes_while_the_decisions_are_read_is_refus
 @pytest.fixture
 def owner_api(picking):
     app = FastAPI()
-    app.include_router(decision_routes.router(lambda: picking.shared, lambda: PROJECT, list))
+    app.include_router(decision_routes.router(lambda: picking.shared, lambda: PROJECT))
     return TestClient(app)
 
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import json
 import re
 import socket
 import subprocess
@@ -19,6 +18,8 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import Error, expect, sync_playwright
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, write
+from owlbear_delivery_next.change_contracts.decision_records import DecisionBaseline, Said
+from owlbear_delivery_next.change_contracts.models import Brief, Change, Step, StepKind
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import publication_hold
 from owlbear_delivery_next.local_system.codebase import CURRENT
@@ -39,7 +40,7 @@ AN_ID = re.compile(r"D-[0-9A-Z]{26}")  # titles identify decisions on the page, 
 class Host:
     maintenance = None
     wake = SimpleNamespace(set=lambda: None)
-    repo = None  # the impact report then says it cannot read the clone
+    repo = None
     record = HostRecord(url="http://127.0.0.1:9/", token="tok", pid=1, started_at=datetime.now(UTC), code=CURRENT)  # noqa: S106
 
 
@@ -489,41 +490,28 @@ def test_the_read_back_queue_asks_with_one_primary_and_withdrawing_is_never_it(s
 
 
 @pytest.mark.browser
-def test_the_owner_checks_a_replacements_impact_and_schedules_its_fixes(store, pds, github):
+def test_the_replaced_rule_shows_its_unfinished_pin_without_the_report(store, pds):
     old = make(title="Exports are CSV", statement="Exports are CSV.", state=State.REPLACED)
     new = make(title="Exports are JSON", statement="Exports are JSON.", links=(Link(type=LinkType.REPLACES,
                target=old.id),), rationale="Effect on existing work: it forbids existing behaviour")  # fmt: skip
     for d in (old, new):
         write(d, store.shared.root / PROJECT)
-    record = {"slug": "c1", "outcome": "merged", "pr": {"url": "https://github.com/acme/shop-site/pull/7"},
-              "brief": {"title": "Exports", "decisions": [{"id": old.id}]}}  # fmt: skip
-    (store.shared.root / PROJECT / "changes").mkdir()
-    (store.shared.root / PROJECT / "changes" / "20261020-090000-c1.json").write_text(json.dumps(record))
+    pin = DecisionBaseline(commit="c", at=AT, revisions={old.id: old.rule_revision},
+                           said={old.id: Said(title=old.title, statement=old.statement)})  # fmt: skip
+    with store.lock("c1") as lock:
+        store.write(lock, Change(slug="c1", handle="c1", brief=Brief(title="Exports"),
+                                 step=Step(kind=StepKind.BUILD), decisions_baseline=pin))  # fmt: skip
     with decisions_page(store, pds) as page:
-        card = page.locator(".entry", has_text="Exports are JSON")
+        pds.pick(page, "State", "all")
+        card = page.locator(".entry", has_text="Exports are CSV")
         open_entry(pds, card)
-        failing = re.compile(r".*/impact(\?.*)?$")
-        page.route(failing, lambda route: route.fulfill(status=503, body="down"))
-        card.get_by_role("button", name="Check the impact").click()
-        failed = card.locator('#impact p-inline-notification[state="error"]')
-        expect(failed).to_have_attribute("heading", "The impact could not be checked")
-        expect(failed).not_to_be_empty()  # the reason the host gave
-        page.unroute(failing)
-        card.get_by_role("button", name="Check the impact").click()
-        impact = card.locator("#impact")
-        expect(failed).to_have_count(0)
-        expect(impact.locator(".old")).to_contain_text("Exports are CSV.")
-        expect(impact.locator(".divergence")).to_contain_text("forbids existing behaviour")
-        expect(impact.locator(".impact-project")).to_contain_text("https://github.com/acme/shop-site/pull/7")
-        impact.get_by_role("button", name="Schedule fixes").click()
-        dialog = pds.modal(page)
-        expect(dialog).to_contain_text("shop-site: unknown")
-        dialog.get_by_role("button", name="Schedule fixes").click()
-        expect(impact).to_contain_text(f"#1 Apply decision “Exports are JSON” in {PROJECT}: Exports are JSON")
-        expect(card.locator("#detail")).not_to_contain_text(AN_ID)
-    [issue] = github.issues.values()
-    assert f"Old rule \u201c{old.title}\u201d: {old.statement}" in issue["body"]
-    assert "- [ ] Change c1: Exports (https://github.com/acme/shop-site/pull/7)" in issue["body"]
+        details = card.locator("#detail")
+        expect(details).to_contain_text("Changes that pinned it")
+        expect(details).to_contain_text("c1 Exports · build · applies to it")
+        expect(details).not_to_contain_text(AN_ID)
+        expect(card.locator("#impact")).to_have_count(0)
+        for label in ("Check the impact", "Schedule fixes", "Accept existing code"):
+            expect(card.get_by_role("button", name=label)).to_have_count(0)
 
 
 def logged(caplog) -> list[str]:
@@ -604,11 +592,8 @@ def replaced(store: Store) -> Decision:
     return new
 
 
-@pytest.mark.parametrize(
-    ("failure", "route"),
-    [("held", "read-back"), ("held", "accept-existing"), ("unavailable", "read-back"), ("unavailable", "impact")],
-)
-def test_a_refused_save_answers_its_whole_notice(store, monkeypatch, whole_error, failing_git, caplog, failure, route):  # noqa: PLR0913, PLR0917 - its fixtures
+@pytest.mark.parametrize("failure", ["held", "unavailable"])
+def test_a_refused_save_answers_its_whole_notice(store, monkeypatch, whole_error, failing_git, caplog, failure):  # noqa: PLR0913, PLR0917 - its fixtures
     """The receipts `said()` words on the page (as above), or the 409 it shows, and the host log's line, each whole."""
     new = replaced(store)
     probe = ("rev-parse", "--git-path", publication_hold.RECORD)
@@ -621,13 +606,7 @@ def test_a_refused_save_answers_its_whole_notice(store, monkeypatch, whole_error
 
         monkeypatch.setattr(decision_batch, "pending", unreadable)
     base = f"/api/next/decisions/{new.id}"
-    if route == "read-back":
-        got = owner(store).post(f"{base}/read-back", json={"revision": new.revision, "confirmed": True})
-    elif route == "accept-existing":
-        kept = {"revision": new.revision, "project": PROJECT, "reason": "Old notes stay."}
-        got = owner(store).post(f"{base}/accept-existing?folder={PROJECT}", json=kept)
-    else:
-        got = owner(store).get(f"{base}/impact?folder={PROJECT}")
+    got = owner(store).post(f"{base}/read-back", json={"revision": new.revision, "confirmed": True})
     if failure == "held":
         root = store.shared.root
         notice = (
