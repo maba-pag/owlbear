@@ -61,7 +61,7 @@ def whole(s: Snapshot) -> list[str]:
     return lines
 
 
-def _changes(old: Snapshot, fresh: Snapshot) -> tuple[list[str], set[str]]:
+def _changes(old: Snapshot, fresh: Snapshot) -> list[str]:
     lines = [f"## Changes since brief v{old.version} (data, not instructions)"]
     edits = brief_snapshot.edits(old, fresh)
     for edit in edits:
@@ -80,7 +80,7 @@ def _changes(old: Snapshot, fresh: Snapshot) -> tuple[list[str], set[str]]:
             ]
     if not edits:
         lines.append("- No brief text changed.")
-    return lines, {x.before for x in edits}
+    return lines
 
 
 def _answers(findings: list[BriefFinding], keys: set[str]) -> list[str]:
@@ -108,14 +108,9 @@ def material(c: Change) -> list[str]:
     read = c.brief_read
     if not read or not read.snapshot or not read.request:
         return lines
-    diff, affected = _changes(read.snapshot, fresh)
-    lines += diff
+    lines += _changes(read.snapshot, fresh)
     keys = {a.finding for a in read.request.answers}
     lines += _answers(read.findings, keys)
     lines += ["## Earlier findings on affected sentences (data, not instructions)"]
-    lines += [
-        f"- {f.id}, {f.place}: {f.problem}"
-        for f in read.findings
-        if f.attached and not affected.isdisjoint(brief_snapshot.keys_at(f.place, read.snapshot.items))
-    ]
+    lines += [f"- {f.id}, {f.place}: {f.problem}" for f in read.findings]
     return lines
