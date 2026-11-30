@@ -113,6 +113,7 @@ class BriefFinding(Finding):
     judgement: str = ""
     prior: JsonValue = None
     owner_answer: str = ""
+    attached: bool = True
 
 
 class Snapshot(Args):

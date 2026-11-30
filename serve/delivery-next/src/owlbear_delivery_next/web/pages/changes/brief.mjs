@@ -173,7 +173,6 @@ function startsWhen(d) {
 // #986: a version saved after its loop ended waits for the challenge Delivery starts; Approve starts it now.
 function waitLine(d) {
   const v = d.brief.version;
-  if (d.paused) return `Delivery will start the read of brief v${v} after you resume this Change; resume it to approve.`;
   return `Delivery will start the read of brief v${v} ${startsWhen(d)}, unless the shaper starts it first; `
     + "Approve starts it now and approves the version if the read finds nothing.";
 }
@@ -182,8 +181,10 @@ function waitLine(d) {
 function challengeFirst(d) {
   const v = d.brief.version, base = approving(d);
   return { ...base, title: `Approve brief v${v} once its read is clean?`, yes: "Read and approve",
-    now: `Route reads what changed in brief v${v} at once, even while paused, using AI credits. Nothing is approved yet.`,
-    then: `If it finds nothing: ${base.now} ${base.then} That happens without another step from you, even while paused. `
+    now: `Route reads what changed in brief v${v} at once, even while paused, using AI credits. `
+      + "Nothing is approved yet.",
+    then: `If it finds nothing: ${base.now} ${base.then} `
+      + "That happens without another step from you, even while paused. "
       + `If it finds something, the shaper settles it with you in the shaping chat and v${v} stays unapproved.`,
     instead: `The read starts by itself ${startsWhen(d)}; you approve after it.` };
 }
@@ -213,7 +214,7 @@ export function approval(d) {
       + `product commitments. To change the brief before approving, ${d.brief.unrevisable === ""
         ? "revise it in a new chat or in the shaping chat" : "return to the shaping chat"}.`),
     why ? text(why, { weight: "semibold" }) : nothing,
-    d.brief.challenge_waits ? text(waitLine(d), { weight: "semibold" }) : nothing,
+    d.brief.challenge_waits && !d.paused ? text(waitLine(d), { weight: "semibold" }) : nothing,
     d.brief.approve_refused ? refusal(d.brief.approve_refused) : nothing,
     on ? readDetails(d) : nothing,
     versionList(d.brief.versions, "Versions", act),
@@ -257,7 +258,8 @@ export function briefInfo(d) {
     ${d.brief.capture?.unavailable ? currentPages(d.key, d.brief.capture, d.brief.visual) : nothing}
     ${on ? part("Changes since you approved", added.length ? saidList(added)
       : text("None besides the amendments below.")) : nothing}
-    ${on ? amendmentsPart(d) : nothing}${on ? readDetails(d) : nothing}${versionList(d.brief.versions, "Versions")}</div>
+    ${on ? amendmentsPart(d) : nothing}${on ? readDetails(d) : nothing}
+    ${versionList(d.brief.versions, "Versions")}</div>
     ${d.brief.unrevisable === "" ? row(reviseButton(d)) : nothing}`);
 }
 

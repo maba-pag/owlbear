@@ -116,6 +116,6 @@ def material(c: Change) -> list[str]:
     lines += [
         f"- {f.id}, {f.place}: {f.problem}"
         for f in read.findings
-        if brief_snapshot.key_of(f.place, read.snapshot.items) in affected
+        if f.attached and brief_snapshot.key_of(f.place, read.snapshot.items) in affected
     ]
     return lines

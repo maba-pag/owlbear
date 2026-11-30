@@ -23,7 +23,12 @@ def at_once(c: Change, step: Step) -> int:
     A planner's challenge follows in the planner's own runner, so planning before the plan's first verdict counts,
     and so does a plan step whose loop ended: its next challenge starts a new attempt at round one.
     """
-    if step.kind == StepKind.SHAPE and c.brief_read and (active := c.brief_read.request) and not c.brief_read.snapshot:
+    if (
+        step.kind == StepKind.SHAPE
+        and step.mode == "challenge"
+        and c.brief_read
+        and ((active := c.brief_read.request) and not c.brief_read.snapshot)
+    ):
         return max(1, len(brief_review.READERS) - len(active.readers))
     if step.kind != StepKind.PLAN:
         return 1

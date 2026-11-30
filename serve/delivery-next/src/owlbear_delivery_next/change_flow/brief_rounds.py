@@ -182,14 +182,13 @@ def complete(c: Change, active: review.Request, now: datetime) -> None:
         return
     current = brief_snapshot.snapshot(c)
     checks = {x.finding: x for name in readers for x in active.readers[name].checked}
-    moves_ = (
-        {x.before: x.after for x in brief_snapshot.edits(read.snapshot, current) if x.before and x.after}
-        if read.snapshot
-        else {}
-    )
+    edits = {x.before: x.after for x in brief_snapshot.edits(read.snapshot, current)} if read.snapshot else {}
     for f in read.findings:
-        if read.snapshot and (key := brief_snapshot.key_of(f.place, read.snapshot.items)) in moves_:
-            f.place = moves_[key] + f.place[len(key) :]
+        if f.attached and read.snapshot and (key := brief_snapshot.key_of(f.place, read.snapshot.items)) in edits:
+            if moved := edits[key]:
+                f.place = moved + f.place[len(key) :]
+            else:
+                f.attached = False
         if (check := checks.get(f.id)) is not None:
             f.state = "settled" if check.settled else "escalated"
             f.owner, f.judgement = not check.settled, check.reason
@@ -215,7 +214,18 @@ def complete(c: Change, active: review.Request, now: datetime) -> None:
 def finding_row(f: review.BriefFinding) -> dict[str, object]:
     """One finding and its current settlement, for chat and Changes."""
     out: dict[str, object] = f.model_dump(
-        include={"id", "reader", "place", "problem", "ordinary_case", "state", "owner", "judgement", "raised"},
+        include={
+            "id",
+            "reader",
+            "place",
+            "problem",
+            "ordinary_case",
+            "state",
+            "owner",
+            "judgement",
+            "raised",
+            "repeats",
+        },
     )
     if f.answer:
         out |= f.answer.model_dump(include={"disposition", "reason", "owner_choice"}, exclude_defaults=True)
@@ -228,11 +238,12 @@ def status(c: Change) -> dict[str, object]:
     """The current or pending read, including the findings and their settlement."""
     read, active = c.brief_read, pending(c)
     latest = read.verdicts[-1] if read and read.verdicts else None
+    current = latest if latest and latest.version == c.brief.version else None
     out: dict[str, object] = {
         "version": c.brief.version,
         "requested": c.brief.requested,
         "running": active is not None and shaped(c),
-        "round": active.round if active else latest.round if latest else 0,
+        "round": active.round if active else current.round if current else 0,
         "challenged": c.brief.challenged,
         "approvable": not approvable(c),
         "next": next_reason(c) if shaped(c) else "the Change is not being shaped",
@@ -240,7 +251,7 @@ def status(c: Change) -> dict[str, object]:
     }
     if latest:
         out["last_read_version"] = latest.version
-    if active or latest:
+    if active or current:
         out["read"] = "whole" if out["round"] == 1 else "changes"
     if ids := [f.id for f in addressing(c) if f.owner]:
         out["owner_action"] = ids
