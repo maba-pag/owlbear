@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
 
 from owlbear_decisions import Decision, Origin, Scope, State, new_id, write
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Names, Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.change_flow.status import Activity
@@ -29,7 +30,7 @@ from owlbear_delivery_next.workflow_steps import decisions_gate
 AT = datetime(2026, 10, 21, 9, tzinfo=UTC)
 PROJECT = "shop-site"
 AUTH = {"authorization": "Bearer t"}
-CHAT = AUTH | {"x-owlbear-use": "chat"}
+CHAT = AUTH | {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
 TODAY = datetime.now(UTC).date().isoformat()
 
 

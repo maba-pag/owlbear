@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, ReadBackKind, Scope, State, new_id, write
 from owlbear_decisions.validate import validate_repo
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Names, Plan, Step, StepKind, Task
 from owlbear_delivery_next.commands import chat_client, mcp_server
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
 AT = datetime(2026, 10, 21, 9, tzinfo=UTC)
 PROJECT = "shop-site"
 AUTH = {"authorization": "Bearer t"}
-CHAT = AUTH | {"x-owlbear-use": "chat"}
+CHAT = AUTH | {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
 
 
 class Host:

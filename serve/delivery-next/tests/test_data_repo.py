@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from owlbear_memory import MemoryCategory, MemoryEngine
 
 from owlbear_decisions import new_id
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.models import Brief, BriefDecision, Change, Decision, VisualState
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.commands import cli, setup
@@ -618,7 +619,7 @@ def test_renaming_moves_the_whole_folder_commits_pushes_and_is_used_from_then_on
 
     got = c.post(
         "/api/next/decisions/propose",
-        headers={"x-owlbear-use": "chat"},
+        headers={chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)},
         json={"title": "Tags", "statement": "Tags are free text."},
     ).json()
 

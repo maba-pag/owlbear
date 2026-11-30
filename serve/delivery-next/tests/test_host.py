@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.amendment_records import Amending
 from owlbear_delivery_next.change_contracts.evidence import check_inputs, next_check
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, CheckResult, IntentItem
@@ -1450,7 +1451,8 @@ def test_a_recovery_is_checked_and_queued_under_the_changes_lock(store, tmp_path
 def test_a_chat_cannot_clear_a_stop(store, tmp_path):
     fake = Fake(store, tmp_path)
     save(store, stopped(fake))
-    answer = client(store, fake, **{"x-owlbear-use": "chat"}).post("/api/next/changes/c1/recovery", json=SHOWN)
+    chat = {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
+    answer = client(store, fake, **chat).post("/api/next/changes/c1/recovery", json=SHOWN)
     refused = "Only the owner clears a stop, on the Changes page"
     assert (answer.status_code, answer.json()["detail"], queued(store)) == (403, refused, [])
 

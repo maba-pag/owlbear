@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, write
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.decision_records import DecisionBaseline, Said
 from owlbear_delivery_next.change_contracts.models import Change, Step, StepKind
 from owlbear_delivery_next.git.command_failure import failure
@@ -41,7 +42,7 @@ if TYPE_CHECKING:
 AT = datetime(2026, 10, 21, 9, tzinfo=UTC)
 PROJECT, OTHER = "shop-site", "blog"
 AUTH = {"authorization": "Bearer t"}
-CHAT = AUTH | {"x-owlbear-use": "chat"}
+CHAT = AUTH | {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -302,8 +303,7 @@ def test_the_machine_host_reports_on_every_project_it_serves(tmp_path, shared, m
             assert http.post("/api/next/projects", json={"path": str(path)}).status_code == 200
         base = f"/api/next/decisions/{new.id}"
         got = http.get(f"{base}/impact?folder={PROJECT}").json()
-        chat = http.post(f"{base}/schedule-fixes?folder={PROJECT}", json={"revision": new.revision},
-                         headers={"x-owlbear-use": "chat"})  # fmt: skip
+        chat = http.post(f"{base}/schedule-fixes?folder={PROJECT}", json={"revision": new.revision}, headers=CHAT)
     finally:
         machine.stop_all()
     assert {p["project"]: p["status"] for p in got["projects"]} == {PROJECT: "unknown", OTHER: "unknown"}

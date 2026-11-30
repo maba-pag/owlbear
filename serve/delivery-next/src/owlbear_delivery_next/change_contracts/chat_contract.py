@@ -40,7 +40,7 @@ def refusal(sent: str) -> dict[str, object]:
 
 def served(sent: str | None, use: str | None) -> bool:
     """Admit the current contract or an unmarked browser request."""
-    return use != "chat" if sent is None else sent == str(CHAT)
+    return use != "chat" if sent is None else sent in {str(n) for n in SUPPORTED}
 
 
 class HostFound(BaseModel):
