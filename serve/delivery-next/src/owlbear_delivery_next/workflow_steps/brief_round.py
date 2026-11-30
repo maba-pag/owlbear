@@ -74,7 +74,7 @@ def run(store: Store, lock: Lock, change: Change, repo: Path) -> None:
     path = worktree.ensure(repo, git_common_dir(repo), change.slug, change.names.branch, change.names.target)
     change.names.worktree, change.step.started_at = str(path), now
     store.write(lock, change)
-    with step_decisions.using(lines):
+    with step_decisions.using(step_decisions.own(lines, change.decisions)):
         if change.step.mode == brief_rounds.RECONSIDER:
             _reconsider(store, lock, change, path)
         elif change.step.mode in {brief_rounds.CHALLENGE, RECHECK}:
