@@ -22,27 +22,21 @@ def test_a_finding_is_open_unverified_or_settled():
     lp = RoundLoop(subject="t1", policy=RoundPolicy(), round=2, unreviewed=["t4"], reviewed=["t3"])
     kinds = {
         "open": found(1, 1),
-        "owner-fix": found(2, 1, "owner-fix"),
         "escalated": found(3, 1, "escalated"),
         "fixed in a later round's review": found(4, 1, "fixed", repair="t3"),
         "fixed, its repair unreviewed": found(5, 1, "fixed", repair="t4"),
         "fixed after the latest round": found(6, 1, "fixed", repair="t5"),  # the owner's Fix after a verdict
         "rejected": found(7, 1, "rejected"),
         "standing": found(8, 1, "standing"),
-        "owner-drop": found(9, 1, "owner-drop"),
-        "withdrawn": found(10, 1, "withdrawn"),
     }
     assert {name: round_marks.kind(lp, f) for name, f in kinds.items()} == {
         "open": "open",
-        "owner-fix": "open",
         "escalated": "open",
         "fixed in a later round's review": "settled",
         "fixed, its repair unreviewed": "unverified",
         "fixed after the latest round": "unverified",
         "rejected": "unverified",
         "standing": "settled",
-        "owner-drop": "settled",
-        "withdrawn": "settled",
     }
 
 

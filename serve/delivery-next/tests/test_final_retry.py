@@ -509,8 +509,7 @@ def test_unknown_ownership_and_taskless_repairs_cannot_be_undone():
     assert rebuilds.undoing(c, lp)[1].startswith("final repair t2 fixed findings of both rebuilt and kept work")
 
 
-STATES = [("open", True), ("escalated", True), ("owner-fix", True), ("fixed", False), ("rejected", False),
-    ("standing", False), ("owner-drop", False), ("withdrawn", False)]  # fmt: skip
+STATES = [("open", True), ("escalated", True), ("fixed", False), ("rejected", False), ("standing", False)]
 
 
 @pytest.mark.parametrize(("state", "ticked"), STATES)

@@ -1,8 +1,8 @@
 """What the Change page shows of the challenge loops (TD-208, TD-217): a marker per round, its findings, what is left.
 
 A round's marker takes its most urgent finding's kind: open (a fix agreed and not made, or a rejection the reviewer did
-not accept), unverified (a fix no later round reviewed, or a rejection never judged) or settled (a verified fix, an
-accepted rejection, a finding dropped or withdrawn). Only the current attempt of each loop is shown.
+not accept), unverified (a fix no later round reviewed, or a rejection never judged) or settled (a verified fix or an
+accepted rejection). Only the current attempt of each loop is shown.
 """
 
 from __future__ import annotations
@@ -20,21 +20,18 @@ KINDS = ("open", "unverified", "settled")  # most urgent first
 SHOWN = 3  # problems a question names before it counts the rest
 SAID = {  # per finding state and kind: one and many
     ("open", "open"): ("fix agreed, not made", "fixes agreed, not made"),
-    ("owner-fix", "open"): ("fix you decided on, not made", "fixes you decided on, not made"),
     ("escalated", "open"): ("rejection the reviewer did not accept", "rejections the reviewer did not accept"),
     ("left-open", "open"): ("left open, rejected and upheld", "left open, rejected and upheld"),
     ("fixed", "unverified"): ("fix reported, not re-reviewed", "fixes reported, not re-reviewed"),
     ("rejected", "unverified"): ("rejection not reviewed", "rejections not reviewed"),
     ("fixed", "settled"): ("fix verified", "fixes verified"),
     ("standing", "settled"): ("rejection the reviewer accepted", "rejections the reviewer accepted"),
-    ("owner-drop", "settled"): ("dropped by you", "dropped by you"),
-    ("withdrawn", "settled"): ("withdrawn by the reviewer", "withdrawn by the reviewer"),
 }
 
 
 def kind(lp: RoundLoop, f: RoundFinding) -> str:
     """Open, unverified or settled: a fix counts as verified once a full round ran after its repair reported it."""
-    if f.state in {"open", "owner-fix", "escalated", "left-open"}:
+    if f.state in {"open", "escalated", "left-open"}:
         return "open"
     if f.state == "rejected" or (f.state == "fixed" and f.repair not in lp.reviewed):
         return "unverified"

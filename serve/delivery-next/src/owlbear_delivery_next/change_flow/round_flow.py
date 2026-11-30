@@ -41,8 +41,6 @@ FINAL_OPTIONS = [  # TD-217: every retry of the final review is a rebuild of tas
 HOW = {
     "fixed": "fixed, not re-reviewed",
     "standing": "rejected; the reviewer accepted that",
-    "owner-fix": "you decided to fix it",
-    "owner-drop": "you dropped it",
     "left-open": "rejected; the reviewer upheld it, left open",
 }
 TASKS = (
