@@ -104,7 +104,7 @@ def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
 
 
 def test_an_unexpected_chat_tool_failure_returns_its_whole_diagnostic(monkeypatch):
-    def broken(_change, _include_decisions):
+    def broken(_change, **_kwargs):
         error = RuntimeError("first line\n  second  line")
         error.add_note("while reading the Change")
         raise error
