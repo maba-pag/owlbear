@@ -21,9 +21,8 @@ from owlbear_decisions import (
     validate_repo,
     write,
 )
-from owlbear_delivery_next.change_contracts import pick_tools, tools
+from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.curation_records import TestReview
-from owlbear_delivery_next.change_contracts.decision_records import Pick
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_flow import loop, status
@@ -74,24 +73,21 @@ def commits(remote: Path, path: str = "") -> list[str]:
 
 
 def shape(picking, version: int = 1, *decisions: dict) -> Change:
-    """Brief *version* with *decisions*, saved, challenged and picked through the host API: approvable."""
+    """Brief *version* with *decisions*, saved and challenged through the host API: approvable."""
     assert picking.save(decisions=list(decisions))["version"] == version
     assert picking.ask(version).status_code == 200
-    picking.picks.append(pick_tools.PickResult(picked=[]))
     count = 4 if version == 1 else 1
     picking.verdicts.extend([tools.ReviewResult(verdict="pass", findings=[])] * count)
     picking.step()
-    picking.picks.clear()  # the list held none but the Change's own: nothing to pick, no session
     return picking.change()
 
 
 def approvable(picking, version: int, *decisions: dict) -> Change:
-    """Seed a reviewed, empty-pick brief for approval adapters; shape owns the full workflow witness."""
+    """Seed a reviewed brief for approval adapters; shape owns the full workflow witness."""
     assert picking.save(decisions=list(decisions))["version"] == version
     with picking.store.lock(picking.slug) as lock:
         c = picking.store.read(picking.slug)
         c.brief.challenged = version
-        c.brief.picked = Pick(version=version, status="ok")
         picking.store.write(lock, c)
     return c
 
@@ -268,14 +264,14 @@ def test_a_failed_push_lets_approval_proceed_shows_on_the_card_and_the_next_save
 
 
 def test_approve_on_a_version_saved_after_its_loop_ended_challenges_it_then_the_host_approves_it(picking, monkeypatch):
-    """#986: Approve starts the round of a version saved after its loop ended, its decisions picked first; once the
+    """#986: Approve starts the round of a version saved after its loop ended; once the
     round raised nothing, the host's next pass approves it as the owner's Approve would, even while paused."""
     shape(picking, 1)
     assert picking.save(decisions=[LASTING])["version"] == 2  # the loop ended on v1: v2 waits for one more round
     (lasting,) = picking.change().brief.decisions
     assert picking.approve(2).json() == {"accepted": "brief-challenge"}
     c = picking.change()
-    assert (c.brief.approve_if_clean, c.brief.approved_version, c.brief.picked.status) == (2, None, "owed")
+    assert (c.brief.approve_if_clean, c.brief.approved_version) == (2, None)
     picking.verdicts.append(tools.ReviewResult(verdict="pass", findings=[]))
     assert picking.step().brief.challenged == 2
     spawned: list[str] = []
@@ -400,7 +396,7 @@ def test_an_interrupted_later_approval_keeps_the_receipt_of_an_unchanged_own_dec
     assert f"changed: {lasting.id}" in adopted(picking.store, picking.slug)
     current = read(root / rel(lasting.id))
     assert c.decisions_baseline.revisions[lasting.id] == current.rule_revision
-    assert (c.decisions_unpinned_at, c.decisions_offered) == (None, None)
+    assert c.decisions_unpinned_at is None
 
 
 def test_a_recovery_that_fails_waits_with_its_reason_and_the_next_step_saves_before_work(
@@ -503,26 +499,17 @@ def test_external_rule_changes_do_not_rewrite_own_publication_receipts(picking, 
     (p,) = [p for p in a.decisions_published if p.id == first.id]
     assert (p.revision, p.committed) == (v1.revision, True)  # its receipt is the Change's own save, not the change
     assert read(root / rel(first.id)) == changed
-    if mutation == "read-back":
-        assert first.id in a.decisions_baseline.said
-    else:
-        assert a.decisions_baseline.revisions.get(first.id) != changed.rule_revision
     if mutation == "withdrawn":
+        assert first.id not in a.decisions_baseline.said
         return
+    assert a.decisions_baseline.revisions[first.id] == changed.rule_revision
     monkeypatch.setattr(runner, "_run", lambda *_a: None)
     pickers = len(picking.pickers())
-    if mutation == "title":
-        picking.picks.append(pick_tools.PickResult(picked=[]))
 
     c = stepped(picking, picking.slug)
 
     assert c.outcome is None
-    if mutation == "title":
-        assert first.id in picking.pickers()[-1].message.split("## Decisions")[1]
-        assert first.id not in c.decisions_baseline.said
-        assert len(picking.pickers()) == pickers + 1
-    else:
-        assert len(picking.pickers()) == pickers
+    assert len(picking.pickers()) == pickers
     assert c.decisions_baseline.revisions[first.id] == changed.rule_revision
 
 

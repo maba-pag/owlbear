@@ -1,11 +1,4 @@
-"""The "Decisions in force" section of a step's input (TD-452, TD-456, TD-457): the Change's pinned set, whole.
-
-The runner's gate loads the decisions once per step and holds the section while the step runs, so every input built
-for that step (the worker's, a judge's, any role's) carries the same pinned set: the decisions picked for the Change
-and its own, or every one in force when it was approved without a pick. A challenger's input (`held(complete=True)`)
-adds the complete list of the others in force to check the pinned set against. Binding text is never cut and has no
-size limit. One runner process runs one step.
-"""
+"""Render and hold the complete decisions in force for every role's input during a step."""
 
 from __future__ import annotations
 
@@ -22,14 +15,12 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.decision_records import Decision as ChangeDecision
 
 SHAPED = 30  # the brief's own decisions listed; brief_tools.DecisionDraft bounds each question and answer
-HEAD = "## Decisions in force (the lasting rules this Change follows: follow them; a conflict goes to the owner)"
-NONE = "- none recorded: this project has no shared data repository"
-COMPLETE = (
-    "## The complete list: every other decision in force (check the decisions above against it: one here that "
-    "governs this work but is missing above is, by itself, neither a finding nor a wrong premise; every other "
-    "ground for a finding stays)"
+HEAD = (
+    "## The complete list: decisions in force (follow them; where this Change's brief records that the owner "
+    "departs from one, the brief holds; any other conflict goes to the owner)"
 )
-_HELD: list[tuple[list[str], list[str]]] = []
+NONE = "- none recorded: this project has no shared data repository"
+_HELD: list[list[str]] = []
 
 
 def shaped(decisions: Sequence[BriefDecision]) -> list[str]:
@@ -63,7 +54,7 @@ def own(lines: list[str] | None, recorded: Sequence[ChangeDecision]) -> list[str
     """
     if lines is None or not recorded:
         return lines
-    mine = [f"- {d.id or 'this Change'} (change, {d.origin}): {_titled(d)}" for d in recorded]
+    mine = [f"- {d.id} (change, {d.origin}): {_titled(d)}" for d in recorded]
     return [lines[0], *mine, *(x for x in lines[1:] if x != "- none in force")]
 
 
@@ -72,27 +63,19 @@ def _titled(d: ChangeDecision) -> str:
     return f"{' '.join(d.title.split())}: {text}" if d.title else text
 
 
-def complete(others: Sequence[Decision]) -> list[str]:
-    """What a challenger reads besides the section: every other decision in force, whole."""
-    return ["", COMPLETE, *(entry(d) for d in others)] if others else ["", COMPLETE, "- none: the list above is all"]
-
-
 @contextmanager
-def using(lines: list[str] | None, others: list[str] | None = None) -> Iterator[None]:
-    """Hold *lines* as the section of every input built until the block ends, *others* for challengers too."""
-    _HELD.append((lines or [], others or []))
+def using(lines: list[str] | None) -> Iterator[None]:
+    """Hold the same section for every input built until the block ends."""
+    _HELD.append(lines or [])
     try:
         yield
     finally:
         _HELD.pop()
 
 
-def held(*, complete: bool = False) -> list[str]:
-    """The section held for the running step after a blank line, a challenger's (*complete*) with the complete list."""
-    if not (_HELD and _HELD[-1][0]):
-        return []
-    lines, others = _HELD[-1]
-    return ["", *lines, *(others if complete else [])]
+def held() -> list[str]:
+    """The complete section held for the running step, after a blank line."""
+    return ["", *_HELD[-1]] if _HELD and _HELD[-1] else []
 
 
 def resumed(message: str) -> str:

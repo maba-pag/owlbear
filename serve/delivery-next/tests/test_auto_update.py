@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.machine_host import app, auto_update, versions
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.versions import Choice
@@ -153,7 +154,8 @@ def test_reads_never_count_as_use_but_changes_page_words_and_chat_calls_do(idle)
     client.post("/api/next/seen", headers=auth)
     assert idle.auto.last_use == idle.clock.mono
     idle.clock.step(10)
-    client.get("/p/0123456789abcdef/api/next/changes", headers=auth | {"x-owlbear-use": "chat"})
+    chat = {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
+    client.get("/p/0123456789abcdef/api/next/changes", headers=auth | chat)
     assert idle.auto.last_use == idle.clock.mono
 
 

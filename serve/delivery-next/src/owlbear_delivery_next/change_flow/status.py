@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from owlbear_delivery_next.change_contracts.failures import QUOTA, WRONG_MODEL
 from owlbear_delivery_next.change_contracts.merge_records import QUEUE_UNSEEN
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Waiting
-from owlbear_delivery_next.change_flow import brief_starts, loop, picks, shaping_capture, step_stages
+from owlbear_delivery_next.change_flow import brief_starts, loop, shaping_capture, step_stages
 from owlbear_delivery_next.change_flow.brief_rounds import MODES
 from owlbear_delivery_next.change_flow.budgets import EPISODE_QUIET, RETRY_LIMIT, WRONG_MODEL_LIMIT, episode
 from owlbear_delivery_next.change_flow.loop import CONSENT, stop_action
@@ -80,7 +80,6 @@ _WHO = {
 }
 APPROVE = "Approve brief"  # the wait to approve a challenged brief version
 CONTINUE = "Continue in the shaping chat"  # a Change whose shaping chat acts next (D-01M6JY6QW936SGFAJ6W3DV48KA)
-_SAYS_CONTINUE = 6  # the chat contract from which a row may say CONTINUE; an earlier chat reads APPROVE there
 _ACTION = {Waiting.PERSON_CHECK: "Report result", Waiting.OWNER_ACTION: "Act in GitHub", Waiting.CHAT: APPROVE}
 RESUME = "Resume Delivery"
 _WORK = {
@@ -149,17 +148,6 @@ def stage(c: Change) -> str:
 def unloadable(stop: Stop) -> Status:
     """Status of a Change whose state cannot load, from the store error's stop (restore or upgrade)."""
     return Status(f"stopped: {stop.reason}", stop.action, stop.actor, error=True, stopped=True)
-
-
-def for_chat(row: dict[str, Any], contract: str | None) -> dict[str, Any]:
-    """A Change's row as a chat of *contract* (a served header, or None for a page) reads its action.
-
-    Before contract 6 every wait for the shaping chat said APPROVE, which such a chat's await_challenge reads as its
-    own.
-    """
-    if contract is not None and int(contract) < _SAYS_CONTINUE and row.get("action") == CONTINUE:
-        return row | {"action": APPROVE}
-    return row
 
 
 def _tool_at(c: Change, tool: dict[str, Any] | None) -> datetime | None:
@@ -312,11 +300,11 @@ def _left(events: Sequence[dict[str, Any]], since: datetime | None) -> str:
 def passes(c: Change, now: datetime) -> bool:
     """Whether the next step runs while Delivery is paused (TD-287, TD-303).
 
-    A cleanup, or the brief challenge the owner's chat asked for, its decision pick and the draft's capture: pause never
+    A cleanup, the brief challenge the owner's chat asked for, or the draft's capture: pause never
     blocks shaping (D-01M5DW3X0016A1M4CK96QKWM6Z). Planning, building, publishing and merging wait for Resume.
     """
     step = loop.next_step(c, now)
-    owed = picks.owed(c) or shaping_capture.owed(c)
+    owed = shaping_capture.owed(c)
     shaping = step is not None and step.kind == StepKind.SHAPE and (step.mode in MODES or owed)
     return step is not None and (step.kind == StepKind.CLEANUP or shaping)
 

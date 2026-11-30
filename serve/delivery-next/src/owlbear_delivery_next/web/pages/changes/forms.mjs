@@ -375,9 +375,9 @@ export function stopNotice(d) {
         : `Delivery runs the ${d.step} step again on its next pass${d.paused ? ", once you resume this Change" : ""}. `
         + "While Delivery is paused only cleanups and brief challenges you asked for run; other steps wait for "
         + `Resume. ${again}`,
-      after: "A step that runs an agent, a brief challenge or decision pick included, uses AI credits. You can pause "
-        + "afterwards: that takes effect once the running step ends and doesn't undo what it did, such as a pushed "
-        + "branch or an opened PR.",
+      after: "A step that runs an agent, including a brief challenge, uses AI credits. You can pause afterwards: "
+        + "that takes effect once the running step ends and doesn't undo what it did, such as a pushed branch or an "
+        + "opened PR.",
       instead: "The Change stays stopped; Pause and your other controls still work.",
     });
     if (!sure || !(await send("/recovery", { action, at: r.at, ...(r.remedy ? { remedy: r.remedy } : {}) }, d))

@@ -11,7 +11,9 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
 
 ## Shape a brief
 
-1. Read the repository parts the idea touches before asking anything. To continue an existing
+1. Call `show_status` with `include_decisions: true` before shaping or resuming shaping. If you have the Change's handle, pass it too. Read `decisions_in_force` whole and follow the rules that govern the work. Where the brief departs from one of them on purpose, ask the owner; record his choice among the brief's decisions with origin `decided` and name that decision's ID in the answer, so that he approves the departure with the brief and every later role reads it. If the list could not be read, give the owner the reason; do not treat it as empty.
+
+   Read the repository parts the idea touches before asking anything. To continue an existing
    Change, call `show_status` with its handle and read its saved brief back to the owner, its
    problem, decisions and non-goals included, before changing any of them. If the read-back lists
    `proposed_wording`, show each with the challenger's verdict and let the owner decide whether to
@@ -124,9 +126,6 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
    its ID, with your evidence, in the next `challenge_brief` call. A finding marked as the owner's is never
    rejected. Then ask for the next round the same way. The next challenger judges your rejections; one it
    does not accept goes to the owner in the Changes page, and nothing can be saved until he decides.
-   Before a version's first round Delivery picks the decisions in force that its work must follow; the
-   reply's `picked` shows them by title. If the pick failed, call `challenge_brief` for the same version
-   with `retry_pick` true: it uses no round.
 9. When the challenge says the brief is approvable, tell the owner to approve that version in the Changes
    page, using the link exactly as given (it carries the page's access token), and name the rejections
    that stand and a last revision no round reviewed (the owner ticks that he accepts it). Nothing starts

@@ -15,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, read, write
+from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.curation_records import Share, TestReview
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval, IntentItem
 from owlbear_delivery_next.change_contracts.models import (
@@ -45,7 +46,7 @@ from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.runtimes import challenge_input, sdk_adapter, step_answers, step_decisions, step_input
 from owlbear_delivery_next.state_store import decision_archive, decision_store, read_backs
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, curation, decisions_gate, prepare
+from owlbear_delivery_next.workflow_steps import check, curation, decisions_gate, plan_round, prepare, reconsider
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -118,9 +119,18 @@ def step(store: Store, repo: Path) -> Change:
     return store.read("c1")
 
 
-def test_a_change_approved_without_a_pick_gives_every_role_every_decision_in_force(
-    tmp_path, shared, change_repo, monkeypatch
-):
+def scoped_rules(shared: DataRepo) -> tuple[Decision, Decision, Decision, Decision]:
+    project = put(shared, make(title="API is versioned"))
+    global_ = make(title="Reviews read the diff", scope=Scope.GLOBAL, project="")
+    write(global_, shared.root)
+    stem = "20261021-090000-c1"
+    own = make(title="This Change is read only", scope=Scope.CHANGE, change=stem)
+    write(own, shared.root / PROJECT / "changes" / stem)
+    gone = put(shared, make(title="Old rule", state=State.WITHDRAWN))
+    return project, global_, own, gone
+
+
+def test_a_change_gives_every_role_every_decision_in_force(tmp_path, shared, change_repo, monkeypatch):
     earlier = Change(slug="notes", brief=Brief(version=1, approved_version=1, approved_at=AT, title="Notes", decisions=[
         BriefDecision(id=new_id(), question="Where do notes live?", answer="Notes live in one SQLite table.",
                       origin="decided", scope="project"),
@@ -128,9 +138,7 @@ def test_a_change_approved_without_a_pick_gives_every_role_every_decision_in_for
     files, left = decision_archive.archive(shared.root, PROJECT, earlier, "20261021-090000-notes", "merged")
     assert files
     assert not left
-    api = put(shared, make(title="API is versioned"))
-    other = put(shared, make(title="Reviews read the diff"))
-    gone = put(shared, make(title="Old rule", state=State.WITHDRAWN))
+    project, global_, own, gone = scoped_rules(shared)
     monkeypatch.setattr(runner.worktree, "ensure", lambda *_a: change_repo)
     seen: list[str] = []
 
@@ -140,16 +148,15 @@ def test_a_change_approved_without_a_pick_gives_every_role_every_decision_in_for
 
     monkeypatch.setattr(runner, "_kept", kept)
     store = stored(tmp_path, shared, change(scope=()))
-    assert store.read("c1").decisions_baseline.picked is False  # Brief.picked is None: approved before picking
 
     with pytest.raises(Started):
         step(store, change_repo)
 
     message = seen[0]
-    assert "## Decisions in force" in message
+    assert message.count(step_decisions.HEAD) == 1
     assert "Notes live in one SQLite table." in message  # the earlier Change's project decision
-    assert f"{api.id} (project, approved): API is versioned" in message
-    assert f"{other.id} (project, approved): Reviews read the diff" in message  # no role or step selectors
+    for rule in (project, global_, own):
+        assert step_decisions.entry(rule) in message
     assert gone.id not in message
     assert "do not apply" not in message
 
@@ -158,7 +165,7 @@ def test_a_change_approved_without_a_pick_gives_every_role_every_decision_in_for
 # still runs it
 @pytest.mark.parametrize("kind", [K.BUILD, K.PUBLISH])
 def test_an_applicable_change_after_approval_is_adopted_before_the_next_step_and_repins(tmp_path, shared, ran, kind):
-    rule = put(shared, make())
+    rule, global_, own, gone = scoped_rules(shared)
     store = stored(tmp_path, shared, change(kind))
     new = replace(shared, rule, "The pages are plain HTML and CSS with no build step.")
 
@@ -171,9 +178,11 @@ def test_an_applicable_change_after_approval_is_adopted_before_the_next_step_and
     assert f"new: {new.id}" in lines
     assert "plain HTML and CSS" in lines
     assert (c.brief.approved_version, c.brief.scope) == (1, ["web"])
-    assert c.decisions_baseline.revisions == {new.id: new.rule_revision}
-    assert set(c.decisions_baseline.said) == {new.id}
-    assert (c.decisions_unpinned_at, c.decisions_offered) == (None, None)
+    expected = {d.id: d.rule_revision for d in (new, global_, own)}
+    assert c.decisions_baseline.revisions == expected
+    assert set(c.decisions_baseline.said) == set(expected)
+    assert gone.id not in lines
+    assert c.decisions_unpinned_at is None
     assert step(store, tmp_path).outcome is None
     assert ran == [kind, kind]
     assert adopted(store, kind) == lines  # the unchanged boundary records no second adoption
@@ -246,7 +255,7 @@ def test_large_set_reaches_consumers_whole(tmp_path):
     assert sum(len(line) + 1 for line in lines if line.startswith("- D-")) > 12_000
     assert all(f"- {r.id} (project, approved): {r.title}: {r.statement}" in lines for r in rules)
     c = change()
-    with step_decisions.using(lines, []):
+    with step_decisions.using(lines):
         build = step_input.build(c, c.plan.tasks[0], tmp_path, [])
         planned = challenge_input.plan_challenge(c, Profile(), tmp_path, {})
         tree = SimpleNamespace(base="a" * 40, head="b" * 40, changed=())
@@ -280,10 +289,44 @@ def test_approval_pins_the_baseline_and_an_unreadable_one_adopts_the_recovered_s
     assert f'{rule.id} {rule.title}: "{rule.statement}"' in lines
     assert (c.decisions_baseline.revisions, c.decisions_unpinned_at) == ({rule.id: rule.rule_revision}, None)
     assert set(c.decisions_baseline.said) == {rule.id}
-    assert c.decisions_offered is None
     assert step(store, tmp_path).outcome is None
     assert ran == [K.BUILD, K.BUILD]
     assert adopted(store, K.BUILD) == lines
+
+
+def test_approval_pins_the_complete_baseline_from_one_read(picking, monkeypatch):
+    rule = picking.put(make())
+    picking.save()
+    assert picking.ask(1).status_code == 200
+    picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
+    picking.step()
+    real, reads = decision_store.load, []
+
+    def load(shared, project):
+        reads.append(project)
+        view = real(shared, project)
+        if len(reads) == 1:  # the rule changes right after approval reads the list
+            changed = rule.model_copy(update={"title": "Pages are plain HTML and CSS"})
+            write(changed, picking.shared.root / PROJECT, rule.revision)
+        return view
+
+    monkeypatch.setattr(decision_store, "load", load)
+    assert picking.approve(1).status_code == 200
+    assert picking.approved().decisions_baseline.revisions == {rule.id: rule.rule_revision}
+    assert reads == [PROJECT]
+
+
+@pytest.mark.parametrize("which", ["plan", "code"])
+def test_plan_and_code_reconsiderations_read_the_complete_list(tmp_path, which):
+    rule, other = make(), make(title="Invoices are PDF", topic="billing", statement="Invoices are sent as PDF.")
+    task = Task(id="t1", title="Add farewell")
+    c = Change(slug="c1", plan=Plan(tasks=[task]))
+
+    with step_decisions.using(step_decisions.section([rule, other])):
+        said = plan_round.prompt(c, tmp_path) if which == "plan" else reconsider.prompt(c, task, tmp_path)
+
+    assert said.index(step_decisions.HEAD) < said.index(step_decisions.entry(rule))
+    assert said.index(step_decisions.entry(rule)) < said.index(step_decisions.entry(other))
 
 
 def test_queueing_and_answering_a_read_back_after_approval_never_makes_the_gate_ask(tmp_path, shared, ran):
@@ -299,23 +342,6 @@ def test_queueing_and_answering_a_read_back_after_approval_never_makes_the_gate_
     assert read_backs.answer(store, PROJECT, old.id, old.revision, confirmed=True, by="owner")[0].saved
     assert step(store, tmp_path).outcome is None  # confirming an inherited decision is no rule change
     assert ran == [K.BUILD, K.BUILD]
-
-
-def test_a_change_pinned_with_whole_revisions_does_not_ask_while_they_hold(tmp_path, shared, ran):
-    rule = put(shared, make())
-    c = change()
-    store = stored(tmp_path, shared, c, pin=False)
-    baseline = decisions_gate.pinned(store, c, AT, decisions_gate.loaded(store))[0]
-    store.write(Lock("c1"), c.model_copy(update={
-        "decisions_baseline": baseline.model_copy(update={"revisions": {rule.id: rule.revision}})}))  # fmt: skip
-
-    assert step(store, tmp_path).outcome is None
-    assert ran == [K.BUILD]
-    new = replace(shared, rule, "The pages are plain HTML and CSS with no build step.")
-    c = step(store, tmp_path)
-    assert (c.outcome, c.questions, ran) == (None, [], [K.BUILD, K.BUILD])
-    assert c.decisions_baseline.revisions == {new.id: new.rule_revision}
-    assert f"no longer in force: {rule.id}" in adopted(store, K.BUILD)
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -469,7 +495,7 @@ def test_the_hosts_launch_adopts_changed_decisions_and_stops_when_the_gate_canno
 def test_a_resumed_worker_receives_the_decisions_with_its_answer_and_its_continuation(
     tmp_path, shared, change_repo, monkeypatch
 ):
-    rule = put(shared, make())
+    project, global_, own, gone = scoped_rules(shared)
     asked = Question(id="q1", step=K.BUILD, text="Which colour?", answer=Answer(at=AT, text="Blue"))
     monkeypatch.setattr(runner.worktree, "ensure", lambda *_a: change_repo)
     monkeypatch.setattr(runner.session_choice, "opening", lambda *_a: (asked, None, False, True))
@@ -500,8 +526,10 @@ def test_a_resumed_worker_receives_the_decisions_with_its_answer_and_its_continu
     assert resumed.startswith(step_answers.answer(asked))
     assert continued.startswith(step_input.CONTINUE)  # the answer reached it before an interruption
     for message in sent:
-        assert step_decisions.HEAD in message
-        assert rule.statement in message
+        assert message.count(step_decisions.HEAD) == 1
+        for rule in (project, global_, own):
+            assert step_decisions.entry(rule) in message
+        assert gone.id not in message
 
 
 def test_a_test_reviewer_receives_the_decisions_in_force(tmp_path, shared, change_repo, monkeypatch):

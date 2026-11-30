@@ -225,11 +225,8 @@ def question_key(question: str) -> str:
     return " ".join(question.split()).casefold()
 
 
-def check_brief(brief: BriefDraft, *, recipe: bool = True) -> list[str]:
-    """Return field errors the schema cannot express: paths outside the repository, repeated entries.
-
-    *recipe* asks a UI brief with states for its render recipe: a chat of an earlier contract sends none.
-    """
+def check_brief(brief: BriefDraft) -> list[str]:
+    """Return field errors the schema cannot express, including an eligible UI draft's missing recipe."""
     errors = [
         f'scope[{i}]: {p} is not repository-relative - e.g. "packages/app"'
         for i, p in enumerate(brief.scope)
@@ -278,7 +275,7 @@ def check_brief(brief: BriefDraft, *, recipe: bool = True) -> list[str]:
         for k in p.covers
         if k not in known
     ]
-    return errors + _steps(brief) + (_recipe(brief) if recipe or brief.recipe else [])
+    return errors + _steps(brief) + _recipe(brief)
 
 
 def _recipe(brief: BriefDraft) -> list[str]:

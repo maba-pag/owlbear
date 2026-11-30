@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from owlbear_decisions import DecisionError, LinkType, Scope, State, check_write, decision_path, new_id, read
+from owlbear_decisions import DecisionError, LinkType, Scope, State, check_write, decision_path, read
 from owlbear_decisions.models import Decision
 from owlbear_decisions.snapshot import read_repo
 from owlbear_decisions.storage import serialize
@@ -275,7 +275,7 @@ def _brief(project: str, c: Change, stem: str, outcome: str) -> list[dict[str, A
     successors = {d.replaces for d, _ in approved if d.replaces} - narrowing - unlinked
     kept = outcome != "abandoned"
     found = []
-    for i, (d, confirmed) in enumerate(approved):
+    for d, confirmed in approved:
         widened = d.scope == "project" and d.replaces in unlinked
         note = f"From Change {c.slug} ({outcome})."
         note += f" It replaces {d.replaces}, a decision for this Change alone in an earlier version." if widened else ""
@@ -286,7 +286,7 @@ def _brief(project: str, c: Change, stem: str, outcome: str) -> list[dict[str, A
             fields["state"] = State.REPLACED if kept and d.id in successors else State.WITHDRAWN
         link = LinkType.RELATED_TO if d.replaces in narrowing and d.scope != "project" else LinkType.REPLACES
         fields |= {
-            "id": d.id or new_id(at, seed=f"{project}\n{stem}\nbrief\n{i}\n{d.question}"),
+            "id": d.id,
             "title": _short(d.question),
             "topic": brief.title,
             "origin": d.origin,
@@ -303,11 +303,11 @@ def _changed(project: str, c: Change, stem: str, outcome: str) -> list[dict[str,
     """The decisions recorded on the Change itself, such as "Not a UI change" or a clarification; each for it alone."""
     title = (c.brief.approved[-1] if c.brief.approved else c.brief).title
     found = []
-    for i, d in enumerate(c.decisions):
+    for d in c.decisions:
         fields = _said(d.text, d.origin, d.at, f"From Change {c.slug} ({outcome}).")
         fields |= _placed(project, stem, lasting=False, kept=outcome != "abandoned")
         fields |= {
-            "id": d.id or new_id(d.at, seed=f"{project}\n{stem}\nchange\n{i}\n{d.text}"),
+            "id": d.id,
             "title": _short(d.title or d.text),
             "topic": title,
             "origin": d.origin,

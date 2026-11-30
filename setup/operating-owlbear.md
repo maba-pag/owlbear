@@ -376,15 +376,13 @@ one, checks it, and switches only while nothing runs; it never moves to an older
   pages 2 minutes ahead. **Settings → This machine** chooses major versions only, and whether it
   updates when idle or while paused.
 - **Run updates now** on a paused page, or `owlbear update`, updates at once.
-- After an update, the pages say once which version OwlBear now runs. Open chats keep their
-  Delivery tools: a chat's `owlbear-delivery` server reads and writes nothing itself, and asks the
-  host in a chat contract that later versions keep serving. With Delivery stopped, its tools say so
-  and read nothing. A chat whose server the host no longer serves answers `OwlBear does not serve
-  this chat's …`, and one started before OwlBear had the chat contract answers `OwlBear updated: …`
-  once more: start a new Copilot-runtime chat, or focus that chat and use **MCP: List Servers** →
-  `owlbear-delivery` → **Stop Server**, then **Start Server**. Neither the agent host nor the window
-  needs restarting; a window reload does not restart that runtime's tool servers. A chat whose
-  server is newer than the running host says so: let the update finish, or run `owlbear restart`.
+- After an update, the pages say once which version OwlBear now runs. The host serves only the chat
+  contract of that version's `owlbear-delivery` server. A chat with a different contract receives
+  `OwlBear does not serve this chat's ...` before any tool reads or writes state. Start a new
+  Copilot-runtime chat, or focus that chat and use **MCP: List Servers** > `owlbear-delivery` >
+  **Stop Server**, then **Start Server**. Neither the agent host nor the window needs restarting;
+  a window reload does not restart that runtime's tool servers. With Delivery stopped, its tools
+  say so and read nothing.
 - OwlBear's memory, knowledge and browser servers run from the installed version too
   (`python -m owlbear_delivery_next serve memory`, through `~/.owlbear/runtime`): each keeps the
   version it started with until its chat ends or you stop and start it, and no update removes that

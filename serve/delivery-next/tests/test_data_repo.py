@@ -11,6 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from owlbear_memory import MemoryCategory, MemoryEngine
 
+from owlbear_decisions import new_id
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.models import Brief, BriefDecision, Change, Decision, VisualState
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.commands import cli, setup
@@ -251,12 +253,12 @@ def test_a_format_one_profile_moves_to_the_shared_folder_only_after_its_roles_di
 def test_a_finished_change_leaves_its_record_in_the_shared_folder_once(shared, repo) -> None:
     root, remote = shared
     store, at = Store.open(repo), datetime(2026, 10, 15, 9, tzinfo=UTC)
-    decided = BriefDecision(question="Limit the notes?", answer="yes", origin="decided")
+    decided = BriefDecision(id=new_id(), question="Limit the notes?", answer="yes", origin="decided")
     state = VisualState(name="full", path="/notes", expect="a counter shows 800")
     brief = {"version": 2, "title": "Notes", "outcome": "Owners keep notes", "problem": "Notes get lost"}
     approved = Brief(**brief, decisions=[decided], visual=[state])
     c = Change(slug="notes", handle="c4", brief=Brief(version=2, approved_at=at, approved=[approved]))
-    c.decisions.append(Decision(text="keep 800 characters", origin="decided", at=at))
+    c.decisions.append(Decision(id=new_id(), text="keep 800 characters", origin="decided", at=at))
     c.spend = c.spend.plus({"credits": 3.5}, "s1")
     c.tool_use = c.tool_use.plus({"submit_result": {"calls": 2, "rejected": 1}})
     pr = PullRequest(
@@ -617,7 +619,7 @@ def test_renaming_moves_the_whole_folder_commits_pushes_and_is_used_from_then_on
 
     got = c.post(
         "/api/next/decisions/propose",
-        headers={"x-owlbear-use": "chat"},
+        headers={chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)},
         json={"title": "Tags", "statement": "Tags are free text."},
     ).json()
 

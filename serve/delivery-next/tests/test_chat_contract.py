@@ -1,4 +1,4 @@
-"""Chat contracts (D-01M5Q5GKHX7BJTXPEW2MHGS9E0): a chat's server keeps its tools while OwlBear updates beneath it."""
+"""The current chat contract and refusal of a mismatched client."""
 
 import asyncio
 import fcntl
@@ -25,9 +25,7 @@ from mcp.shared.memory import create_client_server_memory_streams
 from owlbear_delivery_next.audit_runs import job as audit_job
 from owlbear_delivery_next.audit_runs import record as audit_record
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_contracts import models as m
 from owlbear_delivery_next.change_flow import brief_tools, worktree
-from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import chat_client, mcp_server
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import codebase
@@ -35,7 +33,7 @@ from owlbear_delivery_next.machine_host import app, project
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.project_host import api, session_slots
 from owlbear_delivery_next.project_host.host import Host, HostRecord
-from owlbear_delivery_next.state_store.store import Lock, Store
+from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import lookup
 
 from .test_audit_runs import _report
@@ -47,6 +45,7 @@ SERVES = {"supported": sorted(chat_contract.SUPPORTED), "admit_by": True}  # wha
 ROUTES = [  # what chat_client calls, under a project and (the decisions) under /owlbear
     ("post", "/briefs"), ("post", "/briefs/visual"), ("post", "/briefs/challenge"), ("get", "/changes"),
     ("get", "/chat/brief/{slug}"), ("get", "/chat/challenge/{slug}"), ("get", "/chat/capture/{slug}"),
+    ("get", "/chat/decisions"),
     ("post", "/changes/{slug}/answers"),
     ("get", "/decisions"), ("get", "/decisions/{decision_id}"), ("post", "/decisions/lookup"),
     ("post", "/decisions/lookups"), ("get", "/decisions/lookups/{lookup_id}"),
@@ -90,32 +89,13 @@ def routes() -> dict[str, object]:
     return out
 
 
-def frozen(n: int) -> dict[str, object]:
-    return json.loads((FIXTURES / f"chat_contract_{n}.json").read_text())
-
-
-def covers(old: object, new: object, *, names: bool = False) -> bool:
-    """Whether *new* takes all *old* took: it adds optional properties and drops required ones, nothing else.
-
-    *names* marks a ``properties`` mapping, whose keys are field names rather than schema keywords.
-    """
-    if isinstance(old, dict) and isinstance(new, dict):
-        if not names and set(new) - set(old):  # a new keyword (a bound, a pattern, an enum) may reject old requests
-            return False
-        if isinstance(old.get("required"), list) and set(new.get("required", [])) - set(old["required"]):
-            return False
-        return all(
-            k in new and ((k == "required" and isinstance(v, list)) or covers(v, new[k], names=k == "properties"))
-            for k, v in old.items()
-        )
-    if isinstance(old, list) and isinstance(new, list):
-        return len(old) == len(new) and all(map(covers, old, new, strict=True))
-    return old == new
+def frozen() -> dict[str, object]:
+    return json.loads((FIXTURES / f"chat_contract_{chat_contract.CHAT}.json").read_text())
 
 
 def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
     """A change a server of this contract could notice raises ``chat_contract.CHAT``, with its own fixture."""
-    assert tools() == frozen(chat_contract.CHAT)["tools"]
+    assert tools() == frozen()["tools"]
     advertised = next(t for t in asyncio.run(mcp_server.mcp.list_tools()) if t.name == "complete_decision")
     assert set(advertised.input_schema["properties"]) == {"decision", "revision", "condition", "evidence"}
     assert advertised.annotations is not None
@@ -124,7 +104,7 @@ def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
 
 
 def test_an_unexpected_chat_tool_failure_returns_its_whole_diagnostic(monkeypatch):
-    def broken(_change):
+    def broken(_change, **_kwargs):
         error = RuntimeError("first line\n  second  line")
         error.add_note("while reading the Change")
         raise error
@@ -154,16 +134,8 @@ def test_an_unexpected_chat_tool_failure_returns_its_whole_diagnostic(monkeypatc
     ]
 
 
-@pytest.mark.parametrize("n", sorted(chat_contract.SUPPORTED))
-def test_the_host_takes_all_a_chat_of_each_contract_it_serves_sends(n):
-    now, before = routes(), frozen(n)["routes"]
-    assert [k for k in before if not covers(before[k], now.get(k))] == []
-    old = {"required": ["a"], "properties": {"a": {"type": "string"}}}
-    assert covers(old, old | {"properties": {"a": {"type": "string"}, "b": {"type": "integer"}}})
-    assert covers(old, old | {"required": []})
-    assert not covers(old, old | {"required": ["a", "b"]})
-    for bound in ({"enum": ["only"]}, {"maxLength": 3}, {"pattern": "^x"}):
-        assert not covers(old, old | {"properties": {"a": {"type": "string"} | bound}})
+def test_the_host_takes_the_current_chats_requests():
+    assert routes() == frozen()["routes"]
 
 
 def record(code: str = codebase.CURRENT, project: str = "") -> HostRecord:
@@ -197,6 +169,7 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
     row = {"handle": "c1", "slug": "c1-shop", "step": "shape"}
     chat, host = hosted(monkeypatch, {
         "GET /chat/contract": SERVES, "GET /changes": [row], "GET /chat/brief/c1-shop": {"version": 2},
+        "GET /chat/decisions": {"decisions_in_force": []},
         "POST /briefs/challenge": {"slug": "c1-shop", "attempt": 1},
         "GET /chat/challenge/c1-shop": {"running": False, "version": 2},
         "GET /decisions": {"available": True, "decisions": []}, "POST /decisions/lookups": {"lookup_id": "L1"},
@@ -204,16 +177,19 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
         "POST /changes/c1-shop/answers": (409, {"detail": "question q1 is not open"}),
     }, record(code="0" * 64))  # fmt: skip
 
-    said = [chat.save_brief({"title": "t"}), chat.show_status("c1"), chat.challenge_brief("c1", 2, []),
+    said = [chat.save_brief({"title": "t"}), chat.show_status("c1", include_decisions=True),
+            chat.challenge_brief("c1", 2, []),
             chat.answer_question("c1.q1", "o1", "", {"kind": "event"}), chat.find_decisions("x", "all",
             include_retired=False), chat.lookup_decisions("q"), chat.write("/decisions/propose", {})]  # fmt: skip
 
     assert [s.get("error") for s in said] == [None, None, None, "question: c1.q1 is not open", None, None, None]
     assert said[1]["brief"] == {"version": 2}
+    assert said[1]["decisions_in_force"] == []
     assert said[2] == {"requested": True, "version": 2}
     assert said[5] == {"decisions": []}
     assert [(m, p) for m, p, _ in host.got] == [
         ("GET", "/chat/contract"), ("POST", "/briefs"), ("GET", "/changes"), ("GET", "/chat/brief/c1-shop"),
+        ("GET", "/chat/decisions?change=c1"),
         ("POST", "/briefs/challenge"), ("GET", "/chat/challenge/c1-shop?version=2&attempt=1"), ("GET", "/changes"),
         ("GET", "/changes"), ("POST", "/changes/c1-shop/answers"), ("GET", "/decisions?text=x&where=all&retired=false"),
         ("POST", "/decisions/lookups"), ("GET", "/decisions/lookups/L1"), ("POST", "/decisions/propose"),
@@ -222,23 +198,21 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
 
 def test_a_chat_writes_nothing_to_a_host_older_than_its_contract_and_asks_again_after_a_restart(monkeypatch):
     rec = record()
-    chat, host = hosted(monkeypatch, {"GET /chat/contract": (404, {"detail": "Not Found"})}, rec)
-    assert chat.write("/decisions/propose", {}) == {
-        "saved": False, "error": chat_client.OLDER_HOST, "decisions_page": chat.page()
-    }  # fmt: skip
-    host.answers = {"GET /chat/contract": {"supported": [1]}}  # a host older than this chat's contract
+    chat, host = hosted(monkeypatch, {"GET /chat/contract": {"supported": [1]}}, rec)
     refused = chat_contract.UNSUPPORTED.format(sent=chat_contract.CHAT, served="1")
     assert chat.call("POST", "/briefs", {}) == (chat_client.STALE, {"error": refused})
     host.answers = {"GET /chat/contract": SERVES}
     assert chat.call("POST", "/briefs", {}) == (200, {})
-    assert chat.fenced is True
-    host.answers = {"GET /chat/contract": {"supported": sorted(chat_contract.SUPPORTED)}}  # one without the fence
+    host.answers = {"GET /chat/contract": (404, {"detail": "Not Found"})}
     monkeypatch.setattr(chat, "record", lambda: rec.model_copy(update={"pid": 8}))  # the host restarted
-    chat.call("POST", "/briefs", {})
-    assert chat.fenced is False
-    assert [(m, p) for m, p, _ in host.got] == [("GET", "/chat/contract")] * 3 + [("POST", "/briefs")] + [
-        ("GET", "/chat/contract"), ("POST", "/briefs")
-    ]  # fmt: skip
+    refused = chat_contract.UNSUPPORTED.format(sent=chat_contract.CHAT, served="none")
+    assert chat.call("POST", "/briefs", {}) == (chat_client.STALE, {"error": refused})
+    assert [(m, p) for m, p, _ in host.got] == [
+        ("GET", "/chat/contract"),
+        ("GET", "/chat/contract"),
+        ("POST", "/briefs"),
+        ("GET", "/chat/contract"),
+    ]
 
 
 def test_a_challenge_is_read_through_a_host_handover_and_never_asked_for_again(monkeypatch):
@@ -439,7 +413,7 @@ def test_a_developer_chat_keeps_the_fixed_projects_unpublished_audit_and_never_o
     refused = http.post(
         "/api/next/owlbear/chat/audits/code",
         json={"note": "", "discard_report": "run-one"},
-        headers=AUTH | {"X-OwlBear-Use": "chat"},
+        headers=AUTH | {"X-OwlBear-Use": "chat", chat_contract.HEADER: str(chat_contract.CHAT)},
     )
     assert refused.status_code == 422
     assert (store.root / audit_record.FILE).read_bytes() == saved
@@ -454,7 +428,7 @@ def http(monkeypatch):
     m.stop_all()
 
 
-@pytest.mark.parametrize("sent", ["10", "", "01", "²", "1" * 5000])
+@pytest.mark.parametrize("sent", ["9", "", "01", "²", "1" * 5000, None])
 def test_a_host_refuses_a_contract_it_does_not_serve_before_any_route_runs(tmp_path, http, shared_repo, monkeypatch,
                                                                            sent):  # fmt: skip
     monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))
@@ -464,7 +438,9 @@ def test_a_host_refuses_a_contract_it_does_not_serve_before_any_route_runs(tmp_p
     p, head = r.json()["id"], subprocess.run(  # noqa: S603 - Fixture Git rev-parse argv with shared_repo operands; no shell.
                                   [resolve_git_executable(), "-C", str(shared_repo[0]), "rev-parse", "HEAD"],
                                               capture_output=True, text=True, check=True).stdout  # fmt: skip
-    told = {chat_contract.HEADER: sent.encode("latin-1")}  # as a header's bytes arrive
+    told = {chat_contract.USE: "chat"}
+    if sent is not None:
+        told[chat_contract.HEADER] = sent.encode("latin-1")
     decision = {"title": "x", "statement": "x", "confirmed": True}
     for url, body in ((f"/p/{p}/api/next/briefs", {"title": "t"}), ("/api/next/owlbear/decisions/propose", decision),
                       ("/api/next/chat/contract", None)):  # fmt: skip
@@ -478,8 +454,8 @@ def test_a_host_refuses_a_contract_it_does_not_serve_before_any_route_runs(tmp_p
                 [resolve_git_executable(), "-C", str(shared_repo[0]), "rev-parse", "HEAD"],
                            capture_output=True, text=True, check=True).stdout  # fmt: skip
     assert after == head
-    served = http.get("/api/next/chat/contract", headers={chat_contract.HEADER: "1"}).json()
-    assert served == {"supported": [1, 2, 3, 4, 5, 6, 7, 8, 9], "admit_by": True}
+    served = http.get("/api/next/chat/contract", headers={chat_contract.HEADER: str(chat_contract.CHAT)}).json()
+    assert served == SERVES
 
 
 def test_a_host_reply_without_what_a_chat_reads_breaks_the_contract(chat_replied):
@@ -491,7 +467,7 @@ def test_a_host_reply_without_what_a_chat_reads_breaks_the_contract(chat_replied
         ("GET", "/api/next/chat/contract", {"served": [1]}),
     ]
     for method, url, out in lost:
-        with pytest.raises(AssertionError, match="lost what chat contract 1 reads"):
+        with pytest.raises(AssertionError, match=f"lost what chat contract {chat_contract.CHAT} reads"):
             chat_replied(method, url, out)
 
 
@@ -623,26 +599,6 @@ def test_a_wait_that_ends_still_running_says_who_must_act(monkeypatch, row, told
     out = slow.chat.await_challenge("c1", 2)
     assert told.items() <= out.items()
     assert out["line"] == ROW["line"]
-
-
-def waiting_for_the_chat(slug: str, version: int, challenged: int | None, reason: str) -> m.Change:
-    out = m.Outcome(exit=m.Exit.PENDING, waiting=m.Waiting.CHAT, who="you", reason=reason, at=datetime.now(UTC))
-    brief = m.Brief(version=version, challenged=challenged, title=slug)
-    return m.Change(slug=slug, brief=brief, step=m.Step(kind=m.StepKind.SHAPE), outcome=out)
-
-
-def test_a_chat_of_each_contract_reads_the_shaping_chats_own_waits_as_its_contract_names_them(tmp_path):
-    store = Store(tmp_path)
-    store.write(Lock("flip"), waiting_for_the_chat("flip", 2, 2, "approve brief v2"))
-    store.write(Lock("tidy"), waiting_for_the_chat("tidy", 1, None, "the shaper revises brief v1 for F1"))
-    host = SimpleNamespace(maintenance=None, activity=lambda _s: Activity(host_up=True))
-    http = TestClient(api.create_app(store, "t", host), base_url="http://127.0.0.1", headers=AUTH)
-    for n in [*sorted(chat_contract.SUPPORTED), None]:
-        sent = {} if n is None else {chat_contract.HEADER: str(n)}
-        rows = {r["slug"]: r["action"] for r in http.get("/api/next/changes", headers=sent).json()}
-        own = set(frozen(n or chat_contract.CHAT).get("own_waits", ["Approve brief"]))  # contract 3's until 6 froze it
-        revises = "Continue in the shaping chat" if n is None or n >= 6 else "Approve brief"
-        assert (rows, set(rows.values()) <= own) == ({"flip": "Approve brief", "tidy": revises}, True), n
 
 
 class Landing(Answering):

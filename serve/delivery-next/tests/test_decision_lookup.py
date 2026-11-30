@@ -20,7 +20,6 @@ from owlbear_decisions import Decision, Link, LinkType, Origin, ReadBackKind, Sc
 from owlbear_decisions.models import STATEMENT_LIMIT
 from owlbear_delivery_next.change_contracts import chat_contract, decision_wording, pick_tools, tools
 from owlbear_delivery_next.change_contracts.decision_records import Decision as ChangeDecision
-from owlbear_delivery_next.change_contracts.decision_records import Pick
 from owlbear_delivery_next.change_contracts.models import Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.commands import chat_client, mcp_server, runner
@@ -60,11 +59,10 @@ def picked(*ids: str) -> pick_tools.PickResult:
     return pick_tools.PickResult(picked=[{"id": i, "note": "it governs the work"} for i in ids])
 
 
-def building(picking, *chosen: Decision, **draft) -> None:
-    """A Change approved on a pick of *chosen*, then at its build step."""
+def building(picking, **draft) -> None:
+    """Approve a brief through its review loop and enter the build step."""
     picking.save(**draft)
     assert picking.ask(1).status_code == 200
-    picking.picks.append(picked(*(d.id for d in chosen)))
     picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
     picking.step()
     assert picking.approve(1).status_code == 200
@@ -87,7 +85,7 @@ def test_a_workers_lookup_in_an_sdk_step_reads_the_complete_list_answers_whole_a
     long_answer = " ".join(["Farewells use the first name only and never the family name,"] * 6)
     assert len(long_answer) > STATEMENT_LIMIT
     drafted = {"question": "Which name does a farewell use?", "answer": long_answer, "origin": "decided"}
-    building(picking, rule, decisions=[drafted])
+    building(picking, decisions=[drafted])
     before = picking.change()
     own = before.brief.decisions[0]
     clarified = ChangeDecision(
@@ -125,16 +123,14 @@ def test_a_workers_lookup_in_an_sdk_step_reads_the_complete_list_answers_whole_a
     }  # fmt: skip
     assert answer == {"decisions": [whole | {"origin": "approved"}, own_whole, clarified_whole]}
     assert failed["failed"].startswith("its session ended error")  # never an empty answer
-    picker = picking.pickers()[1]
-    assert (len(picking.pickers()), picker.model, picker.effort) == (3, "gpt-6.1-sol", "medium")
+    picker = picking.pickers()[0]
+    assert (len(picking.pickers()), picker.model, picker.effort) == (2, "gpt-6.1-sol", "medium")
     assert all(x in picker.message for x in (QUESTION, rule.id, other.id, own.id, long_answer, "Title: Add farewell"))
     assert picker.message.count(f"{clarified.id} |") == 1
     assert picker.limit <= pick_tools.LIMIT
-    assert c.spend.credits == 12.0  # the shaping pick and the answered lookup
+    assert c.spend.credits == 6.0  # only the answered lookup
     assert c.decisions_baseline == baseline
-    assert set(c.decisions_baseline.said) == {rule.id}  # a lookup answers; it attaches nothing
-    assert c.brief.picked is not None
-    assert c.brief.picked.decisions[0].note == "it governs the work"
+    assert set(c.decisions_baseline.said) == {rule.id, other.id}  # a lookup answers; it attaches nothing
     exits = [e["exit"] for e in picking.store.events(picking.slug) if e.get("kind") == lookup.LABEL]
     assert exits == ["ok", "failed"]
 
@@ -515,7 +511,7 @@ def test_unresolved_scoped_authority_fails_the_whole_lookup_without_running_a_pi
 ):
     active = picking.put(make()) if with_active else None
     if boundary == "worker":
-        building(picking, *((active,) if active else ()))
+        building(picking)
     bad = unresolved_rule(invalid, scope)
     picking.put(bad)
     picking.picks.clear()
@@ -537,9 +533,9 @@ def test_unresolved_scoped_authority_fails_the_whole_lookup_without_running_a_pi
 
 @pytest.mark.parametrize("boundary", ["worker", "chat"])
 def test_no_selected_rule_is_still_an_empty_success_when_all_scoped_authority_is_valid(picking, boundary):
-    active = picking.put(make())
+    picking.put(make())
     if boundary == "worker":
-        building(picking, active)
+        building(picking)
     picking.picks.append(picked())
     if boundary == "worker":
         answer, done = lookup.worker(picking.store, Lock(picking.slug), picking.change(), QUESTION)
@@ -572,13 +568,12 @@ def test_a_real_published_shaping_rules_binding_suffix_survives_every_consumer(p
     assert len(rule.statement) <= STATEMENT_LIMIT
     assert suffix not in rule.statement
     assert text in rule.rationale
-    picking.picks.clear()
-    picking.picks += [picked(rule_id)] * 3  # the worker's, the chat's and the boundary's picker
+    picking.picks += [picked(rule_id)] * 2  # the worker's and the chat's lookup
 
-    assert text in pick.message(None, [rule], ""), "message"
+    assert text in pick.message(None, [rule], "", lookup.ASKED), "message"
 
     result = Run("picker", "result", picked(rule_id), termination=DONE)
-    assert pick.judged(result, [rule], Pick(version=0)).decisions[0].statement == text, "judged"
+    assert lookup.answered(result, [rule])["decisions"][0]["statement"] == text, "judged"
 
     answer, _ = lookup.worker(picking.store, Lock(picking.slug), c, QUESTION)
     assert answer["decisions"][0]["statement"] == text, "worker"
@@ -589,11 +584,6 @@ def test_a_real_published_shaping_rules_binding_suffix_survives_every_consumer(p
     assert answer["decisions"][0]["statement"] == text, "chat"
     assert answer["decisions"][0]["note"] == "it governs the work", "stored chat conflict answer"
     assert text in picking.pickers()[-1].message, "chat"
-
-    chosen, why = pick.reassessed(picking.store, Lock(picking.slug), c, [rule], picking.shared.root)
-    assert why == ""
-    assert [d.id for d in chosen] == [rule_id]
-    assert text in picking.pickers()[-1].message, "boundary"
 
     assert text in step_decisions.entry(rule), "context"
 
@@ -608,15 +598,15 @@ def test_a_real_published_shaping_rules_binding_suffix_survives_every_consumer(p
     )
     current = decision_store.load(picking.shared, PROJECT)
     after = decisions_gate.baseline(current, c, AT)
-    lines = "\n".join(decisions_gate.differences(current.snapshot, before, after))
+    lines = "\n".join(decisions_gate.differences(before, after))
     assert text in lines, "differences"
     assert updated in lines, "differences"
     assert picking.picks == []  # every picker consumer ran its own session
 
 
 def test_a_running_workers_sdk_tool_reports_new_unresolved_authority_without_picker_spend(picking, monkeypatch):
-    rule = picking.put(make())
-    building(picking, rule)
+    picking.put(make())
+    building(picking)
     said, bad = [], unresolved_rule("conflict")
 
     async def run(cfg):
@@ -635,8 +625,8 @@ def test_a_running_workers_sdk_tool_reports_new_unresolved_authority_without_pic
     assert answer["failed"]
     assert "decisions" not in answer
     assert {row["id"] for row in answer["unresolved"]} == {bad.id}
-    assert len(picking.pickers()) == 1  # the shaping pick only; lookup consumed no SDK session
-    assert c.spend.credits == 6.0
+    assert picking.pickers() == []
+    assert c.spend.credits == 0.0
 
 
 def test_a_lead_chats_mcp_tool_preserves_failed_authority_and_unresolved_ids(picking, monkeypatch):
@@ -660,7 +650,7 @@ def test_a_lead_chats_mcp_tool_preserves_failed_authority_and_unresolved_ids(pic
 def test_unresolved_authority_in_another_project_does_not_block_a_valid_scoped_lookup(picking, boundary):
     active = picking.put(make())
     if boundary == "worker":
-        building(picking, active)
+        building(picking)
     folder = picking.shared.root / "elsewhere"
     folder.mkdir()
     write(make(project="elsewhere", conflict=True), folder)
@@ -680,7 +670,7 @@ def test_unresolved_authority_in_another_project_does_not_block_a_valid_scoped_l
 def test_a_new_lookup_runs_after_the_owner_resolves_the_invalid_authority(picking, boundary, invalid):
     active = picking.put(make())
     if boundary == "worker":
-        building(picking, active)
+        building(picking)
     bad = picking.put(unresolved_rule(invalid))
 
     def run():
@@ -727,7 +717,8 @@ def _raises(exc: Exception):
 
 @pytest.mark.parametrize("fails", ["load", "run"])
 def test_a_failed_lookup_answers_and_logs_whole(picking, monkeypatch, caplog, whole_error, fails):
-    building(picking, picking.put(make()))
+    picking.put(make())
+    building(picking)
     if fails == "load":
         unavailable = decision_store.DecisionsUnavailable(whole_error)
         unavailable.add_note("NOTE-MARK")

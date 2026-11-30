@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
+from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import models as m
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.settings import config
@@ -29,7 +30,7 @@ def change() -> m.Change:
         version=2, challenged=0, title="Flip the hero", outcome="Visitors flip the hero image with one button.",
         criteria=[m.Criterion(id="AC-1", text="Turns the hero 180 degrees in under 300 ms")],
         visual=[m.VisualState(name="flipped", path="/", expect="The hero faces left")], ui=True,
-        decisions=[m.BriefDecision(question="Hero motion", answer="Never autoplay", origin="decided")],
+        decisions=[m.BriefDecision(id=new_id(), question="Hero motion", answer="Never autoplay", origin="decided")],
         non_goals=[], specified=["AC-1"],
     )  # fmt: skip
     checks = [m.PersonCheck(id="feel", steps=["Flip five times"], expect="No stutter")]

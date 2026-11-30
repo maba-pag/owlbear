@@ -16,7 +16,7 @@ from owlbear_delivery_next.change_contracts.amend_tools import (
     VerdictResult,
 )
 from owlbear_delivery_next.change_contracts.amendment_records import AmendedItem
-from owlbear_delivery_next.change_contracts.decision_records import BriefDecision, DecisionBaseline
+from owlbear_delivery_next.change_contracts.decision_records import BriefDecision
 from owlbear_delivery_next.change_contracts.env_records import Environment
 from owlbear_delivery_next.change_contracts.evidence import next_check, review_valid, visual_valid
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, BriefApproval, IntentItem, ObjectionItem
@@ -260,17 +260,6 @@ def test_the_replan_is_told_which_task_stopped_and_what_is_done():
     answer(c, "yes")
 
     assert c.outcome.reason == "brief v4 (A1) stopped task t2; done before it, their work on the branch: t1 (one)"
-
-
-def test_a_widening_amendment_has_unpicked_decisions_reassessed():
-    c = change()
-    said = {"D-p1": {"title": "Plain HTML", "statement": "No build"}}
-    revisions = {"D-p1": "r1", "D-p2": "r1"}
-    c.decisions_baseline = DecisionBaseline(commit="abc", at=NOW, revisions=revisions, said=said, picked=True)
-    through(c, item("scope", "packages/app", "packages/app and packages/web"), said=verdict("weaker", widens=True))
-    answer(c, "yes")
-
-    assert c.decisions_baseline.revisions == {"D-p1": "r1"}  # D-p2 goes to the picker before work resumes
 
 
 def final(c: Change) -> Review:

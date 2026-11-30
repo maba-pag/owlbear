@@ -1,10 +1,4 @@
-"""The chat's own reads (chat contract 1): a Change's brief as the shaping chat saved it, and a challenge's progress.
-
-Contract 7 adds the draft's shaping capture: its pictures at the first width, for the chat to write expectations by.
-
-A chat's owlbear-delivery server reads no state itself (D-01M5Q5GKHX7BJTXPEW2MHGS9E0), so what it used to read
-from the store is answered here, by the host's own code, in the shape contract 1 gives the chat.
-"""
+"""The host's reads for shaping chats: drafts, challenge and capture progress, and decisions in force."""
 
 from __future__ import annotations
 
@@ -12,17 +6,20 @@ import base64
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_flow import brief_rounds, picks, shaping_capture
-from owlbear_delivery_next.state_store import briefs
+from owlbear_delivery_next.change_flow import brief_rounds, shaping_capture
+from owlbear_delivery_next.git.command_failure import failure
+from owlbear_delivery_next.state_store import briefs, decision_store, identities
+from owlbear_delivery_next.workflow_steps import decisions_gate, lookup
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from owlbear_delivery_next.change_contracts.models import Change
     from owlbear_delivery_next.change_contracts.visual_records import ShapingCapture
+    from owlbear_delivery_next.state_store.store import Store
 
 INLINE = 4 * 1024 * 1024  # bytes of one picture the chat gets inline; a larger one it opens on the Changes page
 
@@ -75,12 +72,35 @@ def contract() -> dict[str, Any]:
     return {"supported": sorted(chat_contract.SUPPORTED), "admit_by": True}
 
 
-def router(read: Callable[[str], Change], folder: Callable[[str, ShapingCapture], Path]) -> APIRouter:
-    """GET /chat/brief|challenge|capture/{slug}: what a chat reads, answered from the host's state.
+def decisions(store: Store, change: Change | None) -> dict[str, list[dict[str, str]]]:
+    """The project and Global decisions in force, with the named Change's own: its brief's and those of its work."""
+    if store.shared is None:
+        return {"decisions_in_force": []}
+    try:
+        view = decision_store.load(store.shared, store.name)
+    except decision_store.DecisionsUnavailable as exc:
+        raise HTTPException(409, chat_contract.DECISIONS_UNREADABLE + failure(exc)) from exc
+    found = decisions_gate.in_force(view.snapshot, change)
+    if why := decisions_gate.unreadable(found):
+        raise HTTPException(409, why)
+    if change is not None:
+        found += lookup.own(change, store.name, found)
+    return {"decisions_in_force": [lookup.row(d, "") for d in found]}
+
+
+def router(store: Store, read: Callable[[str], Change], folder: Callable[[str, ShapingCapture], Path]) -> APIRouter:
+    """Project-local status reads for shaping chats, answered from the host's state.
 
     *folder* is where a Change's ended shaping capture keeps its pictures.
     """
     routes = APIRouter()
+
+    @routes.get("/chat/decisions")
+    def chat_decisions(change: str = "") -> dict[str, list[dict[str, str]]]:
+        slug = identities.handles(store).get(change) if change else None
+        if change and slug is None:
+            raise HTTPException(422, f"change: {change} is not a Change here - use a handle from show_status")
+        return decisions(store, read(slug) if slug else None)
 
     @routes.get("/chat/brief/{slug}")
     def chat_brief(slug: str) -> dict[str, Any]:
@@ -91,8 +111,10 @@ def router(read: Callable[[str], Change], folder: Callable[[str, ShapingCapture]
         slug: str, version: Annotated[int, Query(ge=0)], attempt: Annotated[int, Query(ge=0)]
     ) -> dict[str, Any]:
         c = read(slug)
-        if brief_rounds.running(c, version, attempt) or picks.owed(c):
-            return {"running": True, "version": c.brief.version}  # the draft it answers for (chat contract 3)
+        if c.brief.version == version and c.stop and c.stop.reason.startswith(chat_contract.DECISIONS_UNREADABLE):
+            return {"running": False, "version": version, "approvable": False, "next": c.stop.reason}
+        if brief_rounds.running(c, version, attempt):
+            return {"running": True, "version": c.brief.version}
         return {"running": False, **brief_rounds.status(c)}
 
     @routes.get("/chat/capture/{slug}")

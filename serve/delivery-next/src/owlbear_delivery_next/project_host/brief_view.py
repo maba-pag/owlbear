@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from owlbear_delivery_next.change_contracts.models import StepKind
-from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, picks, shaping_capture, versions
+from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, shaping_capture, versions
 from owlbear_delivery_next.project_host import shaping_chat
 from owlbear_delivery_next.state_store import decision_store, read_backs
 from owlbear_delivery_next.state_store.briefs import unrevisable
@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change
     from owlbear_delivery_next.state_store.store import Store
 
-PICK_AGAIN = "use Pick the decisions again under Open items"  # the page's way to the chat's retry_pick
 READ_BACKS = 3  # read-backs the approval view shows; the rest wait on the Decisions page (TD-427)
 
 
@@ -40,8 +39,6 @@ def shown(store: Store, c: Change, *, paused: bool = False) -> dict[str, Any]:
         "revising": brief_rounds.revising(c),  # the findings the shaper revises this version for
         "unrevisable": unrevisable(c),  # why no new shaping chat may revise the saved brief
         "unreviewed": brief_rounds.unreviewed(c),  # TD-255: approving needs the owner's tick
-        "picked": picks.shown(c),  # TD-459: the decisions this version's work follows, by title
-        "picked_at": _picked_at(c),  # which pick the page's own read of the decisions (`decisions`) must describe
         "read_backs_due": read_backs_due(store, c),  # whether that read holds read-backs to show
         "versions": versions.brief(c),  # each version's state and the challenges that read it
     }
@@ -57,7 +54,7 @@ def approve(c: Change) -> dict[str, Any]:
     elif b.approve_if_clean == b.version and c.step.mode in brief_rounds.MODES:
         off = f"the challenge of brief v{b.version} is running; your approval takes effect if it is clean"
     else:
-        off = brief_rounds.approvable(c).replace(picks.RETRY, PICK_AGAIN)
+        off = brief_rounds.approvable(c)
     refused = o.reason if o and o.cause == brief_starts.REFUSED else ""
     starts = o.wake_at.isoformat() if waits and o and o.wake_at else None
     return {"approve_off": off, "approve_refused": refused, "challenge_waits": waits, "starts_at": starts}
@@ -81,44 +78,24 @@ def captured(c: Change) -> dict[str, Any] | None:
             "findings": r.findings}  # fmt: skip
 
 
-def _picked_at(c: Change) -> str | None:
-    p = picks.current(c)
-    return p.at.isoformat() if p and p.at else None
-
-
 def read_backs_due(store: Store, c: Change) -> bool:
     """Whether the approval view shows the read-backs waiting on this Change's decisions: only before approval."""
     return store.shared is not None and c.step.kind is StepKind.SHAPE and c.brief.approved_version != c.brief.version
 
 
 def decisions(store: Store, c: Change) -> dict[str, Any]:
-    """What the brief's view shows from the project's decisions, with the brief version and pick it describes.
-
-    ``picked_items``: the current pick's decisions with the scope and state the decision list holds now; an id the
-    list no longer holds keeps its stored title with no scope. ``read_backs``: at most READ_BACKS read-backs that
-    apply and how many more wait, while they are due; they never block. ``unavailable``: why the decisions can't be
-    read now. The decisions load once, and only when a part needs them: each load checks the shared repository's
-    checkout and every decision file; the first after a start parses them all, and one after a commit there
-    reuses the parse of each unchanged file that was old enough when it was loaded.
-    """
-    p = picks.current(c)
-    out = {"version": c.brief.version, "picked_at": _picked_at(c), "picked_items": None, "read_backs": None,
-           "unavailable": None}  # fmt: skip
-    picked, due = p.decisions if p else [], read_backs_due(store, c)
-    if not picked and not due:
+    """The brief version and any applicable read-backs, or why they cannot be read."""
+    out = {"version": c.brief.version, "read_backs": None, "unavailable": None}
+    if not read_backs_due(store, c):
         return out
     try:
         view = decision_store.load(store.shared, store.name)
     except decision_store.DecisionsUnavailable as exc:
         return out | {"unavailable": str(exc)}
-    if picked:
-        out["picked_items"] = items = []
-        for d in picked:
-            now = e.decision if (e := view.snapshot.get(d.id)) else None
-            items.append({"id": d.id, "title": d.title, "scope": str(now.scope) if now else None,
-                          "state": str(now.state) if now else None})  # fmt: skip
-    if due:
-        found, ignored = decisions_gate.waiting(store, view, c), read_backs.marks(store)["ignored"]
-        out["read_backs"] = {"items": [read_backs.item(q, ignored) for q in found[:READ_BACKS]],
-                             "more": max(0, len(found) - READ_BACKS)}  # fmt: skip
-    return out
+    found, ignored = decisions_gate.waiting(store, view, c), read_backs.marks(store)["ignored"]
+    return out | {
+        "read_backs": {
+            "items": [read_backs.item(q, ignored) for q in found[:READ_BACKS]],
+            "more": max(0, len(found) - READ_BACKS),
+        }
+    }

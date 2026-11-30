@@ -158,6 +158,7 @@ DECIDED = [
     {"question": "Which wording?", "answer": "'Bye, Ada!'", "origin": "decided", "reason": ""},
     {"question": "Where does it live?", "answer": "packages/app/farewell.ts", "origin": "autonomous", "reason": "Near"},
 ]
+RECIPE = {"command": "npm run dev -- --port {port}", "directory": ".", "ready_url": "http://127.0.0.1:{port}/"}
 
 
 def test_decisions_and_non_goals_stay_on_the_brief_version_reach_the_workers_and_are_read_back(repo, chat_replied):
@@ -167,7 +168,8 @@ def test_decisions_and_non_goals_stay_on_the_brief_version_reach_the_workers_and
     body = {**BRIEF, "problem": problem, "non_goals": ["No translations"], "decisions": DECIDED}
     assert c.post("/api/next/briefs", json=body).status_code == 200
     states = [{"name": "home", "path": "/", "expect": "Bye"}]
-    assert c.post("/api/next/briefs/visual", json={"change": "c1", "ui": True, "states": states}).status_code == 200
+    visual = {"change": "c1", "ui": True, "states": states, "recipe": RECIPE}
+    assert c.post("/api/next/briefs/visual", json=visual).status_code == 200
     change = store.read(store.slugs()[0])
     brief = change.brief
     assert (brief.version, brief.non_goals) == (2, ["No translations"])
@@ -209,8 +211,7 @@ def test_a_saved_brief_reaches_the_workers_whole(repo):
     checks = [{"name": "walk", "steps": steps, "expect": "Walk ends"}]
     states = [{"name": "home", "path": "/", "expect": "Bye"}]
     body = {**BRIEF, "outcome": outcome, "criteria": [criterion], "non_goals": [non_goal], "decisions": decided}
-    recipe = {"command": "npm run dev -- --port {port}", "directory": ".", "ready_url": "http://127.0.0.1:{port}/"}
-    saved = hosted(store).save_brief(body | {"person_checks": checks, "ui": True, "visual": states, "recipe": recipe})
+    saved = hosted(store).save_brief(body | {"person_checks": checks, "ui": True, "visual": states, "recipe": RECIPE})
     assert saved["saved"] is True
     change = store.read(store.slugs()[0])
 
@@ -252,7 +253,8 @@ def test_what_the_owner_stated_himself_is_recorded_and_survives_a_visual_save_an
         {"name": "home", "path": "/", "expect": "Bye", "owner": True},
         {"name": "copy", "path": "/", "expect": "!"},  # named like a check the owner did not state
     ]
-    assert c.post("/api/next/briefs/visual", json={"change": "c1", "ui": True, "states": states}).status_code == 200
+    visual = {"change": "c1", "ui": True, "states": states, "recipe": RECIPE}
+    assert c.post("/api/next/briefs/visual", json=visual).status_code == 200
     slug, owned = store.slugs()[0], ["AC-2", "screen:home", "check:feel"]
     assert store.read(slug).brief.specified == owned
     assert c.get(f"/api/next/changes/{slug}").json()["brief"]["specified"] == owned

@@ -63,3 +63,17 @@ Under `serve/delivery-next/src/owlbear_delivery_next/`:
 - `workflow_steps/step_repair.py`
 
 Under `serve/delivery-next/tests/`: `test_step_repair.py`.
+
+## decision-pick
+
+The automatic decision pick before a brief challenge and reassessment at a later step boundary. Delivery now gives its workers and readers the complete list of decisions in force. Explicit decision lookup, clarification and worker option admission remain.
+
+Tag: `parked/decision-pick`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths:
+
+- `serve/delivery-next/src/owlbear_delivery_next/change_flow/picks.py`
+- `serve/delivery-next/tests/test_decision_pick.py`
+- `serve/delivery-next/tests/test_decision_picked.py`
+
+The automatic pick and its reassessment were also removed from `workflow_steps/pick.py` under the Delivery package, which stays with the helpers that decision lookup, clarification and worker option admission use. Read the tag for that code and for the old code in surviving callers and mixed test files.

@@ -24,9 +24,8 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from owlbear_decisions import Decision, Scope, State, new_id
+from owlbear_decisions import Decision, Scope, State
 from owlbear_delivery_next.change_contracts import pick_tools
-from owlbear_delivery_next.change_contracts.decision_records import Pick
 from owlbear_delivery_next.change_contracts.decision_wording import problem
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home, processes
@@ -101,15 +100,15 @@ def own(c: Change, project: str, found: list[Decision]) -> list[Decision]:
     fields = {"scope": Scope.CHANGE, "project": project, "change": stem, "state": State.IN_FORCE}
     shaped = [
         Decision(
-            id=d.id or new_id(at, seed=f"{c.slug}\n{i}\n{d.question}"), title=_one(d.question), topic=brief.title,
+            id=d.id, title=_one(d.question), topic=brief.title,
             statement=d.answer, origin=d.origin, actor="owner" if d.origin == "decided" else "shaper", created_at=at,
             **fields,
         )
-        for i, d in enumerate(brief.decisions)
+        for d in brief.decisions
     ]  # fmt: skip
     later = [
         Decision(
-            id=d.id or new_id(d.at, seed=f"{c.slug}\n{d.text}"), title=_one(d.title or d.text), topic=brief.title,
+            id=d.id, title=_one(d.title or d.text), topic=brief.title,
             statement=d.text, origin=d.origin, actor="owner" if d.origin == "decided" else "delivery",
             created_at=d.at, **fields,
         )
@@ -281,12 +280,12 @@ def unresolved(seen: Snapshot, found: list[Decision]) -> dict[str, Any] | None:
 
 def answered(done: Run, found: list[Decision]) -> dict[str, Any]:
     """The decisions the session picked, each whole with its scope and origin; else why the lookup failed."""
-    said = pick.judged(done, found, Pick(version=0))
-    if said.status != "ok":
-        return {"failed": said.reason}
+    chosen, dropped, why = pick.judged(done, found)
+    if why:
+        return {"failed": why}
     by_id = {d.id: d for d in found}
-    rows = [row(by_id[p.id], p.note) for p in said.decisions]
-    return {"decisions": rows} | ({"dropped": said.dropped} if said.dropped else {})
+    rows = [row(by_id[key], note) for key, note in chosen.items()]
+    return {"decisions": rows} | ({"dropped": dropped} if dropped else {})
 
 
 def row(d: Decision, note: str) -> dict[str, str]:

@@ -1,9 +1,18 @@
 {
   "replies": {
     "GET /changes": ["[].handle", "[].slug", "[].step", "[].line", "[].action", "[].actor"],
-    "GET /chat/brief/{slug}": ["challenge.version", "challenge.attempt"],
+    "GET /chat/brief/{slug}": ["challenge.version", "challenge.attempt", "problem"],
+    "GET /chat/capture/{slug}": ["running", "version"],
     "GET /chat/challenge/{slug}": ["running", "version"],
     "GET /chat/contract": ["supported"],
+    "GET /chat/decisions": [
+      "decisions_in_force[]",
+      "decisions_in_force[].id",
+      "decisions_in_force[].title",
+      "decisions_in_force[].statement",
+      "decisions_in_force[].scope",
+      "decisions_in_force[].origin"
+    ],
     "GET /decisions": [
       "available",
       "decisions[].id",
@@ -17,6 +26,7 @@
       "decisions[].revision",
       "decisions[].created_at"
     ],
+    "GET /decisions/lookups/{lookup_id}": ["running"],
     "GET /decisions/{decision_id}": [
       "title",
       "statement",
@@ -27,7 +37,8 @@
       "links[].type",
       "links[].id"
     ],
-    "POST /briefs/challenge": ["slug", "attempt", "paused"]
+    "POST /briefs/challenge": ["slug", "attempt", "paused"],
+    "POST /decisions/lookups": ["lookup_id"]
   },
   "routes": {
     "GET /changes": {
@@ -35,6 +46,19 @@
       "parameters": []
     },
     "GET /chat/brief/{slug}": {
+      "body": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "slug",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "GET /chat/capture/{slug}": {
       "body": null,
       "parameters": [
         {
@@ -81,6 +105,35 @@
     "GET /chat/contract": {
       "body": null,
       "parameters": []
+    },
+    "GET /chat/decisions": {
+      "body": null,
+      "parameters": [
+        {
+          "in": "query",
+          "name": "change",
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "GET /chat/exceptions/{run_id}": {
+      "body": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "run_id",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        }
+      ]
     },
     "GET /decisions": {
       "body": null,
@@ -152,6 +205,20 @@
           "schema": {
             "default": false,
             "type": "boolean"
+          }
+        }
+      ]
+    },
+    "GET /decisions/lookups/{lookup_id}": {
+      "body": null,
+      "parameters": [
+        {
+          "in": "path",
+          "name": "lookup_id",
+          "required": true,
+          "schema": {
+            "maxLength": 64,
+            "type": "string"
           }
         }
       ]
@@ -290,6 +357,46 @@
             "maxItems": 5,
             "type": "array"
           },
+          "preparation": {
+            "default": "",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "problem": {
+            "default": "",
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "directory": {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "ready_url": {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["command", "directory", "ready_url"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "scope": {
             "items": {
               "type": "string"
@@ -409,10 +516,6 @@
                   "maxItems": 20,
                   "type": "array"
                 },
-                "retry_pick": {
-                  "default": false,
-                  "type": "boolean"
-                },
                 "version": {
                   "minimum": 1.0,
                   "type": "integer"
@@ -434,6 +537,41 @@
           "change": {
             "pattern": "^c\\d{1,4}$",
             "type": "string"
+          },
+          "preparation": {
+            "default": "",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "directory": {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "ready_url": {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["command", "directory", "ready_url"],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "states": {
             "items": {
@@ -620,7 +758,116 @@
         }
       ]
     },
+    "POST /chat/audits/code": {
+      "body": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "note": {
+                  "default": "",
+                  "maxLength": 2000,
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            }
+          }
+        },
+        "required": true
+      },
+      "parameters": []
+    },
+    "POST /chat/exceptions": {
+      "body": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "base": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "path": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "proposed": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "directive": {
+                            "maxLength": 1000,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "file": {
+                            "maxLength": 4096,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "line": {
+                            "maximum": 1000000.0,
+                            "minimum": 1.0,
+                            "type": "integer"
+                          },
+                          "reason": {
+                            "maxLength": 4000,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["file", "line", "directive", "reason"],
+                        "type": "object"
+                      },
+                      "maxItems": 20,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["path", "base"],
+              "type": "object"
+            }
+          }
+        },
+        "required": true
+      },
+      "parameters": []
+    },
     "POST /decisions/lookup": {
+      "body": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "question": {
+                  "maxLength": 1000,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": ["question"],
+              "type": "object"
+            }
+          }
+        },
+        "required": true
+      },
+      "parameters": []
+    },
+    "POST /decisions/lookups": {
       "body": {
         "content": {
           "application/json": {
@@ -715,6 +962,56 @@
         "required": true
       },
       "parameters": [
+        {
+          "in": "query",
+          "name": "where",
+          "required": false,
+          "schema": {
+            "default": "all",
+            "enum": ["project", "global", "all", "owlbear"],
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "POST /decisions/{decision_id}/complete": {
+      "body": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "additionalProperties": false,
+              "properties": {
+                "condition": {
+                  "maxLength": 4000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "evidence": {
+                  "maxLength": 4000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "revision": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                }
+              },
+              "required": ["revision", "condition", "evidence"],
+              "type": "object"
+            }
+          }
+        },
+        "required": true
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "decision_id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
         {
           "in": "query",
           "name": "where",
@@ -965,6 +1262,18 @@
         "type": "object"
       }
     },
+    "await_capture": {
+      "input": {
+        "properties": {
+          "change": {
+            "type": "string"
+          }
+        },
+        "required": ["change"],
+        "type": "object"
+      },
+      "output": null
+    },
     "await_challenge": {
       "input": {
         "properties": {
@@ -976,6 +1285,39 @@
           }
         },
         "required": ["change", "version"],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "await_exceptions": {
+      "input": {
+        "properties": {
+          "run_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": ["run_id"],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "await_lookup": {
+      "input": {
+        "properties": {
+          "lookup_id": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": ["lookup_id"],
         "type": "object"
       },
       "output": {
@@ -1022,15 +1364,41 @@
             ],
             "default": null
           },
-          "retry_pick": {
-            "default": false,
-            "type": "boolean"
-          },
           "version": {
             "type": "integer"
           }
         },
         "required": ["change", "version"],
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "complete_decision": {
+      "input": {
+        "properties": {
+          "condition": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "decision": {
+            "pattern": "^D-[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": ["decision", "revision", "condition", "evidence"],
         "type": "object"
       },
       "output": {
@@ -1087,6 +1455,67 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "judge_exceptions": {
+      "input": {
+        "$defs": {
+          "Proposed": {
+            "additionalProperties": false,
+            "properties": {
+              "directive": {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "file": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "line": {
+                "maximum": 1000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "reason": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["file", "line", "directive", "reason"],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "proposed": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/Proposed"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": ["path", "base"],
         "type": "object"
       },
       "output": {
@@ -1412,6 +1841,10 @@
             ],
             "default": null
           },
+          "problem": {
+            "default": "",
+            "type": "string"
+          },
           "scope": {
             "anyOf": [
               {
@@ -1455,6 +1888,28 @@
     "save_visual_check": {
       "input": {
         "$defs": {
+          "RecipeDraft": {
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "directory": {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              "ready_url": {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": ["command", "directory", "ready_url"],
+            "type": "object"
+          },
           "VisualStateDraft": {
             "additionalProperties": false,
             "properties": {
@@ -1509,6 +1964,21 @@
           "change": {
             "type": "string"
           },
+          "preparation": {
+            "default": "",
+            "type": "string"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/RecipeDraft"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "states": {
             "anyOf": [
               {
@@ -1554,6 +2024,26 @@
         "properties": {
           "change": {
             "default": "",
+            "type": "string"
+          },
+          "include_decisions": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "output": {
+        "additionalProperties": true,
+        "type": "object"
+      }
+    },
+    "start_code_audit": {
+      "input": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 2000,
             "type": "string"
           }
         },

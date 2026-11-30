@@ -1,4 +1,4 @@
-"""The chat tools' client of the running host, one per workspace (D4 §3.1), under chat contract 1.
+"""The chat tools' client of the running host, one per workspace.
 
 The workspace is told before any state is made: a registered project's clone gets every tool; OwlBear's own
 repository, by its identity, gets OwlBear's decisions and fixed-project audits through the machine host; any other
@@ -18,6 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 from owlbear_delivery_next.change_contracts import chat_contract, pick_tools
@@ -52,10 +53,6 @@ NOT_OWLBEAR = "{repo} is not an OwlBear project: add its clone on the Changes pa
 NO_CHANGES = "OwlBear's own workspace has no Changes: use its decision tools or start_code_audit"
 _LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # loopback never goes through a proxy
 OK = 200
-OLDER_HOST = (
-    "the running OwlBear host is older than this chat's owlbear-delivery server (it has no chat contract "
-    f"{chat_contract.CHAT}): let `owlbear update` finish, or run `owlbear restart`, then call again"
-)
 UNKNOWN = (
     "the host's answer was lost, so it may have done it: check with show_status or find_decisions before trying again"
 )
@@ -99,7 +96,6 @@ IMPACT_LOST = "; its impact report was lost: see the Decisions page"
 NOT_SAVED = "the host's answer was lost and the decision was not saved: record it again"
 UNCLEAR = "the host's answer was lost and whether the decision was saved is unclear; do not record it again: {why}"
 STILL_SAVING = "a decision save is still in progress; check find_decisions shortly"
-UNFENCED = "this host cannot promise the save did not start; check find_decisions shortly, or ask the owner"
 OLDER = "{ids} match it but read as made before it was sent; ask the owner"
 CHANGED = "{ids} were made in its layer since it was sent and may be it, edited since; ask the owner"
 
@@ -110,7 +106,6 @@ class Chat:
     prefix = ""  # where its decisions are, under the host's API
     not_running = NOT_RUNNING
     checked: tuple[int, str] | None = None  # the host (pid, start) whose chat contract was checked
-    fenced = False  # whether that host refuses a save past its chat's deadline (`decision_batch.ADMIT_BY`)
 
     def __init__(self, repo: Path, home: Path) -> None:
         self.repo, self.home = repo, home  # the project's home: its host's record, never its state
@@ -145,7 +140,7 @@ class Chat:
     ) -> tuple[int, Any]:  # fmt: skip
         """One request to *url* at the host of *rec*, with this chat's headers; *headers* never replace them."""
         headers = (headers or {}) | {
-            "Authorization": f"Bearer {rec.token}", "Content-Type": "application/json", "X-OwlBear-Use": "chat",
+            "Authorization": f"Bearer {rec.token}", "Content-Type": "application/json", chat_contract.USE: "chat",
             chat_contract.HEADER: str(chat_contract.CHAT),
         }  # fmt: skip
         data = None if body is None else json.dumps(body).encode()
@@ -173,20 +168,18 @@ class Chat:
     def contract(self, rec: chat_contract.HostFound) -> tuple[int, str] | None:
         """Why the host of *rec* cannot serve this chat's contract now, with its code; None when it can.
 
-        A host from before the contract ignores the header, so its support is asked first, before any write; once a
-        host said yes it is not asked again. A host that does not answer (503) is asked again on the next call.
+        Ask before calling a route. The host is only remembered once it confirms the current contract and fence.
         """
         if self.checked == (rec.pid, rec.started_at.isoformat()):
             return None
         code, out = self.send(rec, "GET", f"{rec.url}{chat_contract.CAPABILITY.lstrip('/')}", None, 15.0)
-        if code == 404:  # noqa: PLR2004 - the route does not exist there
-            return STALE, OLDER_HOST
-        if code != OK:
+        if code not in {OK, HTTPStatus.NOT_FOUND}:
             return code, out.get("error") or out.get("detail") or f"the host answered {code}"
-        if chat_contract.CHAT not in (served := out.get("supported", [])):
+        served = out.get("supported", []) if code == OK else []
+        if chat_contract.CHAT not in served or out.get("admit_by") is not True:
             listed = ", ".join(map(str, served)) or "none"
             return STALE, chat_contract.UNSUPPORTED.format(sent=chat_contract.CHAT, served=listed)
-        self.checked, self.fenced = (rec.pid, rec.started_at.isoformat()), out.get("admit_by") is True
+        self.checked = rec.pid, rec.started_at.isoformat()
         return None
 
     def save_brief(self, fields: dict[str, Any], path: str = "/briefs") -> dict[str, Any]:
@@ -208,8 +201,8 @@ class Chat:
             return {"started": done(code), "error": why, "maintenance_page": page}
         return out
 
-    def show_status(self, change: str = "") -> dict[str, Any]:
-        """Every Change (or one) with its line, next action and open question, as the host reports them."""
+    def show_status(self, change: str = "", *, include_decisions: bool = False) -> dict[str, Any]:
+        """Change status and, when requested, the complete list of decisions in force."""
         code, rows = self.call("GET", "/changes")
         if code != OK:
             return {
@@ -233,14 +226,20 @@ class Chat:
                 out["brief"] = brief
             else:  # the host handed over meanwhile, or refused: no brief is not "no brief"
                 out["error"] = f"brief: {brief.get('error') or brief.get('detail')}; call show_status again"
+        if include_decisions and "error" not in out:
+            query = "?" + urllib.parse.urlencode({"change": change}) if change else ""
+            code, decisions = self.call("GET", f"/chat/decisions{query}")
+            if code == OK:
+                out.update(decisions)
+            else:
+                why = _why(code, decisions)
+                out["error"] = chat_contract.DECISIONS_UNREADABLE + why.removeprefix(chat_contract.DECISIONS_UNREADABLE)
         return out
 
-    def challenge_brief(
-        self, change: str, version: int, rejected: list[dict[str, str]], *, retry_pick: bool = False
-    ) -> dict[str, Any]:
-        """Ask for the version's challenge or its pick again, then wait a while for the outcome; findings by ID."""
+    def challenge_brief(self, change: str, version: int, rejected: list[dict[str, str]]) -> dict[str, Any]:
+        """Ask for the version's challenge, then wait a while for the outcome; findings by ID."""
         start = time.monotonic()
-        body = {"change": change, "version": version, "rejected": rejected, "retry_pick": retry_pick}
+        body = {"change": change, "version": version, "rejected": rejected}
         code, out = self.call("POST", "/briefs/challenge", body)
         if code != OK:
             return {"requested": done(code), **out}
@@ -388,15 +387,15 @@ class Chat:
         """Record or propose a decision; when the host's answer is lost, the decisions say whether it was saved.
 
         The host refuses to start the save past *admit_by*, so a read after it that finds no save in progress and no
-        decision made since in its layer proves nothing was written; a host without that fence leaves it unclear (#846).
+        decision made since in its layer proves nothing was written.
         """
         started, admit_by = datetime.now(UTC), _now() + ADMIT
         out = self.write("/decisions/propose", body, {ADMIT_BY: repr(admit_by)})
         if out.get("saved") is not None:
             return out
-        return self._settled(body, started, admit_by, fenced=self.fenced) | {"decisions_page": self.page()}
+        return self._settled(body, started, admit_by) | {"decisions_page": self.page()}
 
-    def _settled(self, body: dict[str, Any], started: datetime, admit_by: float, *, fenced: bool) -> dict[str, Any]:
+    def _settled(self, body: dict[str, Any], started: datetime, admit_by: float) -> dict[str, Any]:
         """Saved with its id, not saved, or unclear with why, from the decisions as the host reads them now."""
         while True:
             t = _now()
@@ -413,7 +412,7 @@ class Chat:
                 if t > admit_by:  # an older one, or this one if the clock went back: never "record it again"
                     return {"saved": None, "error": UNCLEAR.format(why=OLDER.format(ids=chat_decisions.ids(same)))}
             elif t > admit_by:
-                return _absent(out["decisions"], body, started, fenced=fenced)
+                return _absent(out["decisions"], body, started)
             _pause(POLL)
 
     def _found(self, body: dict[str, Any], found: list[dict[str, Any]]) -> dict[str, Any]:
@@ -444,13 +443,11 @@ def _why(code: int, out: dict[str, Any]) -> str:
     return str(out.get("detail") or out.get("error") or f"the host answered {code}")
 
 
-def _absent(rows: list[dict[str, Any]], body: dict[str, Any], started: datetime, *, fenced: bool) -> dict[str, Any]:
-    """Past the deadline with no row like it: not saved only on a fenced host where nothing new is in its layer."""
+def _absent(rows: list[dict[str, Any]], body: dict[str, Any], started: datetime) -> dict[str, Any]:
+    """Past the deadline with no row like it: not saved when nothing new is in its layer."""
     if new := [d for d in rows if chat_decisions.new(d, body, started)]:
         return {"saved": None, "error": UNCLEAR.format(why=CHANGED.format(ids=chat_decisions.ids(new)))}
-    if fenced:
-        return {"saved": False, "error": NOT_SAVED}
-    return {"saved": None, "error": UNCLEAR.format(why=UNFENCED)}
+    return {"saved": False, "error": NOT_SAVED}
 
 
 class OwlBear(Chat):

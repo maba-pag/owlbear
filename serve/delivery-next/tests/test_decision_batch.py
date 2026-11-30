@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Origin, Scope, State, new_id, write
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import decision_routes
 from owlbear_delivery_next.settings.config import Settings
@@ -111,11 +112,9 @@ def _statements(shared) -> set[str]:
 
 def _refused_recovery_requests(owner_api, generation):
     body = {"generation": generation, "confirmed": True}
+    chat = {"X-OwlBear-Use": "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
     for action in ("finish", "abandon"):
-        assert (
-            owner_api.post(f"/decisions/recovery/{action}", json=body, headers={"X-OwlBear-Use": "chat"}).status_code
-            == 403
-        )
+        assert owner_api.post(f"/decisions/recovery/{action}", json=body, headers=chat).status_code == 403
         assert owner_api.post(f"/decisions/recovery/{action}", json={"generation": generation}).status_code == 422
         assert owner_api.post(f"/decisions/recovery/{action}", json=body | {"generation": "0" * 16}).status_code == 409
 

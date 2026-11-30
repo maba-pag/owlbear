@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 from tests import retro_fixture as syn
 
+from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts.decision_records import BriefDecision
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Criterion, Exit, Inputs, Names, Outcome, Review
 from owlbear_delivery_next.improvement import (
@@ -238,7 +239,9 @@ def test_finished_change_journey(said, tmp_path):
     st, _ = projects["p1"]
     with st.lock("fix-it") as lock:
         change = st.read("fix-it")
-        change.brief.decisions.append(BriefDecision(question="week start?", answer="Monday", origin="approved"))
+        change.brief.decisions.append(
+            BriefDecision(id=new_id(), question="week start?", answer="Monday", origin="approved")
+        )
         st.write(lock, change)
         for n in range(250):
             st.log(lock, "fix-it", {"event": "step", "n": n, "token": SECRET if n == 249 else ""})

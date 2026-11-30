@@ -102,7 +102,11 @@ def save_visual_check(  # noqa: PLR0913, PLR0917 - the visual check's six fields
     return _STATE["chat"].save_brief(body | {"steps": [s.model_dump() for s in steps or []]}, "/briefs/visual")
 
 
-@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=False, destructive_hint=False))
+@mcp.tool(
+    description="Ask for the saved version's brief challenge and wait about 70 seconds. Gives findings by ID, "
+    "or says it is still running. While it runs, call await_challenge.",
+    annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=False, destructive_hint=False),
+)
 def challenge_brief(
     change: Annotated[str, Field(description="Handle of the Change", examples=["c1"])],
     version: Annotated[int, Field(description="The brief version you saved and ask to be challenged", examples=[2])],
@@ -113,21 +117,10 @@ def challenge_brief(
             "challenger judges each"
         ),
     ] = None,
-    *,
-    retry_pick: Annotated[
-        bool,
-        Field(
-            description="True only to pick the version's decisions again after the pick failed or the decisions "
-            "changed; it uses no challenge round and needs no new version"
-        ),
-    ] = False,
 ) -> dict[str, Any]:
-    """Ask for the brief version's challenge once the draft is ready; waits about 70 s for its verdict.
-
-    Gives findings by ID, or says it still runs: then call await_challenge.
-    """
+    """Request a brief challenge and wait for its result."""
     found = [r.model_dump() for r in rejected or []]
-    return _STATE["chat"].challenge_brief(change, version, found, retry_pick=retry_pick)
+    return _STATE["chat"].challenge_brief(change, version, found)
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, destructive_hint=False))
@@ -164,9 +157,17 @@ def await_capture(
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, destructive_hint=False))
 def show_status(
     change: Annotated[str, Field(description="Handle of one Change; empty for all", examples=["c1"])] = "",
+    *,
+    include_decisions: Annotated[
+        bool,
+        Field(
+            description="Include the complete list of decisions in force for this project and Global, "
+            "and this Change's own rules when you name its handle."
+        ),
+    ] = False,
 ) -> dict[str, Any]:
     """Show each Change's status line, next action and open question with its id, and the Changes page."""
-    return _STATE["chat"].show_status(change)
+    return _STATE["chat"].show_status(change, include_decisions=include_decisions)
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=False, destructive_hint=False))

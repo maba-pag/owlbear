@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts.models import Exit, StepKind, Waiting
 from owlbear_delivery_next.change_contracts.round_records import BRIEF
 from owlbear_delivery_next.change_contracts.shaper_records import ShaperNotice
-from owlbear_delivery_next.change_flow import brief_rounds, loop, picks
+from owlbear_delivery_next.change_flow import brief_rounds, loop
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change, Question
@@ -23,7 +23,7 @@ def ready(c: Change) -> bool:
     """Whether owner-directed work can be handed to the shaper, independently of dispatch's pause gates."""
     o, lp = c.outcome, brief_rounds.current(c)
     held = c.finished_at or c.intent.abandoned_at or c.intent.hold or c.stop or c.blocked
-    if held or c.step.kind != StepKind.SHAPE or lp is None or picks.owed(c):
+    if held or c.step.kind != StepKind.SHAPE or lp is None:
         return False
     if not o or (o.exit, o.waiting) != (Exit.PENDING, Waiting.CHAT):
         return False

@@ -228,7 +228,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             return
         change.pending_question, change.pending_child = None, None
     result = review.recorded(change, task, run, path, result)
-    events = review.named(change, run, result)
+    events: list[dict[str, object]] = []
     result = disputes.processed(change, task, run.session_id, run.payload, result, run.changed)
     result = review.delegated(change, task, result)
     result = conversation.disputed(change, task, run.payload, result)
@@ -451,7 +451,7 @@ def _step(store: Store, lock: Lock, change: Change, step: Step | None, repo: Pat
                 prepare.ran(store, lock, store.read(lock.slug), repo, runnable=False)
             else:
                 _run(store, lock, passed, step, repo)
-    except SettingsUnset as exc:  # the gate's reassessment picks with the picker's settings (TD-459)
+    except SettingsUnset as exc:
         unset_settings.asked(store, lock, exc)
 
 

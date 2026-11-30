@@ -14,7 +14,6 @@ from owlbear_delivery_next.change_contracts import (
     amend_tools,
     dispute_tools,
     owner_look,
-    pick_tools,
     tool_schema,
     tools,
 )
@@ -71,14 +70,13 @@ def finding(problem: str = "it no longer says what 'Ada' alone returns") -> dict
 
 
 class Amending:
-    """A Change approved on a pick at its build step; the builder's sessions report what ``builds`` holds."""
+    """An approved Change at its build step; the builder's sessions report what ``builds`` holds."""
 
     def __init__(self, picking, monkeypatch) -> None:
         self.p = picking
-        first = picking.put(rule())
+        picking.put(rule())
         picking.save()
         assert picking.ask(1).status_code == 200
-        picking.picks.append(pick_tools.PickResult(picked=[{"id": first.id}]))
         picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
         picking.step()
         assert picking.approve(1).status_code == 200
@@ -167,7 +165,7 @@ def test_premise_sessions_keep_authority_across_successive_amendments(picking, m
     assert (c.amending, c.step.kind, c.step.task) == (None, K.BUILD, "t1")  # the stopped task reruns on v2
 
     text = f"{TRIMS} and 'Ada' alone returns 'Bye, Ada!'"
-    run.premised(AC1 | {"text": text})  # v2 was not independently picked
+    run.premised(AC1 | {"text": text})
     picking.verdicts += [candidate(text), verdict(qualifies=True)]
     run.step()
     c = run.step()

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -214,33 +213,19 @@ def test_a_crash_before_publishing_stays_interrupted_until_the_owner_finishes_it
     assert (git(remote, "rev-list", "--count", "main"), len(archived(root))) == (count, 3)
 
 
-def test_legacy_change_identity_and_privacy_survive_reopen(tmp_path) -> None:
-    old = json.loads(finished().model_dump_json())
-    for d in [*old["brief"]["approved"][0]["decisions"], *old["decisions"]]:
-        del d["id"]
-        d.pop("scope", None)
-        d.pop("replaces", None)
-    c = Change.model_validate(old)
-    assert [d.id for d in c.brief.approved[0].decisions] == ["", ""]
-    ids = []
-    for name in ("shop-site", "shop-app"):
-        first, problems = decision_archive.plan(tmp_path, name, c, STEM, "merged")
-        assert problems == []
-        assert decision_archive.plan(tmp_path, name, Change.model_validate(old), STEM, "merged") == (first, [])
-        assert len(first) == 3
-        ids.extend(d.id for d, _, _ in first)
-    assert len(ids) == len(set(ids)) == 6
+def test_current_change_keeps_its_decision_identity_after_reopen(tmp_path) -> None:
+    c = finished()
+    first, problems = decision_archive.plan(tmp_path, "shop-site", c, STEM, "merged")
+    assert problems == []
+    assert {d.id for d, _, _ in first} == {d.id for d in [*c.brief.approved[0].decisions, *c.decisions]}
     assert list(tmp_path.rglob("*")) == []
-    old["decisions"][0]["words"] = "Right, skip the UI review"
-    c = Change.model_validate(old)
     local = LocalStore(tmp_path / "store")
 
     local.write(Lock(c.slug), c)
 
-    assert "words" not in c.decisions[0].model_dump()
-    written = [p.read_bytes() for p in (tmp_path / "store").rglob("*") if p.is_file()]
-    assert not [b for b in written if b"skip the UI review" in b]
-    assert local.read(c.slug).decisions[0].text == UI
+    reopened = local.read(c.slug)
+    assert decision_archive.plan(tmp_path, "shop-site", reopened, STEM, "merged") == (first, [])
+    assert reopened.decisions[0].text == UI
 
 
 def test_each_decided_answer_is_confirmed_on_the_approval_of_the_latest_version_holding_it(tmp_path):
