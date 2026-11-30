@@ -11,6 +11,7 @@ from owlbear_quality import run as lint_run
 from owlbear_quality.inspect import added
 from playwright.sync_api import expect
 
+from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import approval_tools, curation_tools, exception_tools, tools
 from owlbear_delivery_next.change_contracts.decision_records import Decision as ChangeDecision
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
@@ -268,7 +269,9 @@ def judged(g: Gate) -> dict:
 
 def test_a_build_needs_its_judges_acceptance_and_the_judge_receives_own_decisions(project, picking, scripted_judge):
     path, c, base = project
-    c.decisions.append(ChangeDecision(text="Generated boundary names remain unchanged.", origin="decided", at=NOW))
+    c.decisions.append(
+        ChangeDecision(id=new_id(NOW), text="Generated boundary names remain unchanged.", origin="decided", at=NOW)
+    )
     commit(path, {"edge.txt": "# editorconfig-checker-disable-next-line\ngenerated_name\n"})
     store = picking.store
     refused, ok = submit(gate(path, c, base, store))
