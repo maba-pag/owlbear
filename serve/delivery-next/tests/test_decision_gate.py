@@ -121,7 +121,7 @@ def step(store: Store, repo: Path) -> Change:
 
 def scoped_rules(shared: DataRepo) -> tuple[Decision, Decision, Decision, Decision]:
     project = put(shared, make(title="API is versioned"))
-    global_ = make(title="Reviews read the diff", scope=Scope.GLOBAL, project=None)
+    global_ = make(title="Reviews read the diff", scope=Scope.GLOBAL, project="")
     write(global_, shared.root)
     stem = "20261021-090000-c1"
     own = make(title="This Change is read only", scope=Scope.CHANGE, change=stem)
@@ -165,7 +165,7 @@ def test_a_change_gives_every_role_every_decision_in_force(tmp_path, shared, cha
 # still runs it
 @pytest.mark.parametrize("kind", [K.BUILD, K.PUBLISH])
 def test_an_applicable_change_after_approval_is_adopted_before_the_next_step_and_repins(tmp_path, shared, ran, kind):
-    rule = put(shared, make())
+    rule, global_, own, gone = scoped_rules(shared)
     store = stored(tmp_path, shared, change(kind))
     new = replace(shared, rule, "The pages are plain HTML and CSS with no build step.")
 
@@ -178,8 +178,10 @@ def test_an_applicable_change_after_approval_is_adopted_before_the_next_step_and
     assert f"new: {new.id}" in lines
     assert "plain HTML and CSS" in lines
     assert (c.brief.approved_version, c.brief.scope) == (1, ["web"])
-    assert c.decisions_baseline.revisions == {new.id: new.rule_revision}
-    assert set(c.decisions_baseline.said) == {new.id}
+    expected = {d.id: d.rule_revision for d in (new, global_, own)}
+    assert c.decisions_baseline.revisions == expected
+    assert set(c.decisions_baseline.said) == set(expected)
+    assert gone.id not in lines
     assert c.decisions_unpinned_at is None
     assert step(store, tmp_path).outcome is None
     assert ran == [kind, kind]

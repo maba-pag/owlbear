@@ -120,7 +120,7 @@ class Shaping:
         self.save()
         with self.store.lock(self.slug) as lock:
             c = self.change()
-            policy = RoundPolicy(max_rounds=1, last_round_at=0, ask_owner_at=1)
+            policy = RoundPolicy(max_rounds=1, max_findings=5, last_round_at=0, ask_owner_at=5)
             c.loops[BRIEF] = RoundLoop(subject=BRIEF, policy=policy)
             self.store.write(lock, c)
         self.ask_challenge(1)

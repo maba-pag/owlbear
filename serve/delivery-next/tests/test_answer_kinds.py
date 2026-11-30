@@ -241,7 +241,7 @@ def test_a_confirmed_clarification_within_the_brief_becomes_a_change_decision_in
 
     run.step()  # the next step: no check again, the decision still in force
 
-    assert (len(picking.pickers()), entry in run.held[-1][0]) == (2, True)
+    assert (len(picking.pickers()), entry in run.held[-1][0]) == (1, True)
     [archived] = decision_archive._changed("shop-site", c, "stem", "merged")  # noqa: SLF001
     assert (archived["statement"], archived["title"], archived["scope"]) == (SAID, ASKED, Scope.CHANGE)
     assert archived["read_back"] == d.at.date().isoformat()  # read back when he confirmed it
@@ -321,7 +321,7 @@ def test_a_check_that_fails_waits_and_runs_again_never_taken_for_a_pass(picking,
 
     c = run.step(c.outcome.wake_at)
 
-    assert ([d.text for d in c.decisions], len(run.held), len(picking.pickers())) == ([SAID], 1, 3)
+    assert ([d.text for d in c.decisions], len(run.held), len(picking.pickers())) == ([SAID], 1, 2)
 
 
 FRENCH = amend_tools.CandidateResult(
@@ -489,7 +489,7 @@ def test_an_unchecked_clarification_is_checked_before_any_worker_runs_after_a_ne
 
     c = run.step()
 
-    assert ([d.text for d in c.decisions], len(picking.pickers())) == ([SAID], 4)  # checked before the worker
+    assert ([d.text for d in c.decisions], len(picking.pickers())) == ([SAID], 3)  # checked before the worker
     [(section, delivered)] = run.held
     assert (delivered.id, any(SAID in line for line in section)) == (run.qid, True)
 
@@ -578,7 +578,7 @@ def test_a_worker_receives_a_long_answer_whole_with_its_line_breaks(picking, mon
     assert (quoted(said) if session else listed(said)) in cfg.message
     delivered = run.asked(c)
     assert (delivered.id, delivered.answer.kind, delivered.answer.text) == (run.qid, "event", "\n".join(said))
-    assert (c.decisions, len(picking.pickers())) == ([], 1)
+    assert (c.decisions, len(picking.pickers())) == ([], 0)
     events = [e for e in picking.store.events(picking.slug) if e.get("event") == "answer"]
     assert [(e["question"], e["class"]) for e in events] == [(run.qid, "event")]
 
