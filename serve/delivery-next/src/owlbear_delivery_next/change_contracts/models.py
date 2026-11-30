@@ -331,7 +331,7 @@ class Review(Record):
 
 
 class Step(Record):
-    """The one current step; ``mode`` is ``final`` for review, the caller for integrate, ``abandon``."""
+    """The one current step; ``mode`` qualifies it, such as ``final`` for a final review or ``abandon`` for cleanup."""
 
     kind: StepKind
     task: str | None = None

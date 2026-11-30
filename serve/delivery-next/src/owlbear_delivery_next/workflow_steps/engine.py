@@ -343,13 +343,6 @@ def run(step: Step, ctx: Ctx, c: Change) -> tuple[Change, StepResult]:
         return c, failed(c, exc, ctx.now)
 
 
-def unsupported(c: Change, now: datetime) -> StepResult:
-    """``integrate`` runs as a Builder task in this slice; the step kind itself stops."""
-    reason = f"step {c.step.kind} runs as a Builder task in this version"
-    stop = Stop(kind=ErrorKind.TOOLING, reason=reason, action="Upgrade OwlBear", resume="The step is supported", at=now)
-    return StepResult(exit=Exit.STOP, reason=reason, stop=stop)
-
-
 def landed(ctx: Ctx, c: Change, pr: PullRequest) -> StepResult | None:
     """Validate a terminal merge before releasing its queue claim; otherwise ask or keep waiting."""
     if not pr.merged:

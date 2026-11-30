@@ -347,12 +347,11 @@ def _engine(store: Store, lock: Lock, change: Change, repo: Path) -> None:
     if kind in {StepKind.PUBLISH, StepKind.FOLLOW, StepKind.MERGE} and change.names.branch:
         path = worktree.ensure(repo, git_common_dir(repo), change.slug, change.names.branch, change.names.target)
         change.names.worktree = str(path)
-    step = ENGINE.get(kind)
     gated = _ready(prof, Path(change.names.worktree or repo), now, writer) if kind == StepKind.PUBLISH else None
     if gated:
         result = gated
     else:
-        change, result = engine.run(step, ctx, change) if step else (change, engine.unsupported(change, now))
+        change, result = engine.run(ENGINE[kind], ctx, change)
     end = datetime.now(UTC)
     event = {"event": "step", "at": end.isoformat(timespec="seconds"), "kind": kind, "exit": result.exit}
     event |= {"reason": result.reason, "seconds": round((end - now).total_seconds(), 1)}
