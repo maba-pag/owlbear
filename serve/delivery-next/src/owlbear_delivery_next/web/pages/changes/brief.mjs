@@ -196,7 +196,7 @@ function readDetails(d) {
     ${text(`${f.reader}, ${f.id}: ${f.place}: ${f.problem}`, { weight: "semibold" })}
     ${text(state[f.state] ?? (f.disposition === "revised" ? "Revision to read" : "No-change answer to read"))}
     ${text(`Ordinary case: ${f.ordinary_case}`)}
-    ${f.reason ? text(`Shaper's answer: ${f.reason}`) : nothing}
+    ${f.earlier_answer || f.reason ? text(`Shaper's answer: ${f.earlier_answer?.reason ?? f.reason}`) : nothing}
     ${f.judgement ? text(`Route's judgement: ${f.judgement}`) : nothing}
     ${f.owner_answer ? text(`Owner's choice: ${f.owner_answer}`) : nothing}`)) : nothing;
 }

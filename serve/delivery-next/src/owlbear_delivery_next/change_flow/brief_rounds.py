@@ -137,6 +137,8 @@ def request(c: Change, version: int, answers: Sequence[review.Answer], policy: R
     found = {f.id: f for f in addressing(c)}
     for answer in answers:
         f = found[answer.finding]
+        if f.answer is not None:
+            f.earlier_answer = f.answer
         f.answer = answer
         f.state = "settled" if answer.owner_choice else "answered"
         f.owner_answer = choices.get(answer.owner_choice, "")
@@ -239,6 +241,8 @@ def finding_row(f: review.BriefFinding) -> dict[str, object]:
     )
     if f.answer:
         out |= f.answer.model_dump(include={"disposition", "reason", "owner_choice"}, exclude_defaults=True)
+    if f.earlier_answer:
+        out["earlier_answer"] = f.earlier_answer.model_dump(include={"disposition", "reason"})
     if f.owner_answer:
         out["owner_answer"] = f.owner_answer
     return out

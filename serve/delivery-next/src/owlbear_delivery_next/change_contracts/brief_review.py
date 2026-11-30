@@ -110,6 +110,7 @@ class BriefFinding(Finding):
     state: State = "open"
     owner: bool = False
     answer: Answer | None = None
+    earlier_answer: Answer | None = None
     judgement: str = ""
     prior: JsonValue = None
     owner_answer: str = ""
