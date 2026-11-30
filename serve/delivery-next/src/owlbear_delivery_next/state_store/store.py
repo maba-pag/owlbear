@@ -28,7 +28,6 @@ from owlbear_delivery_next.state_store.database import (
     STORE_FORMAT,
     Database,
     FormatTooNewError,
-    LateWriteError,
     StoreError,
     append_activity,
     put_record,
@@ -246,9 +245,6 @@ class Store:
     def _record(self, slug: str) -> str:
         with self.db.read() as db:
             row = db.execute("SELECT record FROM changes WHERE slug = ?", (slug,)).fetchone()
-        if (late := self.root / "changes" / slug / "change.json").exists():  # never silently ignored (TD-265)
-            msg = f"an older OwlBear wrote {late} after {slug} moved to the database"
-            raise LateWriteError(msg)
         if row is None:
             msg = f"state of {slug} is unreadable"
             raise StoreError(msg)
@@ -318,8 +314,7 @@ class Store:
     def slugs(self) -> list[str]:
         """Return every Change of this clone."""
         with self.db.read() as db:
-            stored = {row[0] for row in db.execute("SELECT slug FROM changes")}
-        return sorted(stored | set(self.db.legacy_slugs()))  # one an older OwlBear wrote since shows as unreadable
+            return [row[0] for row in db.execute("SELECT slug FROM changes ORDER BY slug")]
 
     def restore(self, lock: Lock, slug: str) -> None:
         """Replace the current Change record with its previous version."""
@@ -428,10 +423,9 @@ class Store:
         """Fold the inbox under the lock: the Change and the removal of exactly the items it took commit together.
 
         No transaction spans the computation or ``leave``, which sees the Change before and after folding; None
-        keeps every item waiting and nothing is written. Items an older process left as files are taken first.
+        keeps every item waiting and nothing is written.
         """
         lock.check(slug)
-        self.db.ingest(slug, self._dir(slug) / "inbox")
         change = self.read(slug)
         before = change
         with self.db.read() as db:
@@ -451,7 +445,6 @@ class Store:
             if kept is None:  # a queued PR could not be taken out yet: the items wait for the next pass
                 return before, loop.next_step(before, now)
             change = kept
-        change.inbox_acked = []
         if asked and any(q.id == asked.id and q.answer and q.answer.option == loop.OBSOLETE for q in change.questions):
             events.append({"event": "consent-obsolete", "at": now.isoformat(timespec="seconds"), "question": asked.id})
         events += answer_kinds.logged(change, items, now)  # TD-461: each answer's class

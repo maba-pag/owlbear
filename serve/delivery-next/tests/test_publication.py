@@ -3002,7 +3002,7 @@ def test_a_failed_dequeue_keeps_the_pause_waiting_and_unacknowledged(tmp_path, m
     gh.state = gh.state.model_copy(update={"entry": entry(), "added": ADDED})
     gh.dequeue_fails = True
     store = fold_store(tmp_path, monkeypatch, gh, change())  # a person's entry: no claim of Delivery's
-    assert (fold_pause(store, tmp_path).intent.paused_at, store.read("c1").inbox_acked) == (None, [])
+    assert fold_pause(store, tmp_path).intent.paused_at is None
     with store.db.read() as db:
         assert db.execute("SELECT count(*) FROM inbox WHERE slug = 'c1'").fetchone() == (1,)
     gh.dequeue_fails = False

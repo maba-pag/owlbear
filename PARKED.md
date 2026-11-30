@@ -100,3 +100,24 @@ Under `serve/delivery-next/src/owlbear_delivery_next/`:
 The loop itself was rewritten in surviving files: `change_flow/brief_rounds.py`, `workflow_steps/brief_round.py`,
 `project_host/brief_routes.py` and `web/pages/changes/brief.mjs` under the Delivery package. Read the tag for the
 old code there and in mixed test files rather than overwriting them.
+
+## change-file-import
+
+The file-to-SQLite importer for Delivery Changes, including late Change files and inbox messages from a file-based process.
+
+Tag: `parked/change-file-import`, the last commit on `main` containing the subsystem before it was parked.
+
+No whole files were removed. Read the tag for the removed code in surviving files rather than overwriting them.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `state_store/database.py`
+- `state_store/store.py`
+- `state_store/identities.py`
+- `change_contracts/models.py`
+- `machine_host/project.py`
+- `project_host/config_routes.py`
+
+Under `serve/delivery-next/tests/`:
+
+- `test_database.py`

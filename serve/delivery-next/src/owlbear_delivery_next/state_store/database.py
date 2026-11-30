@@ -2,14 +2,9 @@
 
 Change records, inbox items, activity, the now line, the watcher's reports and the issued handles live here; locks,
 runner records, logs, screenshots and worktrees stay files. WAL, ``synchronous=FULL``, a 10 s busy timeout, one
-connection per thread. Every operation holds ``migrate.lock`` shared for itself alone, so an import waits for running
-ones while an idle client never blocks it. The reports' table is added when any process first opens the database,
+connection per thread. Every operation holds ``migrate.lock`` shared for itself alone, so setup waits for running
+operations while an idle client never blocks it. The reports' table is added when any process first opens the database,
 so a database an older runtime made gains it without a format step.
-
-A store of the file format is imported by the machine host alone, fenced and resumable: the format marker
-becomes ``STORE_FORMAT`` first, so every older runtime refuses the store on open; the files are read into
-``delivery.db.tmp`` with an ``imported`` ledger of every file taken, which is published by one rename; only
-then are those files renamed ``*.imported``. Until the database exists, every operation here is refused.
 """
 
 from __future__ import annotations
@@ -28,14 +23,13 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock, read_regular
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
     from datetime import datetime
     from pathlib import Path
 
 STORE_FORMAT = 7  # above every file-format marker (TD-265); 7: the store lives in ~/.owlbear (TD-334)
-DB, TMP, MARKER, MIGRATE, RETIRED = "delivery.db", "delivery.db.tmp", "format", "migrate.lock", ".imported"
+DB, TMP, MARKER, MIGRATE = "delivery.db", "delivery.db.tmp", "format", "migrate.lock"
 BUSY_MS = 10_000
-NOT_IMPORTED = "this clone's Delivery state moves to its database when OwlBear loads it; run `owlbear start`"
 SCHEMA = """
 CREATE TABLE changes(slug TEXT PRIMARY KEY, rev INTEGER NOT NULL, record TEXT NOT NULL, prev TEXT);
 CREATE TABLE inbox(id INTEGER PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, item TEXT NOT NULL,
@@ -44,7 +38,6 @@ CREATE TABLE activity(id INTEGER PRIMARY KEY, slug TEXT NOT NULL, at TEXT, event
 CREATE INDEX activity_slug ON activity(slug, id);
 CREATE TABLE now(slug TEXT PRIMARY KEY, data TEXT NOT NULL);
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE imported(slug TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(slug, name));
 """
 WATCH = (  # the watcher's reports (W1a): added to any database on open, which older runtimes ignore
     (
@@ -91,20 +84,6 @@ class BusyError(StoreError):
     """A bounded write gave up: the fence or SQLite's write lock stayed held for its whole wait."""
 
 
-class NotImportedError(StoreError):
-    """The store still holds the file format; the machine host imports it."""
-
-    action = "Start OwlBear (owlbear start), which moves the state into its database"
-    resume = "OwlBear loads the project"
-
-
-class LateWriteError(StoreError):
-    """An older OwlBear, open since before the import, wrote a Change file the database does not read."""
-
-    action = "Compare the file an older OwlBear wrote with the Change, then delete that file"
-    resume = "The file is gone"
-
-
 def _fsync(path: Path) -> None:
     fd = os.open(path, os.O_RDONLY)
     try:
@@ -129,7 +108,7 @@ def _local(root: Path) -> None:
 
 
 class Database:
-    """One store's database: its connections, the operation fence and the import of the file format."""
+    """One store's database: its connections, the operation fence and SQLite setup."""
 
     def __init__(self, root: Path) -> None:
         self.root, self.path = root, root / DB
@@ -145,29 +124,19 @@ class Database:
             msg = "store format marker is unreadable"
             raise StoreError(msg) from exc
 
-    def legacy_slugs(self) -> list[str]:
-        """The Changes the file format holds."""
-        return sorted(p.parent.name for p in (self.root / "changes").glob("*/change.json"))
-
-    def waiting(self) -> bool:
-        """Whether file-format state waits for its import."""
-        return not self.path.exists() and (bool(self.legacy_slugs()) or (self.root / "handles.json").exists())
-
     def check(self) -> None:
-        """Make the database usable or say why not; a store without file-format state starts empty."""
+        """Make the database usable or say why not; a new store starts empty."""
         if self._ready:
             return
         if (found := self.marker()) > STORE_FORMAT:
             msg = f"store format {found} is newer than {STORE_FORMAT}"
             raise FormatTooNewError(msg)
         if not self.path.exists():
-            if self.waiting():
-                raise NotImportedError(NOT_IMPORTED)
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
             _local(self.root)
             with self.fenced():
                 if not self.path.exists():
-                    self._build(None)
+                    self._build()
         _local(self.root)
         with self._shared():
             wal = self._connection().execute("PRAGMA journal_mode").fetchone()[0] == "wal"
@@ -176,8 +145,6 @@ class Database:
                 self._wal()
         with self._shared():
             connection = self._connection()
-            if not connection.execute("SELECT 1 FROM meta WHERE key = 'retired'").fetchone():
-                self._retire(connection)
             _watched(connection)
         self._ready = True
 
@@ -282,19 +249,7 @@ class Database:
                 held = wait is not None and code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}
                 raise (BusyError if held else StoreError)(msg) from exc
 
-    def import_files(self) -> None:
-        """Move the file format into the database; the caller holds the host lock and every Change lock.
-
-        Resumable: a crash before the database is published leaves the files authoritative and this runs
-        again; after it, the retirement of the files the ledger names repeats on the next open.
-        """
-        _local(self.root)  # before the marker changes: a network store is refused untouched
-        with self.fenced():
-            if not self.path.exists():
-                self._build(self._fill)
-        self.check()
-
-    def _build(self, fill: Callable[[sqlite3.Connection], None] | None) -> None:
+    def _build(self) -> None:
         atomic_write(self.root / MARKER, f"{STORE_FORMAT}\n")  # every older runtime refuses the store from now on
         tmp = self.root / TMP
         tmp.unlink(missing_ok=True)
@@ -306,10 +261,6 @@ class Database:
             for statement in SCHEMA.split(";"):
                 if statement.strip():
                     connection.execute(statement)
-            if fill is not None:
-                fill(connection)
-            else:
-                connection.execute("INSERT INTO meta VALUES ('retired', '1')")  # nothing to retire
             connection.execute("COMMIT")
         finally:
             connection.close()
@@ -326,46 +277,6 @@ class Database:
         finally:
             connection.close()
 
-    def _fill(self, connection: sqlite3.Connection) -> None:
-        """Read every file-format record into the database, each file named in the ledger."""
-        taken: list[tuple[str, str]] = []
-        for folder in sorted(p for p in (self.root / "changes").glob("*") if p.is_dir()):
-            taken += _fill_change(connection, folder)
-        if (handles := self.root / "handles.json").exists():
-            with contextlib.suppress(AttributeError, ValueError):
-                if isinstance(issued := json.loads(handles.read_text()).get("issued"), int):
-                    connection.execute("INSERT INTO meta VALUES ('issued', ?)", (str(issued),))
-            taken.append(("", handles.name))
-        connection.executemany("INSERT INTO imported VALUES (?, ?)", taken)
-
-    def file(self, slug: str, name: str) -> Path:
-        """The file a ledger entry names."""
-        return self.root / name if not slug else self.root / "changes" / slug / name
-
-    def _retire(self, connection: sqlite3.Connection) -> None:
-        for slug, name in connection.execute("SELECT slug, name FROM imported").fetchall():
-            path = self.file(slug, name)
-            with contextlib.suppress(FileNotFoundError):
-                path.rename(path.with_name(path.name + RETIRED))
-        connection.execute("INSERT OR IGNORE INTO meta VALUES ('retired', '1')")
-
-    def ingest(self, slug: str, folder: Path) -> None:
-        """Take the inbox files an older process dropped after the import, once each, then retire them."""
-        files = sorted(folder.glob("*.json"))
-        if not files:
-            return
-        with self.write() as connection:
-            for path in files:
-                name = f"inbox/{path.name}"
-                if connection.execute("SELECT 1 FROM imported WHERE slug = ? AND name = ?", (slug, name)).fetchone():
-                    continue  # taken before a crash kept it from being retired
-                text = _text(path)
-                connection.execute("INSERT INTO inbox(slug, name, item) VALUES (?, ?, ?)", (slug, path.name, text))
-                connection.execute("INSERT INTO imported VALUES (?, ?)", (slug, name))
-        for path in files:
-            with contextlib.suppress(FileNotFoundError):
-                path.rename(path.with_name(path.name + RETIRED))
-
 
 def _watched(connection: sqlite3.Connection) -> None:
     """Add the watcher's table to a database made before it, once; another process may add it at the same time."""
@@ -379,43 +290,6 @@ def _watched(connection: sqlite3.Connection) -> None:
         connection.execute("ROLLBACK")
         raise
     connection.execute("COMMIT")
-
-
-UNREADABLE = "(not UTF-8: unreadable)"  # what an undecodable file becomes; it parses as no record or item
-
-
-def _text(path: Path) -> str:
-    """The file's text; a file that is not UTF-8 stays unreadable, never repaired into something that validates."""
-    try:
-        return path.read_bytes().decode()
-    except UnicodeDecodeError:
-        return UNREADABLE
-
-
-def _fill_change(connection: sqlite3.Connection, folder: Path) -> list[tuple[str, str]]:
-    """One Change's record, inbox, activity and now line; the ledger names of the files taken."""
-    slug, acked, taken = folder.name, set[str](), []
-    if (record := folder / "change.json").exists():
-        text, prev = _text(record), folder / "change.json.prev"
-        with contextlib.suppress(AttributeError, TypeError, ValueError):
-            acked = set(json.loads(text).get("inbox_acked") or [])
-        old = _text(prev) if prev.exists() else None
-        connection.execute("INSERT INTO changes VALUES (?, 1, ?, ?)", (slug, text, old))
-        taken += [(slug, "change.json")] + ([(slug, "change.json.prev")] if old is not None else [])
-    for item in sorted((folder / "inbox").glob("*.json")):
-        if item.name not in acked:  # an acknowledged item was folded before a crash left its file
-            connection.execute("INSERT INTO inbox(slug, name, item) VALUES (?, ?, ?)", (slug, item.name, _text(item)))
-        taken.append((slug, f"inbox/{item.name}"))
-    if (log := folder / "activity.jsonl").exists():
-        for line in _text(log).splitlines():
-            with contextlib.suppress(ValueError):  # a torn line was never readable activity
-                json.loads(line)
-                append_activity(connection, slug, line)
-        taken.append((slug, log.name))
-    if (now := folder / "now.json").exists():
-        connection.execute("INSERT INTO now VALUES (?, ?)", (slug, _text(now)))
-        taken.append((slug, now.name))
-    return taken
 
 
 def put_record(connection: sqlite3.Connection, slug: str, text: str) -> None:

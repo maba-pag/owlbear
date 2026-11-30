@@ -24,7 +24,7 @@ from owlbear_delivery_next.project_host.host import Host, HostRecord, RunnerReco
 from owlbear_delivery_next.runtimes import readiness
 from owlbear_delivery_next.state_store import project_home, registry, work_block
 from owlbear_delivery_next.state_store.decision_impact import OWLBEAR
-from owlbear_delivery_next.state_store.store import LockHeldError, Store, StoreError
+from owlbear_delivery_next.state_store.store import Store, StoreError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -67,10 +67,6 @@ class Gate:
         """Admit again, after a refused removal."""
         with self.cond:
             self.open = True
-
-
-class ImportWaitingError(Exception):
-    """The clone's file-format state cannot move to its database yet; loading again later retries."""
 
 
 def recorded(repo: Path) -> dict[str, int]:
@@ -142,9 +138,6 @@ class Project:
             os.close(fd)
         try:
             self._start(store, record, paused, bind)
-        except ImportWaitingError as exc:
-            self.stop(drain=0)
-            self.state, self.reason = "failed", str(exc)
         except Exception as exc:  # noqa: BLE001 - one project's failure never stops the machine
             self.stop(drain=0)
             self.state, self.reason = "failed", f"it could not start: {failure(exc)}"
@@ -156,8 +149,6 @@ class Project:
         self.store = store
         self.host = Host(store, repo, paused=lambda: paused() or not self.gate.open)
         bind(self.host)
-        if store.db.waiting():
-            self.import_state(store, self.host)
         self.host.record = record.model_copy(update={"pid": os.getpid(), "project": self.entry.id, "ready": None})
         session_slots.join(self.host)  # before its first pass: what its live steps hold is counted first
         self._publish(self.host)
@@ -167,27 +158,6 @@ class Project:
             self.scheduler.start()
             threading.Thread(target=self._ready, daemon=True, name=f"readiness-{self.entry.id}").start()
         self.state, self.reason = "loaded", ""
-
-    @staticmethod
-    def import_state(store: Store, host: Host) -> None:
-        """Move the clone's file state into its database (TD-265), under the host lock this project holds.
-
-        Only once no runner of an older OwlBear is alive and with every Change lock held, so nothing writes the
-        files while they are read; the database's own fence waits for operations already running.
-        """
-        slugs = store.db.legacy_slugs()
-        if alive := [s for s in slugs if (r := host.runner(s)) and host.alive(r.pid, r.created) is not False]:
-            msg = f"its state moves to the database once the running steps of {', '.join(alive)} end"
-            raise ImportWaitingError(msg)
-        try:
-            with contextlib.ExitStack() as held:
-                for slug in slugs:
-                    held.enter_context(store.lock(slug))
-                store.db.import_files()
-        except LockHeldError as exc:
-            msg = f"its state moves to the database once process {exc.holder.pid if exc.holder else '?'} ends its step"
-            raise ImportWaitingError(msg) from exc
-        host.say(f"moved the state of {len(slugs)} Change{'s' if len(slugs) != 1 else ''} into the database")
 
     def _publish(self, host: Host) -> None:
         """Write the discovery file for *host*, only while it is still this project's live, unstopped host."""
@@ -213,10 +183,6 @@ class Project:
         With *stopping* (a stop when idle) also what is not yet confirmed gone: an ended step's processes, a block
         on surviving processes, and an environment whose launch left no PIDs.
         """
-        if self.store and self.host and self.store.db.waiting():  # an older OwlBear's runners kept it from loading
-            h = self.host
-            return [f"{s}: a running step (process {r.pid})" for s in self.store.db.legacy_slugs()
-                    if (r := h.runner(s)) and h.alive(r.pid, r.created) is not False]  # fmt: skip
         if not (self.store and self.host and self.app):
             return []
         left = [f"{n} request{'s' if n > 1 else ''}" for n in [self.gate.count] if n and requests]

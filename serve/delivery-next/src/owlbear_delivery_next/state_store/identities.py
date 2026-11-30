@@ -76,11 +76,10 @@ def publish_new(
 def publish_reserved(store: Store, lock: Lock, change: Change) -> None:
     """Finalize setup only for its reserved identity, refusing to overwrite an existing Change."""
     lock.check(change.slug)
-    legacy = store.root / "changes" / change.slug / "change.json"
     with store.db.write() as db:
         row = db.execute("SELECT value FROM meta WHERE key = ?", (RESERVED + change.slug,)).fetchone()
         held = db.execute("SELECT 1 FROM changes WHERE slug = ?", (change.slug,)).fetchone()
-        if not (row and row[0] == change.handle) or held or legacy.exists():
+        if not (row and row[0] == change.handle) or held:
             msg = f"{change.slug} is not reserved for {change.handle} here"
             raise StoreError(msg)
         put_record(db, change.slug, change.model_dump_json(indent=1))

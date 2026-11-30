@@ -486,7 +486,6 @@ class Change(Record):
     release_look: ReleaseLook | None = None
     pullback: Pullback | None = None
     pull_requested: datetime | None = None  # the owner asked to pull the target again
-    inbox_acked: list[str] = Field(default_factory=list)
     handled: list[Handling] = Field(default_factory=list)  # pull-request conversation items, oldest first
     tests: TestReview | None = None  # a test review's shares and report (TD-373)
     pending_question: PendingQuestion | None = None
