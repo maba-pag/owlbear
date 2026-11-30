@@ -35,7 +35,7 @@ def approved(c: Change, digest: str) -> bool:
         and q.answer.option == "approve"
         and q.answer.superseded_at is None
         for q in c.questions
-    ) or any(r.approved_configuration == digest for r in c.repairs.done)
+    )
 
 
 def current(c: Change, path: Path, commands: tuple[tuple[str, ...], ...] = ()) -> tuple[str, str, Protected | None]:

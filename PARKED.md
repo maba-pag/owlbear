@@ -49,6 +49,7 @@ in surviving callers and mixed test files rather than overwriting them.
 Under `serve/delivery-next/src/owlbear_delivery_next/`:
 
 - `agents/owlbear-repairer.agent.md`
+- `change_contracts/repair_records.py`
 - `change_contracts/repair_tools.py`
 - `change_flow/repair_recovery.py`
 - `change_flow/stuck.py`

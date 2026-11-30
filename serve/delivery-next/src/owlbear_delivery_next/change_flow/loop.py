@@ -75,7 +75,6 @@ EXITS: dict[StepKind, frozenset[Exit]] = {
     StepKind.TESTS: _FIVE - {Exit.BACK},  # a test review never goes back: its brief and plan are fixed (TD-390)
     StepKind.BUILD: _FIVE,
     StepKind.REVIEW: _FIVE,
-    StepKind.INTEGRATE: _FIVE,
     StepKind.PUBLISH: frozenset(Exit),
     StepKind.FOLLOW: frozenset(Exit),
     StepKind.CHECK: frozenset(Exit),
@@ -84,13 +83,12 @@ EXITS: dict[StepKind, frozenset[Exit]] = {
 }
 BACK: dict[StepKind, frozenset[StepKind]] = {
     StepKind.PLAN: frozenset({StepKind.SHAPE}),
-    StepKind.BUILD: frozenset({StepKind.PLAN, StepKind.INTEGRATE, StepKind.BUILD}),  # build: an I6 integration task
+    StepKind.BUILD: frozenset({StepKind.PLAN, StepKind.BUILD}),  # build: an I6 integration task
     StepKind.REVIEW: frozenset({StepKind.PLAN}),
-    StepKind.INTEGRATE: frozenset({StepKind.PLAN}),
-    StepKind.PUBLISH: frozenset({StepKind.INTEGRATE, StepKind.BUILD, StepKind.REVIEW}),
+    StepKind.PUBLISH: frozenset({StepKind.BUILD, StepKind.REVIEW}),
     StepKind.FOLLOW: frozenset({StepKind.BUILD, StepKind.PUBLISH}),  # publish: a reviewed fix not yet pushed
     StepKind.CHECK: frozenset({StepKind.BUILD}),
-    StepKind.MERGE: frozenset({StepKind.INTEGRATE, StepKind.BUILD, StepKind.PUBLISH, StepKind.FOLLOW}),
+    StepKind.MERGE: frozenset({StepKind.BUILD, StepKind.PUBLISH, StepKind.FOLLOW}),
 }
 PR_CLOSED = "gate:merge:pr-closed"
 CONSENT = "gate:merge:consent"
@@ -164,36 +162,16 @@ def usage_gated(c: Change) -> bool:
 
 DECISIONS = frozenset({"retry", "accept", "repair", "reconsider", "another", "rebuild", "repair-apply", "repair-stop"})
 
-LAST_ROUND = 1399
-
-
-def rerun_offer(c: Change) -> tuple[int, str] | None:
-    """The specific continuation for an older last-round stop."""
-    if (
-        plan_rounds.last_stop(c)
-        and c.stop
-        and c.stop.action == asking.RERUN
-        and not (c.finished_at or c.intent.abandoned_at or c.pending_child or c.pending_question or c.amending)
-        and all(q.answer is not None for q in c.questions)
-    ):
-        return LAST_ROUND, plan_rounds.ANOTHER
-    return None
-
 
 def stop_action(c: Change, stop: Stop) -> str:
     """The action to display, including for an older exhausted inventory stop."""
-    if offer := rerun_offer(c):
-        return offer[1]
     return asking.PAUSE_OR_ABANDON if asking.inventory_stop(c) else stop.action
 
 
 def _rerun(c: Change, item: Recovery) -> None:
     if c.stop is None or (item.stop_at is not None and item.stop_at != c.stop.at):
         return
-    if item.remedy is not None:
-        if item.stop_at != c.stop.at or (item.remedy, item.action) != rerun_offer(c):
-            return
-    elif item.action != c.stop.action or asking.inventory_stop(c) or asking.historical_repair_stop(c):
+    if item.action != c.stop.action or asking.inventory_stop(c):
         return
     if plan_rounds.last_stop(c):
         plan_rounds.another(c)
@@ -393,8 +371,6 @@ def _decided(c: Change, q: Question, item: AnswerItem, target: str, *, gate: boo
         round_flow.decided(c, q, target)
     elif plan_rounds.owned(q):  # TD-190: the plan loop's disputes and its last round
         plan_rounds.decided(c, q, target, item.text, item.at)
-    elif answer_kinds.owned(q):  # TD-461: the worker's question opens again for an answer within the brief
-        answer_kinds.decided(c, q, target, item.at)
     elif (q.cause or "").endswith(f":{VISUAL_MODEL}"):  # TD-94: the step reruns and takes a waived round if it holds
         kept = c.visual_rounds[-1] if c.visual_rounds else None
         if kept and kept.outcome == "model":
@@ -491,12 +467,6 @@ def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901
                 go(c, StepKind.PUBLISH)
             else:
                 go(c, StepKind.REVIEW, mode="final")
-        case StepKind.INTEGRATE:
-            final = next((v for v in reversed(c.reviews) if v.task is None), None)
-            if final and not evidence.review_valid(c, final, paths):
-                go(c, StepKind.REVIEW, mode="final")
-            else:
-                go(c, StepKind(s.mode or StepKind.PUBLISH), s.task)
         case StepKind.PUBLISH:
             go(c, StepKind.FOLLOW)
         case StepKind.FOLLOW | StepKind.CHECK:

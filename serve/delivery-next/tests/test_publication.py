@@ -554,11 +554,9 @@ def test_c2s_q4_yes_covers_q5s_workflow_churn_without_reducing_merge_checks(tmp_
     c = loop.apply(c, result, NOW)
     c, _ = loop.schedule(c, [AnswerItem(at=NOW, question=c.outcome.question, option="yes")], NOW)
     c.questions[-1].id = "q4"
-    c.questions[-1].ci_basis = None  # q4 predates structured inventory snapshots.
     cx.now = NOW + timedelta(seconds=1)
     assert follow.declared(cx, c, gh.pr, StepKind.FOLLOW) == ((), None)
-    assert c.questions[-1].ci_basis is None
-    assert c.questions[-1].ci_observation == CiBasis(declared=(), required=("CI",))
+    assert c.questions[-1].ci_basis == CiBasis(declared=(), required=("CI",))
     cx.store.write(cx.lock, c)
 
     head, _ = ci_head(clone, "${{ inputs.n }} updated")
@@ -599,6 +597,7 @@ def test_c2s_q4_yes_covers_q5s_workflow_churn_without_reducing_merge_checks(tmp_
     refreshed = cx.profile.model_copy(
         update={"entries": cx.profile.entries | {profile.REQUIRED: ProfileEntry(state="known", value="CI, scan")}}
     )
+    rules = rules.model_copy(update={"required_checks": ("CI", "scan")})
     cx.profile = refreshed
     _, result = follow.declared(cx, c, gh.pr, StepKind.MERGE)
     assert result.exit == Exit.ASK
@@ -606,6 +605,7 @@ def test_c2s_q4_yes_covers_q5s_workflow_churn_without_reducing_merge_checks(tmp_
     cx.profile = profile.confirm(refreshed, profile.REQUIRED, "CI, scan", NOW + timedelta(seconds=1))
     _, legacy = follow.declared(cx, c, gh.pr, StepKind.MERGE)
     assert "Required checks were CI; now CI, scan." in legacy.question.text
+    rules = rules.model_copy(update={"required_checks": ("CI",)})
     cx.profile = cx.store.read_profile()
     head, _ = ci_head(clone, "lint")
     gh.pr = pr(head=head)
@@ -624,16 +624,7 @@ def test_empty_inventory_consent_keeps_the_current_profiles_confirmed_named_chec
     _, proposal = follow.declared(cx, c, gh.pr, StepKind.FOLLOW)
     c = loop.apply(c, proposal, NOW)
     c, _ = loop.schedule(c, [AnswerItem(at=NOW, question=c.outcome.question, option="yes")], NOW)
-    c.questions[-1].ci_basis = None
     cx.profile.entries[profile.DEFAULT] = ProfileEntry(state="known", value="main")
-    cx.profile = profile.confirm(cx.profile, profile.DECLARED, "lint", NOW)
-    head, entries = ci_head(clone, "${{ inputs.n }} updated")
-    gh.pr = pr(head=head)
-    assert follow.declared(cx, c, gh.pr, StepKind.MERGE) == (("lint",), None)
-    cause = f"{asking.DECLARED}{profile.digest_of(entries[profile.DECLARED])}"
-    c.questions.append(c.questions[-1].model_copy(update={"id": "q5", "cause": cause, "ci_observation": None}))
-    assert follow.declared(cx, c, gh.pr, StepKind.FOLLOW) == (("lint",), None)
-    c.questions[-1].ci_basis = CiBasis(declared=(), required=("CI",))
     cx.profile = profile.confirm(cx.profile, profile.DECLARED, "lint", NOW + timedelta(seconds=1))
     head, _ = ci_head(clone, "${{ inputs.n }} revised")
     gh.pr = pr(head=head)
@@ -748,17 +739,18 @@ def _global_named_then_detected(cx, clone, head):
 
 def test_a_persisted_duplicate_inventory_hold_settles_before_normal_host_scheduling(tmp_path, clone, capsys):
     head, entries = ci_head(clone, "${{ inputs.n }}")
+    rules = Rules(state="known", evidence="rules", required_checks=("CI",))
     cx = ctx(
         tmp_path,
         FakeGh(pr(head=head)),
-        prof(**(entries | profile.rule_entries(Rules(state="known", evidence="rules", required_checks=("CI",))))),
+        prof(**(entries | profile.rule_entries(rules))),
     )
+    cx.gh.read_rules = lambda _r, _b: rules
     c = change(StepKind.FOLLOW, worktree=str(clone), head=head)
     c.brief.approved_version = 1
     _, first = follow.declared(cx, c, cx.gh.pr, StepKind.FOLLOW)
     c = loop.apply(c, first, NOW)
     c, _ = loop.schedule(c, [AnswerItem(at=NOW, question=c.outcome.question, option="yes")], NOW)
-    c.questions[0].ci_basis = None
     head, _ = ci_head(clone, "${{ inputs.n }} updated")
     cx.gh.pr = pr(head=head)
     duplicate = first.model_copy(deep=True)
@@ -793,27 +785,21 @@ def test_a_persisted_duplicate_inventory_hold_settles_before_normal_host_schedul
     assert old.answer is None
     assert old.effect_observed_at == NOW
     assert len(settled.questions) == 2  # spent allowance and unanswered history survive.
-    cx.store.write_profile(
-        cx.profile.model_copy(
-            update={"entries": cx.profile.entries | {profile.REQUIRED: ProfileEntry(state="known", value="CI, scan")}}
-        )
-    )
-    cx.profile = cx.store.read_profile()
+    rules = rules.model_copy(update={"required_checks": ("CI", "scan")})
     _, changed = follow.declared(cx, settled, cx.gh.pr, StepKind.FOLLOW)
     assert changed.exit == Exit.ASK
     assert "Required checks were CI; now CI, scan." in changed.question.text
     settled.step = Step(kind=StepKind.BUILD, task="t1")
     refused = answers.answer_item(cx.store, settled, answers.AnswerBody(question=pending, option="yes"))
     assert refused == (409, f"question {pending} is not open")
-    dropped = []
-    delayed = AnswerItem(at=NOW, question=pending, option="yes")
+    delayed, dropped = AnswerItem(at=NOW, question=pending, option="yes"), []
     folded, _ = loop.schedule(settled, [delayed], NOW, dropped=dropped)
     assert folded.step == settled.step
     assert next(q for q in folded.questions if q.id == pending).answer is None
     assert dropped == [(delayed, f"question {pending} is no longer open")]
 
 
-def test_legacy_named_approval_cannot_bypass_a_new_fully_detected_inventory(tmp_path, clone):
+def test_named_approval_cannot_bypass_a_new_fully_detected_inventory(tmp_path, clone):
     ci_head(clone, "CI")
     head = _commit_workflow(clone, "dynamic.yml", "on: pull_request\njobs:\n  t: {name: '${{ inputs.n }}'}\n")
     texts = profile.workflow_texts_at(clone, head)
@@ -825,13 +811,13 @@ def test_legacy_named_approval_cannot_bypass_a_new_fully_detected_inventory(tmp_
     _, proposal = follow.declared(cx, c, cx.gh.pr, StepKind.FOLLOW)
     c = loop.apply(c, proposal, NOW)
     c, _ = loop.schedule(c, [AnswerItem(at=NOW, question=c.outcome.question, option="yes")], NOW)
-    c.questions[-1].ci_basis = None
-    assert follow.declared(cx, c, cx.gh.pr, StepKind.FOLLOW) == (("CI",), None)  # exact legacy digest still holds.
+    assert c.questions[-1].ci_basis == CiBasis(declared=("CI",), required=("CI",))
+    assert follow.declared(cx, c, cx.gh.pr, StepKind.FOLLOW) == (("CI",), None)
     head = _commit_workflow(clone, "dynamic.yml", "on: pull_request\njobs:\n  t: {name: lint}\n")
     cx.gh.pr = pr(head=head)
     _, proposal = follow.declared(cx, c, cx.gh.pr, StepKind.MERGE)
     assert proposal.exit == Exit.ASK
-    assert "The earlier answer did not record detected check names; now CI, lint." in proposal.question.text
+    assert "Detected checks changed from CI to CI, lint." in proposal.question.text
 
 
 def _commit_workflow(clone, name, text):
@@ -3844,13 +3830,9 @@ def test_required_basis_approval_covers_only_the_delta_the_rules_question_showed
     newer, _ = loop.schedule(newer, [AnswerItem(at=NOW, question=newer.outcome.question, option="yes")], NOW)
     assert engine.rules_changed(cx, newer)[0] is None
     assert follow.declared(cx, newer, gh.pr, StepKind.FOLLOW) == ((), None)
-    # The pre-project within-Change path still refuses an unshown required snapshot.
-    c.questions[0].ci_observation, c.questions[0].ci_basis, c.questions[1].cause = (
-        c.questions[0].ci_basis,
-        None,
-        "gate:publish:rules-legacy",
-    )
-    cx.store, cx.profile.entries[profile.DECLARED].ci_consent = Store(tmp_path / "legacy-store"), None
+    # An ordinary requirements answer does not cover a later set of required checks.
+    cx.store = Store(tmp_path / "separate-store")
+    cx.profile = profile.confirm(cx.profile, profile.DECLARED, "none", NOW + timedelta(seconds=2))
     _, inventory = follow.declared(cx, c, gh.pr, StepKind.FOLLOW)
     assert inventory.exit == Exit.ASK
     assert "Required checks were ci; now ci, lint, scan." in inventory.question.text

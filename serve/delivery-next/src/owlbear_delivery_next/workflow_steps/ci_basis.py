@@ -22,8 +22,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
     from owlbear_delivery_next.state_store.store import Lock, Store
 
-LEGACY_NONE = "for those it could read: none it could read. Merge on that basis?"
-
 
 def inventory(q: Question) -> bool:
     """Only Delivery's merge-inventory questions, not another question answered yes."""
@@ -38,13 +36,6 @@ def requirements(q: Question) -> bool:
 def latest(c: Change) -> Question | None:
     """The latest answered inventory question, including an answer that does not authorize reuse."""
     return next((q for q in reversed(c.questions) if inventory(q) and q.answer), None)
-
-
-def detected(q: Question) -> tuple[str, ...] | None:
-    """A saved observation, or the narrowly recognized empty observation in pre-snapshot questions."""
-    if q.ci_basis is not None:
-        return q.ci_basis.declared
-    return () if inventory(q) and q.text.endswith(LEGACY_NONE) else None
 
 
 def current(prof: Profile, entry: ProfileEntry) -> CiBasis:
@@ -211,7 +202,7 @@ def compatible(c: Change, consent: ProjectCiConsent) -> bool:
         return False
     if q.answer.option != "yes" or q.answer.superseded_at:
         return False
-    saved = q.ci_basis or q.ci_observation
+    saved = q.ci_basis
     return bool(
         q.answer.at <= consent.at
         or (
@@ -245,7 +236,7 @@ def _answers(c: Change) -> list[Question]:
 
 def required_delta(before: tuple[str, ...] | None, after: tuple[str, ...] | None) -> str:
     """The readable required-name difference, independent of rule evidence and ordering."""
-    was = ", ".join(before) or "none" if before is not None else "not readable"
+    was = ", ".join(before or ()) or "none" if before is not None else "not readable"
     now = ", ".join(after) or "none" if after is not None else "not readable"
     parts = [f"Required checks were {was}; now {now}."]
     if before is not None and after is not None:
@@ -292,13 +283,13 @@ def named_after(c: Change, entry: ProfileEntry | None) -> tuple[str, ...]:
     )
 
 
-def required_approved(c: Change, q: Question, basis: CiBasis, prof: Profile) -> bool:
+def required_approved(c: Change, q: Question, basis: CiBasis) -> bool:
     """A matching inventory, or a later yes to the current requirements actually shown."""
-    recorded = q.ci_basis or q.ci_observation
+    recorded = q.ci_basis
     if recorded is not None and recorded.required == basis.required:
         return True
     later = c.questions[c.questions.index(q) + 1 :]
-    if any(
+    return any(
         other.ci_basis is not None
         and (other.ci_basis.declared is None or _project_renewal(other))
         and other.ci_basis.required == basis.required
@@ -307,65 +298,33 @@ def required_approved(c: Change, q: Question, basis: CiBasis, prof: Profile) -> 
         and other.answer.option == "yes"
         and other.answer.superseded_at is None
         for other in later
-    ):
-        return True
-    if recorded is not None:
-        return False
-    if asking.legacy_inventory(q) and basis.required is not None:
-        earlier = c.questions[: c.questions.index(q)]
-        previous = next(
-            (
-                saved
-                for other in reversed(earlier)
-                if (saved := other.ci_basis or other.ci_observation) is not None
-                and saved.required is not None
-                and other.answer is not None
-                and other.answer.option == "yes"
-                and other.answer.superseded_at is None
-            ),
-            None,
-        )
-        return previous is None or previous.required == basis.required
-    required = prof.entries.get(profile.REQUIRED)
-    return bool(required and required.observed and q.answer and prof.confirmed_at and prof.confirmed_at <= q.answer.at)
+    )
 
 
-def covers(c: Change, q: Question | None, basis: CiBasis, prof: Profile) -> bool:
+def covers(c: Change, q: Question | None, basis: CiBasis) -> bool:
     """An unchanged approved inventory covers workflow churn, never newly read names or a later refusal."""
     return bool(
         q is not None
         and q.answer is not None
         and q.answer.option == "yes"
         and q.answer.superseded_at is None
-        and detected(q) is not None
-        and detected(q) == basis.declared
-        and required_approved(c, q, basis, prof)
+        and q.ci_basis is not None
+        and q.ci_basis.declared == basis.declared
+        and required_approved(c, q, basis)
     )
 
 
-def retain(c: Change, q: Question | None, basis: CiBasis, prof: Profile) -> None:
-    """Keep a current observation separately from the legacy proposal's historical evidence."""
-    if q is not None and q.ci_basis is None and q.ci_observation is None and covers(c, q, basis, prof):
-        q.ci_observation = basis
-
-
-def delta(c: Change, q: Question | None, basis: CiBasis, prof: Profile, cause: str) -> str:
+def delta(c: Change, q: Question | None, basis: CiBasis) -> str:
     """Name what needs new consent, independently of a workflow digest."""
-    if q is None:
+    if q is None or q.ci_basis is None:
         return ""
     changes = []
-    before = detected(q)
-    if before is None and q.cause != cause and basis.declared:
-        changes.append(f"The earlier answer did not record detected check names; now {', '.join(basis.declared)}.")
-    elif before is not None and before != basis.declared:
-        was, now = ", ".join(before) or "none", ", ".join(basis.declared or ()) or "none"
+    before = q.ci_basis.declared
+    if before != basis.declared:
+        was, now = ", ".join(before or ()) or "none", ", ".join(basis.declared or ()) or "none"
         changes.append(f"Detected checks changed from {was} to {now}.")
-    if not required_approved(c, q, basis, prof):
-        recorded = q.ci_basis or q.ci_observation
-        if recorded is None:
-            old = "not recorded with the earlier answer"
-        else:
-            old = ", ".join(recorded.required) or "none" if recorded.required is not None else "not readable"
+    if not required_approved(c, q, basis):
+        old = ", ".join(q.ci_basis.required) or "none" if q.ci_basis.required is not None else "not readable"
         now = ", ".join(basis.required) or "none" if basis.required is not None else "not readable"
         changes.append(f"Required checks were {old}; now {now}.")
     return " ".join(changes)
@@ -409,12 +368,13 @@ def settle(store: Store, lock: Lock, c: Change, now: datetime) -> None:
     entry = entries[profile.DECLARED]
     basis = current(prof, entry)
     previous = latest(c)
-    pending = q.ci_basis or CiBasis(declared=detected(q), required=basis.required)
+    pending = q.ci_basis
     saved_entry = prof.entries.get(profile.DECLARED)
     consent = saved_entry.ci_consent if saved_entry else None
     shared = bool(consent and ci_consent.project_ci(prof, c.names.target, entry) and compatible(c, consent))
-    covered = inventory(q) and pending == basis and covers(c, previous, basis, prof)
-    shared_hold = shared and ((inventory(q) and pending.declared == ()) or engine.required_only(q, c.names.target))
+    covered = inventory(q) and pending == basis and covers(c, previous, basis)
+    shared_hold = shared and (
+        (inventory(q) and pending is not None and pending.declared == ()) or engine.required_only(q, c.names.target)
+    )
     if covered or shared_hold:
-        retain(c, previous, basis, prof)
         q.effect_observed_at, c.outcome = now, None

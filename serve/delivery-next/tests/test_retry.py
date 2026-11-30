@@ -93,11 +93,7 @@ def test_the_same_delivery_defect_twice_stops_with_the_whole_error(whole_error):
         signatures.add(budget.signature)
         assert (budget.count, c.outcome.exit) == (n, Exit.STOP if n == 2 else Exit.RETRY)
     assert len(signatures) == 1
-    assert (c.questions, c.repairs.current, c.stop.action) == (
-        [],
-        None,
-        asking.RERUN,
-    )
+    assert (c.questions, c.stop.action) == ([], asking.RERUN)
     assert said in c.stop.reason
 
 

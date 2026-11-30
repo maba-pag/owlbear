@@ -21,7 +21,6 @@ from owlbear_delivery_next.change_contracts.env_records import Environment, Reci
 from owlbear_delivery_next.change_contracts.held_records import HeldRecord, PendingChild
 from owlbear_delivery_next.change_contracts.merge_records import CiBasis, Episode, Pullback, QueueClaim, ReleaseLook
 from owlbear_delivery_next.change_contracts.option_records import Inputs, OptionAction, OptionProof, PendingQuestion
-from owlbear_delivery_next.change_contracts.repair_records import Repairs
 from owlbear_delivery_next.change_contracts.round_records import Dispute, LeftOpen, RoundLoop
 from owlbear_delivery_next.change_contracts.spend import Spend
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
@@ -51,14 +50,13 @@ type AnswerKind = Literal["event", "clarification", "brief_change"]  # its relay
 
 
 class StepKind(StrEnum):
-    """The eleven step kinds; TESTS is a test review's parallel reviewers (TD-373)."""
+    """The ten step kinds; TESTS is a test review's parallel reviewers (TD-373)."""
 
     SHAPE = "shape"
     PLAN = "plan"
     TESTS = "tests"
     BUILD = "build"
     REVIEW = "review"
-    INTEGRATE = "integrate"
     PUBLISH = "publish"
     FOLLOW = "follow"
     CHECK = "check"
@@ -241,7 +239,6 @@ class Question(Record):
     subject: Literal["product", "reserved", "internal"] | None = None  # after approval: #1062 (change_flow.asking)
     follows: str = ""  # the question whose cause a worker's re-ask or a repair's proposal asks about again (#1064)
     ci_basis: CiBasis | None = None
-    ci_observation: CiBasis | None = None  # first current basis of a legacy policy, not historical shown names
 
     @property
     def awaiting_answer(self) -> bool:
@@ -412,8 +409,7 @@ class Stop(Record):
     actor: Actor = "you"
     resume: str
     at: datetime
-    runtime: str = ""
-    fixed_defects: list[int] | None = None  # None: stopped before runtime provenance was recorded
+    fixed_defects: list[int] | None = None
 
 
 class Names(Record):
@@ -475,7 +471,6 @@ class Change(Record):
     waived: dict[str, str] = Field(default_factory=dict)  # TD-341: criteria the owner accepted unmet, by their text
     amendments: list[Amendment] = Field(default_factory=list)  # TD-185: every amendment and how it ended
     amending: Amending | None = None  # the amendment running before the stopped step
-    repairs: Repairs = Field(default_factory=Repairs)  # a stuck step's repair and those before it (#1066)
     loops: dict[str, RoundLoop] = Field(default_factory=dict)  # TD-208: each subject's challenge loop
     brief_read: BriefRead | None = None
     left: list[LeftOpen] = Field(default_factory=list)  # every finding left open after approval, as it happened

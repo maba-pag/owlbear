@@ -351,7 +351,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         shown = q and (
             q.model_dump(mode="json", include={"id", "text", "cause", "options"})
             | answers.shown(q, events)
-            | approvals.presentation(q, c.repairs.current)
+            | approvals.presentation(q)
         )
         waiting = o and o.exit == Exit.PENDING and o.waiting == Waiting.PERSON_CHECK and o.who == "you"
         unread = q and q.cause == failures.cause_key(ErrorKind.STATE, q.step, failures.READ_ONLY_UNREAD)
@@ -379,7 +379,6 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
                     for h in c.handled
                 ],
                 "question": shown,
-                "retained_repair": stop_routes.retained(c),
                 "retry": rebuilds.shown(c, q),  # TD-217: the plan tasks beside the final review's retry question
                 "rounds": round_marks.shown(c),  # TD-217: each loop's round markers, details and what is left
                 "checks": checks,

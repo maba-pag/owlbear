@@ -67,7 +67,7 @@ export function spentText(credits, unknown) {
 // The plan: the task at work outside the fold, every task in it with its count done, then the plan's versions. The
 // review badges of each task show with the details.
 export function planInfo(d) {
-  const working = ["build", "review", "integrate"].includes(d.step) && !d.line.startsWith("Done");
+  const working = ["build", "review"].includes(d.step) && !d.line.startsWith("Done");
   const now = working ? d.plan.find((t) => t.id === d.open_task) : null, on = detailsOn();
   const item = (t, where = "") => {
     const [label, variant] = t.done ? ["done", "success"] : t === now ? ["now", "info"] : ["to do", "secondary"];

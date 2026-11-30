@@ -27,7 +27,6 @@ QUIET: dict[StepKind, timedelta] = {
     StepKind.TESTS: _AGENT,
     StepKind.BUILD: _AGENT,
     StepKind.REVIEW: _AGENT,
-    StepKind.INTEGRATE: _AGENT,
     StepKind.CHECK: _AGENT,
     StepKind.PUBLISH: _ENGINE,
     StepKind.FOLLOW: _ENGINE,
@@ -37,7 +36,7 @@ QUIET: dict[StepKind, timedelta] = {
 # The card's words for a logged event match the activity log's (web/pages/changes/activity.mjs), in lower case.
 _STEP_SAID = {
     "shape": "shaping", "plan": "planning", "tests": "test review", "build": "building", "review": "review",
-    "integrate": "update with the target", "publish": "publishing", "follow": "following the pull request",
+    "publish": "publishing", "follow": "following the pull request",
     "check": "check preparation", "merge": "merge", "cleanup": "clean-up",
 }  # fmt: skip
 _EXIT_SAID = {
@@ -88,7 +87,6 @@ _WORK = {
     StepKind.TESTS: ("Build", "reviewing tests", "test reviewer"),  # TD-373
     StepKind.BUILD: ("Build", "implementing", "builder"),
     StepKind.REVIEW: ("Build", "reviewing", "reviewer"),
-    StepKind.INTEGRATE: ("Build", "updating with the target", "builder"),
     StepKind.CHECK: ("Check", "preparing", "preparer"),
     StepKind.PUBLISH: ("Publish", "publishing", "delivery"),
     StepKind.FOLLOW: ("Publish", "following", "delivery"),
@@ -138,7 +136,7 @@ def stage(c: Change) -> str:
     """Return the stage shown for the current step, with the task position while building."""
     if shaping_capture.owed(c):
         return "Capturing pages"
-    kind = StepKind(c.step.mode) if c.step.kind == StepKind.INTEGRATE and c.step.mode else c.step.kind
+    kind = c.step.kind
     if kind in {StepKind.BUILD, StepKind.REVIEW} and c.plan and c.plan.tasks:
         ids = [t.id for t in c.plan.tasks]
         return f"Build {ids.index(c.step.task) + 1 if c.step.task in ids else len(ids)}/{len(ids)}"
@@ -326,19 +324,7 @@ def status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | 
 def _stopped(c: Change, s: str) -> Status | None:
     if not (c.outcome and c.outcome.exit == Exit.STOP and c.stop):
         return None
-    kept = c.repairs.done[-1] if c.repairs.done else None
-    reason = (
-        c.stop.reason.strip().splitlines()[0].split(". ", 1)[0]
-        if (
-            kept
-            and kept.fix in {"preparation", "patch"}
-            and kept.phase == "stopped"
-            and kept.cause == c.outcome.cause
-            and kept.diff
-        )
-        else c.stop.reason
-    )
-    return Status(f"{s} · stopped: {reason}", stop_action(c, c.stop), c.stop.actor, error=True, stopped=True)
+    return Status(f"{s} · stopped: {c.stop.reason}", stop_action(c, c.stop), c.stop.actor, error=True, stopped=True)
 
 
 def _status(  # noqa: C901, PLR0911, PLR0912 - D3 rules

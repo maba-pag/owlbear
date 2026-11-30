@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from owlbear_delivery_next.change_contracts.merge_records import ReleaseLook
@@ -17,8 +16,6 @@ REPOSITORY = "maba-pag/owlbear"
 QUESTION = "When does the owner judge the look?"
 ANSWER = "After the release; browser tests must pass before merge."
 REASON = "The owner chose to judge the look after the release; browser tests must pass before merge."
-# The exact owner-approved proof statement in the pre-feature c3 A1, not a general natural-language parser.
-LEGACY = "d3ff6617b3272020cdb6bab1ddf4bdd205abdc2f70d15d5471c54a7a144eb700"
 INSTRUCTIONS = (
     f"For OwlBear ({REPOSITORY}) only, and only on the owner's word, a UI Change may defer his look until after "
     f"release. Keep ui true and browser tests before merge. Record a Change-scoped decision with question "
@@ -38,8 +35,8 @@ class Choice(Protocol):
 
 
 def statement(question: str, answer: str) -> bool:
-    """The explicit choice's wording, including the exact historical owner-approved statement."""
-    return (question == QUESTION and answer == ANSWER) or hashlib.sha256(answer.encode()).hexdigest() == LEGACY
+    """Whether the question and answer match the current explicit choice."""
+    return question == QUESTION and answer == ANSWER
 
 
 def chosen(decisions: Iterable[Choice]) -> bool:

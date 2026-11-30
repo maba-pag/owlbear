@@ -129,7 +129,6 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
     answer, accepted, repair, resume = session_choice.opening(store, lock, change, task)  # unset settings take nothing
     s.started_at = now
     since = task.base if task and s.kind in {StepKind.BUILD, StepKind.REVIEW} else None
-    start = worktree.head(path) if s.kind == StepKind.INTEGRATE else since
     store.write(lock, change)  # The session id and task base are durable before the runtime starts.
     others = worker_input.planning(store, lock, slug, path) if s.kind == StepKind.PLAN else {}
 
@@ -238,7 +237,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
         result = plan_round.planned(post, lock, change, path, run.payload, result, profile, others, events)
         overlap.record(change, result, others, path)
         end = datetime.now(UTC)
-    result = overlap.integrated(post, lock, change, path, start, result, run.payload)
+    result = overlap.integrated(post, lock, change, path, since, result, run.payload)
     if isinstance(p := run.payload, tools.WrongPremise) and (p.stage, s.kind, result.exit) == TARGET:
         writer = github_writer.of(store, repo)
         result = engine.needs_target(change, path, f"{p.reason} ({'; '.join(p.evidence)})", end, writer)

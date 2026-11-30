@@ -197,17 +197,9 @@ def describe_change(uid: str, st: Store, repo: Path | None) -> dict[str, Any]:
     slug = uid.split(":", 2)[2]
     lines = manifest()
     place, gaps, seen = change_place(st, repo, slug), [SHAPING], set()
-    change = st.read(slug)
-    repairs = [*change.repairs.done, *([change.repairs.current] if change.repairs.current else [])]
-    sessions = change_sessions(
-        lines,
-        place,
-        repair_sessions=[r.session for r in repairs if r.session],
-        repair_places=[str(st.root / "runs" / f"{slug}-repair-{n}") for n in range(1, len(repairs) + 1)],
-        project=uid.split(":", 2)[1],
-    )
+    sessions = change_sessions(lines, place, project=uid.split(":", 2)[1])
     if not place:
-        gaps.append("the Change's main worktree cannot be known; only recorded repair sessions are attributable")
+        gaps.append("the Change's main worktree cannot be known")
     ended = {d["session"]: d for d in lines if d.get("event") == "ended"}
     roles = {d["session"]: d.get("role", "") for d in lines if d.get("event") == "started"}
     seen |= {f"agent:{roles[s]}" for s in sessions if roles.get(s)}

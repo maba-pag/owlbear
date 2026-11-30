@@ -38,7 +38,6 @@ _STAGE = {
     StepKind.TESTS: "build",  # a test review's reviewers come before its curator's build (TD-373)
     StepKind.BUILD: "build",
     StepKind.REVIEW: "build",
-    StepKind.INTEGRATE: "build",
     StepKind.PUBLISH: "publish",
     StepKind.FOLLOW: "publish",
     StepKind.CHECK: "checks",
@@ -55,7 +54,6 @@ _ORIGIN = {
     "integration": "Integration task",
 }
 _SUB = {
-    StepKind.INTEGRATE: "Updating with the target",
     StepKind.FOLLOW: "Following the pull request",
     StepKind.CLEANUP: "Cleaning up",
 }
@@ -84,12 +82,8 @@ class Progress:
     line: str | None
 
 
-def _kind(c: Change) -> StepKind:
-    return StepKind(c.step.mode) if c.step.kind == StepKind.INTEGRATE and c.step.mode else c.step.kind
-
-
 def _current(c: Change) -> str:
-    kind, task = _kind(c), c.step.task
+    kind, task = c.step.kind, c.step.task
     if kind == StepKind.REVIEW and task is None:
         return "final"
     return "visual" if kind == StepKind.CHECK and task == VISUAL else _STAGE[kind]
@@ -128,10 +122,8 @@ def _position(c: Change) -> tuple[int | None, int | None]:
 
 def _work(c: Change, rounds: dict[str, int]) -> tuple[str | None, int]:  # noqa: C901, PLR0911 - one case per step
     """The sub-step and the round of its loop."""
-    s, kind, task = c.step, _kind(c), _task(c)
+    s, kind, task = c.step, c.step.kind, _task(c)
     own = review_round(c)
-    if s.kind == StepKind.INTEGRATE and kind != StepKind.INTEGRATE:  # the round of the loop it interrupted
-        return _SUB[s.kind], _work(c.model_copy(update={"step": s.model_copy(update={"kind": kind})}), rounds)[1]
     if s.kind in _SUB:
         return _SUB[s.kind], 1
     if kind == StepKind.SHAPE:

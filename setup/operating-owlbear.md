@@ -473,7 +473,7 @@ same target branch while GitHub's readable required check names stay unchanged, 
 Delivery saves that consent in the shared project profile and rechecks it in each clone. Changed required names
 ask once, listing additions and removals; a rename is both. Newly detected names still need approval, and confirmed
 named checks remain gates. Unreadable requirements, a refusal or a withdrawn confirmation confer no project reuse.
-Existing completed structured approvals can seed this shared consent; legacy observations remain Change-local.
+Existing completed structured approvals can seed this shared consent.
 Explicitly selected check names stay in the profile separately from names inferred from a workflow. They still
 gate a new Change or another target after later inventory answers. Names containing commas use quoted CSV.
 The shared CI-intent profile format requires an updated runtime; an older runtime refuses it instead of replacing it.

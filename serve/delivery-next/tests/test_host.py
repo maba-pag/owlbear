@@ -1320,7 +1320,6 @@ def test_exhausted_inventory_stop_keeps_its_evidence_and_cannot_rerun(store, tmp
     assert after.intent.paused_at == NOW
     assert after.questions == c.questions
     assert after.budgets == c.budgets
-    assert after.repairs == c.repairs
 
 
 def test_resume_leaves_a_stop_and_the_owners_recovery_reruns_its_step(store, tmp_path):
