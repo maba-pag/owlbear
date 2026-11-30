@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from owlbear_delivery_next.change_contracts import (
     amend_tools,
     approval_tools,
+    brief_review,
     curation_tools,
     dispute_tools,
     permissions,
@@ -264,6 +265,8 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
     match run.ending:
         case "result" if isinstance(p, tools.BuildResult):
             return StepResult(exit=Exit.DONE, reason=p.summary[:200])
+        case "result" if isinstance(p, brief_review.BriefReadResult):
+            return StepResult(exit=Exit.DONE, reason=f"{len(p.findings)} brief finding(s), {len(p.checked)} checked")
         case "result" if isinstance(p, tools.ReviewResult):
             found = "; ".join(f"{f.place}: {f.problem} - fix: {f.fix}" for f in p.findings)[:1500]
             return StepResult(exit=Exit.DONE if p.verdict == "pass" else Exit.RETRY, reason=found or "review passed")

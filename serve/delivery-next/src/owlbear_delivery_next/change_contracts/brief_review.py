@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from pydantic import Field, JsonValue, StringConstraints
@@ -44,6 +45,25 @@ class BriefReadResult(Args):
         default_factory=list,
         description="For a later read, list each answer you were given to check once; empty on a first read.",
     )
+
+
+@dataclass(frozen=True)
+class Expectation:
+    checked: tuple[str, ...] = ()
+    earlier: tuple[str, ...] = ()
+
+    def errors(self, result: BriefReadResult) -> list[str]:
+        """Check judgement coverage and the round's eligible repeat references."""
+        keys = [x.finding for x in result.checked]
+        errors = []
+        if sorted(keys) != sorted(self.checked):
+            errors.append(
+                f"checked: give one judgement with evidence for each supplied answer: {', '.join(self.checked)}"
+            )
+        for i, finding in enumerate(result.findings):
+            if finding.repeats and finding.repeats not in self.earlier:
+                errors.append(f"findings[{i}].repeats: name an earlier finding from this Change")
+        return errors
 
 
 SUBMIT = Spec(

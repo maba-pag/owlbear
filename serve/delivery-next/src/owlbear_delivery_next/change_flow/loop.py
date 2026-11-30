@@ -70,7 +70,7 @@ type Seen = tuple[PrState | None, bool]  # the PR's end state; whether a consent
 
 _FIVE = frozenset(Exit) - {Exit.PENDING}
 EXITS: dict[StepKind, frozenset[Exit]] = {
-    StepKind.SHAPE: frozenset(Exit) - {Exit.BACK},
+    StepKind.SHAPE: frozenset(Exit) - {Exit.BACK, Exit.DONE},
     StepKind.PLAN: _FIVE,
     StepKind.TESTS: _FIVE - {Exit.BACK},  # a test review never goes back: its brief and plan are fixed (TD-390)
     StepKind.BUILD: _FIVE,
@@ -270,7 +270,7 @@ def fold(  # noqa: C901, PLR0912 - per item kind
     c = change.model_copy(deep=True)
     for item in items:
         match item:
-            case BriefApproval(version=version) if version == c.brief.version == c.brief.challenged:
+            case BriefApproval(version=version) if version == c.brief.version and brief_rounds.clean(c):
                 decision_baseline.approved(c, item.baseline, item.at if item.unpinned else None)
                 c.brief.approved_version, c.brief.approved_at, c.brief.reference = version, item.at, version
                 c.brief.approve_if_clean = None  # the owner's recorded approval is spent with this one (#986)
@@ -280,7 +280,8 @@ def fold(  # noqa: C901, PLR0912 - per item kind
                 if all(b.version != version for b in c.brief.approved):  # with its person checks (TD-185)
                     amend_apply.kept(c)
                 if c.step.kind == StepKind.SHAPE:
-                    _done(c, None, now)
+                    c.budgets.rounds.pop(str(StepKind.SHAPE), None)
+                    go(c, StepKind.PLAN)
                     c.outcome = None
             case AnswerItem() if answer_kinds.held(c, item, now) or amending.answered(c, item, now, dropped):
                 pass  # #717: the Spotter's question, kept; an amendment's, recorded or dropped by its path (TD-185)
@@ -335,7 +336,7 @@ def _answer(c: Change, item: AnswerItem, now: datetime) -> str:
     if q is None or (late := answer_kinds.superseded(c, q)):
         return late if q else f"question {item.question} is no longer open"
     gate = bool(c.outcome and c.outcome.question == q.id)
-    if (q.repair or plan_rounds.owned(q) or brief_rounds.owned(q)) and not gate:
+    if (q.repair or plan_rounds.owned(q)) and not gate:
         return f"the Change moved on since question {q.id} asked"  # so no session receives it
     if why := rebuilds.refused(c, q, item.option, item.tasks, (item.attempt, item.head)):
         return f"question {q.id}: {why[1]}"  # a final retry's selection the page no longer showed (TD-217)
@@ -392,8 +393,6 @@ def _decided(c: Change, q: Question, item: AnswerItem, target: str, *, gate: boo
         round_flow.decided(c, q, target)
     elif plan_rounds.owned(q):  # TD-190: the plan loop's disputes and its last round
         plan_rounds.decided(c, q, target, item.text, item.at)
-    elif brief_rounds.owned(q):  # TD-221: the brief loop's disputes and its last round
-        brief_rounds.decided(c, q, target, item.text, item.at)
     elif answer_kinds.owned(q):  # TD-461: the worker's question opens again for an answer within the brief
         answer_kinds.decided(c, q, target, item.at)
     elif (q.cause or "").endswith(f":{VISUAL_MODEL}"):  # TD-94: the step reruns and takes a waived round if it holds
@@ -465,16 +464,13 @@ def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901
     s = c.step
     paths = r.paths if r else {}
     match s.kind:
-        case StepKind.SHAPE | StepKind.PLAN:
-            if s.kind == StepKind.SHAPE and not brief_rounds.ready(c):
-                return  # the shape step reviews the approved version first
+        case StepKind.PLAN:
             c.budgets.rounds.pop(str(s.kind), None)
-            if s.kind == StepKind.PLAN and r and r.plan:
+            if r and r.plan:
                 c.plan = r.plan
-            if s.kind == StepKind.PLAN:
-                plan_rounds.accepted(c, now)  # its loop ends, the replaced plan's loops join it, criteria are covered
-            task = open_task(c) if s.kind == StepKind.PLAN else None
-            go(c, StepKind.BUILD if s.kind == StepKind.PLAN else StepKind.PLAN, task.id if task else None)
+            plan_rounds.accepted(c, now)  # its loop ends, the replaced plan's loops join it, criteria are covered
+            task = open_task(c)
+            go(c, StepKind.BUILD, task.id if task else None)
         case StepKind.TESTS:
             curation_flow.reviewed(c)
         case StepKind.BUILD:

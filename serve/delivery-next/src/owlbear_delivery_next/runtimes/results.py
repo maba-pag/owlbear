@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts import (
     approval_tools,
     audit_tools,
+    brief_review,
     curation_tools,
     exception_tools,
     pack_tools,
@@ -240,6 +241,8 @@ class Gate:
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             return [f"changes: the worktree could not be read ({failure(exc)}); try again"], None
         cfg = self.cfg
+        if isinstance(args, brief_review.BriefReadResult):
+            return cfg.brief_expectation.errors(args), tree
         if isinstance(args, design_tools.DesignLook | exception_tools.ExceptionVerdicts):
             errors = (
                 exception_tools.check(args, cfg.policy.root)
