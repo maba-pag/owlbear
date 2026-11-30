@@ -339,11 +339,11 @@ def test_the_owner_is_asked_after_the_last_final_round_and_may_accept_it_as_done
     assert publish.reviewed(c, clone, head) is True
 
 
-def test_a_change_with_an_earlier_final_review_keeps_the_old_rules(tmp_path, clone):
+def test_a_change_with_an_earlier_final_review_starts_the_final_loop(tmp_path, clone):
     c = Change(slug="c1", brief=Brief(version=1), step=Step(kind=K.REVIEW, mode="final"))
     c.reviews = [Review(commit="a" * 40, inputs=Inputs(), verdict="fix")]
     review.started(c, None, clone, Store(tmp_path / "s").settings())
-    assert c.loops == {}
+    assert c.loops[FINAL].subject == FINAL
 
 
 def test_a_repair_of_no_task_goes_to_the_next_final_round_and_is_no_final_loop_repair():

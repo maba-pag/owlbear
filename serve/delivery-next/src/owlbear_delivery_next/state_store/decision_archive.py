@@ -91,8 +91,8 @@ def archive(root: Path, project: str, c: Change, stem: str, outcome: str) -> tup
     """Write and publish the decisions of the finished *c*; the files published, and what kept them from being written.
 
     The writes and their publication are one journaled batch: readers stay blocked from the first write until the
-    commit is proven, and a publication whose outcome is unknown stays interrupted for the owner. Production writes go
-    through `change_record`, which runs the same transaction around its record; nothing nests here.
+    commit is proven, and a publication whose outcome is unknown stays interrupted for the owner.
+    `change_record.save` calls it for a finished Change.
     """
     shared = DataRepo(root)
     with shared.locked():

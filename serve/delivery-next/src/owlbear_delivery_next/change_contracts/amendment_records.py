@@ -49,10 +49,7 @@ class AmendedItem(_Strict):
 
 
 class Amendment(_Strict):
-    """One proposed change, its exact candidate against a brief version, the challenger's verdict and how it ended.
-
-    A record from before TD-185 is ``recorded``: judged at most, never applied.
-    """
+    """One proposed change, its exact candidate against a brief version, the challenger's verdict and how it ended."""
 
     id: str
     at: datetime

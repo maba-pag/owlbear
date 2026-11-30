@@ -3403,13 +3403,6 @@ def test_abandoning_misdelivery_preserves_target_unmerged_work_and_records_no_cr
     assert not wt.exists()
     assert any(path.endswith(".bundle") for path in result.preserved)
     assert after.pullback is None
-    records = list((shared_repo[0] / "shop-site" / "changes").glob("*.json"))
-    assert len(records) == 1
-    record = json.loads(records[0].read_text())
-    assert record["outcome"] == "abandoned"
-    assert record["pr"] is None
-    assert record["observed_pr"]["target"] == "release/other"
-    assert record["observed_pr"]["merge_commit"] == head
     history = [json.loads(line) for line in (store.root / "history.jsonl").read_text().splitlines()]
     assert history[-1]["merged"] is False
 

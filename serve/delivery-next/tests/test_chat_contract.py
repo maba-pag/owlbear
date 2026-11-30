@@ -95,7 +95,10 @@ def frozen() -> dict[str, object]:
 
 def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
     """A change a server of this contract could notice raises ``chat_contract.CHAT``, with its own fixture."""
-    assert tools() == frozen()["tools"]
+    contract = frozen()
+    assert tools() == contract["tools"]
+    effect = brief_tools.Replacement.model_json_schema()["properties"]["effect"]["description"]
+    assert effect == " ".join(contract["wording"]["record_decision.replaces.effect"])
     advertised = next(t for t in asyncio.run(mcp_server.mcp.list_tools()) if t.name == "complete_decision")
     assert set(advertised.input_schema["properties"]) == {"decision", "revision", "condition", "evidence"}
     assert advertised.annotations is not None

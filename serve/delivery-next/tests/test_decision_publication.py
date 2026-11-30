@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -206,7 +206,7 @@ def test_approved_rule_is_visible_replaced_and_retained_at_end(picking, shared_r
     published = (root / rel(later.id)).read_bytes()
     if ending == "unchanged":
         a.tests = TestReview(commit="c" * 40, packages=[], shares=[], unchanged=True)
-    assert change_record.save(picking.store, a, MERGED if ending == "merged" else None, AT + timedelta(days=1)) == ""
+    assert change_record.save(picking.store, a, MERGED if ending == "merged" else None) == ""
     assert ((root / rel(later.id)).read_bytes(), read(root / rel(later.id))) == (published, new)
     assert len(commits(remote, rel(later.id))) == 1
     (kept,) = root.rglob(f"{own.id}.md")
@@ -215,10 +215,7 @@ def test_approved_rule_is_visible_replaced_and_retained_at_end(picking, shared_r
         stem,
         State.WITHDRAWN if ending == "abandoned" else State.SPENT,
     )
-    record = f"{PROJECT}/changes/{stem}.json"
-    assert git(remote, "log", "-1", "--format=%H", "main", "--", record) == git(
-        remote, "log", "-1", "--format=%H", "main", "--", kept.relative_to(root).as_posix()
-    )
+    assert commits(remote, kept.relative_to(root).as_posix()) == [f"archive {a.slug}"]
     assert validate_repo(root) == []
     assert git(root, "status", "--porcelain", "--untracked-files=all") == owner_status
 
@@ -545,7 +542,7 @@ def test_scope_transitions_publish_no_dangling_predecessor_link(picking, shared_
         assert (rule.state, rule.links) == (State.IN_FORCE, ())
         assert f"It replaces {first.id}, a decision for this Change alone in an earlier version." in rule.rationale
         assert validate_repo(root) == []
-        assert change_record.save(picking.store, picking.approved(), MERGED, AT + timedelta(days=1)) == ""
+        assert change_record.save(picking.store, picking.approved(), MERGED) == ""
         (kept,) = root.rglob(f"{first.id}.md")
         assert (read(kept).scope, read(kept).state) == (Scope.CHANGE, State.WITHDRAWN)
         assert read(root / rel(later.id)) == rule
@@ -559,7 +556,7 @@ def test_scope_transitions_publish_no_dangling_predecessor_link(picking, shared_
     a = picking.approved()
     assert first.id not in a.decisions_baseline.revisions
 
-    assert change_record.save(picking.store, a, MERGED, AT + timedelta(days=1)) == ""
+    assert change_record.save(picking.store, a, MERGED) == ""
 
     (kept,) = root.rglob(f"{later.id}.md")
     moved = read(kept)
@@ -651,7 +648,7 @@ def test_corrected_approval_omits_only_proven_never_published_history(picking, s
         current = read(root / rel(c.brief.decisions[0].id))
         assert (current.state, current.links) == (State.IN_FORCE, ())
     assert validate_repo(root) == []
-    assert change_record.save(picking.store, picking.approved(), MERGED, AT + timedelta(days=1)) == ""
+    assert change_record.save(picking.store, picking.approved(), MERGED) == ""
 
 
 def test_correction_preserves_the_published_predecessor_across_an_omitted_history_record(picking, shared_repo):
@@ -679,7 +676,7 @@ def test_correction_preserves_the_published_predecessor_across_an_omitted_histor
     rule = read(root / rel(current.id))
     assert [(link.type, link.target) for link in rule.links] == [(LinkType.REPLACES, first.id)]
     assert validate_repo(root) == []
-    assert change_record.save(picking.store, picking.approved(), MERGED, AT + timedelta(days=1)) == ""
+    assert change_record.save(picking.store, picking.approved(), MERGED) == ""
 
 
 def test_a_published_predecessor_retires_from_authority_without_rewriting_malformed_history(picking, shared_repo):
@@ -701,7 +698,7 @@ def test_a_published_predecessor_retires_from_authority_without_rewriting_malfor
     c = picking.approved()
     assert c.brief.approved[0].decisions[0].answer == "   "
     assert validate_repo(root) == []
-    assert change_record.save(picking.store, c, MERGED, AT + timedelta(days=1)) == ""
+    assert change_record.save(picking.store, c, MERGED) == ""
 
 
 @pytest.mark.parametrize("missing", ["checkout", "project", "decisions-link"])

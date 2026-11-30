@@ -403,7 +403,7 @@ def run(ctx: Ctx, c: Change) -> tuple[Change, StepResult]:
     line |= {"kept": str(path)} if kept else {}
     with (ctx.store.root / "history.jsonl").open("a", encoding="utf-8") as out:
         out.write(json.dumps(line) + "\n")
-    if notice := change_record.save(ctx.store, c, proof, ctx.now, observed=pr if pr is not proof else None):
+    if notice := change_record.save(ctx.store, c, proof):
         ctx.log(c.slug, "change-record", notice=notice)
     if proof and c.step.mode != "abandon":
         c.pullback = pullback.run(ctx.repo, c.names.target, ctx.now, ctx.writer)
