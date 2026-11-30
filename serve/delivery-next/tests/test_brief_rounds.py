@@ -169,6 +169,8 @@ def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping
     assert not brief_starts.waiting(shaping.change())
     assert "challenged already" in shaping.ask_challenge(1).json()["detail"]
     assert shaping.save(title="Add a farewell")["version"] == 2
+    unread = shaping.http.get(f"/api/next/chat/challenge/{shaping.slug}?version=2")
+    assert (unread.status_code, unread.json()["detail"]) == (409, "no read has been requested for brief v2")
     assert brief_starts.waiting(shaping.change())
     for intent in ("pause", "resume"):  # a paused Change's round could not run, so its Approve waits for Resume
         if intent == "resume":

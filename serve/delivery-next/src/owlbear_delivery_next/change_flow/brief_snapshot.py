@@ -109,8 +109,9 @@ def edits(old: Snapshot, new: Snapshot) -> list[Edit]:
                 del before[key], after[match]
                 if prefix == "AC-":
                     moved.append(Edit(key, match))
-    changed = [Edit(k, k if k in after else "") for k in before]
-    return moved + changed + [Edit("", k) for k in after if k not in before]
+    same_keys = {k for k in before.keys() & after.keys() if not k.startswith(("Scope ", "Non-goals "))}
+    changed = [Edit(k, k if k in same_keys else "") for k in before]
+    return moved + changed + [Edit("", k) for k in after if k not in same_keys]
 
 
 def key_of(place: str, items: dict[str, JsonValue]) -> str:
@@ -129,4 +130,4 @@ def keys_at(place: str, items: dict[str, JsonValue]) -> list[str]:
     if key in items:
         return [key]
     fields = {"scope": "Scope ", "non-goals": "Non-goals ", "shaping choices": "Shaping choices: "}
-    return [k for k in items if k.startswith(prefix)] if (prefix := fields.get(key.casefold())) else []
+    return [k for k in items if k.startswith(prefix)] if (prefix := fields.get(key.rstrip(":").casefold())) else []

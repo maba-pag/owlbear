@@ -110,6 +110,8 @@ def router(store: Store, read: Callable[[str], Change], folder: Callable[[str, S
         if version != c.brief.version:
             raise HTTPException(409, f"brief v{version} is not the current draft v{c.brief.version}")
         status = brief_rounds.status(c)
+        if not status["round"]:
+            raise HTTPException(409, f"no read has been requested for brief v{version}")
         if number is not None and number != status["round"]:
             raise HTTPException(409, f"round {number} is not the current read of brief v{version}")
         if c.stop and c.stop.reason.startswith(chat_contract.DECISIONS_UNREADABLE):
