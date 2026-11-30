@@ -31,6 +31,7 @@ from playwright.sync_api import expect
 from websockets.exceptions import InvalidHandshake
 
 from owlbear_decisions import Decision, Origin, Scope, State, new_id, write
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Request
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.merge_records import Pullback
 from owlbear_delivery_next.change_contracts.models import (
@@ -717,7 +718,13 @@ def test_a_brief_that_cannot_take_a_revision_shows_no_button(tmp_path: Path, mon
     alpha = registry.register(clone(tmp_path / "alpha", "planned"))
     approved = Brief(version=1, approved_version=1, title="Planned brief", outcome="Planned: approved and planned.")
     shaping(Path(alpha.path), "Planned brief", "planned", brief=approved, step=Step(kind=StepKind.PLAN))
-    shaping(Path(alpha.path), "Challenged brief", "challenged", step=Step(kind=StepKind.SHAPE, mode="challenge"))
+    shaping(
+        Path(alpha.path),
+        "Challenged brief",
+        "challenged",
+        step=Step(kind=StepKind.SHAPE, mode="challenge"),
+        brief_read=BriefRead(policy=RoundPolicy(), request=Request(version=1, round=1)),
+    )
     with browsing(monkeypatch, pds) as (page, base):
         for slug, title in [("planned", "Planned brief"), ("challenged", "Challenged brief")]:
             opened(page, base, alpha.id, slug)
