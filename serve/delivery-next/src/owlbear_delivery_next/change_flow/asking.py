@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.failures import cause_key, kind_of
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Outcome, StepKind, Stop
-from owlbear_delivery_next.local_system import codebase
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -29,26 +28,6 @@ PAUSE_OR_ABANDON = "Pause or abandon the Change"
 TERMINAL = frozenset({"pause", "abandon"})
 DECLARED = "gate:follow:declared-"
 TOOLS = "missing-tool:"
-LEGACY_INVENTORIES = frozenset(
-    f"{opening}{changed}. It waits for the checks GitHub requires, for every check that starts on the pull request, "
-    "and for those it could read: none it could read. Merge on that basis?"
-    for opening in (
-        "Delivery read the names of the checks this project's CI runs before a merge",
-        "Delivery could not read the names of every check this project's CI runs before a merge",
-    )
-    for changed in ("", " (the CI check-detection evidence changed)")
-)
-
-
-def legacy_inventory(q: Question) -> bool:
-    """The complete old engine proposal and its still-effective explicit yes, not an arbitrary suffix."""
-    return bool(
-        (q.cause or "").startswith(DECLARED)
-        and q.answer
-        and q.answer.option == "yes"
-        and q.answer.superseded_at is None
-        and q.text.rsplit("\n\n", 1)[-1] in LEGACY_INVENTORIES
-    )
 
 
 def inventory_stop(c: Change) -> bool:
@@ -60,31 +39,15 @@ def inventory_stop(c: Change) -> bool:
         and c.step.kind in {StepKind.FOLLOW, StepKind.MERGE}
         and (c.outcome.cause or "").startswith(DECLARED)
         and c.stop.kind == ErrorKind.GATE
-        and c.repairs.current is None
         and len(_counted(c, DECLARED.rstrip("-"))) >= LIMIT
         and "It reached you twice already (" in c.stop.reason
     )
-
-
-def historical_repair_stop(c: Change) -> bool:
-    """Whether this stop belongs to a completed repair saved by an earlier release."""
-    if not (c.stop and c.outcome and c.outcome.exit == Exit.STOP) or c.stop.action == RERUN or c.repairs.current:
-        return False
-    r = next((r for r in reversed(c.repairs.done) if r.cause == c.outcome.cause), None)
-    return bool(r and r.phase in {"stopped", "applied"} and c.stop.kind == kind_of(r.cause))
 
 
 def root(q: Question) -> str:
     """The cause *q* asks about, as the limit counts it."""
     key = q.follows or (q.cause or "").split(READ_BACK, 1)[0] or q.id
     return DECLARED.rstrip("-") if key.startswith(DECLARED) else key
-
-
-def _legacy_tool(cause: str) -> str:
-    """Old missing reports kept the step but not which check/task they stopped."""
-    kind, _, rest = cause.partition(":")
-    step, _, subject = rest.partition(":")
-    return step if kind in {"scope", "project-env"} and subject.startswith(("tool-", "check-")) else ""
 
 
 def _tool_root(c: Change) -> str:
@@ -109,21 +72,13 @@ def scoped(c: Change, result: StepResult) -> StepResult:
 
 
 def _counted(c: Change, key: str) -> list[Question]:
-    step = key.removeprefix(TOOLS).partition(":")[0] if key.startswith(TOOLS) else ""
-    return [
-        x
-        for x in c.questions
-        if (root(x) == key or (step and not x.follows.startswith(TOOLS) and _legacy_tool(x.cause or "") == step))
-        and READ_BACK not in (x.cause or "")
-    ]
+    return [q for q in c.questions if root(q) == key and READ_BACK not in (q.cause or "")]
 
 
 def offered(c: Change, q: Question, now: datetime) -> Question | None:
     """The question to record, with its preface on a cause's second question; None when it went elsewhere."""
     if c.brief.approved_version is None or READ_BACK in (q.cause or "") or _terminal(q):
         return q
-    if _legacy_tool(q.cause or "") and not q.follows.startswith(TOOLS):
-        q = q.model_copy(update={"follows": _tool_root(c)})
     if q.subject == "internal":
         stop(c, q.cause or "", "Delivery could not resolve this by itself", q.text, now)
         return None
@@ -132,8 +87,6 @@ def offered(c: Change, q: Question, now: datetime) -> Question | None:
     if len(earlier) >= LIMIT:
         twice = ", ".join(x.id for x in earlier)
         said = f"{q.text}\n\nIt reached you twice already ({twice}). Delivery stops this step."
-        if any(_legacy_tool(x.cause or "") for x in earlier):
-            said += " Earlier tooling questions did not save their check/task identity; their allowance is kept."
         cause = q.cause or cause_key(ErrorKind.PROJECT_ENV, c.step.kind, f"question-{key}")
         stop(c, cause, "Delivery could not resolve this by itself", said, now)
         return None
@@ -185,7 +138,6 @@ def stop(c: Change, cause: str, reason: str, detail: str, now: datetime) -> None
         action=RERUN,
         resume="the step runs again",
         at=now,
-        runtime=codebase.release(),
     )
     c.outcome = Outcome(exit=Exit.STOP, cause=cause, reason=said, who="you", at=now)
     if inventory_stop(c):

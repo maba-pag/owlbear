@@ -21,7 +21,7 @@ from owlbear_decisions.models import STATEMENT_LIMIT
 from owlbear_delivery_next.change_contracts import failures
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.models import AnswerKind, ErrorKind
-from owlbear_delivery_next.change_flow import amending, answer_kinds, loop, rebuilds
+from owlbear_delivery_next.change_flow import amending, loop, rebuilds
 from owlbear_delivery_next.workflow_steps import decision, held
 
 if TYPE_CHECKING:
@@ -132,7 +132,7 @@ def _checked(store: Store, c: Change, q: Question, body: AnswerBody) -> tuple[in
         and q.cause != failures.cause_key(ErrorKind.STATE, q.step, failures.READ_ONLY_UNREAD)
     )
     # Delivery's own questions are settled by an option; a worker's question also takes the owner's own words
-    chosen = (not anyway and bool((q.cause and q.options) or q.repair)) or answer_kinds.owned(q)
+    chosen = not anyway and bool((q.cause and q.options) or q.repair)
     if body.option is None and chosen:
         return 422, f"choose one of {[o.label for o in q.options]}"
     if any(o.id == body.option and o.next == "reconsider" for o in q.options) and not body.text.strip():

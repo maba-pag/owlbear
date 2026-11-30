@@ -352,20 +352,17 @@ def test_a_challenged_review_leaves_out_the_owners_answers_on_findings():
     ]
 
 
-def test_a_task_built_before_its_loop_existed_keeps_the_earlier_rules(tmp_path, clone, monkeypatch):
+def test_a_plan_task_with_a_recorded_base_starts_its_loop_without_replacing_that_base(tmp_path, clone, monkeypatch):
     store = stored(tmp_path)
     c = store.read("c1")
-    c.plan.tasks[0].base = git(clone, "rev-parse", "HEAD")
+    base = c.plan.tasks[0].base = git(clone, "rev-parse", "HEAD")
     store.write(Lock("c1"), c)
     built(store, clone, monkeypatch, "b\n")
     cfg = reviewed(store, clone, monkeypatch, range(1, 3))
     c = store.read("c1")
-    assert (cfg.cap, c.loops, c.outcome.exit, c.plan.tasks[-1].detail.startswith("- a.txt:1:")) == (
-        20,
-        {},
-        Exit.RETRY,
-        True,
-    )
+    lp = c.loops["t1"]
+    assert (c.plan.tasks[0].base, lp.since, cfg.cap, c.outcome.exit) == (base, 2, lp.policy.max_findings, Exit.RETRY)
+    assert [f.id for f in lp.findings] == ["F1", "F2"]
 
 
 @pytest.mark.parametrize("origin", ["ci", "pr-feedback", "integration", "person-check", "review"])

@@ -966,11 +966,7 @@ def test_two_sdk_failures_whose_data_and_notes_differ_stop_with_the_whole_error(
     assert (len(signatures), budget.count, c.outcome.exit) == (1, 2, Exit.STOP)
     said = f"JsonRpcError: JSON-RPC Error -32603: {whole_error}\nwhile the worker replaced"
     said += " {'where': 'worker replaced'}"
-    assert (c.questions, c.repairs.current, c.stop.action) == (
-        [],
-        None,
-        "Run the step again",
-    )
+    assert (c.questions, c.stop.action) == ([], "Run the step again")
     assert said in c.stop.reason
 
 

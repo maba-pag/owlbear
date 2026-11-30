@@ -155,9 +155,7 @@ def collision(c: Change, told: MergeReport, sides: list[tuple[str, str]]) -> Ste
 
 
 def integrates(c: Change) -> bool:
-    """Recognize integration builds and their review repairs, as well as legacy INTEGRATE."""
-    if c.step.kind == StepKind.INTEGRATE:
-        return True
+    """Recognize integration builds and their review repairs."""
     tasks = c.plan.tasks if c.plan and c.step.kind == StepKind.BUILD else []
     task = next((t for t in tasks if t.id == c.step.task), None)
     return integration_of(c, task) is not None

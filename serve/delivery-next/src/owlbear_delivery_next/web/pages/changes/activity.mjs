@@ -31,7 +31,7 @@ const BOOKKEEPING = new Set(["pids", "inventory", "skill", "tasks", "preserved"]
 const CLASSES = { event: "an event", clarification: "a clarification", brief_change: "a brief change" };  // TD-461
 const STEPS = {
   shape: "Shaping", plan: "Planning", tests: "Test review", build: "Building", review: "Review",
-  integrate: "Update with the target", publish: "Publishing", follow: "Following the pull request",
+  publish: "Publishing", follow: "Following the pull request",
   check: "Check preparation", merge: "Merge", cleanup: "Clean-up", "visual-review": "Visual review",
   "design-review": "Design review", "plan-challenge": "Plan challenge", "brief-challenge": "Brief challenge",
   "amendment-prepare": "Amendment preparation", "amendment-revise": "Amendment revision",

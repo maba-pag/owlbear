@@ -35,7 +35,6 @@ def unverified(c: Change) -> bool:
         and c.outcome
         and c.outcome.exit == Exit.STOP
         and c.stop.action != asking.RERUN
-        and not asking.historical_repair_stop(c)
     )
 
 

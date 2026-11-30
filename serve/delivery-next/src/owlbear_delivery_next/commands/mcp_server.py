@@ -326,7 +326,7 @@ def record_decision(  # noqa: PLR0913 - the decision's fields
     Preserve the owner's scope and mixed intent unless he confirms separation; if full binding cannot fit, ask.
     Continuing intent does not expire on implementation or merge.
     Read back free text and unclear answers at once; before the chat ends, run one closing check of everything you
-    record. A replacement retires what it replaces; the reply shows its impact on existing work.
+    record. A replacement retires what it replaces.
     """
     why = {"rationale": "", "reason": rationale} if replaces else {"rationale": rationale}  # a successor says why
     body = {"title": title, "topic": topic, "statement": statement, "scope": scope, "confirmed": confirmed}
@@ -348,10 +348,7 @@ def retire_decision(
         bool, Field(description="True only when the owner confirmed retiring it in this chat after you read it back")
     ] = False,
 ) -> dict[str, Any]:
-    """Withdraw a decision or draft the owner confirmed retiring; it stays in history, hidden by default.
-
-    The reply shows its impact on existing work.
-    """
+    """Withdraw a decision or draft the owner confirmed retiring; it stays in history, hidden by default."""
     path = f"/decisions/{urllib.parse.quote(decision, safe='')}/retire"
     body = {"revision": revision, "reason": reason, "redecide": redecide, "confirmed": confirmed}
     return _STATE["chat"].write(path, body)

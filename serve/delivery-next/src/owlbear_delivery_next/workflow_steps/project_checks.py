@@ -14,14 +14,13 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.change_contracts import check_hint
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Outcome, StepKind
+from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Option, StepKind
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_flow import asking, loop, moves, worktree
+from owlbear_delivery_next.change_flow import asking, loop, worktree
 from owlbear_delivery_next.github.provider import ProviderError
 from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.state_store import github_writer
@@ -29,6 +28,7 @@ from owlbear_delivery_next.workflow_steps import engine
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
     from owlbear_delivery_next.change_contracts.models import Change, Question
     from owlbear_delivery_next.state_store.store import Lock, Store
@@ -36,8 +36,6 @@ if TYPE_CHECKING:
 ROOT = "."
 TYPED = asking.READ_BACK
 PREFIX = cause_key(ErrorKind.GATE, StepKind.PLAN, "checks-")
-LATER = "check-later"  # the repair's fix that defers the check until the Change has built the project
-_BUILT = "checks-built-"  # the gate once a task is built: a cause of its own, the deferred one stays applied
 _PAUSE = Option(id="pause", label="Pause this Change; nothing is planned until you answer", next="pause")
 
 
@@ -47,55 +45,11 @@ def gates(cause: str | None) -> bool:
     return kind == ErrorKind.GATE and rest.partition(":")[2].startswith("checks-")
 
 
-def deferred(change: Change) -> bool:
-    """Whether a repair found that no check can pass until this Change has built the project."""
-    return any(r.fix == LATER and r.phase == "applied" for r in change.repairs.done)
-
-
-REPLAN = (
-    "The project had no check when this Change was planned, so its tasks name none. A check is confirmed now (the "
-    "package list shows it). Plan the work that is still open again, on the existing code, with checks."
-)
-
-
-def has_built(change: Change) -> bool:
-    """Whether a task of the Change's plan is done: something exists that a check can run on."""
-    return change.plan is not None and any(t.done for t in change.plan.tasks)
-
-
-def _prefix(change: Change, prof: Profile, *, built: bool) -> str:
-    """The gate's cause prefix; once a task is built, each check confirmed since moves it on, so the next is asked."""
-    held = f"{_BUILT}{len(worktree.checks(profile.vouched(prof)))}-"
-    return cause_key(ErrorKind.GATE, change.step.kind, held) if built else PREFIX
-
-
-def _caught_up(store: Store, lock: Lock, change: Change, prof: Profile, repo: Path) -> bool:
-    """A deferred Change whose scope is covered now; True once its open work, planned without a check, goes to Plan.
-
-    Finished tasks get the confirmed checks whole, for the repair tasks that copy them.
-    """
-    tasks = [t for t in (change.plan.tasks if change.plan else []) if not t.checks]
-    if not tasks or change.step.kind == StepKind.PLAN:
-        return False
-    if any(not t.done for t in tasks):
-        moves.go(change, StepKind.PLAN)
-        change.outcome = Outcome(exit=Exit.BACK, reason=REPLAN, at=datetime.now(UTC))
-    else:
-        path = Path(change.names.worktree or repo)
-        offered = [check_hint.qualified(p, c) for p, c in worktree.plan_checks(profile.vouched(prof), path)]
-        for t in tasks:
-            t.checks = list(offered)
-    store.write(lock, change)
-    return change.step.kind == StepKind.PLAN
-
-
 def profile_for(store: Store, lock: Lock, change: Change, repo: Path) -> Profile | None:
     """The profile the step runs with; None once the step recorded its result: a question or a provider failure."""
     prof = store.read_profile()
-    planning, later = change.step.kind == StepKind.PLAN, deferred(change)
-    built = later and has_built(change)
-    if not planning and (prof is None or not built):
-        return prof or Profile()  # only a deferred check returns here, once a task is built
+    if change.step.kind != StepKind.PLAN:
+        return prof or Profile()
     now = datetime.now(UTC)
     if prof is None:
         try:
@@ -106,22 +60,18 @@ def profile_for(store: Store, lock: Lock, change: Change, repo: Path) -> Profile
             return None
         _save(store, lock, change.slug, prof, [])
     scope = change.brief.scope
-    given = profile.vouched(prof) if planning else prof
-    if later and not built:
-        return given  # deferred until the first task is built
     if not (missing := _uncovered(prof, scope)):
-        return None if later and _caught_up(store, lock, change, prof, repo) else given
-    cause = _cause(prof, missing, _prefix(change, prof, built=built))
+        return profile.vouched(prof)
+    cause = _cause(prof, missing)
     latest = next((q for q in reversed(change.questions) if q.answer and (q.cause or "").startswith(cause)), None)
     if commands := _answered(change, prof, missing, latest, cause):
         for home, command in commands.items():
             prof = profile.confirm(prof, f"check:{home}", command, now)
         _save(store, lock, change.slug, prof, [f"check:{home}" for home in commands])
         if not (missing := _uncovered(prof, scope)):
-            caught = later and _caught_up(store, lock, change, prof, repo)
-            return None if caught else profile.vouched(prof) if planning else prof
+            return profile.vouched(prof)
         # typed lines that left part of the scope unconfirmed
-        cause, latest = _cause(prof, missing, _prefix(change, prof, built=built)), None
+        cause, latest = _cause(prof, missing), None
     typed = latest is not None and latest.cause == cause and latest.answer.option == "typed"
     question = _read_back(prof, missing, latest, cause) if typed else _first(prof, missing, cause)
     store.write(lock, loop.apply(change, question, now))
@@ -165,10 +115,10 @@ def _uncovered(prof: Profile, scope: Sequence[str]) -> list[str]:
     return sorted((_packages(prof) | (homes & {ROOT})) - covered)
 
 
-def _cause(prof: Profile, missing: list[str], prefix: str) -> str:
+def _cause(prof: Profile, missing: list[str]) -> str:
     """The question's cause, bound to what was detected for each home it names: a new detection asks again."""
     seen = [[h, *((e.state, e.value) if (e := prof.entries.get(f"check:{h}")) else ("absent", ""))] for h in missing]
-    return prefix + hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:12]
+    return PREFIX + hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:12]
 
 
 def _detected(prof: Profile, home: str) -> str:

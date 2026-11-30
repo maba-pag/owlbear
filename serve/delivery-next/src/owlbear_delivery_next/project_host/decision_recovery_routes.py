@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.project_host import impact_routes
+from owlbear_delivery_next.project_host import decision_validation
 from owlbear_delivery_next.state_store import decision_batch, decision_recovery, decision_store
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ def router(shared: Shared, owner: list[Any]) -> APIRouter:
 
     Its own route class keeps a 422 from echoing what was sent (TD-449): including a router keeps its routes' class.
     """
-    routes = APIRouter(route_class=impact_routes.Quiet)
+    routes = APIRouter(route_class=decision_validation.Quiet)
 
     @routes.get("/decisions/recovery", dependencies=owner)
     def status() -> dict[str, Any]:

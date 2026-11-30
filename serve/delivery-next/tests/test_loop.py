@@ -375,23 +375,6 @@ def test_next_check_needs_a_passing_answer_on_unchanged_inputs():
     assert evidence.next_check(c, paths).id == "p1"
 
 
-@pytest.mark.parametrize(
-    ("paths", "criterion_version", "next_kind"),
-    [
-        ({"a": "1"}, 1, K.PUBLISH),
-        ({"a": "1", "z": "9"}, 1, K.PUBLISH),
-        ({"a": "2"}, 1, K.REVIEW),
-        ({}, 1, K.REVIEW),
-        ({"a": "1"}, 2, K.REVIEW),
-    ],
-)
-def test_integration_rereviews_only_when_a_recorded_input_changed(paths, criterion_version, next_kind):
-    c = change(K.INTEGRATE, None, "publish")
-    c.reviews = [Review(commit="abc", inputs=Inputs(criteria={"AC-1": 1}, paths={"a": "1"}), verdict="pass")]
-    c.brief.criteria[0].version = criterion_version
-    assert loop.apply(c, StepResult(exit=Exit.DONE, paths=paths), NOW).step.kind == next_kind
-
-
 def test_an_open_consent_question_is_closed_as_obsolete_when_ask_before_merge_is_off():
     c = change(K.MERGE, None, "publish")
     q = Question(step=K.MERGE, text="approve merging abc", cause=loop.CONSENT)

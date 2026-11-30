@@ -1,4 +1,4 @@
-"""A finished Change's decisions become decision files in its record's commit (TD-419 slice 2, TD-148)."""
+"""A finished Change's decisions become decision files in a decisions-only commit."""
 
 from __future__ import annotations
 
@@ -192,7 +192,7 @@ def test_a_crash_before_publishing_stays_interrupted_until_the_owner_finishes_it
         raise OSError(msg)
 
     monkeypatch.setattr(decision_sync, "publish", crash)
-    assert "publish call interrupted" in change_record.save(store, c, MERGED, AT)
+    assert "publish call interrupted" in change_record.save(store, c, MERGED)
     written = {p: p.read_text() for p in (root / "shop-site").rglob("decisions/*.md")}
     assert len(written) == 3
     assert git(root, "status", "--porcelain")  # written, never committed
@@ -202,14 +202,14 @@ def test_a_crash_before_publishing_stays_interrupted_until_the_owner_finishes_it
     monkeypatch.setattr(decision_sync, "publish", real_publish)
 
     # an unknown publication is not retried
-    assert "interrupted decision batch" in change_record.save(store, c, MERGED, AT)
+    assert "interrupted decision batch" in change_record.save(store, c, MERGED)
     assert {p: p.read_text() for p in (root / "shop-site").rglob("decisions/*.md")} == written
     batch = decision_batch.pending(store.shared)
     assert decision_recovery.finish(store.shared, batch.generation).done
     assert {p: p.read_text() for p in (root / "shop-site").rglob("decisions/*.md")} == written
     assert git(root, "status", "--porcelain") == ""
     count = git(remote, "rev-list", "--count", "main")
-    assert change_record.save(store, c, MERGED, AT) == ""  # a further run changes nothing at all
+    assert change_record.save(store, c, MERGED) == ""  # a further run changes nothing at all
     assert (git(remote, "rev-list", "--count", "main"), len(archived(root))) == (count, 3)
 
 
@@ -244,27 +244,21 @@ def test_each_decided_answer_is_confirmed_on_the_approval_of_the_latest_version_
     assert early.created_at == late.created_at == three  # its record's time stays the brief's approval
 
 
-def test_one_decision_that_cannot_be_written_keeps_all_out_and_the_record_is_unchanged(
-    store, shared_repo, monkeypatch
-) -> None:
+def test_one_decision_that_cannot_be_written_keeps_all_out(store, shared_repo, monkeypatch) -> None:
     root, _ = shared_repo
     c = finished()
-    assert change_record.save(store, c, None, AT) == ""  # abandoned: withdrawn, and the lasting rule a draft
+    assert change_record.save(store, c, None) == ""  # abandoned: withdrawn, and the lasting rule a draft
     before = {p: p.read_text() for p in root.rglob("decisions/*.md")}
-    record = root / "shop-site" / "changes" / f"{STEM}.json"
-    record_before, head_before = record.read_bytes(), git(root, "rev-parse", "HEAD")
+    head_before = git(root, "rev-parse", "HEAD")
     begun = []
     monkeypatch.setattr(decision_batch, "begin", lambda *args, **_: begun.append(args))
 
-    notice = change_record.save(store, c, MERGED, AT)
+    notice = change_record.save(store, c, MERGED)
 
-    assert notice.startswith("the record of notes was not saved; no decision of notes was archived"), notice
+    assert notice.startswith("no decision of notes was archived"), notice
     assert "cannot go from withdrawn to spent" in notice
     assert {p: p.read_text() for p in root.rglob("decisions/*.md")} == before  # not even the allowed draft move
     assert archived(root)[WHERE][2] is State.DRAFT
-    assert (
-        record.read_bytes() == record_before
-    )  # the abandoned record stays exactly as it was, not republished as merged
     assert git(root, "rev-parse", "HEAD") == head_before
     assert git(root, "status", "--porcelain") == ""
     assert begun == []
@@ -295,7 +289,6 @@ def test_archive_planning_refuses_the_whole_plan_without_writes(tmp_path, kind) 
     _, problems = decision_archive.plan(root, "shop-site", c, STEM, "merged")
     assert any(f"decision {lasting.id}, {old.id} of notes: two-successors" in problem for problem in problems)
     assert {p: p.read_text() for p in root.rglob("decisions/*.md")} == rivals  # rival rules untouched
-    assert not (root / "shop-site" / "changes" / f"{STEM}.json").exists()
 
 
 def test_a_project_answer_narrowed_to_the_change_is_withdrawn_and_its_successor_relates_to_it(tmp_path):
@@ -313,7 +306,7 @@ def test_a_project_answer_narrowed_to_the_change_is_withdrawn_and_its_successor_
     assert list(tmp_path.rglob("*")) == []
 
 
-def test_a_write_failing_midway_puts_every_file_back_and_the_record_is_refused(store, shared_repo, monkeypatch):
+def test_a_write_failing_midway_puts_every_file_back(store, shared_repo, monkeypatch):
     root, _ = shared_repo
     replaced, real = [], storage._replace
 
@@ -326,17 +319,16 @@ def test_a_write_failing_midway_puts_every_file_back_and_the_record_is_refused(s
 
     monkeypatch.setattr(storage, "_replace", refused)
 
-    notice = change_record.save(store, finished(), MERGED, AT)
+    notice = change_record.save(store, finished(), MERGED)
 
-    assert notice.startswith("the record of notes was not saved; no decision of notes was archived"), notice
+    assert notice.startswith("no decision of notes was archived"), notice
     assert "permission denied" in notice
     assert len(replaced) == 1  # one file was in place before the second failed
     assert list(root.rglob("decisions/*.md")) == []
-    assert not (root / "shop-site" / "changes" / f"{STEM}.json").exists()  # F2: no record commit without its archive
     assert git(root, "status", "--porcelain") == ""
 
 
-def test_a_known_refusal_puts_the_record_and_its_decisions_back(store, shared_repo, monkeypatch) -> None:
+def test_a_known_refusal_puts_the_decisions_back(store, shared_repo, monkeypatch) -> None:
     root, _ = shared_repo
     monkeypatch.setattr(
         decision_sync,
@@ -344,11 +336,10 @@ def test_a_known_refusal_puts_the_record_and_its_decisions_back(store, shared_re
         lambda *_a, **_k: decision_sync.Sent(notice="saved, but not committed: refused", uncommitted=True),
     )
 
-    notice = change_record.save(store, finished(), MERGED, AT)
+    notice = change_record.save(store, finished(), MERGED)
 
     assert "refused" in notice
     assert archived(root) == {}
-    assert not (root / "shop-site" / "changes" / f"{STEM}.json").exists()
     assert decision_batch.pending(store.shared) is None
     assert decision_store.load(store.shared, "shop-site").snapshot is not None
     assert git(root, "status", "--porcelain") == ""
@@ -419,7 +410,7 @@ def _published_once(root: Path, store: Store, c: Change, *, record: bool) -> Pat
     """Publish *c* once through the record or the archive, then give it one more decision: the next publication plans
     every earlier decision unchanged and only the new one changed. The path of an unchanged project decision."""
     if record:
-        assert change_record.save(store, c, MERGED, AT) == ""
+        assert change_record.save(store, c, MERGED) == ""
     else:
         assert decision_archive.archive(root, "shop-site", c, STEM, "merged")[0]
     at = AT + timedelta(hours=2)
@@ -465,7 +456,7 @@ def _committed(root: Path) -> set[str]:
 
 
 def test_a_record_publishes_only_the_decision_files_it_journalled(store, shared_repo, monkeypatch) -> None:
-    """The owner edits an unchanged decision file while the record is written; no healthy case is needed beside it,
+    """The owner edits an unchanged decision file while the archive is written; no healthy case is needed beside it,
     as its asserts are a superset of a healthy run's."""
     root, _ = shared_repo
     c = finished()
@@ -474,13 +465,12 @@ def test_a_record_publishes_only_the_decision_files_it_journalled(store, shared_
 
     with monkeypatch.context() as m:
         journals, written = _spy_archive(m, root, unchanged, owner_edit=True)
-        assert change_record.save(store, c, MERGED, AT) == ""
+        assert change_record.save(store, c, MERGED) == ""
 
     (journal,) = journals
-    record = f"shop-site/{decision_archive.CHANGES}/{STEM}.json"
     assert unchanged.relative_to(root).as_posix() not in journal  # planned unchanged, so never journalled
     assert _committed(root) == journal  # the commit holds exactly the journalled files
-    assert written == [journal - {record}]  # and the files write_plan returns are the journal's, no more
+    assert written == [journal]  # and the files write_plan returns are the journal's, no more
     assert decision_batch.pending(store.shared) is None
     rel = unchanged.relative_to(root).as_posix()
     shown = subprocess.run(  # noqa: S603 - Fixture Git show argv with rel operands; no shell.
@@ -551,7 +541,7 @@ def test_a_record_or_archive_commit_that_does_not_hold_the_batch_is_never_pushed
     with monkeypatch.context() as m:
         m.setattr(DataRepo, "commit", commit)
         if producer == "record":
-            said = change_record.save(store, finished(), MERGED, AT)
+            said = change_record.save(store, finished(), MERGED)
         else:
             said = "; ".join(decision_archive.archive(root, "shop-site", finished(), STEM, "merged")[1])
 
@@ -580,9 +570,9 @@ def test_a_journal_failure_inside_a_record_save_is_a_notice_and_keeps_the_journa
 
     with monkeypatch.context() as m:
         m.setattr(decision_batch, "complete", complete)
-        said = change_record.save(store, finished(), MERGED, AT)
+        said = change_record.save(store, finished(), MERGED)
 
-    assert said.startswith("the record of notes was not saved")
+    assert said.startswith("the decisions of notes were not archived")
     assert "batch lock" in said
     assert decision_batch.journal_path(store.shared).exists()
 
@@ -597,14 +587,14 @@ def test_a_change_record_failure_is_logged_whole(shared_repo, tmp_path, monkeypa
             raise decision_batch.JournalError(whole_error)
 
         monkeypatch.setattr(decision_batch, "pending", unreadable)
-        expected = f"the record of notes was not saved: Unsettled: JournalError: {whole_error}"
+        expected = f"the decisions of notes were not archived: Unsettled: JournalError: {whole_error}"
     else:
 
         def unreadable_history(*_args):
             raise OSError(whole_error)
 
         monkeypatch.setattr(decision_archive, "_history", unreadable_history)
-        expected = (f"the record of notes was not saved; no decision of notes was archived; "
+        expected = (f"no decision of notes was archived; "
                     f"decision history of notes: OSError: {whole_error}")  # fmt: skip
 
     local = LocalStore(tmp_path / "store", DataRepo(shared_repo[0]), "shop-site")
@@ -621,7 +611,7 @@ def test_each_archive_refusal_names_its_whole_error(store, monkeypatch, whole_er
     """Each reason a decision is refused, from the brief's validation to the repository's graph, as said whole."""
     c = finished()
     ui = c.decisions[0].id
-    refusal = "the record of notes was not saved; no decision of notes was archived"
+    refusal = "no decision of notes was archived"
     if site == "published":
         invalid = ValidationError.from_exception_data(
             "Decision",
@@ -660,4 +650,4 @@ def test_each_archive_refusal_names_its_whole_error(store, monkeypatch, whole_er
         monkeypatch.setattr(decision_archive, "check", lambda _entries: [Finding("x.md", "rule", whole_error, (ui,))])
         expected = f"{refusal}; decision {ui} of notes: rule: {whole_error}"
 
-    assert change_record.save(store, c, MERGED, AT) == expected
+    assert change_record.save(store, c, MERGED) == expected

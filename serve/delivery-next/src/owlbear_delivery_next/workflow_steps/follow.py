@@ -81,20 +81,13 @@ def declared(ctx: Ctx, c: Change, pr: PullRequest, step: StepKind) -> tuple[tupl
     if digest != bound or (consent and consent.basis and consent.repository != ctx.repository):
         entry = observed
     cause = failures.cause_key(ErrorKind.GATE, F, f"declared-{digest}")  # the same inventory gates Follow and Merge
-    ci_basis.retain(c, previous, basis, ctx.profile)
-    delta = ci_basis.delta(c, previous, basis, ctx.profile, cause) or ci_basis.project_delta(
-        ctx.profile, c, basis, observed
-    )
-    covered = bool(
-        previous
-        and (previous.cause != cause or (previous.ci_basis is None and confirmed))
-        and ci_basis.covers(c, previous, basis, ctx.profile)
-    )
+    delta = ci_basis.delta(c, previous, basis) or ci_basis.project_delta(ctx.profile, c, basis, observed)
+    covered = bool(previous and previous.cause != cause and ci_basis.covers(c, previous, basis))
     answer = previous.answer if previous else None
     declined = answer is not None and (answer.option == "pause" or answer.superseded_at is not None)
     recorded = ctx.profile.entries.get(profile.DECLARED)
     pinned = recorded.ci_named if recorded else ()
-    legacy = (
+    named = (
         confirmed
         if consent
         and consent.basis
@@ -104,15 +97,9 @@ def declared(ctx: Ctx, c: Change, pr: PullRequest, step: StepKind) -> tuple[tupl
         and profile.holds(recorded, observed)
         else ci_basis.named_after(c, ctx.profile.entries.get(profile.DECLARED))
     )
-    extra = tuple(dict.fromkeys((*pinned, *legacy)))
+    extra = tuple(dict.fromkeys((*pinned, *named)))
     if covered or (entry and entry.state == "known" and not delta and not declined):
-        chosen = (
-            confirmed
-            if covered and previous.ci_basis is None and confirmed
-            else (basis.declared or ())
-            if covered
-            else profile.listed(entry)
-        )
+        chosen = (basis.declared or ()) if covered else profile.listed(entry)
         return tuple(dict.fromkeys((*extra, *chosen))), None
     if not previous or previous.cause != cause or delta or (answer and answer.superseded_at is not None):
         answer = None

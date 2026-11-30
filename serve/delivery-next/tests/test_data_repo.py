@@ -3,7 +3,7 @@ import math
 import os
 import subprocess
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,7 +13,7 @@ from owlbear_memory import MemoryCategory, MemoryEngine
 
 from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_contracts.models import Brief, BriefDecision, Change, Decision, VisualState
+from owlbear_delivery_next.change_contracts.models import Brief, Change, Decision
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.commands import cli, setup
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -250,39 +250,16 @@ def test_a_format_one_profile_moves_to_the_shared_folder_only_after_its_roles_di
     assert (old.exists(), (root / "shop-site" / "profile.json").exists()) == (False, True)
 
 
-def test_a_finished_change_leaves_its_record_in_the_shared_folder_once(shared, repo) -> None:
-    root, remote = shared
-    store, at = Store.open(repo), datetime(2026, 10, 15, 9, tzinfo=UTC)
-    decided = BriefDecision(id=new_id(), question="Limit the notes?", answer="yes", origin="decided")
-    state = VisualState(name="full", path="/notes", expect="a counter shows 800")
-    brief = {"version": 2, "title": "Notes", "outcome": "Owners keep notes", "problem": "Notes get lost"}
-    approved = Brief(**brief, decisions=[decided], visual=[state])
-    c = Change(slug="notes", handle="c4", brief=Brief(version=2, approved_at=at, approved=[approved]))
-    c.decisions.append(Decision(id=new_id(), text="keep 800 characters", origin="decided", at=at))
-    c.spend = c.spend.plus({"credits": 3.5}, "s1")
-    c.tool_use = c.tool_use.plus({"submit_result": {"calls": 2, "rejected": 1}})
-    pr = PullRequest(
-        repository="acme/shop-site", number=7, node_id="n", url="https://x/pull/7", head_branch="owlbear/notes",
-        head_sha="a" * 40, base_branch="main", draft=False, state="closed", merged=True, merge_commit_sha="b" * 40,
-    )  # fmt: skip
-    assert change_record.save(store, c, pr, at) == ""
-    assert change_record.save(store, c, pr, at + timedelta(days=1)) == ""  # a cleanup run again rewrites it
-    folder = root / "shop-site" / "changes"
-    assert sorted(p.name for p in folder.iterdir()) == ["20261015-090000-notes", "20261015-090000-notes.json"]
-    record = json.loads((folder / "20261015-090000-notes.json").read_text())
-    assert (record["outcome"], record["pr"]["number"], record["brief"]["title"]) == ("merged", 7, "Notes")
-    assert (record["brief"]["decisions"][0]["answer"], record["decisions"][0]["text"]) == ("yes", "keep 800 characters")
-    assert (record["brief"]["visual"][0]["expect"], record["spend"]["credits"]) == ("a counter shows 800", 3.5)
-    assert (record["brief"]["problem"], record["versions"][0]["problem"]) == ("Notes get lost", "Notes get lost")
-    assert record["tool_use"] == c.tool_use.model_dump(mode="json")
-    assert pushed(remote, "shop-site/changes/20261015-090000-notes.json").splitlines()[-1] == (
-        "changes: shop-site: notes merged"
-    )
-    assert change_record.save(store, Change(slug="never"), None, at) == ""  # never approved: no record
-    assert not (folder / "20261015-090000-never.json").exists()
+def test_a_never_approved_change_publishes_no_decisions(shared, repo) -> None:
+    root, _ = shared
+    at = datetime(2026, 10, 15, 9, tzinfo=UTC)
+    c = Change(slug="never", decisions=[Decision(id=new_id(), text="Keep notes", origin="decided", at=at)])
+
+    assert change_record.save(Store.open(repo), c, None) == ""
+    assert not list((root / "shop-site").rglob("decisions/*.md"))
 
 
-def test_a_lost_publish_after_the_record_keeps_its_batch_interrupted(shared, repo, monkeypatch) -> None:
+def test_a_lost_publish_after_the_archive_keeps_its_batch_interrupted(shared, repo, monkeypatch) -> None:
     root, _ = shared
     store, at = Store.open(repo), datetime(2026, 10, 15, 9, tzinfo=UTC)
     approved = Brief(version=2, title="Notes", outcome="Owners keep notes")
@@ -291,18 +268,20 @@ def test_a_lost_publish_after_the_record_keeps_its_batch_interrupted(shared, rep
         repository="acme/shop-site", number=7, node_id="n", url="https://x/pull/7", head_branch="owlbear/notes",
         head_sha="a" * 40, base_branch="main", draft=False, state="closed", merged=True, merge_commit_sha="b" * 40,
     )  # fmt: skip
+    d = Decision(id=new_id(), text="Keep notes", origin="decided", at=at)
+    c.decisions.append(d)
     real_publish = decision_sync.publish
 
     def lost_after_commit(shared_, paths, message, until, head, *cont):
         real_publish(shared_, paths, message, until, head, *cont)
-        return decision_sync.Sent(ambiguous=True, notice="the publication of the record is unknown")
+        return decision_sync.Sent(ambiguous=True, notice="the publication of the decisions is unknown")
 
     monkeypatch.setattr(decision_sync, "publish", lost_after_commit)
-    notice = change_record.save(store, c, pr, at)
+    notice = change_record.save(store, c, pr)
 
     assert "interrupted batch" in notice
     assert decision_batch.pending(store.shared) is not None
-    assert (root / "shop-site" / "changes" / "20261015-090000-notes.json").is_file()
+    assert (root / "shop-site" / "changes" / "20261015-090000-notes" / "decisions" / f"{d.id}.md").is_file()
 
 
 def git_admin(root: Path) -> Path:

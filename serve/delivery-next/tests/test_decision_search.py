@@ -133,7 +133,7 @@ from owlbear_delivery_next.project_host import decision_routes
 mark("imported")
 shared = DataRepo(Path(sys.argv[1]))
 app = FastAPI()
-app.include_router(decision_routes.router(lambda: shared, lambda: sys.argv[2], list))
+app.include_router(decision_routes.router(lambda: shared, lambda: sys.argv[2]))
 client = TestClient(app)
 for text in sys.argv[4:]:
     got = client.get("/decisions", params={"text": text, "where": "project"}).json()

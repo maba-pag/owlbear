@@ -44,7 +44,7 @@ def correct_origin(  # noqa: PLR0913 - the owner's statement, the new origin and
 ) -> list[Receipt]:  # fmt: skip
     """Lower a decision's origin on the owner's confirmed statement; its rationale says why.
 
-    One that changed the rule it replaced is refused: fixes for that change may depend on it staying in force.
+    Origin correction is refused for an in-force replacement that is not marked wording only.
 
     Such as `decided` to `approved` for an agent's proposal he accepted without intent of his own. A draft is
     corrected in place; a decision in force, whose origin never changes once accepted (TD-430), by a successor with
@@ -68,7 +68,7 @@ def correct_origin(  # noqa: PLR0913 - the owner's statement, the new origin and
         msg = f"{old.id} competes with another successor: the owner resolves the conflict first, then corrects it"
         raise Refused(msg)
     if old.state is State.IN_FORCE and _changed_a_rule(old):
-        msg = (f"{old.id} changed the rule it replaced, and fixes may depend on it: its origin is not corrected; "
+        msg = (f"{old.id} changed the rule it replaced: its origin is not corrected; "
                "the owner replaces it himself if he wants")  # fmt: skip
         raise Refused(msg)
     rationale = _because(decision_wording.framed(old), CORRECTED, f"{old.origin} to {origin}: {why}")
@@ -90,7 +90,7 @@ def correct_origin(  # noqa: PLR0913 - the owner's statement, the new origin and
 
 
 def _changed_a_rule(decision: Decision) -> bool:
-    """It replaced a decision and is not marked wording only: its replacement may owe fixes (TD-428)."""
+    """Whether the decision replaced a rule and was not marked wording only."""
     if not any(link.type is LinkType.REPLACES for link in decision.links):
         return False
     marks = [p for p in decision.rationale.split("\n\n") if p.startswith(EFFECT)]

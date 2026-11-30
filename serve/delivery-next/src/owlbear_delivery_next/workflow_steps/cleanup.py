@@ -18,21 +18,17 @@ from owlbear_delivery_next.change_contracts import failures, owner_look
 from owlbear_delivery_next.change_contracts.models import Episode, ErrorKind, Exit, Option, StepKind, Stop, Waiting
 from owlbear_delivery_next.change_flow import budgets, delivery_target, worktree
 from owlbear_delivery_next.change_flow.loop import StepResult
-from owlbear_delivery_next.git.remote_git import RemoteGitError, run_remote_git
-from owlbear_delivery_next.github.provider import BranchState, ProviderError, classify_checks
-from owlbear_delivery_next.local_system.data_repo import DataRepoError
+from owlbear_delivery_next.git.remote_git import run_remote_git
+from owlbear_delivery_next.github.provider import BranchState, classify_checks
 from owlbear_delivery_next.settings import profile
-from owlbear_delivery_next.settings.config import SettingsUnset, pref
-from owlbear_delivery_next.state_store import briefs, change_record, decision_fixes, project_home
-from owlbear_delivery_next.state_store.backlog import Backlog, BacklogError
-from owlbear_delivery_next.state_store.database import StoreError
+from owlbear_delivery_next.settings.config import pref
+from owlbear_delivery_next.state_store import briefs, change_record
 from owlbear_delivery_next.workflow_steps import disposable, engine, pullback
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from owlbear_delivery_next.change_contracts.models import Change
-    from owlbear_delivery_next.github.account import Writer
     from owlbear_delivery_next.github.provider import PullRequest
     from owlbear_delivery_next.workflow_steps.engine import Ctx
 
@@ -407,39 +403,14 @@ def run(ctx: Ctx, c: Change) -> tuple[Change, StepResult]:
     line |= {"kept": str(path)} if kept else {}
     with (ctx.store.root / "history.jsonl").open("a", encoding="utf-8") as out:
         out.write(json.dumps(line) + "\n")
-    if notice := change_record.save(ctx.store, c, proof, ctx.now, observed=pr if pr is not proof else None):
+    if notice := change_record.save(ctx.store, c, proof):
         ctx.log(c.slug, "change-record", notice=notice)
-    fixes(ctx, c, proof)
     if proof and c.step.mode != "abandon":
         c.pullback = pullback.run(ctx.repo, c.names.target, ctx.now, ctx.writer)
         ctx.log(c.slug, "pullback", **c.pullback.model_dump(mode="json", exclude={"at"}))
     reason = f"worktree removed; {len(saved)} preservation file(s)"
     reason = f"workspace kept: large ignored files ({path})" if kept else reason
     return c, StepResult(exit=Exit.DONE, reason=reason, preserved=[str(s) for s in saved])
-
-
-def merged_files(repo: Path, target: str, sha: str, writer: Writer) -> frozenset[str]:
-    """The files the merge commit changed against its first parent; the target is fetched when it is missing."""
-    if not engine.git_ok(repo, "cat-file", "-e", f"{sha}^{{commit}}"):
-        engine.fetch(repo, target, writer.access())
-    out = _bytes(repo, "diff", "--name-only", "--no-renames", "-z", f"{sha}^1", sha)
-    return frozenset(p.decode(errors="surrogateescape") for p in out.split(b"\0") if p)
-
-
-def fixes(ctx: Ctx, c: Change, pr: PullRequest | None) -> None:
-    """Settle the decision fix entries that went into *c* (TD-428); a failure is a logged notice, never a stop."""
-    if ctx.store.shared is None:
-        return
-    # an abandoning Change credits nothing, even when its PR merged before cleanup read it: it reopens its entries
-    sha = pr.merge_commit_sha if pr and pr.merged and c.step.mode != "abandon" else None
-    try:
-        files = merged_files(ctx.repo, c.names.target, sha, ctx.writer) if sha else None
-        clone = project_home.clone_id(project_home.clone_dir(ctx.repo))
-        decision_fixes.verified(Backlog.of(ctx.store), c.slug, clone, files, pr.url if pr and sha else "")
-    except (BacklogError, DataRepoError, RemoteGitError, ProviderError, SettingsUnset, StoreError, OSError,
-            subprocess.SubprocessError) as exc:  # fmt: skip
-        notice = f"the decision fixes of {c.slug} were not updated: {worktree.failure(exc)}"
-        ctx.log(c.slug, "decision-fixes", notice=notice)
 
 
 def _workspace(ctx: Ctx, c: Change, path: Path, pr: PullRequest | None) -> tuple[list[Path], bool, StepResult | None]:

@@ -22,20 +22,16 @@ def go(c: Change, kind: StepKind, task: str | None = None, mode: str | None = No
     """Make *kind* the Change's current step; leaving planning ends its challenge attempt (TD-190)."""
     if c.step.kind == StepKind.PLAN != kind and (lp := c.loops.get(PLAN)) is not None and not lp.ended:
         lp.ended = "replanned"  # an accepted plan ended it already; any other way out makes the next plan anew
-    if (r := c.repairs.current) is not None and (r.step, r.task) != (kind, task):  # #1066: its step is left
-        c.repairs.done.append(r.model_copy(update={"phase": "stopped", "stopped": f"the Change moved on to {kind}"}))
-        c.repairs.current = None
     c.step = Step(kind=kind, task=task, mode=mode)
 
 
 def enter(c: Change, kind: StepKind, task: str | None = None) -> None:
-    """Move to *kind*, keeping the task and the integrate caller the step needs."""
+    """Move to *kind*, keeping the task when the step needs it."""
     s = c.step
     again = kind == s.kind == StepKind.CHECK  # an answer during a check returns to that same check
-    keep = task or (s.task if kind in {StepKind.BUILD, StepKind.INTEGRATE} or again else None)
-    caller = s.mode if s.kind == StepKind.INTEGRATE else str(s.kind)
+    keep = task or (s.task if kind == StepKind.BUILD or again else None)
     final = "final" if kind == StepKind.REVIEW and keep is None else None  # a review without a task is final
-    go(c, kind, keep, caller if kind == StepKind.INTEGRATE else final)
+    go(c, kind, keep, final)
 
 
 def resume(c: Change) -> None:

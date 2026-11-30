@@ -41,9 +41,9 @@ RETIRED = (State.REPLACED, State.WITHDRAWN, State.SPENT)
 LINEAGE = (LinkType.REPLACES, LinkType.PROMOTED_FROM)
 WIDER = {Scope.CHANGE: Scope.PROJECT, Scope.PROJECT: Scope.GLOBAL}
 CHANGED, GONE = "Why it changed: ", "Why it was withdrawn: "
-EFFECT = "Effect on existing work: "  # the owner's mark on a replacement (TD-428), read by `decision_impact`
+EFFECT = "Effect on existing work: "  # the owner's mark on a replacement
 EFFECTS = {"forbids": "it forbids existing behaviour", "wording": "wording only"}
-type Effect = Literal["", "forbids", "wording"]  # empty: not said, treated as possibly forbidding
+type Effect = Literal["", "forbids", "wording"]  # empty: the owner did not say
 NOT_CONFIRMED = (
     "a read-back records only the owner's confirmation of the statement as it stands; a different intent is a "
     f"replacement he confirms, on {PAGE} or in a chat with record_decision"

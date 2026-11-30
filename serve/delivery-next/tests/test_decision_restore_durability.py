@@ -14,6 +14,7 @@ import pytest
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, read
 from owlbear_delivery_next.change_contracts.models import Brief, Change
+from owlbear_delivery_next.change_contracts.models import Decision as ChangeDecision
 from owlbear_delivery_next.local_system import storage_io
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.state_store import (
@@ -194,7 +195,8 @@ def test_an_owner_edit_to_one_file_keeps_the_whole_batch_as_written(shared, monk
 
 def _finished_change() -> Change:
     brief = Brief(version=2, title="Notes", outcome="Owners keep notes", approved_at=AT)
-    return Change(slug="notes", handle="c4", brief=Brief(version=2, approved_at=AT, approved=[brief]))
+    decision = ChangeDecision(id=new_id(), text="Keep notes", origin="decided", at=AT)
+    return Change(slug="notes", brief=brief, decisions=[decision])
 
 
 class _Store:
@@ -226,7 +228,7 @@ def _trace_syncs(monkeypatch, root: Path, events: list[str]) -> None:
 
 
 @pytest.mark.parametrize("existing", [False, True], ids=["new-project", "existing-project"])
-def test_project_directory_links_are_durable_before_the_record_is_published(shared_repo, monkeypatch, existing):
+def test_project_directory_links_are_durable_before_decisions_are_published(shared_repo, monkeypatch, existing):
     root, _ = shared_repo
     store = _Store(root)
     if existing:
@@ -243,7 +245,8 @@ def test_project_directory_links_are_durable_before_the_record_is_published(shar
     _trace_syncs(monkeypatch, root, events)
     monkeypatch.setattr(decision_sync, "publish", traced_publish)
 
-    assert change_record.save(store, _finished_change(), None, AT) == ""
+    c = _finished_change()
+    assert change_record.save(store, c, None) == ""
 
     if existing:
         assert "fsync ." not in events
@@ -251,7 +254,7 @@ def test_project_directory_links_are_durable_before_the_record_is_published(shar
         assert "publish" in events
     else:
         assert events.index("fsync .") < events.index("fsync " + PROJECT) < events.index("publish")
-    assert (root / PROJECT / "changes").is_dir()
+    assert (root / PROJECT / "changes/20261021-090000-notes/decisions" / f"{c.decisions[0].id}.md").is_file()
 
 
 @pytest.mark.parametrize("site", ["leaf", "parent"])

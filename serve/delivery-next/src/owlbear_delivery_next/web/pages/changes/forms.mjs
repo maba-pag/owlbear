@@ -355,22 +355,24 @@ export function pullbackNote(p, d) {
 // A stop the owner may clear once he did what it asks (#754), so Delivery reruns its step; *d.recovery* has the stop,
 // as a paused Change's line describes its pause. Unset settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8).
 export function stopNotice(d) {
-  const r = d.recovery, kept = d.retained_repair, evidence = d.stop_evidence;
-  const reason = kept ? kept.reason : evidence ? evidence.reason : r ? r.reason : d.line.replace(/^.*?stopped: /, "");
+  const r = d.recovery, evidence = d.stop_evidence;
+  const reason = evidence ? evidence.reason : r ? r.reason : d.line.replace(/^.*?stopped: /, "");
   const action = r ? r.action : evidence ? evidence.action : d.action;
+  const another = action === "Run one more challenge round";
   // what keeps the rerun from starting: the unreadable settings in full, else how many are unset (never their keys)
   const wait = !r?.unset ? "" : r.settings.reason ? r.unset : `${settingsWait(r.settings.count)} to run the step again`;
   const held = !r || wait;  // no stop he may clear, or its rerun waits on the settings: no action
   // a reason in paragraphs (#1220) keeps what to do apart from its details
-  const said = [r?.fixed, `${reason}.`, action ? `What to do: ${action}.` : "", wait ? `${wait}.` : ""].filter(Boolean)
+  const said = [`${reason}.`, action ? `What to do: ${action}.` : "", wait ? `${wait}.` : ""].filter(Boolean)
     .join(reason.includes("\n\n") ? "\n\n" : " ");
   const clear = async () => {
     const again = "If the cause is still there, it stops again with the same message.";
     const sure = await ask({
-      title: r.label ? `${r.label}?` : "Run the stopped step again?",
-      yes: r.label || "Run it again", no: "Keep it stopped",
-      now: r.fixed || `You did what the stop asked (${action}), so the stop clears.`,
-      then: r.label ? `Delivery clears this stop and continues: ${r.label}. Existing pauses stay in force. ${again}`
+      title: another ? `${action}?` : "Run the stopped step again?",
+      yes: another ? action : "Run it again", no: "Keep it stopped",
+      now: `You did what the stop asked (${action}), so the stop clears.`,
+      then: another ? "Delivery clears this stop and runs one more challenge round on the revised plan. "
+        + `Existing pauses stay in force. ${again}`
         : d.step === "cleanup" ? `Delivery runs the cleanup again on its next pass, even while paused. ${again}`
         : `Delivery runs the ${d.step} step again on its next pass${d.paused ? ", once you resume this Change" : ""}. `
         + "While Delivery is paused only cleanups and brief challenges you asked for run; other steps wait for "
@@ -380,14 +382,13 @@ export function stopNotice(d) {
         + "opened PR.",
       instead: "The Change stays stopped; Pause and your other controls still work.",
     });
-    if (!sure || !(await send("/recovery", { action, at: r.at, ...(r.remedy ? { remedy: r.remedy } : {}) }, d))
+    if (!sure || !(await send("/recovery", { action, at: r.at }, d))
       || state.selected !== d.key) return;
-    state.started = { text: r.label ? `Recovery accepted: ${r.label}. Existing pauses are kept.`
+    state.started = { text: another ? "Recovery accepted: one more plan challenge round. Existing pauses are kept."
       : "Recovery accepted: Delivery reruns the step when it can run. Existing pauses are kept." };
     show();
   };
   return html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
-    dismiss-button="false">${kept ? text(said, { cls: "repair-reason" }) : said}${
-      held ? nothing : noteAction(r.label || "Done: run the step again", clear)}</p-inline-notification>
-    ${kept ? text("The fix kept (not applied):") : nothing}${repairPatch(kept?.diff, "The retained repair patch")}`;
+    dismiss-button="false">${said}${
+      held ? nothing : noteAction(another ? action : "Done: run the step again", clear)}</p-inline-notification>`;
 }

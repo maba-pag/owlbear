@@ -27,6 +27,7 @@ from owlbear_delivery_next.change_contracts.profile_record import (
     ProfileEntry,
     RoleModel,
 )
+from owlbear_delivery_next.change_flow import amend_apply
 from owlbear_delivery_next.change_flow.status import status, unloadable
 from owlbear_delivery_next.commands import cases_cli, project_commands, quality_cli, replay_client, setup
 from owlbear_delivery_next.commands.answer_console import answer, describe
@@ -164,7 +165,6 @@ def seed(store: Store, a: argparse.Namespace) -> None:
     entries = old.entries | entries
     criteria = [Criterion(id=f"AC-{i}", text=t) for i, t in enumerate(a.criterion, 1)]
     brief = Brief(version=1, outcome=a.outcome, scope=a.scope, criteria=criteria)
-    brief.approved = [brief.model_copy(deep=True)]
     brief.approved_version, brief.approved_at = 1, now
     change = Change(
         slug=a.change,
@@ -184,6 +184,7 @@ def seed(store: Store, a: argparse.Namespace) -> None:
         step=Step(kind=StepKind.BUILD, task="t1"),
         names=Names(branch=f"owlbear/{a.change}", target=a.target),
     )
+    amend_apply.kept(change)
     store.write_profile(Profile(version=old.version + 1, confirmed_at=now, entries=entries))
     with store.lock(a.change) as lock:
         store.write(lock, change)

@@ -8,7 +8,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from owlbear_delivery_next.change_contracts.visual_records import VisualStep
 
@@ -47,23 +47,9 @@ class AmendedItem(_Strict):
     actions: list[VisualStep] | None = None  # a visual state's steps before its screenshot; None keeps them
     visual: bool | None = None  # whether the person judges how a check's UI looks; None keeps it
 
-    @model_validator(mode="before")
-    @classmethod
-    def _legacy(cls, data: object) -> object:
-        """A TD-179 record named its generated criterion ``criterion``."""
-        if isinstance(data, dict) and "criterion" in data:
-            data = {k: v for k, v in data.items() if k != "criterion"} | {
-                "field": "criterion",
-                "key": data["criterion"],
-            }
-        return data
-
 
 class Amendment(_Strict):
-    """One proposed change, its exact candidate against a brief version, the challenger's verdict and how it ended.
-
-    A record from before TD-185 is ``recorded``: judged at most, never applied.
-    """
+    """One proposed change, its exact candidate against a brief version, the challenger's verdict and how it ended."""
 
     id: str
     at: datetime

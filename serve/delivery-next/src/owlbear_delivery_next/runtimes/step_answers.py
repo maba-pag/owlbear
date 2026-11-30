@@ -38,7 +38,6 @@ def answered(change: Change, *, challenged: bool = False, own: str = "") -> list
         q for q in change.questions
         if q.answer and not q.answer.superseded_at and not disputes.hidden(q, challenged=challenged, own=own)
         and not answer_kinds.unchecked(change, q)
-        and not answer_kinds.owned(q)  # its text says why the rejected clarification changed the brief
     ]  # fmt: skip
     return ["", "The owner's answers so far:", *(line for q in kept for line in _listed(q))] if kept else []
 

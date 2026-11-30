@@ -18,7 +18,6 @@ if TYPE_CHECKING:
     from owlbear_quality.inspect import Protected
 
     from owlbear_delivery_next.change_contracts.models import Change
-    from owlbear_delivery_next.change_contracts.repair_records import Repair
     from owlbear_delivery_next.runtimes.session_result import Run
     from owlbear_delivery_next.state_store.store import Store
 
@@ -105,10 +104,8 @@ def _refused(c: Change, cause: str, reason: str) -> loop.StepResult:
     return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=c.step.question_errors[0])
 
 
-def presentation(q: Question, repair: Repair | None = None) -> dict[str, str]:
-    """Expose the persisted, complete patch using the repair question's existing diff renderer."""
-    if repair and repair.phase == "asked" and repair.question == q.id and repair.fix == "patch":
-        return {"text": q.text.removesuffix(f"\n\nThe fix:\n{repair.diff}"), "diff": repair.diff}
+def presentation(q: Question) -> dict[str, str]:
+    """Expose the persisted, complete patch on its approval question."""
     if not (q.cause or "").startswith(quality.cause("")):
         return {}
     text, separator, diff = q.text.partition(approval_tools.DIFF)

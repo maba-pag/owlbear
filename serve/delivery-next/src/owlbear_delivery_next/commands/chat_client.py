@@ -78,7 +78,7 @@ def done(code: int) -> bool | None:
 # read (30) and the outcome read (30), each request at its 15 s allowance: 165 s.
 WAIT, POLL = 70.0, 5.0
 # Seconds a decision write waits for its answer: the lock's 20, a save's two 45 s phases of Git commands capped at 10 s
-# each, and a replacement's impact report; a margin, not a bound
+# each; a margin, not a bound
 WRITE = 180.0
 ADMIT, SETTLE = 90.0, 150.0  # seconds a propose may take to start its save, and to settle after that (#846)
 ADMIT_BY = "X-OwlBear-Admit-By"  # the propose's deadline, on the host's clock (`decision_batch.ADMIT_BY`)
@@ -92,7 +92,6 @@ _pause = time.sleep  # the poll's own pause
 FOUND = 20  # decisions a find returns; the rest are counted
 SHORT = ("id", "title", "statement", "scope", "origin", "state", "conflict", "read_back", "revision")
 SAVED = "the host's answer was lost; the decision is saved as {id}"
-IMPACT_LOST = "; its impact report was lost: see the Decisions page"
 NOT_SAVED = "the host's answer was lost and the decision was not saved: record it again"
 UNCLEAR = "the host's answer was lost and whether the decision was saved is unclear; do not record it again: {why}"
 STILL_SAVING = "a decision save is still in progress; check find_decisions shortly"
@@ -436,8 +435,6 @@ class Chat:
             why = f"{ids} marks another effect on existing work; ask the owner"
             return {"saved": None, "error": UNCLEAR.format(why=why)}
         notice = SAVED.format(id=made["id"])
-        if body["confirmed"] and body.get("replaces") and body.get("effect") != "wording":
-            notice += IMPACT_LOST
         return {"saved": True, "receipts": [{"id": made["id"], "saved": True}], "notice": notice}
 
 

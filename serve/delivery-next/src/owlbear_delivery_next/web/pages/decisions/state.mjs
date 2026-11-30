@@ -30,7 +30,6 @@ export const state = {
   unread: false,  // whether reading them failed, so the opened decision says so instead of "Reading…"
   form: null,  // { action, draft } of the opened decision's form
   pending: "",  // the action whose request is under way
-  impact: null,  // { id, address, report | error | busy, scheduled } of the opened decision's impact (TD-428)
   effect: "",  // the owner's mark on a draft that replaces one, sent when he activates it
   recovery: { status: null, error: "", notice: "", pending: "" },  // the interrupted batch, read apart from the list
 };

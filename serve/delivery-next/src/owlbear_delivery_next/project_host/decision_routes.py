@@ -25,8 +25,8 @@ from owlbear_delivery_next.change_contracts import decision_wording
 from owlbear_delivery_next.project_host import (
     decision_history,
     decision_recovery_routes,
+    decision_validation,
     exception_routes,
-    impact_routes,
     lookup_routes,
 )
 from owlbear_delivery_next.state_store import (
@@ -34,7 +34,6 @@ from owlbear_delivery_next.state_store import (
     decision_batch,
     decision_cache,
     decision_completion,
-    decision_impact,
     decision_origin,
     decision_store,
     read_backs,
@@ -43,8 +42,7 @@ from owlbear_delivery_next.state_store.decision_actions import Effect
 from owlbear_delivery_next.state_store.store import StoreError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
-    from pathlib import Path
+    from collections.abc import Callable
 
     from owlbear_decisions import Entry
     from owlbear_delivery_next.local_system.data_repo import DataRepo
@@ -268,33 +266,45 @@ AdmitBy = Annotated[float | None, Header(alias="x-owlbear-admit-by", include_in_
 
 
 type Shared = Callable[[], DataRepo | None]
-type Places = Callable[[], Sequence[decision_impact.Place]]  # the projects a change of mind's impact report covers
 type At = Callable[[str], str]  # the folder a call acts in: OwlBear's for ``where=owlbear``, else the router's own
 
 
-def project(store: Store, repo: Callable[[], Path] | None = None) -> APIRouter:
-    """A project host's routes over its store's folder; *repo* is the project's clone, for the impact report."""
+def pinning(store: Store, decision_id: str) -> list[dict[str, Any]]:
+    """List unfinished Changes whose baseline pins this decision, and whether it applies to them."""
+    found = []
+    for slug in store.slugs():
+        try:
+            c = store.read(slug)
+        except StoreError:
+            continue
+        if c.finished_at:
+            continue
+        pin = c.decisions_baseline
+        if pin and decision_id in pin.revisions:
+            found.append({
+                "slug": slug, "handle": c.handle, "title": c.brief.title, "step": str(c.step.kind),
+                "applies": decision_id in pin.said, "revision": pin.revisions[decision_id],
+            })  # fmt: skip
+    return found
 
-    def here() -> list[decision_impact.Place]:
-        known = repo() if repo else None
-        return [decision_impact.Place(store.name, known, store, "" if known else "this host does not know its clone")]
 
-    return router(lambda: store.shared, lambda: store.name, here, store)  # Settings may rename the folder
+def project(store: Store) -> APIRouter:
+    """A project host's routes over its store's folder."""
+    return router(lambda: store.shared, lambda: store.name, store)  # Settings may rename the folder
 
 
-def router(shared: Shared, folder: Callable[[], str], places: Places, store: Store | None = None) -> APIRouter:
+def router(shared: Shared, folder: Callable[[], str], store: Store | None = None) -> APIRouter:
     """The decision routes over the view of the folder *folder* names at each call; the caller adds the token check.
 
     Without a project *store* (OwlBear's own decisions on the machine host) ignored read-backs and the Changes
     pinning a decision are left out.
     """
-    routes = APIRouter(route_class=impact_routes.Quiet)
+    routes = APIRouter(route_class=decision_validation.Quiet)
     mine: list[Any] = [Depends(owner)]
 
     def at(scope: str) -> str:
         return scope or folder()
 
-    routes.include_router(impact_routes.router(shared, places, mine))
     routes.include_router(decision_recovery_routes.router(shared, mine))  # before /decisions/{decision_id}
 
     @routes.get("/decisions")
@@ -349,14 +359,14 @@ def router(shared: Shared, folder: Callable[[], str], places: Places, store: Sto
         return _row(view, entry) | more | {
             "links": links,
             "linked_from": linked_from, "problems": problems, "history": decision_history.read(data, entry),
-            "changes": decision_impact.pinning(store, d.id) if store else [], "rivals": rivals, "redecide": redecide,
+            "changes": pinning(store, d.id) if store else [], "rivals": rivals, "redecide": redecide,
         }  # fmt: skip
 
     _owner_routes(routes, shared, at, mine)
     if store is not None:
         _ignore_route(routes, store, at, mine)
         routes.include_router(exception_routes.router(store))
-    _shared_routes(routes, shared, at, places)
+    _shared_routes(routes, shared, at)
     routes.include_router(lookup_routes.router(shared, folder, store))
     return routes
 
@@ -424,33 +434,27 @@ def _ignore_route(routes: APIRouter, store: Store, at: At, mine: list[Any]) -> N
             raise HTTPException(409, f"{exc} ({exc.action})") from exc
 
 
-def _shared_routes(routes: APIRouter, shared: Shared, at: At, places: Places) -> None:
+def _shared_routes(routes: APIRouter, shared: Shared, at: At) -> None:
     """What a chat may do as well as the page: record or propose, retire, queue a read-back and record one."""
 
     @routes.post("/decisions/propose")
     def propose(body: ProposalBody, project: In, admit_by: AdmitBy = None) -> dict[str, Any]:
         scope = Scope.GLOBAL if body.scope == "global" else Scope.PROJECT
         with decision_batch.ADMIT_BY.set(admit_by):  # a chat's deadline for the save to start; the page sends none
-            out = _receipts(lambda: decision_actions.propose(
+            return _receipts(lambda: decision_actions.propose(
                 shared(), at(project), title=body.title, topic=body.topic, statement=body.statement,
                 reason=body.reason, rationale=body.rationale, confirmed=body.confirmed, replaces=body.replaces,
                 scope=scope, revision=body.revision, redecided=body.redecide, effect=body.effect,
                 origin=Origin(body.origin),
             ))  # fmt: skip
-        if body.confirmed and body.replaces and out["saved"] and body.effect != "wording":
-            out["impact"] = impact_routes.after_change(shared(), at(project), out["receipts"][0]["id"], places)
-        return out
 
     @routes.post("/decisions/{decision_id}/retire")
     def retire(decision_id: str, body: RetireBody, project: In) -> dict[str, Any]:
         if not body.confirmed:
             raise HTTPException(422, UNCONFIRMED)
-        out = _receipts(lambda: decision_actions.withdraw(
+        return _receipts(lambda: decision_actions.withdraw(
             shared(), at(project), decision_id, body.revision, reason=body.reason, redecided=body.redecide,
         ))  # fmt: skip
-        if out["saved"]:
-            out["impact"] = impact_routes.after_change(shared(), at(project), decision_id, places)
-        return out
 
     @routes.post("/decisions/{decision_id}/complete")
     def complete(decision_id: str, body: CompletionBody, project: In) -> dict[str, Any]:

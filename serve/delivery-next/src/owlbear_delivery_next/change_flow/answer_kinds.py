@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
-from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Outcome, Question, StepKind
+from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Question, StepKind
 from owlbear_delivery_next.change_flow import amending
 
 if TYPE_CHECKING:
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.inbox import InboxItem
     from owlbear_delivery_next.change_contracts.models import Change
 
-SUBJECT = "brief-change"  # the question asked before TD-185 about an answer that changes the brief
 SPOTTER, ALLOW = "spotter-ask", "allow"
 SPOTTER_OPTIONS = [
     Option(id=ALLOW, label="Allow it: the brief is amended first, then the step goes on"),
@@ -104,21 +103,6 @@ def unchecked(c: Change, q: Question) -> bool:
 def first_unchecked(c: Change) -> Question | None:
     """The oldest clarification not yet checked, at whatever step it was asked or the Change now is."""
     return next((q for q in c.questions if unchecked(c, q)), None)
-
-
-def owned(q: Question) -> bool:
-    """Whether *q* asks, as before TD-185, about an answer that changes the brief."""
-    parts = (q.cause or "").split(":")
-    return len(parts) == 4 and parts[0] == ErrorKind.SCOPE and parts[2] == SUBJECT  # noqa: PLR2004 - kind:step:sub:q
-
-
-def decided(c: Change, q: Question, target: str, at: datetime) -> None:
-    """Answer within the brief: the worker's question is open again and its answer, never delivered, withdrawn."""
-    asked = next((x for x in c.questions if x.id == (q.cause or "").rsplit(":", 1)[-1]), None)
-    if target != "retry" or asked is None or asked.delivered_at is not None:
-        return
-    asked.answer = None
-    c.outcome = Outcome(exit=Exit.ASK, reason=asked.text, who="you", question=asked.id, at=at)
 
 
 def spotter(kind: StepKind, text: str) -> Question:

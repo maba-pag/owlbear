@@ -30,9 +30,8 @@ if TYPE_CHECKING:
 def started(c: Change, task: Task | None, path: Path, settings: Settings) -> None:
     """Before a session: a build opens its span, a task's first build records its base, a plan task's starts its loop.
 
-    A task built before its loop existed (a Change from before TD-208) stays on the earlier rules to its end. A span a
-    session left open stays open: its end is unknown, so no undo takes that task's work. It raises ``SettingsUnset``
-    before it changes anything, so nothing is lost.
+    A span a session left open stays open: its end is unknown, so no undo takes that task's work. It raises
+    ``SettingsUnset`` before it changes anything, so nothing is lost.
     """
     if c.step.kind == StepKind.REVIEW and task is None:
         _final(c, settings)
@@ -42,8 +41,8 @@ def started(c: Change, task: Task | None, path: Path, settings: Settings) -> Non
     task.spans.append(f"{head}..")
     if task.base is None:
         task.base = head
-        if _subject(c, task) == task.id and task.id not in c.loops:
-            rounds.loop(c, task.id, settings).since = len(c.plan.tasks) if c.plan else 0
+    if _subject(c, task) == task.id and task.id not in c.loops:
+        rounds.loop(c, task.id, settings).since = len(c.plan.tasks) if c.plan else 0
     rebuilds.refresh(c, task)
 
 
@@ -53,9 +52,9 @@ def _final(c: Change, settings: Settings) -> None:
     That round also judges the rejections its former last round left unjudged.
     """
     lp = c.loops.get(FINAL)
-    if lp is None and not any(v.task is None for v in c.reviews):  # an earlier final review keeps the old rules
+    if lp is None:
         rounds.loop(c, FINAL, settings)
-    elif lp is not None and lp.ended:
+    elif lp.ended:
         lp.ended, lp.last, lp.reentry, lp.completion, lp.rebuild = "", False, True, None, []
         lp.extra = lp.round + 1 - lp.policy.max_rounds
 

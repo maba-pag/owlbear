@@ -42,14 +42,7 @@ def intent(c: Change, item: IntentItem) -> None:
             stop, outcome = c.stop, c.outcome
             held = bool(
                 stop
-                and (
-                    stop.kind == ErrorKind.POLICY
-                    or (
-                        stop.kind == ErrorKind.LIVENESS
-                        and stop.action != asking.RERUN
-                        and not asking.historical_repair_stop(c)
-                    )
-                )
+                and (stop.kind == ErrorKind.POLICY or (stop.kind == ErrorKind.LIVENESS and stop.action != asking.RERUN))
             ) or bool(outcome and (outcome.cause or "").endswith(f":{READ_ONLY_UNREAD}"))
             c.intent.hold = False
             amending.start(c, "request", reason=item.text, now=item.at)

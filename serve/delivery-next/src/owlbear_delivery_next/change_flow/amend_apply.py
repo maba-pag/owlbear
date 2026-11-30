@@ -48,18 +48,6 @@ def kept(c: Change) -> None:
     c.brief.approved.append(c.brief.model_copy(deep=True, update={"approved": [], "checks": copied}))
 
 
-def backfill(c: Change) -> None:
-    """Give the approved version its person checks when an older build kept it without them, before any amendment.
-
-    Until an amendment applies, the Change's checks are the ones that version approved.
-    """
-    if not c.checks or any(a.state == "applied" for a in c.amendments):
-        return
-    x = next((x for x in c.brief.approved if x.version == c.brief.approved_version), None)
-    if x is not None and not x.checks:
-        x.checks = [p.model_copy(deep=True) for p in c.checks]
-
-
 def reference(c: Change) -> int | None:
     """The version weakening is judged from: the owner's last, else the first approved one."""
     b = c.brief

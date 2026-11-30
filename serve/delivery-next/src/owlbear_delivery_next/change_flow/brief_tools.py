@@ -107,8 +107,8 @@ class Replacement(Args):
     redecide: bool = Field(default=False, description="True only when it is decided and the owner re-decided it here")
     effect: Literal["", "forbids", "wording"] = Field(
         default="",
-        description="As the owner said: the new rule forbids existing behaviour, or changes wording only; empty "
-        "when he did not say (treated as forbidding)",
+        description="As the owner said: the new rule forbids existing behaviour, or changes wording only; "
+        "empty when he did not say.",
     )
 
 

@@ -1,6 +1,5 @@
 """A brief amendment on one Change (TD-185): what applies alone, what asks the owner, what it voids, what resumes."""
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -41,11 +40,10 @@ from owlbear_delivery_next.change_contracts.models import (
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import VisualResult
 from owlbear_delivery_next.change_flow import amend_apply, amending, brief_snapshot, loop
-from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import chat_routes
 from owlbear_delivery_next.runtimes import amendments, session_result, step_input
-from owlbear_delivery_next.state_store import briefs, change_record
+from owlbear_delivery_next.state_store import briefs
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import check, queue
 
@@ -445,17 +443,10 @@ def test_keeping_or_reshaping_after_an_objection_leads_where_it_says(how, then):
     assert (c.intent.words or None, c.intent.hold) == then
 
 
-class Records:
-    """What a finished Change's record needs of the store: the shared repository and the project's folder in it."""
-
-    def __init__(self, root: Path) -> None:
-        self.shared, self.name = DataRepo(root), "shop-site"
-
-
-def test_amendment_authority_reference_and_history_survive_reload(tmp_path, shared_repo):
+def test_amendment_authority_reference_and_history_survive_reload(tmp_path):
     c = change()
     for b in (c.brief, *c.brief.approved):
-        b.decisions = []  # an archived decision needs a minted id
+        b.decisions = []  # isolate amendment history
     alone = through(c)  # a qualifying replacement of the generated AC-1
     assert (alone.state, alone.level, alone.version, c.brief.version, c.brief.approved_version) == (
         "applied",
@@ -496,16 +487,6 @@ def test_amendment_authority_reference_and_history_survive_reload(tmp_path, shar
         (alone.id, "applied", "autonomous", 4), (approved.id, "applied", "approved", 5),
         (decided.id, "applied", "decided", 6),
     ]  # fmt: skip
-    assert change_record.save(Records(shared_repo[0]), back, None, NOW) == ""
-    (path,) = (shared_repo[0] / "shop-site" / "changes").glob("*-c1.json")
-    record = json.loads(path.read_text())
-    assert [v["version"] for v in record["versions"]] == [3, 4, 5, 6]
-    assert record["versions"][0]["criteria"][0]["text"] == AC1  # the first version as it was approved
-    assert [(a["id"], a["level"]) for a in record["amendments"]] == [
-        (alone.id, "autonomous"),
-        (approved.id, "approved"),
-        (decided.id, "decided"),
-    ]
 
 
 def test_a_whitespace_change_is_a_change():
@@ -731,22 +712,6 @@ def test_repeated_objections_remove_a_queued_merge_each_time():
     amending.objected(c, ObjectionItem(amendment="A1", at=NOW.replace(hour=10)), NOW)
 
     assert queue.leaving(before, c)
-
-
-def test_a_version_approved_before_checks_were_kept_with_it_still_reverts_a_check_as_it_was():
-    c = change()
-    c.brief.approved[0].checks = []  # approved by an older build
-    was = [(p.id, p.steps, p.expect, p.criteria) for p in c.checks]
-    changed = item("check", "check-1", "it greets twice", steps=["open /twice"])
-    through(c, changed, said=verdict("weaker", qualifies=False))
-    answer(c, "yes")
-
-    amending.objected(c, ObjectionItem(amendment="A1", at=NOW), NOW)
-    answer(c, "revert")
-    amending.opened(c, amending.current(c), RoundPolicy())
-    amending.judged(c, verdict("weaker", qualifies=False), "c1-challenge-2", NOW)
-
-    assert [(p.id, p.steps, p.expect, p.criteria) for p in c.checks] == was
 
 
 def test_recorded_candidates_read_back_their_complete_shape():

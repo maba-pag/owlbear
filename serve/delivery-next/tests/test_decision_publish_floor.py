@@ -160,8 +160,7 @@ def test_every_archive_writer_establishes_its_publication_floor(shared_repo, tmp
     advance_remote(tmp_path, remote, "elsewhere.txt")
 
     if producer == "record":
-        assert change_record.save(Store(root), finished(), MERGED, AT) == ""
-        assert (root / PROJECT / "changes" / f"{STEM}.json").is_file()
+        assert change_record.save(Store(root), finished(), MERGED) == ""
     else:
         files, left = decision_archive.archive(root, PROJECT, finished(), STEM, "merged")
         assert files
@@ -396,7 +395,7 @@ def test_pending_uncommitted_generation_blocks_new_writers_before_remote_work(
         with pytest.raises(DecisionsUnavailable, match="finished or abandoned"):
             decision_archive.archive(root, PROJECT, finished(), STEM, "merged")
     else:
-        notice = change_record.save(Store(root), finished(), MERGED, AT)
+        notice = change_record.save(Store(root), finished(), MERGED)
         assert "finished or abandoned" in notice
 
     assert not {"fetch", "push", "pull", "rebase", "commit"} & set(commands)

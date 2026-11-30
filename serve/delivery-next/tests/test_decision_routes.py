@@ -46,7 +46,7 @@ CHAT = AUTH | {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contrac
 class Host:
     wake = SimpleNamespace(set=lambda: None)
     record = HostRecord(url="http://127.0.0.1:9/", token="tok", pid=1, started_at=datetime.now(UTC), code=CURRENT)  # noqa: S106
-    repo = None  # the impact report says it does not know the clone
+    repo = None
     maintenance = None  # no running maintenance: owns no pack sessions
 
 
@@ -381,7 +381,7 @@ def test_a_recommendation_the_owner_took_is_approved_never_without_his_confirmat
     assert (one.state, one.origin, one.read_back) == (State.IN_FORCE, Origin.APPROVED, today())
     assert (two.state, two.origin, two.read_back) == (State.IN_FORCE, Origin.APPROVED, today())
     assert now(shared, rule.id).state is State.REPLACED
-    assert "impact" in successor
+    assert "impact" not in successor
 
 
 def test_promotion_makes_a_linked_global_successor_and_keeps_the_source(owner, shared):
@@ -588,7 +588,7 @@ def test_record_decision_says_why_a_draft_replaces_one(shared):
 
 
 @pytest.mark.usefixtures("chat")
-def test_a_confirmed_replacement_retires_its_predecessor_in_one_commit_and_shows_its_impact(shared):
+def test_a_confirmed_replacement_retires_its_predecessor_in_one_commit(shared):
     first = make(state=State.REPLACED)
     rule = after(first, title="Notes", statement="Postgres.")  # replacing it again is a second reversal
     seed(shared, first, rule)
@@ -607,10 +607,10 @@ def test_a_confirmed_replacement_retires_its_predecessor_in_one_commit_and_shows
     assert new.topic == "Storage"
     assert git(shared.root, "log", "-1", "--format=%B") == f"decisions: replace {rule.id} with {new.id}"
     assert len(git(shared.root, "show", "--name-only", "--format=", "HEAD").splitlines()) == 2  # both or neither
-    assert (got["impact"]["old"]["id"], got["impact"]["effect"]) == (rule.id, "forbids")
+    assert "impact" not in got
 
 
-def test_a_replacement_whose_answer_was_lost_is_found_with_its_link_and_says_its_impact_is_lost(shared, chat):
+def test_a_replacement_whose_answer_was_lost_is_found_with_its_link_(shared, chat):
     rule = make()
     seed(shared, rule)
     answered = chat.call
@@ -626,7 +626,7 @@ def test_a_replacement_whose_answer_was_lost_is_found_with_its_link_and_says_its
     made = [e.decision.id for e in decision_store.load(shared, PROJECT).snapshot.entries if e.decision.id != rule.id]
     assert (got["saved"], [r["id"] for r in got["receipts"]]) == (True, made)
     assert now(shared, rule.id).state is State.REPLACED
-    assert got["notice"] == chat_client.SAVED.format(id=made[0]) + chat_client.IMPACT_LOST
+    assert got["notice"] == chat_client.SAVED.format(id=made[0])
 
 
 def test_a_lost_replacement_found_with_another_effect_on_existing_work_is_unclear(shared, chat):
@@ -694,7 +694,7 @@ def test_retire_decision_needs_the_owners_confirmation_and_a_decided_one_his_re_
     assert "confirmed=true" in unconfirmed["error"]
     retired = retire(rule, confirmed=True)
     assert retired["saved"] is True
-    assert (retired["impact"]["old"]["id"], retired["impact"]["effect"]) == (rule.id, "withdrawn")
+    assert "impact" not in retired
     assert retire(held, confirmed=True, redecide=True)["saved"] is True
     assert (now(shared, rule.id).state, now(shared, held.id).state) == (State.WITHDRAWN, State.WITHDRAWN)
 

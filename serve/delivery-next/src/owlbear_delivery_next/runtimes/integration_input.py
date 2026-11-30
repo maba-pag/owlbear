@@ -6,7 +6,6 @@ from textwrap import indent
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import tools
-from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_flow.moves import integration_of
 
 if TYPE_CHECKING:
@@ -22,5 +21,5 @@ def result(change: Change, task: Task, message: str) -> tuple[str, tools.Spec]:
             f"Original integration base: {root.base}\n"
             "Report what combining the branches did to behaviour, including this repair, in `merge`."
         )
-    submit = tools.MERGED if root or change.step.kind == StepKind.INTEGRATE else tools.SUBMIT
+    submit = tools.MERGED if root else tools.SUBMIT
     return message, submit

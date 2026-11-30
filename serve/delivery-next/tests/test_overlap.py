@@ -57,9 +57,9 @@ def plan(*scope: str) -> Plan:
     return Plan(tasks=[Task(id="t1", title="one", scope=list(scope))])
 
 
-def integrating(**fields) -> Change:
+def integrating(*, plan: Plan | None, step: Step) -> Change:
     brief = Brief(title="Speed", outcome="pages load in 1 s")
-    return Change(**{"slug": "c1", "brief": brief, "plan": plan("src"), "step": Step(kind=K.INTEGRATE)} | fields)
+    return Change(slug="c1", brief=brief, plan=plan, step=step)
 
 
 def building(origin: str = "integration") -> Change:
@@ -188,7 +188,6 @@ def test_a_reported_difference_asks_which_behaviour_to_keep_and_no_difference_as
     assert overlap.integrated(store, C1, c, repo, start, done, told("", "")) is done  # nothing is left for him
     kept = answered(c, asked)
     assert overlap.integrated(store, C1, kept, repo, start, done, told()) is done  # answered: not asked again
-    assert overlap.collision(integrating(), told().merge, SIDES).question.step == K.INTEGRATE
 
 
 def test_an_integration_that_asks_or_steps_back_passes_through_to_its_completion(tmp_path):
