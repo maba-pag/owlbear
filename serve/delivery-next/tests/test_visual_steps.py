@@ -74,7 +74,9 @@ def test_the_visual_check_is_saved_apart_and_a_brief_revision_keeps_it(tmp_path)
     code, out = briefs.save_brief(store, draft(visual=(), steps=(), ui=False).model_dump())
     assert code == 200
     handle = out["change"]
-    code, out = briefs.save_visual(store, {"change": handle, "ui": True, "states": [SEARCH], "steps": [TYPE, CLICK]})
+    recipe = {"command": "npm run dev -- --port {port}", "directory": ".", "ready_url": "http://127.0.0.1:{port}/"}
+    visual = {"change": handle, "ui": True, "states": [SEARCH], "steps": [TYPE, CLICK], "recipe": recipe}
+    code, out = briefs.save_visual(store, visual)
     assert (code, out["version"]) == (200, 2)
     c = store.read(out["slug"])
     assert (c.brief.title, c.brief.ui, [len(s.steps) for s in c.brief.visual]) == ("Search", True, [2])

@@ -63,10 +63,6 @@ from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import visual
 
 MACHINE_HOME = Path.home()  # read before any test replaces HOME
-CHAT_REPLIES = {  # what a chat of each contract this host serves reads from its answers
-    n: json.loads((Path(__file__).parent / "fixtures" / f"chat_contract_{n}.json").read_text())["replies"]
-    for n in sorted(chat_contract.SUPPORTED)
-}
 
 
 @pytest.fixture
@@ -80,7 +76,7 @@ def c1(tmp_path) -> tuple[Store, Any]:
 
 @pytest.fixture
 def c1_shared(tmp_path, shared_repo) -> tuple[Store, Any]:
-    """``c1`` in project ``shop-site`` of a shared data repository, where its decisions can be picked again."""
+    """``c1`` in project ``shop-site`` of a shared data repository."""
     shared = DataRepo(shared_repo[0])
     shared.claim("shop-site", "github.com/acme/shop-site")
     return _c1(Store(tmp_path / "c1", shared, "shop-site"))
@@ -110,19 +106,21 @@ def has(out: object, field: str) -> bool:
     return isinstance(out, dict) and head in out and (not rest or has(out[head], rest))
 
 
-def _chat_replied(method: str, url: str, out: object) -> None:
-    path = re.sub(r"^.*/api/next(/owlbear)?", "", url).split("?")[0]
-    for n, replies in CHAT_REPLIES.items():
+@pytest.fixture
+def chat_replied() -> Callable[[str, str, object], None]:
+    """Assert a host reply retains the fields the current chat contract reads."""
+    fixture = Path(__file__).parent / "fixtures" / f"chat_contract_{chat_contract.CHAT}.json"
+    replies = json.loads(fixture.read_text())["replies"]
+
+    def replied(method: str, url: str, out: object) -> None:
+        path = re.sub(r"^.*/api/next(/owlbear)?", "", url).split("?")[0]
         for route, fields in replies.items():
             verb, template = route.split(" ")
             if verb == method and re.fullmatch(re.sub(r"\{[^/]+\}", "[^/]+", template), path):
-                assert [f for f in fields if not has(out, f)] == [], f"{route} lost what chat contract {n} reads"
+                missing = [f for f in fields if not has(out, f)]
+                assert missing == [], f"{route} lost what chat contract {chat_contract.CHAT} reads"
 
-
-@pytest.fixture
-def chat_replied() -> Callable[[str, str, object], None]:
-    """Asserts a host's answer to a chat keeps every field a chat of a contract the host serves reads from it."""
-    return _chat_replied
+    return replied
 
 
 @pytest.fixture
@@ -845,9 +843,9 @@ class Picking:
         body = self.DRAFT | {"change": "c1"} | fields if self.store.slugs() else self.DRAFT | fields
         return self.http.post("/api/next/briefs", json=body).json()
 
-    def ask(self, version: int, rejected: dict[str, str] | None = None, *, retry: bool = False):
+    def ask(self, version: int, rejected: dict[str, str] | None = None):
         said = [{"finding": k, "reason": r} for k, r in (rejected or {}).items()]
-        body = {"change": "c1", "version": version, "rejected": said, "retry_pick": retry}
+        body = {"change": "c1", "version": version, "rejected": said}
         return self.http.post("/api/next/briefs/challenge", json=body)
 
     def step(self) -> Change:
@@ -865,7 +863,7 @@ class Picking:
 
 @pytest.fixture
 def picking(tmp_path, change_repo, shared_repo, monkeypatch) -> Picking:
-    """A project with a shared data repository whose Changes are shaped, picked and approved through the host API."""
+    """A project with shared decisions, brief readers and explicit lookups through the host API."""
     shared = DataRepo(shared_repo[0])
     shared.claim(Picking.PROJECT, "github.com/acme/shop-site")
     return Picking(tmp_path, change_repo, shared, monkeypatch)

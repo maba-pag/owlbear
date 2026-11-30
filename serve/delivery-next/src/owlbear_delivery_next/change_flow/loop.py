@@ -381,7 +381,7 @@ def _entered(c: Change, q: Question, target: str) -> None:
         enter(c, StepKind(target))
 
 
-def _decided(c: Change, q: Question, item: AnswerItem, target: str, *, gate: bool) -> None:  # noqa: C901 - per owner
+def _decided(c: Change, q: Question, item: AnswerItem, target: str, *, gate: bool) -> None:
     """An engine decision about the open step; its answer is never resumed into a worker session."""
     q.effect_observed_at = item.at
     if not gate:

@@ -6,7 +6,6 @@ import contextlib
 import json
 import re
 import socket
-import subprocess
 import threading
 import time
 import uuid
@@ -17,9 +16,8 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from owlbear_decisions import Decision, Origin, Scope, State, new_id, write
+from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import models as m
-from owlbear_delivery_next.change_contracts.decision_records import Pick, PickedDecision
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
@@ -27,9 +25,7 @@ from owlbear_delivery_next.change_contracts.visual_records import OwnerCriterion
 from owlbear_delivery_next.change_flow import shaping_capture
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity
-from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system.codebase import CURRENT
-from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import api, brief_view
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings import config
@@ -42,7 +38,6 @@ from .test_machine_pages import page_at
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
     from fastapi import FastAPI
 
@@ -65,19 +60,20 @@ class Host:
 
 def change() -> m.Change:
     decisions = [
-        m.BriefDecision(question="Where does the button sit?", answer="Top right of the hero", origin="decided"),
-        m.BriefDecision(question="Animation length", answer="250 ms ease-out", origin="autonomous"),
-        m.BriefDecision(question="Hero motion", answer="Never autoplay", origin="decided", scope="project"),
-        m.BriefDecision(question="Button label", answer="Flip", origin="approved"),
+        m.BriefDecision(
+            id=new_id(), question="Where does the button sit?", answer="Top right of the hero", origin="decided"
+        ),
+        m.BriefDecision(id=new_id(), question="Animation length", answer="250 ms ease-out", origin="autonomous"),
+        m.BriefDecision(
+            id=new_id(), question="Hero motion", answer="Never autoplay", origin="decided", scope="project"
+        ),
+        m.BriefDecision(id=new_id(), question="Button label", answer="Flip", origin="approved"),
     ]
     brief = m.Brief(
         version=2, challenged=2, title="Flip the hero", outcome="Visitors flip the hero image with one button.",
         criteria=[m.Criterion(id="AC-1", text=MINE), m.Criterion(id="AC-2", text=LEFT_TO_SHAPER)],
         visual=[m.VisualState(name="flipped", path="/", expect="The hero faces left")], ui=True,
         decisions=decisions, non_goals=["Saving the direction"], specified=["AC-1"],
-        picked=Pick(version=2, status="ok", decisions=[
-            PickedDecision(id="D-1", revision="r1", title="Motion stays subtle", statement="No motion over 300 ms."),
-        ]),
     )  # fmt: skip
     checks = [m.PersonCheck(id="feel", steps=["Flip five times"], expect="No stutter")]
     shaped = ShapingCapture(
@@ -141,9 +137,7 @@ def agreed(brief: Any) -> None:
 
     expect(brief.locator(":scope > *").first).to_have_text("Visitors flip the hero image with one button.")
     folds = brief.locator(":scope > section > details > summary")
-    expect(folds).to_have_text(  # the decisions picked fold too, shown with the details
-        ["Your decisions (4)", "Shaper's choices (1)", "Out of scope (1)", "Decisions this work follows (1)"]
-    )
+    expect(folds).to_have_text(["Your decisions (4)", "Shaper's choices (1)", "Out of scope (1)"])
     expect(brief.get_by_text("Top right of the hero")).to_be_hidden()  # folded until opened
     for fold in folds.all():
         big(fold)
@@ -159,7 +153,7 @@ def agreed(brief: Any) -> None:
     expect(shaper).to_contain_text("Approving accepts these choices.Animation length")
     expect(shaper).not_to_contain_text("Flip")  # the recommendation he took is his
     expect(brief.locator("section", has_text="Out of scope")).to_contain_text("Saving the direction")
-    expect(brief.locator("section", has_text="Decisions this work follows")).to_contain_text("Motion stays subtle")
+    expect(brief.locator("section", has_text="Decisions this work follows")).to_have_count(0)
 
 
 @pytest.mark.browser
@@ -167,7 +161,7 @@ def test_the_agreement_keeps_details_collapsed_and_the_approved_brief_lists_the_
     from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
 
     store, base = page_url
-    with opened(base, "flip", pds, details=True) as page:  # the decisions picked show with the details
+    with opened(base, "flip", pds, details=True) as page:
         expect(page.locator("ol.stepper > li > span > span:first-child")).to_have_text(STAGES)
         current = page.locator("ol.stepper > li[aria-current]")
         expect(current).to_have_count(1)
@@ -206,84 +200,11 @@ def test_the_agreement_keeps_details_collapsed_and_the_approved_brief_lists_the_
         expect(page.locator("ol.stepper .loops")).to_have_count(1)
 
 
-PROJECT = "shop-site"
-
-
-def rule(title: str, scope: Scope, state: State = State.IN_FORCE) -> Decision:
-    where = {Scope.GLOBAL: {}, Scope.PROJECT: {"project": PROJECT}}.get(scope, {"project": PROJECT, "change": "flip"})
-    return Decision(id=new_id(), title=title, statement=f"{title}.", scope=scope, origin=Origin.DECIDED, actor="owner",
-                    state=state, created_at=NOW, **where)  # fmt: skip
-
-
-@pytest.fixture
-def shared_url(tmp_path: Path, shared_repo) -> Iterator[tuple[str, dict[str, Decision]]]:
-    """Change ``flip`` picking a Global, two project (one withdrawn since), a Change and an unknown decision."""
-    shared = DataRepo(shared_repo[0])
-    shared.claim(PROJECT, "github.com/acme/shop-site")
-    rules = {
-        "global": rule("Pages are plain HTML", Scope.GLOBAL),
-        "project": rule("Notes live in SQLite", Scope.PROJECT),
-        "withdrawn": rule("Cache every read", Scope.PROJECT, State.WITHDRAWN),
-        "change": rule("The flip button stays square", Scope.CHANGE),
-    }
-    for r in rules.values():
-        folder = {Scope.GLOBAL: shared.root, Scope.PROJECT: shared.root / PROJECT}.get(r.scope)
-        write(r, folder or shared.root / PROJECT / "changes" / "flip")
-    for args in (("add", "-A"), ("commit", "-qm", "seed"), ("push", "-q", "origin", "HEAD")):
-        subprocess.run(  # noqa: S603 - Inline fixture Git add/commit/push loop owns argv and temporary repository paths; no shell.
-            [resolve_git_executable(), *args], cwd=shared.root, check=True, capture_output=True
-        )
-    store = Store(tmp_path / "store", shared, PROJECT)
-    c = change()
-    said = [PickedDecision(id=r.id, revision=r.revision, title=r.title, statement=r.statement) for r in rules.values()]
-    gone = PickedDecision(id=new_id(), revision="r0", title="An old rule since moved away", statement="Gone.")
-    c.brief.picked = Pick(version=2, status="ok", decisions=[*said, gone])
-    store.write(Lock("flip"), c)
-    with served(api.create_app(store, "tok", Host())) as base:
-        yield base, rules
-
-
-@pytest.mark.browser
-def test_picked_decisions_group_by_scope_and_link(shared_url, pds) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
-    base, rules = shared_url
-    with opened(base, "flip", pds) as page:
-        expect(page.get_by_text("This version follows 5 decisions.")).to_be_visible()  # details off: one line
-        page.locator("#details-switch").click()
-        follows = page.locator(".brief section", has_text="Decisions this work follows")
-        summary = follows.locator("summary")
-        expect(summary).to_have_text("Decisions this work follows (5)")
-        big(summary)
-        summary.click()
-        expect(follows.locator("p-heading")).to_have_text(
-            ["Global (1)", "This project (2)", "This Change (1)", "Not in the current decisions (1)"]
-        )
-        expect(follows.locator("li")).to_have_text([
-            "Pages are plain HTML", "Notes live in SQLite", "Cache every read (withdrawn)",
-            "The flip button stays square", "An old rule since moved away",
-        ])  # fmt: skip
-        expect(follows.get_by_role("link")).to_have_count(4)  # the one gone from the list has nowhere to go
-        withdrawn = rules["withdrawn"]
-        follows.get_by_role("link", name="Cache every read").click()
-        expect(page).to_have_url(re.compile(rf"/decisions\?decision={withdrawn.id}$"))
-        card = page.locator(f'.entry[data-id="{withdrawn.id}"]')
-        expect(card).to_have_count(1)
-        expect(card.locator(".heading")).to_have_text("Cache every read.")  # its statement, which the title cuts
-        expect(card.locator("#detail")).to_be_visible()
-        expect(card).to_be_in_viewport()
-        expect(card.locator(".heading")).to_be_focused()
-        pds.pick(page, "State", "all")  # now listed, it shows once, still open
-        expect(page.locator(f'.entry[data-id="{withdrawn.id}"]')).to_have_count(1)
-        expect(page.locator("#linked")).to_have_count(0)
-        expect(page.locator(f'.entry[data-id="{withdrawn.id}"] #detail')).to_be_visible()
-
-
 @pytest.mark.parametrize("case", ["no-shared-data", "save-in-progress"])
-def test_an_unavailable_decision_list_is_said(c1, monkeypatch, case: str) -> None:
-    """The picked decisions can't be grouped without the list: their read says why, and the detail never reads it."""
-    _, app = c1
-    reason = "there is no shared data repository, so there are no decisions to work by"
+def test_an_unavailable_read_back_list_is_said(c1, c1_shared, monkeypatch, case: str) -> None:
+    """The detail does not load decisions; the read-backs read explains why it cannot load them."""
+    _, app = c1 if case == "no-shared-data" else c1_shared
+    reason = None
     if case == "save-in-progress":
         reason = "a decision save is in progress; try again in a moment"
 
@@ -295,11 +216,11 @@ def test_an_unavailable_decision_list_is_said(c1, monkeypatch, case: str) -> Non
     detail = client.get("/api/next/changes/c1-fixture")
     assert detail.status_code == 200, detail.text
     brief = detail.json()["brief"]
-    assert (brief["picked"]["status"], len(brief["picked"]["decisions"])) == ("ok", 96)
+    assert brief["read_backs_due"] is (case == "save-in-progress")
     assert [v["n"] for v in brief["versions"]["versions"]] == [1, 2, 3, 4]
     decisions = client.get("/api/next/changes/c1-fixture/decisions").json()
-    assert (decisions["picked_items"], decisions["unavailable"]) == (None, reason)
-    assert (decisions["version"], decisions["picked_at"]) == (brief["version"], brief["picked_at"])
+    assert (decisions["read_backs"], decisions["unavailable"]) == (None, reason)
+    assert decisions["version"] == brief["version"]
 
 
 @pytest.mark.browser

@@ -257,7 +257,7 @@ TITLE = "Notes live in Postgres"
 PROPOSAL = {"title": TITLE, "topic": "", "statement": "Notes live in one Postgres table.", "scope": "here",
             "confirmed": True, "rationale": "", "origin": "decided"}  # fmt: skip
 REFUSED = PROPOSAL | {"confirmed": False, "origin": "approved"}  # the host refuses it before any save starts
-CHAT = AUTH | {"x-owlbear-use": "chat"}
+CHAT = AUTH | {"x-owlbear-use": "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
 
 
 def titled(shared: DataRepo) -> list[str]:
@@ -493,7 +493,7 @@ def test_lost_answer_matching_distinguishes_layer_age_and_changed_rows(tmp_path,
 
     monkeypatch.setattr(chat, "call", read)
     method = "_settled"
-    out = getattr(chat, method)(body, started, clock.t - 1, fenced=True)
+    out = getattr(chat, method)(body, started, clock.t - 1)
     assert calls[0] == ("GET", "/decisions?where=all&retired=true")
     if kind in {"global", "change"}:
         assert out == {"saved": False, "error": chat_client.NOT_SAVED}
@@ -542,13 +542,6 @@ def test_found_decision_requires_current_matching_detail(tmp_path, monkeypatch, 
             "saved": None,
             "error": chat_client.UNCLEAR.format(why=f"{row['id']} matches it in part; ask the owner"),
         }
-
-
-def test_a_host_without_the_fence_never_has_a_lost_save_called_not_saved(wire):
-    chat, _ = wire(served={"supported": [chat_contract.CHAT]})
-    out = chat.propose(REFUSED)
-    assert (out["saved"], out["error"]) == (None, chat_client.UNCLEAR.format(why=chat_client.UNFENCED))
-    assert chat.fenced is False
 
 
 def test_a_crash_or_a_save_that_never_ends_is_unclear(shared, wire, clock, writing):

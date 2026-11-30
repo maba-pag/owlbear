@@ -39,6 +39,7 @@ class Decision(_Strict):
     at: datetime
     paths: list[str] = Field(default_factory=list)  # the UI paths a "Not a UI change" answer covers
 
+
 class Published(_Strict):
     """A brief's project decision its approval published (TD-453), with that save's receipt."""
 

@@ -1,6 +1,6 @@
 """Answers during the work, classed by their relayer (TD-461; decision-intent-build §2, slice 5).
 
-A Change is shaped, picked and approved through the host API (`picking`), then waits on its builder's question. The
+A Change is shaped and approved through the host API (`picking`), then waits on its builder's question. The
 owner's answer comes from the Changes page or a lead chat as an event, a clarification or a brief change.
 """
 
@@ -63,16 +63,15 @@ def verdict(*, changes: bool = False, why: str = "It settles a detail the brief 
 
 
 class Asking:
-    """A Change approved on a pick, at its build step, waiting on its builder's question; each worker run recorded."""
+    """An approved Change at its build step, waiting on its builder's question; each worker run recorded."""
 
     def __init__(
         self, picking, monkeypatch, *, session: str = "", stub: bool = True, options: tuple = (), **draft
     ) -> None:
         self.p = picking
-        first = picking.put(rule())
+        picking.put(rule())
         picking.save(**draft)
         assert picking.ask(1).status_code == 200
-        picking.picks.append(pick_tools.PickResult(picked=[{"id": first.id}]))
         picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
         picking.step()
         assert picking.approve(1).status_code == 200

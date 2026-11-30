@@ -122,8 +122,10 @@ class Shaping:
             c.loops[BRIEF] = RoundLoop(subject=BRIEF, policy=policy)
             self.store.write(lock, c)
         self.ask_challenge(1)
-        self.verdicts += first_round(verdict("AC-1"))
-        self.step()
+        with self.store.lock(self.slug) as lock:
+            c = self.change()
+            brief_rounds.counted(c, ["AC-1"], {}, NOW)
+            self.store.write(lock, c)
         self.save(criteria=["farewell('Ada') returns exactly 'Bye, Ada!'"])
         self.ask_challenge(2)
 

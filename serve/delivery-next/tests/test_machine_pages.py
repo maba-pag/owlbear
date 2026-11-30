@@ -31,7 +31,6 @@ from playwright.sync_api import expect
 from websockets.exceptions import InvalidHandshake
 
 from owlbear_decisions import Decision, Origin, Scope, State, new_id, write
-from owlbear_delivery_next.change_contracts.decision_records import Pick, PickedDecision
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.merge_records import Pullback
 from owlbear_delivery_next.change_contracts.models import (
@@ -93,7 +92,6 @@ from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import carried, config, profile
 from owlbear_delivery_next.state_store import (
     curation_runs,
-    decision_store,
     pds_run_record,
     project_home,
     registry,
@@ -101,7 +99,7 @@ from owlbear_delivery_next.state_store import (
     watch_reports,
 )
 from owlbear_delivery_next.state_store.store import Store, StoreError
-from owlbear_delivery_next.workflow_steps import captures, decision, design, judges, pick, publish, retry, visual
+from owlbear_delivery_next.workflow_steps import captures, decision, design, judges, publish, retry, visual
 from owlbear_delivery_next.workflow_steps.engine import Ctx
 
 if TYPE_CHECKING:
@@ -3059,73 +3057,6 @@ def test_recent_activity_keeps_the_paths_in_what_was_recorded(tmp_path: Path, mo
         for start, line in lines.items():
             shown = page.locator("ol.log > li", has_text=start).locator(":scope > span")
             assert shown.text_content() == line
-        assert said == []
-
-
-@pytest.mark.browser
-def test_a_failed_pick_shows_its_whole_error(tmp_path: Path, monkeypatch, pds, whole_error: str) -> None:
-    """#895 K3, #971: a pick that cannot read the decisions shows why whole, with its notes, in the brief and in
-    Recent activity."""
-    note = "while reading the decisions of project alpha"
-
-    def unavailable(*_args, **_kwargs):
-        exc = decision_store.DecisionsUnavailable(whole_error)
-        exc.add_note(note)
-        raise exc
-
-    alpha = registry.register(clone(tmp_path / "alpha", "c1"))
-    store = Store.open(Path(alpha.path))
-    monkeypatch.setattr(pick.decision_store, "load", unavailable)
-    with store.lock("c1") as lock:
-        c = Change(slug="c1", brief=Brief(version=1, title="Notes"), step=Step(kind=StepKind.SHAPE))
-        store.write(lock, c)
-        pick.run(store, lock, c)
-    failed = f"DecisionsUnavailable: {whole_error}\n{note}"
-    (event,) = [e for e in store.events("c1") if e["event"] == "pick-failed"]
-    assert event["reason"] == failed
-    with browsing(monkeypatch, pds, details=True) as (page, url):
-        said = errors(page)
-        opened(page, url, alpha.id, "c1")
-        follows = page.locator(".brief section", has_text="Decisions this work follows")
-        shown = follows.locator("p-text")
-        expect(shown).to_have_count(1)
-        assert shown.text_content() == f"The pick failed: {failed}. Pick the decisions again under Open items."
-        line = page.locator("ol.log > li", has_text="Pick failed").locator(":scope > span")
-        expect(line).to_have_text(" ".join(f"Pick failed: {failed}".split()))
-        assert said == []
-
-
-@pytest.mark.browser
-def test_a_picked_decision_opens_in_its_project_from_all_projects(
-    tmp_path: Path, monkeypatch, pds, shared_repo
-) -> None:
-    """#964: a picked decision followed from a Change opened under All projects opens in that Change's project."""
-    shared = shared_repo[0]
-    monkeypatch.setenv(data_place.VIEW, str(shared))
-    alpha, _beta = (registry.register(clone(tmp_path / n, "c1")) for n in ("alpha", "beta"))
-    store = Store.open(Path(alpha.path))
-    decided(shared, store.name, "Lint once.")
-    publish_decisions(shared)
-    (rule,) = [
-        e.decision
-        for e in decision_store.load(store.shared, store.name).snapshot.entries
-        if e.decision.title == "Lint once."
-    ]
-    with store.lock("c1") as lock:
-        c = Change(slug="c1", brief=Brief(version=1, title="Notes"), step=Step(kind=StepKind.SHAPE))
-        c.brief.picked = Pick(
-            version=1,
-            status="ok",
-            decisions=[PickedDecision(id=rule.id, revision="r1", title="Lint once.", statement="Lint once.")],
-        )
-        store.write(lock, c)
-    with browsing(monkeypatch, pds, details=True) as (page, base):
-        said = errors(page)
-        opened(page, base, alpha.id, "c1")
-        page.get_by_text("Decisions this work follows (1)").click()
-        page.get_by_role("link", name="Lint once.").click()
-        expect(page).to_have_url(f"{base}/decisions?project={alpha.id}&decision={rule.id}")
-        expect(page.locator(f'.entry[data-id="{rule.id}"] .heading')).to_be_focused()
         assert said == []
 
 

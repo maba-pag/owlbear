@@ -70,7 +70,7 @@ def stem(c: Change) -> str:
 
 def reaches(d: Decision, c: Change | None) -> bool:
     """Whether *d* is in force for *c*: a Global or project decision, or one of *c*'s own Change decisions."""
-    return d.state is State.IN_FORCE and (d.scope is not Scope.CHANGE or c is not None and d.change == stem(c))
+    return d.state is State.IN_FORCE and (d.scope is not Scope.CHANGE or (c is not None and d.change == stem(c)))
 
 
 def in_force(seen: Snapshot, c: Change | None) -> list[Decision]:

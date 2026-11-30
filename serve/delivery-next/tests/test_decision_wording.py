@@ -9,7 +9,7 @@ import pytest
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, check_write, new_id, write
 from owlbear_decisions.models import STATEMENT_LIMIT
 from owlbear_decisions.storage import parse, serialize
-from owlbear_delivery_next.change_contracts import decision_wording, pick_tools, tools
+from owlbear_delivery_next.change_contracts import decision_wording, tools
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
     BriefDecision,
@@ -24,7 +24,7 @@ from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.state_store import decision_archive, decision_store
 from owlbear_delivery_next.state_store.store import Lock
-from owlbear_delivery_next.workflow_steps import brief_round, decisions_gate, lookup, pick
+from owlbear_delivery_next.workflow_steps import brief_round, decisions_gate, lookup
 
 from . import test_decision_routes
 
@@ -230,13 +230,18 @@ def test_ambiguous_legacy_authority_refuses_the_whole_lookup_before_a_picker(sha
     assert calls == []
 
 
-def test_ambiguous_wording_refuses_shaping_pick_without_starting_an_sdk_session(shared, store, monkeypatch):
-    bad = legacy_ambiguous()
-    write(bad, shared.root / PROJECT)
-    monkeypatch.setattr(pick, "_session", lambda *_args: pytest.fail("ambiguous authority cannot reach a picker"))
-    after = pick.run(store, Lock("notes"), Change(slug="notes"))
-    assert after.brief.picked.status == "failed"
-    assert bad.id in after.brief.picked.reason
+def test_ambiguous_wording_stops_a_brief_read_and_is_reported_to_shaping(picking):
+    bad = picking.put(legacy_ambiguous())
+    picking.save()
+    assert picking.ask(1).status_code == 200
+    after = picking.step()
+    reason = after.stop.reason
+    assert reason.startswith("The decisions in force could not be read: ")
+    assert bad.id in reason
+    assert picking.told == []
+    assert picking.http.get("/api/next/chat/decisions").json() == {"detail": reason}
+    path = f"/api/next/chat/challenge/{picking.slug}?version=1&attempt={after.loops['brief'].attempt}"
+    assert picking.http.get(path).json() == {"running": False, "version": 1, "approvable": False, "next": reason}
 
 
 def test_a_foreign_project_legacy_ambiguity_does_not_poison_this_projects_lookup(shared, store):
@@ -373,11 +378,10 @@ def test_a_replacement_of_a_damaged_frame_needs_a_reason_and_then_saves_a_usable
     assert TEXT not in successor.rationale
 
 
-def test_an_approval_refuses_a_saved_pick_of_an_unreadable_rule_before_its_baseline_is_pinned(picking):
+def test_an_approval_refuses_an_unreadable_rule_before_its_baseline_is_pinned(picking):
     rule = picking.put(archived())
     picking.save()
     assert picking.ask(1).status_code == 200
-    picking.picks.append(pick_tools.PickResult(picked=[{"id": rule.id, "note": "it governs the page"}]))
     picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
     picking.step()
     # The same rule now carries a pre-upgrade legacy rationale; its statement and origin are unchanged.
@@ -392,20 +396,15 @@ def test_an_approval_refuses_a_saved_pick_of_an_unreadable_rule_before_its_basel
     assert picking.approved().decisions_baseline is None
 
 
-def test_an_unreadable_rule_recorded_after_the_pick_passes_approval_and_stops_the_next_step_before_a_picker(
-    picking, monkeypatch
-):
+def test_an_unreadable_rule_recorded_after_approval_stops_the_next_step_before_a_worker(picking, monkeypatch):
     rule = picking.put(archived())
     picking.save()
     assert picking.ask(1).status_code == 200
-    picking.picks.append(pick_tools.PickResult(picked=[{"id": rule.id, "note": "it governs the page"}]))
     picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
     picking.step()
-    bad = picking.put(legacy_ambiguous())
-
-    assert picking.approve(1).status_code == 200  # the pick never read it
-
+    assert picking.approve(1).status_code == 200
     c = picking.approved()
+    bad = picking.put(legacy_ambiguous())
     assert set(c.decisions_baseline.revisions) == {rule.id}
     c.plan = Plan(tasks=[Task(id="t1", title="Add notes", scope=["packages/app"], checks=["true"])])
     c.step = Step(kind=StepKind.BUILD, task="t1")
@@ -415,7 +414,7 @@ def test_an_unreadable_rule_recorded_after_the_pick_passes_approval_and_stops_th
     stop = picking.change().stop
     assert (stop.kind, stop.action) == (ErrorKind.STATE, decisions_gate.FAULTY)
     assert bad.id in stop.reason
-    assert len(picking.pickers()) == 1
+    assert picking.pickers() == []
 
 
 CANON = "Keep the literal ellipsis\u2026"

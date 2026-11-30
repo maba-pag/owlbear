@@ -269,7 +269,10 @@ def save_visual(
     checks = [{"name": p.id, "steps": p.steps, "expect": p.expect, "covers": [placed.get(k, k) for k in p.criteria],
                "visual": p.visual, "owner": f"check:{p.id}" in owner} for p in c.checks]  # fmt: skip
     brief = {
-        "change": draft.change, "title": c.brief.title, "outcome": c.brief.outcome, "scope": c.brief.scope,
+        "change": draft.change,
+        "title": c.brief.title,
+        "outcome": c.brief.outcome,
+        "scope": c.brief.scope,
         "problem": c.brief.problem,
     }
     brief |= {"criteria": [k.text for k in c.brief.criteria], "person_checks": checks, "ui": draft.ui}

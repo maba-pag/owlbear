@@ -201,7 +201,7 @@ class Chat:
             return {"started": done(code), "error": why, "maintenance_page": page}
         return out
 
-    def show_status(self, change: str = "", include_decisions: bool = False) -> dict[str, Any]:
+    def show_status(self, change: str = "", *, include_decisions: bool = False) -> dict[str, Any]:
         """Change status and, when requested, the complete list of decisions in force."""
         code, rows = self.call("GET", "/changes")
         if code != OK:
