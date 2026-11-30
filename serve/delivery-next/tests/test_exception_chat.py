@@ -13,6 +13,7 @@ from owlbear_delivery_next.change_flow import quality
 from owlbear_delivery_next.commands import chat_client, exception_wait
 from owlbear_delivery_next.machine_host import app
 from owlbear_delivery_next.machine_host import project as machine_project
+from owlbear_delivery_next.project_host import chat_routes
 from owlbear_delivery_next.state_store import spend_ledger
 from owlbear_delivery_next.workflow_steps import exceptions
 
@@ -110,7 +111,7 @@ def developer_chat(picking, root, monkeypatch):
         auto=SimpleNamespace(use=lambda: None),
     )
     fallback = FastAPI()
-    fallback.add_api_route(chat_contract.CAPABILITY, lambda: {"supported": sorted(chat_contract.SUPPORTED)})
+    fallback.add_api_route(chat_contract.CAPABILITY, chat_routes.contract)
     forwarded = TestClient(app.Dispatcher(fallback, machine, b"Bearer t"), base_url="http://127.0.0.1")
     developer = chat_client.OwlBear(root)
     monkeypatch.setattr(developer, "record", record)
