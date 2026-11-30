@@ -160,16 +160,11 @@ def usage_gated(c: Change) -> bool:
     return q is None or not any(x.next == "accept" for x in q.options)  # a held result is his yes or no (#1168)
 
 
-DECISIONS = frozenset({"retry", "accept", "repair", "reconsider", "another", "rebuild", "repair-apply", "repair-stop"})
-
-
-def stop_action(c: Change, stop: Stop) -> str:
-    """The action to display, including for an older exhausted inventory stop."""
-    return asking.PAUSE_OR_ABANDON if asking.inventory_stop(c) else stop.action
+DECISIONS = frozenset({"retry", "accept", "repair", "reconsider", "another", "rebuild"})
 
 
 def _rerun(c: Change, item: Recovery) -> None:
-    if c.stop is None or (item.stop_at is not None and item.stop_at != c.stop.at):
+    if c.stop is None or item.stop_at != c.stop.at:
         return
     if item.action != c.stop.action or asking.inventory_stop(c):
         return

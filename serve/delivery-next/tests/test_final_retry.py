@@ -25,7 +25,7 @@ from owlbear_delivery_next.change_contracts.models import (
     StepKind,
     Task,
 )
-from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
+from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_contracts.round_records import FINAL, Completion, RoundFinding, RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow import loop, rebuilds, round_flow
 from owlbear_delivery_next.change_flow.moves import ask
@@ -110,7 +110,8 @@ def asked(tasks: list[Task] | None = None) -> Change:
     head = end(t5)
     lp = RoundLoop(subject=FINAL, policy=RoundPolicy(max_rounds=1), round=1, found=8, last=True, findings=findings)
     lp.completion, lp.head = Completion(head=head), end(t3)
-    covered = [Review(task=t, commit=head, inputs=Inputs(paths=p), verdict="pass") for t, p in (
+    covered = [Review(task=t, commit=head, tree="reviewed-tree", inputs=Inputs(paths=p), verdict="pass", brief=1)
+               for t, p in (
         ("t3", {"x.txt": "b"}), ("t2", {"y.txt": "b", "x.txt": "b"}))]  # fmt: skip
     c = Change(
         slug="c1",
@@ -329,7 +330,7 @@ def test_rebuild_checks_bind_new_spans_in_build(tmp_path, clone):
     )
     undone, why = rebuilds.undoing(c, lp)
     assert why == ""
-    required = rebuilds.checks(c, lp, profile, undone)
+    required = rebuilds.checks(c, lp, undone)
     root = check_hint.changed_runner(required[0])
     assert root is not None
     assert root[1] == []
@@ -460,11 +461,10 @@ def test_rebuild_lineage_and_kept_check_spans_follow_the_current_plan():
     for task in c.plan.tasks:
         task.done = True
     t1.checks = t2.checks = ["cd . && uv run test --changed"]
-    profile = Profile(entries={"check:.": ProfileEntry(state="known", value="uv run test --changed")})
     undone, why = rebuilds.undoing(c, lp)
     assert why == ""
     expected = check_hint.freeze(t1.checks[0], [*t2.spans, *t4.spans, *t5.spans])
-    required = rebuilds.checks(c, lp, profile, undone)
+    required = rebuilds.checks(c, lp, undone)
     assert required == [expected]
     rebuilds.rotated(c, lp, undone, required)
     assert t1.checks == [expected]
@@ -485,7 +485,7 @@ def test_rebuild_lineage_and_kept_check_spans_follow_the_current_plan():
     undone, why = rebuilds.undoing(c, again)
     assert why == ""
     expected = check_hint.freeze(t2.checks[0], [*t1.spans, *t7.spans])
-    required = rebuilds.checks(c, again, profile, undone)
+    required = rebuilds.checks(c, again, undone)
     assert required == [expected]
     rebuilds.rotated(c, again, undone, required)
     assert all((root := check_hint.changed_runner(task.checks[0])) is not None and root[1] == [] for task in (t1, t7))
@@ -570,16 +570,6 @@ def test_replan_preserves_the_selected_starting_state(tmp_path, clone, mode):
 
 
 def test_rebuilt_checks_keep_package_identity():
-    entries = {f"check:{p}": ProfileEntry(state="known", value="npm test") for p in ("packages/a", "packages/b", ".")}
-    profile = Profile(
-        entries=entries
-        | {
-            "check:packages/c": ProfileEntry(state="known", value="uv run pytest"),
-            "check:docs": ProfileEntry(state="known", value="make docs"),
-        }
-    )
-    for key, value in profile.entries.items():
-        profile = confirm(profile, key, value.value, NOW)
     t1 = Task(id="t1", title="one", scope=["packages/a/x.ts"], checks=["cd packages/a && npm test"])
     t2 = Task(
         id="t2",
@@ -590,7 +580,7 @@ def test_rebuilt_checks_keep_package_identity():
     t3 = Task(id="t3", title="three", scope=["docs/z.md"], checks=["cd docs && make docs"])
     c = Change(slug="c1", brief=Brief(version=1), plan=Plan(tasks=[t1, t2, t3]))
     lp = RoundLoop(subject=FINAL, policy=RoundPolicy(), rebuild=["t1"])
-    rebuilds.rotated(c, lp, [], rebuilds.checks(c, lp, profile, []))
+    rebuilds.rotated(c, lp, [], rebuilds.checks(c, lp, []))
     assert t1.checks == [
         "cd packages/a && npm test",  # its own too: a report from another package never stands in for it
         "cd packages/b && npm test",
@@ -606,7 +596,7 @@ def test_rebuilt_checks_keep_package_identity():
             twice,
             again,
             [],
-            rebuilds.checks(twice, again, profile, []),
+            rebuilds.checks(twice, again, []),
         )
         assert a.checks == ["cd . && npm test", "cd packages/b && npm test", "cd packages/c && uv run pytest"]
     ran = tools.BuildResult(summary="b", checks=[{"command": "cd packages/b && npm test", "exit_code": 0}])
@@ -621,14 +611,13 @@ def test_rebuilt_checks_keep_package_identity():
         )
     ]
     t4 = Task(id="t4", title="four", scope=["my app/q.ts"], checks=["cd 'my app' && npm test"])
-    spaced = Profile(entries={"check:my app": ProfileEntry(state="known", value="npm test")})
     c.plan = Plan(tasks=[t4])
     lp.rebuild = ["t4"]
-    assert rebuilds.checks(c, lp, spaced, []) == ["cd 'my app' && npm test"]
+    assert rebuilds.checks(c, lp, []) == ["cd 'my app' && npm test"]
     t5 = Task(id="t5", title="five", scope=["packages/ab/z.ts"], checks=["cd . && npm test"])
     c.plan = Plan(tasks=[t5])
     lp.rebuild = ["t5"]
-    assert rebuilds.checks(c, lp, profile, []) == ["cd . && npm test"]  # never relocate a selected check
+    assert rebuilds.checks(c, lp, []) == ["cd . && npm test"]  # never relocate a selected check
     both = ["cd packages/b && npm test", "cd packages/b && npm test:unit"]
     ran = tools.BuildResult(summary="b", checks=[{"command": k, "exit_code": 0} for k in both])
     assert [e for e in tools.check_build(ran, tree, both) if "missing" in e] == []

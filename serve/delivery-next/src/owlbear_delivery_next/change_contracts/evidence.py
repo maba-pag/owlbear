@@ -85,8 +85,7 @@ def review_valid(c: Change, review: Review, paths: Mapping[str, str], changed: I
     """
     if changed is not None and not set(changed) <= review.inputs.paths.keys():
         return False
-    amended = any(a.state == "applied" for a in c.amendments)
-    if review.brief != c.brief.version and (review.brief is not None or amended):
+    if review.brief != c.brief.version:
         return False
     return review.verdict == "pass" and inputs_valid(review.inputs, Inputs(criteria=criteria(c), paths=dict(paths)))
 

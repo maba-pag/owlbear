@@ -89,7 +89,6 @@ export function badge(c) {
   if (c.release_look?.ready || c.release_look?.error) return ["warning", "Your turn"];
   if (PAUSED.test(c.line)) return ["secondary", "Paused"];
   if (c.actor === "you") return ["warning", "Your turn"];
-  if (c.actor === "admin") return ["warning", "Admin"];
   if (c.line.startsWith("Done")) return ["success", "Done"];
   if (c.line.startsWith("Abandoned")) return ["secondary", "Abandoned"];
   return c.actor === "github" ? ["secondary", "GitHub"] : ["info", "Delivery"];

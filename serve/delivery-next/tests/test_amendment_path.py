@@ -262,7 +262,13 @@ def test_the_replan_is_told_which_task_stopped_and_what_is_done():
 
 
 def final(c: Change) -> Review:
-    return Review(commit="h1", inputs=Inputs(criteria={"AC-1": 1, "AC-2": 2}), verdict="pass", brief=c.brief.version)
+    return Review(
+        commit="h1",
+        tree="h1-tree",
+        inputs=Inputs(criteria={"AC-1": 1, "AC-2": 2}),
+        verdict="pass",
+        brief=c.brief.version,
+    )
 
 
 def test_a_constraint_amendment_voids_the_final_review_until_one_of_the_new_version_passes():

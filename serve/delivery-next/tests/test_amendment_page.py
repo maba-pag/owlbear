@@ -150,9 +150,9 @@ def test_folding_an_objection_names_affected_evidence_before_the_owner_chooses(t
         affected=[Affected(item="check:named", reason="it also reads the greeting")],
     )  # fmt: skip
     c.reviews = [
-        m.Review(task="t1", commit="before", inputs=m.Inputs(), verdict="pass", brief=3),
-        m.Review(task="t1", commit="after", inputs=m.Inputs(), verdict="pass", brief=4),
-        m.Review(commit="final", inputs=m.Inputs(), verdict="pass", brief=4),
+        m.Review(task="t1", commit="before", tree="before-tree", inputs=m.Inputs(), verdict="pass", brief=3),
+        m.Review(task="t1", commit="after", tree="after-tree", inputs=m.Inputs(), verdict="pass", brief=4),
+        m.Review(commit="final", tree="final-tree", inputs=m.Inputs(), verdict="pass", brief=4),
     ]
     later = NOW.replace(hour=10)
     c.checks[-1].answer = m.Answer(at=later, passed=True)

@@ -122,19 +122,17 @@ def archive(root: Path, project: str, c: Change, stem: str, outcome: str) -> tup
     return written, [n for n in (*left, notice, behind) if n]
 
 
-def lasting(project: str, c: Change, stem: str, *, root: Path | None = None) -> list[Decision]:
-    """The approved brief's project decisions as its approval puts them in force, retired ones by a later version.
+def lasting(project: str, c: Change, stem: str) -> list[Decision]:
+    """Validate project decisions before publishing an approval.
 
-    Current invalid ID-bearing rules refuse the whole approval. Old malformed rows omitted by the earlier software
-    do not prevent correction, but published predecessors still retire from their authoritative files.
+    The approved brief's project decisions as its approval puts them in force, including those a later version
+    retires. An invalid rule refuses the whole approval.
     """
-    c, legacy = _history(root, project, c, stem)
-    ids = {d.id for d, _ in _approved(c) if d.id}
     found = []
     for fields in _brief(project, c, stem, APPROVED):
-        if fields["scope"] is Scope.PROJECT and fields["id"] in ids:
+        if fields["scope"] is Scope.PROJECT:
             try:
-                found.append(_as_decision(fields, legacy))
+                found.append(Decision.model_validate(fields))
             except ValidationError as exc:
                 msg = f"decision {fields['id']} of {c.slug} cannot be published: {type(exc).__name__}: {exc}"
                 raise DecisionError(msg) from exc
@@ -146,15 +144,11 @@ def _planned(root: Path, project: str, c: Change, stem: str, outcome: str) -> tu
     planned: list[Placed] = []
     problems: list[str] = []
     published = {p.id for p in c.decisions_published if p.saved}
-    try:
-        source, legacy = _history(root, project, c, stem)
-    except (decision_store.DecisionsUnavailable, DecisionError, ValidationError, OSError) as exc:
-        return [], [f"decision history of {c.slug}: {type(exc).__name__}: {exc}"]
-    for fields in [*_brief(project, source, stem, outcome), *_changed(project, c, stem, outcome)]:
+    for fields in [*_brief(project, c, stem, outcome), *_changed(project, c, stem, outcome)]:
         if fields["scope"] is Scope.PROJECT and fields["id"] in published:
             continue
         try:
-            decision = _as_decision(fields, legacy)
+            decision = Decision.model_validate(fields)
             layer = root / project / CHANGES / stem if decision.scope is Scope.CHANGE else root / project
             path = decision_path(decision, layer)
             current = read(path) if path.exists() or path.is_symlink() else None
@@ -164,69 +158,6 @@ def _planned(root: Path, project: str, c: Change, stem: str, outcome: str) -> tu
         except (DecisionError, ValidationError, OSError) as exc:
             problems.append(f"decision {fields['id']} of {c.slug}: {type(exc).__name__}: {exc}")
     return planned, problems
-
-
-def _as_decision(fields: dict[str, Any], legacy: dict[str, Decision]) -> Decision:
-    if current := legacy.get(fields["id"]):
-        return current.model_copy(update={"state": fields["state"]})
-    return Decision.model_validate(fields)
-
-
-def _invalid_history(project: str, c: Change, stem: str) -> list[dict[str, Any]]:
-    current = c.brief.approved[-1] if c.brief.approved else c.brief
-    current_ids = {d.id for d in current.decisions}
-    known = {d.id for d, _ in _approved(c) if d.id}
-    invalid = []
-    for fields in _brief(project, c, stem, APPROVED):
-        if fields["scope"] is not Scope.PROJECT or fields["id"] not in known - current_ids:
-            continue
-        try:
-            Decision.model_validate(fields)
-        except ValidationError:
-            invalid.append(fields)
-    return invalid
-
-
-def _history(root: Path | None, project: str, c: Change, stem: str) -> tuple[Change, dict[str, Decision]]:
-    invalid = _invalid_history(project, c, stem)
-    if not invalid or root is None or not project:
-        return c, {}
-    seen = decision_store.file_snapshot(DataRepo(root), project)
-    saved = {p.id for p in c.decisions_published if p.saved}
-    parents = {d.id: d.replaces for d, _ in _approved(c)}
-    omitted: dict[str, str | None] = {}
-    legacy: dict[str, Decision] = {}
-    for fields in invalid:
-        ident = fields["id"]
-        matches = [e.decision for e in seen.entries if e.decision.id == ident]
-        if len(matches) > 1:
-            msg = f"historical decision {ident} has ambiguous authoritative files"
-            raise decision_store.DecisionsUnavailable(msg, decision_store.READ)
-        if matches:
-            current = matches[0]
-            if (current.id, current.scope, current.project) != (ident, Scope.PROJECT, project):
-                msg = f"historical decision {ident} does not match its authoritative file"
-                raise DecisionError(msg)
-            legacy[ident] = current
-        elif ident not in saved:
-            omitted[ident] = parents[ident]
-    return _without(c, omitted) if omitted else c, legacy
-
-
-def _without(c: Change, omitted: dict[str, str | None]) -> Change:
-    """Project authority without never-published historical rows; the stored approval history stays intact."""
-    source = c.model_copy(deep=True)
-    for brief in [source.brief, *source.brief.approved]:
-        brief.decisions = [d for d in brief.decisions if d.id not in omitted]
-        for decision in brief.decisions:
-            seen: set[str] = set()
-            while decision.replaces is not None and decision.replaces in omitted:
-                if decision.replaces in seen:
-                    msg = "the omitted historical decisions have a replacement cycle"
-                    raise DecisionError(msg)
-                seen.add(decision.replaces)
-                decision.replaces = omitted[decision.replaces]
-    return source
 
 
 def _graph(root: Path, project: str, c: Change, planned: list[Placed]) -> list[str]:
@@ -254,7 +185,7 @@ def _approved(c: Change) -> list[tuple[BriefDecision, datetime | None]]:
     versions = c.brief.approved or [c.brief]
     final = {d.id for d in versions[-1].decisions}
     earlier = {d.id: (d, b.approved_at or c.brief.approved_at) for b in versions[:-1] for d in b.decisions
-               if d.id and d.id not in final}  # fmt: skip
+               if d.id not in final}  # fmt: skip
     last = versions[-1].approved_at or c.brief.approved_at
     return [*earlier.values(), *((d, last) for d in versions[-1].decisions)]
 
@@ -268,8 +199,8 @@ def _brief(project: str, c: Change, stem: str, outcome: str) -> list[dict[str, A
     source = f"{decision_wording.CHANGE}{c.slug}, brief v{brief.version} approved {at.isoformat(timespec='seconds')}"
     final = {d.id for d in brief.decisions}
     approved = _approved(c)
-    lasting = {d.id for d, _ in approved if d.id and d.scope == "project"}
-    own = {d.id for d, _ in approved if d.id and d.scope != "project"}
+    lasting = {d.id for d, _ in approved if d.scope == "project"}
+    own = {d.id for d, _ in approved if d.scope != "project"}
     narrowing = {d.replaces for d, _ in approved if d.replaces in lasting and d.scope != "project"}
     unlinked = {d.replaces for d, _ in approved if d.replaces in own and d.scope == "project"}
     successors = {d.replaces for d, _ in approved if d.replaces} - narrowing - unlinked
@@ -282,7 +213,7 @@ def _brief(project: str, c: Change, stem: str, outcome: str) -> list[dict[str, A
         note += f"\n\n{d.reason.strip()}" if d.reason.strip() else ""  # an autonomous choice's reasons (TD-41)
         fields = _said(d.answer, d.origin, confirmed or at, note)
         fields |= _placed(project, stem, lasting=d.scope == "project", kept=kept)
-        if d.id and d.id not in final:  # approved once, then replaced or dropped by a later approval
+        if d.id not in final:  # approved once, then replaced or dropped by a later approval
             fields["state"] = State.REPLACED if kept and d.id in successors else State.WITHDRAWN
         link = LinkType.RELATED_TO if d.replaces in narrowing and d.scope != "project" else LinkType.REPLACES
         fields |= {

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import Exit, Record
-from owlbear_delivery_next.change_flow import asking, delivery_target, loop
+from owlbear_delivery_next.change_flow import asking, delivery_target
 from owlbear_delivery_next.project_host import runner_end
 from owlbear_delivery_next.state_store import work_block
 from owlbear_delivery_next.state_store.store import LockHeldError, StoreError
@@ -77,7 +77,7 @@ def evidence(c: Change) -> dict[str, str] | None:
     """The recorded stop, independent of pauses, settings and whether a continuation is safe."""
     if not (c.stop and c.outcome and c.outcome.exit == Exit.STOP):
         return None
-    return {"reason": c.stop.reason, "action": loop.stop_action(c, c.stop)}
+    return {"reason": c.stop.reason, "action": c.stop.action}
 
 
 def _owner(request: Request) -> None:

@@ -22,7 +22,7 @@ from owlbear_delivery_next.change_flow.status import Activity, Status, card, sta
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 PLAN = Plan(tasks=[Task(id="t1", title="parser"), Task(id="t2", title="rate limiter")])
-STOP = Stop(kind=ErrorKind.POLICY, reason="model blocked", action="Allow the model", actor="admin", resume="ok", at=NOW)
+STOP = Stop(kind=ErrorKind.POLICY, reason="model blocked", action="Allow the model", actor="you", resume="ok", at=NOW)
 
 
 def build(**fields) -> Change:
@@ -40,7 +40,7 @@ CI = Outcome(
     exit=Exit.PENDING, waiting=Waiting.CI, who="github", reason="2 of 5 running", at=NOW - timedelta(minutes=1)
 )
 PUBLISHING = Change(slug="c1", step=Step(kind=StepKind.FOLLOW), outcome=CI)
-STOPPED = build(stop=STOP, outcome=Outcome(exit=Exit.STOP, who="admin", at=NOW))
+STOPPED = build(stop=STOP, outcome=Outcome(exit=Exit.STOP, who="you", at=NOW))
 
 
 @pytest.mark.parametrize("change", [ASKING, PUBLISHING, STOPPED, build()])
@@ -51,7 +51,7 @@ def test_host_down_overlays_every_unfinished_change(change):
         "you",
     )
     failed = status(change, Activity(host_up=False, start_failure=STOP), NOW)
-    assert (failed.action, failed.actor) == ("Allow the model", "admin")
+    assert (failed.action, failed.actor) == ("Allow the model", "you")
 
 
 def test_finished_change_is_not_overlaid():
@@ -79,7 +79,7 @@ def test_a_done_change_whose_pull_back_left_the_target_behind_says_so_and_offers
         (
             STOPPED,
             Activity(host_up=True),
-            Status("Build 2/2 · stopped: model blocked", "Allow the model", "admin", error=True, stopped=True),
+            Status("Build 2/2 · stopped: model blocked", "Allow the model", "you", error=True, stopped=True),
         ),
         (
             PUBLISHING,

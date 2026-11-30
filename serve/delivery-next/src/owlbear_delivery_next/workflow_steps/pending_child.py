@@ -249,8 +249,8 @@ def fits(change: Change) -> bool:
     is another child's. An amendment's session fits while its amendment is in the same phase and revision.
     """
     pending, s = change.pending_child, change.step
-    if pending is None or pending.brief is None or pending.brief != change.brief.version:
-        return False  # its own brief generation is gone, or it was never bound to one
+    if pending is None or pending.brief != change.brief.version:
+        return False
     if pending.label in AMENDING:
         return pending.parent == amending(change)
     if change.amending is not None:

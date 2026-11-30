@@ -130,7 +130,7 @@ def test_a_secret_a_long_change_field_holds_is_masked_before_the_field_is_cut():
     change = Change(
         slug="fix-it",
         brief=Brief(outcome="a week column", criteria=[Criterion(id="c1", text=long)]),
-        reviews=[Review(commit="abc", inputs=Inputs(), verdict="fix", findings=[long])],
+        reviews=[Review(commit="abc", tree="abc-tree", inputs=Inputs(), brief=0, verdict="fix", findings=[long])],
     )
     st = SimpleNamespace(read=lambda _slug: change)
 

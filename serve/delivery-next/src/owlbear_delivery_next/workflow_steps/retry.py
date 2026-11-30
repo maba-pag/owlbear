@@ -19,13 +19,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.models import Option, Question, StepKind
-from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_contracts.round_records import FINAL
 from owlbear_delivery_next.change_flow import rebuilds, round_flow, worktree
 from owlbear_delivery_next.change_flow.moves import ask, go, open_task, subject_of
 from owlbear_delivery_next.change_flow.round_flow import CLEAN, PREFIX, RETRY
 from owlbear_delivery_next.local_system.git_files import git_common_dir
-from owlbear_delivery_next.settings.profile import vouched
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -197,7 +195,7 @@ def _final(store: Store, lock: Lock, change: Change, repo: Path) -> bool:
     """Undo the ticked tasks' work before their fresh builds, or all the Change's work before a clean plan."""
     lp, clean = change.loops[FINAL], change.step.mode == CLEAN
     undo, why = ([], "") if clean else rebuilds.undoing(change, lp)
-    required = [] if clean or why else rebuilds.checks(change, lp, vouched(store.read_profile() or Profile()), undo)
+    required = [] if clean or why else rebuilds.checks(change, lp, undo)
     path = worktree.ensure(repo, git_common_dir(repo), change.slug, change.names.branch, change.names.target)
     try:
         if not why:

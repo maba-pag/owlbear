@@ -72,7 +72,7 @@ def resume_items(c: Change) -> list:
     o = c.outcome
     if o.exit == Exit.ASK:
         return [AnswerItem(at=NOW, question=o.question)]
-    return [Recovery(at=NOW, action=c.stop.action)] if o.exit == Exit.STOP else []
+    return [Recovery(at=NOW, action=c.stop.action, stop_at=c.stop.at)] if o.exit == Exit.STOP else []
 
 
 @pytest.mark.parametrize(("kind", "exit_"), [(k, e) for k, exits in loop.EXITS.items() for e in sorted(exits)])
@@ -133,7 +133,7 @@ def test_walk_from_brief_approval_to_done():
     )
     c, step = loop.schedule(c, [BriefApproval(at=NOW, version=1)], NOW)
     assert (step.kind, c.brief.approved[0].version, c.brief.approved[0].criteria) == (K.PLAN, 1, c.brief.criteria)
-    review = Review(commit="abc", inputs=Inputs(criteria={"AC-1": 1}), verdict="pass")
+    review = Review(commit="abc", tree="abc-tree", inputs=Inputs(criteria={"AC-1": 1}), verdict="pass", brief=1)
     walk = [
         (StepResult(exit=Exit.DONE, plan=change().plan), (K.BUILD, "t1", None)),
         (StepResult(exit=Exit.DONE), (K.REVIEW, "t1", None)),
@@ -286,7 +286,8 @@ def _asked(c):
 
 
 def _stopped(c):
-    return loop.apply(c, result(K.BUILD, Exit.STOP), NOW), Recovery(at=NOW, action="End process 7")
+    stopped = loop.apply(c, result(K.BUILD, Exit.STOP), NOW)
+    return stopped, Recovery(at=NOW, action="End process 7", stop_at=stopped.stop.at)
 
 
 def _paused(c):

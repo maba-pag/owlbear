@@ -42,7 +42,7 @@ def outcome(uid: str, projects: units.Projects) -> str:
     tasks = change.plan.tasks if change.plan else []
     said += [f"task {t.id} ({t.origin}{', done' if t.done else ''}): {cut(t.title, 120)}" for t in tasks]
     for r in change.reviews:
-        said.append(f"{r.task or 'final'} review, round {r.round}: {r.verdict}")
+        said.append(f"{r.task or 'final'} review: {r.verdict}")
         said += [f"  finding: {cut(f, retro_segments.BRIEF)}" for f in r.findings]
     lower = " at least" if change.spend.unread else ""
     said.append(f"it spent{lower} {change.spend.credits:g} credits")

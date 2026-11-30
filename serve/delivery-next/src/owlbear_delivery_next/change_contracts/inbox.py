@@ -67,7 +67,7 @@ class Recovery(_Item):
 
     kind: Literal["recovery"] = "recovery"
     action: str
-    stop_at: datetime | None = None
+    stop_at: datetime
 
 
 class ConsentItem(_Item):

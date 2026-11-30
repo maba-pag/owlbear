@@ -173,12 +173,12 @@ def reviewed(c: Change, path: Path, head: str) -> bool:
     if _completed(c, path, head):
         return True
     final = next((v for v in reversed(c.reviews) if v.task is None), None)
-    if final is None or (final.commit != head and not final.tree):
-        return False  # carrying a review to another head needs its engine-recorded tree and coverage
+    if final is None:
+        return False
     candidate = worktree.tree(path, head)
     if final.tree == candidate:
         return review_valid(c, final, final.inputs.paths)  # identical content: only the criteria can have moved
-    changed = worktree.between(path, final.tree, candidate) if final.tree else None
+    changed = worktree.between(path, final.tree, candidate)
     return review_valid(c, final, worktree.fingerprints(path, list(final.inputs.paths), head), changed=changed)
 
 

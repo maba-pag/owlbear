@@ -1289,7 +1289,13 @@ def inventory_stopped(c):
         f"Delivery could not resolve this by itself.\n\nDetails: {proposal}\n\n"
         "It reached you twice already (q4, q5): Delivery handles it now."
     )
-    c.stop = Stop(kind=ErrorKind.GATE, reason=reason, action=question_gate.RERUN, resume="the step runs again", at=NOW)
+    c.stop = Stop(
+        kind=ErrorKind.GATE,
+        reason=reason,
+        action=question_gate.PAUSE_OR_ABANDON,
+        resume="The Change is paused or abandoned",
+        at=NOW,
+    )
     c.outcome = Outcome(exit=Exit.STOP, cause=c.questions[-1].cause, reason=reason, at=NOW)
     return c
 

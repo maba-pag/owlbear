@@ -200,7 +200,16 @@ def _finished_change(tmp_path, *, events=None, records=None):
         finished_at=datetime.now(UTC),
         names=Names(worktree=place),
         brief=Brief(outcome="a week column in the export", criteria=[Criterion(id="c1", text="weeks are ISO")]),
-        reviews=[Review(commit="abc", inputs=Inputs(), verdict="fix", findings=["the week starts on Sunday"])],
+        reviews=[
+            Review(
+                commit="abc",
+                tree="abc-tree",
+                inputs=Inputs(),
+                brief=0,
+                verdict="fix",
+                findings=["the week starts on Sunday"],
+            )
+        ],
         outcome=Outcome(exit=Exit.DONE, at=datetime.now(UTC)),
     )
     st = Store(tmp_path / "p1", name="p1")
