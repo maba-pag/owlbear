@@ -115,15 +115,12 @@ def _validate_answers(c: Change, found: dict[str, review.BriefFinding], given: d
         if (f.owner or answer.owner_choice) and answer.owner_choice not in choices:
             return f"answers: {key} needs the exact saved question the owner decided"
         before = brief_snapshot.keys_at(f.place, old.items)
-        if answer.disposition == "revised" and not _revised(f.place, before, current, changed, added):
+        new = added.intersection(brief_snapshot.keys_at(f.place, current.items))
+        if brief_snapshot.key_of(f.place, old.items) in old.items:
+            new = new.difference(before)  # an entry inserted before a named item takes its label, not its text
+        if answer.disposition == "revised" and changed.isdisjoint(before) and not new:
             return f"answers: {key} names a revision but the affected item did not change"
     return ""
-
-
-def _revised(place: str, keys: list[str], current: review.Snapshot, changed: set[str], added: set[str]) -> bool:
-    if not changed.isdisjoint(keys):
-        return True
-    return bool(added.intersection(brief_snapshot.keys_at(place, current.items)).difference(keys))
 
 
 def request(c: Change, version: int, answers: Sequence[review.Answer], policy: RoundPolicy) -> str:

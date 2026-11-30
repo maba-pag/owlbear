@@ -140,10 +140,8 @@ def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(
     assert "findings to settle" in shaping.approve(1).json()["detail"]
     assert action(c) == status.CONTINUE
     assert shaping.ask_challenge(1, {"F2": "no"}).status_code == 422
-    assert (
-        shaping.save(criteria=["farewell('Ada') returns exactly 'Bye, Ada!'"], scope=["packages/app/src"])["version"]
-        == 2
-    )
+    added = ["farewell('Ada') returns exactly 'Bye, Ada!'", *DRAFT["criteria"]]  # inserted first: it takes AC-1
+    assert shaping.save(criteria=added, scope=["packages/app/src"])["version"] == 2
     answers = [
         {"finding": "F1", "disposition": "revised", "reason": "AC-1 now lists the output"},
         {"finding": "F2", "disposition": "revised", "reason": "the scope is the source folder"},
