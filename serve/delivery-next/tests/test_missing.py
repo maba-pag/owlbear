@@ -194,7 +194,7 @@ def test_the_quota_never_overrides_a_report() -> None:
 
 def test_the_plan_challenge_passes_an_operational_step_back_on_and_keeps_a_premise_its_own() -> None:
     c = change(K.PLAN)
-    plan_rounds.loop(c, RoundPolicy(), NOW)
+    plan_rounds.loop(c, RoundPolicy())
     c.step.mode = plan_rounds.CHALLENGE
     nowhere = to_result(run(report("matlab", "license server unknown")), K.REVIEW, NOW, K.PLAN)
     assert plan_round.judged(c, nowhere, nowhere) is nowhere  # counted no round: the same plan is challenged again
@@ -261,7 +261,7 @@ def test_a_plan_missing_an_outside_pr_stops_without_going_back_to_the_brief(stag
         evidence=["main (054e2edf6) has no exclusion and no PR"],
     )
     c = change(K.PLAN)
-    plan_rounds.loop(c, RoundPolicy(), NOW)
+    plan_rounds.loop(c, RoundPolicy())
     c.step.mode = plan_rounds.CHALLENGE
     r = to_result(Run("s1", ending="premise", payload=said, termination=Termination(confirmed=True)), K.PLAN, NOW)
     assert plan_round.judged(c, r, said) is r  # the plan challenge counts no finding for it

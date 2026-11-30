@@ -32,11 +32,11 @@ def _listed(question: Question) -> list[str]:
     return [f"- {_one(question.text)}: {first}", *(f"  {line}" if line else "" for line in rest)]
 
 
-def answered(change: Change, *, challenged: bool = False, own: str = "") -> list[str]:
+def answered(change: Change, *, challenged: bool = False) -> list[str]:
     """The "answers so far" lines: no unchecked clarification and none a challenged review leaves out."""
     kept = [
         q for q in change.questions
-        if q.answer and not q.answer.superseded_at and not disputes.hidden(q, challenged=challenged, own=own)
+        if q.answer and not q.answer.superseded_at and not disputes.hidden(q, challenged=challenged)
         and not answer_kinds.unchecked(change, q)
     ]  # fmt: skip
     return ["", "The owner's answers so far:", *(line for q in kept for line in _listed(q))] if kept else []

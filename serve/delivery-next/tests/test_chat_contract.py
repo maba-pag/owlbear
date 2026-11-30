@@ -95,6 +95,7 @@ def frozen() -> dict[str, object]:
 
 def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
     """A change a server of this contract could notice raises ``chat_contract.CHAT``, with its own fixture."""
+    assert sorted(chat_contract.SUPPORTED) == [13]
     contract = frozen()
     assert tools() == contract["tools"]
     effect = brief_tools.Replacement.model_json_schema()["properties"]["effect"]["description"]
@@ -201,8 +202,8 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
 
 def test_a_chat_writes_nothing_to_a_host_older_than_its_contract_and_asks_again_after_a_restart(monkeypatch):
     rec = record()
-    chat, host = hosted(monkeypatch, {"GET /chat/contract": {"supported": [1]}}, rec)
-    refused = chat_contract.UNSUPPORTED.format(sent=chat_contract.CHAT, served="1")
+    chat, host = hosted(monkeypatch, {"GET /chat/contract": {"supported": [12]}}, rec)
+    refused = chat_contract.UNSUPPORTED.format(sent=chat_contract.CHAT, served="12")
     assert chat.call("POST", "/briefs", {}) == (chat_client.STALE, {"error": refused})
     host.answers = {"GET /chat/contract": SERVES}
     assert chat.call("POST", "/briefs", {}) == (200, {})
@@ -432,7 +433,7 @@ def http(monkeypatch):
     m.stop_all()
 
 
-@pytest.mark.parametrize("sent", ["11", "", "01", "²", "1" * 5000, None])
+@pytest.mark.parametrize("sent", ["12", "", "01", "²", "1" * 5000, None])
 def test_a_host_refuses_a_contract_it_does_not_serve_before_any_route_runs(tmp_path, http, shared_repo, monkeypatch,
                                                                            sent):  # fmt: skip
     monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))

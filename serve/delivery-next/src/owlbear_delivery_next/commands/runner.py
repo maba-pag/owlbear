@@ -183,7 +183,6 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             ),
             item=task.item if task and task.item and s.kind == StepKind.BUILD else None,
             rejectable=disputes.rejectable(task) if s.kind == StepKind.BUILD else plan_rounds.rejectable(change),
-            settled=disputes.settled(task) if s.kind == StepKind.BUILD else plan_rounds.settled(change),
             rechecks=disputes.pending(disputes.target(change, task)) if s.kind == StepKind.REVIEW else (),
             cap=disputes.cap(change),
             plan_tasks=disputes.planned(change),
@@ -229,7 +228,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
     result = review.recorded(change, task, run, path, result)
     events: list[dict[str, object]] = []
     result = disputes.processed(change, task, run.session_id, run.payload, result, run.changed)
-    result = review.delegated(change, task, result)
+    result = review.delegated(change, result)
     result = conversation.disputed(change, task, run.payload, result)
     conversation.respond(task, run.payload, run.head, result.exit)
     change = budgets.effect_observed(change, answer.id, end) if answer and session_result.effect_seen(run) else change

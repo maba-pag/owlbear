@@ -306,8 +306,6 @@ class Task(Record):
     resume: str = ""  # a review repair's producing session, given its one repair chance; "" starts fresh
     earlier: str = Field(default="", max_length=2000)  # that session's accepted work, for a fresh fallback (TD-175)
     disputes: list[Dispute] = Field(default_factory=list)  # findings of this repair task its builder rejected
-    settled: list[str] = Field(default_factory=list)  # finding keys the owner decided to fix: never rejected
-    notes: dict[str, str] = Field(default_factory=dict)  # the owner's whole note per settled finding key (TD-193)
 
 
 class Plan(Record):

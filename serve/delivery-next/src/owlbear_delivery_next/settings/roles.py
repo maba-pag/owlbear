@@ -30,8 +30,6 @@ SESSIONS: dict[str, Role] = {
     "amendment-revise": "shaper",  # that candidate revised for its challenge's findings
     "amendment-challenge": "challenger",  # its independent verdict (TD-185)
     "amendment-reconsider": "challenger",  # an amendment finding the owner sent back with a note (TD-193)
-    "dispute-reconsider": "reviewer",  # a finding the owner sent back with a note (TD-193)
-    "plan-reconsider": "challenger",  # a plan finding the owner sent back with a note (TD-190)
     "pack-challenge": "challenger",  # an Impeccable update, before it is activated (TD-101)
     "pack-reconsider": "challenger",  # a pack finding the owner sent back with a note (TD-220)
     "pack-update": "updater",  # the Impeccable update's writing session (TD-125)

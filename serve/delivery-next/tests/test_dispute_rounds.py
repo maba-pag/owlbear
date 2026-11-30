@@ -1,4 +1,4 @@
-"""TD-193, TD-208: the next round judges a rejection; the owner decides each one it does not accept, with a note."""
+"""The next review judges rejected findings, and upheld ones are left open."""
 
 from datetime import UTC, datetime
 from pathlib import Path
@@ -6,14 +6,12 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts import dispute_tools, tools
-from owlbear_delivery_next.change_contracts.failures import cause_key
+from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
     Change,
     Dispute,
-    ErrorKind,
     Exit,
     Names,
     Plan,
@@ -28,21 +26,19 @@ from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import api
-from owlbear_delivery_next.runtimes import sdk_adapter, step_input
+from owlbear_delivery_next.runtimes import sdk_adapter
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import reconsider, review
+from owlbear_delivery_next.workflow_steps import review
 
 from . import test_round_flow
-from .test_round_flow import answer, git, step
+from .test_round_flow import git, step
 
 clone = test_round_flow.clone
 NOW = datetime(2026, 10, 17, 3, tzinfo=UTC)
 DONE = Termination(confirmed=True)
 K = StepKind
 ONE, TWO = "a.txt:1: AC-1 greets in English - fix: use Hallo", "a.txt:2: no test - fix: add one"
-RECONSIDER = "Ask the reviewer to reconsider"
-NOTE = "the brief allows English in AC-1\n\n  " + "x" * 1959 + "\nTail"
 
 
 class Host:
@@ -101,11 +97,9 @@ def review_(store: Store, clone: Path, monkeypatch, rechecked: list[dict]) -> sd
     return seen[0]
 
 
-@pytest.mark.parametrize("owner", ["drop", "fix", "approved"])
-def test_disputes_are_judged_before_their_disposition(tmp_path, clone, monkeypatch, owner):
+def test_disputes_are_judged_before_their_disposition(tmp_path, clone, monkeypatch):
     c = change()
-    if owner == "approved":
-        c.brief.approved_version = 1
+    c.brief.approved_version = 1
     store = stored(tmp_path, c)
     cfg = build(store, clone, monkeypatch, "F1", "F2")
     assert (cfg.rejectable, cfg.settled) == (("F1", "F2"), ())
@@ -125,48 +119,20 @@ def test_disputes_are_judged_before_their_disposition(tmp_path, clone, monkeypat
     c = store.read("c1")
     assert [(d.key, d.upheld) for d in c.plan.tasks[2].disputes] == [("F1", True), ("F2", False)]
     assert "(rejection accepted by the reviewer)" in disputes.review_lines(c, None)[-1]
-    if owner == "approved":
-        assert (c.questions, len(c.plan.tasks), c.step.kind, c.step.mode) == ([], 3, K.REVIEW, "final")
-        assert [e.model_dump() for e in c.left] == [
-            {
-                "loop": "t1",
-                "attempt": 0,
-                "id": "F1",
-                "text": ONE,
-                "reason": "F1 is wrong",
-                "judgement": "it still greets in English",
-            }
-        ]
-        assert c.plan.tasks[2].disputes[0].owner == ""
-        return
-    q = loop.open_question(c)
-    assert (c.outcome.exit, q.cause.startswith(disputes.PREFIX), "F1" in q.text) == (Exit.ASK, True, True)
-    assert ("did not accept the builder's rejection" in q.text, "it still greets in English" in q.text) == (True, True)
-    assert [o.label for o in q.options] == ["Fix it", RECONSIDER, "Drop it"]
-    assert (len(c.plan.tasks), c.budgets.rounds, len(c.reviews)) == (3, {}, 1)
-    answer(store, owner)
-    monkeypatch.setattr(runner, "_kept", lambda *_a: pytest.fail("a decided dispute starts no session"))
-    c = step(store, clone)
-    if owner == "drop":
-        assert ([t.done for t in c.plan.tasks], c.step.kind, c.step.mode) == ([True] * 3, K.REVIEW, "final")
-    else:
-        fix = c.plan.tasks[-1]
-        assert (c.step.kind, c.step.task, fix.fixes, fix.detail) == (K.BUILD, fix.id, "t3", f"- {ONE}")
-        assert sum(c.budgets.rounds.values()) == 1
-        assert (disputes.rejectable(fix), fix.settled) == ((), ["F1"])
-
-
-def test_each_upheld_finding_is_decided_on_its_own(tmp_path, clone, monkeypatch):
-    store = stored(tmp_path, change())
-    build(store, clone, monkeypatch, "F1", "F2")
-    review_(store, clone, monkeypatch, [{"finding": k, "upheld": True, "reason": "holds"} for k in ("F1", "F2")])
-    assert "F1" in loop.open_question(store.read("c1")).text
-    assert "F2" in loop.open_question(answer(store, "drop")).text
-    answer(store, "fix")
-    monkeypatch.setattr(runner, "_kept", lambda *_a: pytest.fail("a decided dispute starts no session"))
-    c = step(store, clone)
-    assert c.plan.tasks[-1].detail == f"- {TWO}"
-    assert [(d.key, d.owner) for d in c.plan.tasks[2].disputes] == [("F1", "drop"), ("F2", "fix")]
+    assert (c.questions, len(c.plan.tasks), c.step.kind, c.step.mode) == ([], 3, K.REVIEW, "final")
+    assert [e.model_dump() for e in c.left] == [
+        {
+            "loop": "t1",
+            "attempt": 0,
+            "id": "F1",
+            "text": ONE,
+            "reason": "F1 is wrong",
+            "judgement": "it still greets in English",
+        }
+    ]
+    assert c.plan.tasks[2].disputes[0].left
+    assert [(r.task, r.verdict) for r in c.reviews] == [("t3", "pass")]
+    assert c.outcome.reason == "each disputed finding is settled"
 
 
 def test_a_review_whose_session_stops_consumes_no_recheck(tmp_path, clone, monkeypatch):
@@ -190,115 +156,6 @@ def test_a_review_whose_session_stops_consumes_no_recheck(tmp_path, clone, monke
     assert c.outcome.exit == Exit.STOP
     assert [d.upheld for d in c.plan.tasks[2].disputes] == [None, None]
     assert not c.reviews
-
-
-def reconsidering(tmp_path: Path, clone: Path, monkeypatch) -> Store:
-    """The builder rejects both findings, the next round upholds F1, the owner asks for a reconsideration."""
-    store = stored(tmp_path, change())
-    build(store, clone, monkeypatch, "F1", "F2")
-    upheld = {"finding": "F1", "upheld": True, "reason": "it greets in English"}
-    review_(store, clone, monkeypatch, [upheld, {"finding": "F2", "upheld": False, "reason": "a test exists"}])
-    c = answer(store, "reconsider", NOTE)
-    assert (c.step.kind, c.step.mode) == (K.REVIEW, disputes.DISPUTED)
-    return store
-
-
-def judge(monkeypatch, verdict: dict | None = None, result: loop.StepResult | None = None) -> list:
-    seen = []
-
-    def run(_store, _lock, _change, path, made, label, *, submit):
-        seen.append((label, submit, cfg := made(path)))
-        payload = dispute_tools.ReconsiderResult(reconsidered=[verdict]) if verdict else None
-        done = result or loop.StepResult(exit=Exit.DONE, reason="judged")
-        return done, Run(cfg.session_id, "result" if verdict else "unread", payload, termination=DONE)
-
-    monkeypatch.setattr(reconsider.sessions, "review_run", run)
-    return seen
-
-
-def test_each_reconsideration_outcome_settles_clarifies_asks_or_runs_again(tmp_path, clone, monkeypatch):
-    asked = reconsidering(tmp_path, clone, monkeypatch).read("c1")
-
-    def fresh(name: str, c: Change | None = None) -> Store:
-        """An independent store holding a deep copy of the reconsidering Change; the clone is only read."""
-        return stored(tmp_path / name, c or asked.model_copy(deep=True))
-
-    # withdrawn: settled, and the review completes
-    store = fresh("withdrawn")
-    seen = judge(monkeypatch, {"finding": "F1", "verdict": "withdrawn", "reason": "AC-1 allows English"})
-    c = step(store, clone)
-    label, submit, cfg = seen[0]
-    assert (label, submit, cfg.rechecks) == (dispute_tools.LABEL, dispute_tools.SUBMIT, ("F1",))
-    assert f"The owner's note: {NOTE}" in cfg.message
-    assert (c.step.kind, c.step.mode, c.plan.tasks[2].done) == (K.REVIEW, "final", True)
-    assert (
-        "- a.txt:1: AC-1 greets in English - fix: use Hallo (withdrawn after the owner's note: AC-1 allows "
-        "English)" in disputes.review_lines(c, None)
-    )
-
-    # clarified: goes to the builder as the owner's
-    c = asked.model_copy(deep=True)
-    c.budgets.rounds[budgets.round_key(c)] = budgets.ROUND_LIMIT  # the owner's decision passes the gate once
-    store = fresh("clarified", c)
-    narrower = "a.txt:1: AC-1 greets German users in English - fix: use Hallo for de"
-    judge(monkeypatch, {"finding": "F1", "verdict": "clarified", "text": narrower, "reason": "narrowed"})
-    c = step(store, clone)
-    fix = c.plan.tasks[-1]
-    assert (c.step.kind, c.step.task, fix.settled) == (K.BUILD, fix.id, ["F1"])
-    assert (fix.detail, fix.notes) == (f"- {narrower}", {"F1": NOTE})
-    assert f"F1:\n{NOTE}" in step_input.build(c, fix, clone, [])
-
-    # unsure: asks the owner to fix or drop
-    store = fresh("unsure")
-    judge(monkeypatch, {"finding": "F1", "verdict": "unsure", "reason": "only the owner knows the audience"})
-    q = loop.open_question(step(store, clone))
-    assert ([o.label for o in q.options], "could not settle" in q.text) == (["Fix it", "Drop it"], True)
-    assert "only the owner knows the audience" in q.text
-    c = answer(store, "fix", "use Hallo")
-    assert (c.step.kind, c.step.mode) == (K.REVIEW, disputes.DISPUTED)
-    assert disputes.kept(c.plan.tasks[2]) == {f"- {ONE}": "use Hallo"}
-
-    # failed: the session's failure is the step's result, and it runs again
-    store = fresh("failed")
-    failed = loop.StepResult(exit=Exit.RETRY, cause=cause_key(ErrorKind.LIVENESS, K.REVIEW, "transcript"), reason="x")
-    judge(monkeypatch, result=failed)
-    c = step(store, clone)
-    assert (c.outcome.exit, c.step.kind, c.step.mode) == (Exit.RETRY, K.REVIEW, disputes.DISPUTED)
-    assert [d.reconsidered for d in c.plan.tasks[2].disputes if d.owner == "reconsider"] == [""]
-
-
-def asked(tmp_path: Path) -> tuple[Store, Change]:
-    c = change()
-    c.step = Step(kind=K.REVIEW, task="t3")
-    task = c.plan.tasks[2]
-    task.disputes = [Dispute(key="F1", finding=ONE, reason="r", upheld=True, recheck="holds")]
-    ask(c, disputes.question(task, task.disputes[0]), NOW)
-    return stored(tmp_path, c), c
-
-
-def test_a_reconsideration_needs_the_owners_note(tmp_path):
-    store, c = asked(tmp_path)
-    q = loop.open_question(c)
-    after, _ = loop.schedule(c, [AnswerItem(at=NOW, channel="status-view", question=q.id, option="reconsider")], NOW)
-    assert (after.questions[-1].answer, after.step) == (None, c.step)  # still open: nothing decided
-    client = TestClient(
-        api.create_app(store, "t", Host()), base_url="http://127.0.0.1", headers={"authorization": "Bearer t"}
-    )
-    url = "/api/next/changes/c1/answers"
-    refused = client.post(url, json={"question": q.id, "option": "reconsider", "text": "  "})
-    assert (refused.status_code, "needs your note" in refused.json()["detail"]) == (422, True)
-    assert client.post(url, json={"question": q.id, "option": "reconsider", "text": NOTE}).status_code == 200
-
-
-def test_the_owners_fix_passes_the_round_gate_once():
-    c = change()
-    c.step = Step(kind=K.REVIEW, task="t3")
-    c.budgets.rounds[budgets.round_key(c)] = budgets.ROUND_LIMIT
-    fix = Task(id="t4", title="fix", origin="review", detail=f"- {ONE}")
-    r = loop.StepResult(exit=Exit.RETRY, reason="1 finding(s) to fix", fix_task=fix, ungated=True)
-    done = loop.apply(c, r, NOW)
-    assert (done.step.kind, done.step.task, done.outcome.question) == (K.BUILD, "t4", None)
-    assert loop.apply(c, r.model_copy(update={"ungated": False}), NOW).outcome.exit == Exit.ASK
 
 
 def gate_asked() -> Change:
@@ -344,45 +201,29 @@ def test_a_round_gate_settles_only_by_its_options_while_it_is_open(tmp_path):
     assert client.post(url, json={"question": q.id, "option": "fix"}).status_code == 409
 
 
-def test_the_owners_note_guides_the_fix_and_authorises_its_round():
-    task = change().plan.tasks[2]
-    note = "use Grüß Gott " * 140  # a whole note of 2000 characters reaches the builder
-    task.disputes = [
-        Dispute(key="F1", finding=ONE, reason="r", upheld=True, owner="fix", note=note),
-        Dispute(key="F2", finding=TWO, reason="r", upheld=True, owner="drop", note="out of scope"),
-    ]
-    assert (disputes.kept(task), disputes.authorised(task)) == ({f"- {ONE}": note}, True)
-    c = change()
-    c.step = Step(kind=K.REVIEW, task="t3")
-    fix = review.repair(c, task, [f"- {ONE}", f"- {TWO}"], disputes.kept(task))[0]
-    assert f"F1:\n{note}" in disputes.build_lines(fix)
-    task.disputes[0].owner = "drop"
-    assert (disputes.kept(task), disputes.authorised(task)) == ({}, False)
-
-
-def test_each_repair_part_marks_the_findings_the_owner_decided():
+def test_each_repair_part_keeps_its_complete_findings():
     c = change()
     c.step = Step(kind=K.REVIEW, task="t3")
     found = [f"- a.txt:{i}: {'x' * 1500} - fix: y" for i in range(1, 5)]
-    parts = review.repair(c, c.plan.tasks[2], found, kept={found[2]: "a note", found[3]: ""})
-    assert [(t.settled, t.notes) for t in parts] == [([], {}), (["F1", "F2"], {"F1": "a note"})]
+    parts = review.repair(c, c.plan.tasks[2], found)
+    assert [t.detail.splitlines() for t in parts] == [found[:2], found[2:]]
 
 
-def test_a_repair_lists_every_finding_and_marks_the_owners():
+def test_a_repair_lists_every_keyed_finding_and_how_to_reject_them():
     task = change().plan.tasks[2]
-    task.settled = ["F1"]
-    assert (disputes.rejectable(task), disputes.settled(task)) == (("F2",), ("F1",))
+    assert disputes.rejectable(task) == ("F1", "F2")
     lines = disputes.build_lines(task)
-    assert (f"> F1. {ONE} [the owner's]" in lines, f"> F2. {TWO}" in lines) == (True, True)
-    assert (disputes.REJECT in lines, disputes.OWNERS in lines) == (True, True)
-    task.settled = ["F1", "F2"]
-    assert disputes.REJECT not in disputes.build_lines(task)
+    assert (f"> F1. {ONE}" in lines, f"> F2. {TWO}" in lines) == (True, True)
+    assert disputes.REJECT in lines
 
 
 def test_every_finding_settled_not_to_fix_reaches_later_reviews():
     c = change()
     c.plan.tasks[1].disputes = [
-        Dispute(key=f"F{i}", finding=f"a.txt:{i}: p - fix: f", reason="r", upheld=True, owner="drop", note="later")
+        Dispute(key=f"F{i}", finding=f"a.txt:{i}: p - fix: f", reason="r", upheld=bool(i % 2), left=bool(i % 2))
         for i in range(12)
     ]
-    assert sum("(dropped by the owner: later)" in line for line in disputes.review_lines(c, None)) == 12
+    lines = disputes.review_lines(c, None)
+    assert sum("(rejection accepted by the reviewer)" in line for line in lines) == 6
+    left_open = "(left open: the builder's rejection stands, though a reviewer upheld the finding)"
+    assert sum(left_open in line for line in lines) == 6

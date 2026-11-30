@@ -50,7 +50,6 @@ from owlbear_delivery_next.change_flow import (
     curation_flow,
     decision_baseline,
     delivery_target,
-    disputes,
     owner_answers,
     plan_rounds,
     rebuilds,
@@ -309,7 +308,7 @@ def _answer(c: Change, item: AnswerItem, now: datetime) -> str:
     if q is None or (late := answer_kinds.superseded(c, q)):
         return late if q else f"question {item.question} is no longer open"
     gate = bool(c.outcome and c.outcome.question == q.id)
-    if (q.repair or plan_rounds.owned(q)) and not gate:
+    if q.repair and not gate:
         return f"the Change moved on since question {q.id} asked"  # so no session receives it
     if why := rebuilds.refused(c, q, item.option, item.tasks, (item.attempt, item.head)):
         return f"question {q.id}: {why[1]}"  # a final retry's selection the page no longer showed (TD-217)
@@ -360,12 +359,8 @@ def _decided(c: Change, q: Question, item: AnswerItem, target: str, *, gate: boo
     q.effect_observed_at = item.at
     if not gate:
         return  # the Change moved on since it asked
-    if (q.cause or "").startswith(disputes.PREFIX):  # TD-176: the owner's decision on one upheld finding
-        disputes.decided(c, q, target, item.at, item.text)
-    elif (q.cause or "").startswith(round_flow.PREFIX):  # TD-208: another round, or a retry of the work
+    if (q.cause or "").startswith(round_flow.PREFIX):  # another round, or a retry of the work
         round_flow.decided(c, q, target)
-    elif plan_rounds.owned(q):  # TD-190: the plan loop's disputes and its last round
-        plan_rounds.decided(c, q, target, item.text, item.at)
     elif (q.cause or "").endswith(f":{VISUAL_MODEL}"):  # TD-94: the step reruns and takes a waived round if it holds
         kept = c.visual_rounds[-1] if c.visual_rounds else None
         if kept and kept.outcome == "model":
@@ -439,7 +434,7 @@ def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901
             c.budgets.rounds.pop(str(s.kind), None)
             if r and r.plan:
                 c.plan = r.plan
-            plan_rounds.accepted(c, now)  # its loop ends, the replaced plan's loops join it, criteria are covered
+            plan_rounds.accepted(c)
             task = open_task(c)
             go(c, StepKind.BUILD, task.id if task else None)
         case StepKind.TESTS:
