@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import models as m
+from owlbear_delivery_next.change_contracts.brief_review import BriefFinding, BriefRead, Snapshot
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
@@ -80,7 +81,12 @@ def change() -> m.Change:
         key=shaping_capture.key(brief),
         result=VisualResult(head="", tree="", findings=["the fixture has no preview"], at=NOW),
     )
-    return m.Change(slug="flip", brief=brief, checks=checks, shaped=shaped, step=m.Step(kind=m.StepKind.SHAPE))
+    read = BriefRead(
+        policy=RoundPolicy(), snapshot=Snapshot(version=2, items={}), verdicts=[Verdict(round=1, version=2)]
+    )
+    return m.Change(
+        slug="flip", brief=brief, checks=checks, shaped=shaped, step=m.Step(kind=m.StepKind.SHAPE), brief_read=read
+    )
 
 
 @contextlib.contextmanager
@@ -272,36 +278,33 @@ def test_a_planned_change_folds_its_plan_with_the_current_task_outside(page_url,
 
 
 @pytest.mark.browser
-def test_an_unreviewed_last_revision_is_approved_only_once_the_owner_ticks_that_he_accepts_it(page_url, pds) -> None:
+def test_a_revision_with_a_finding_waits_in_the_shaping_chat(page_url, pds) -> None:
     from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
 
     store, base = page_url
     tail = change().model_copy(update={"slug": "tail"})
-    tail.brief.decisions = [d.model_copy(update={"scope": "change"}) for d in tail.brief.decisions]
-    said = "AC-2: the empty state has no check, so a list that renders nothing at all would pass every check we run"
-    kept = RoundFinding(id="F4", text=said, raised=3, state="rejected")
-    tail.loops["brief"] = RoundLoop(
-        subject="brief", policy=RoundPolicy(), round=3, ended="max", unreviewed=["v2"], findings=[kept]
+    tail.brief.challenged = None
+    said = "The empty state has no check, so a list that renders nothing would pass every check we run."
+    tail.brief_read.findings.append(
+        BriefFinding(
+            id="F1",
+            place="AC-2",
+            problem=said,
+            ordinary_case="A visitor opens an empty list.",
+            reader="route",
+            raised=1,
+            state="escalated",
+            owner=True,
+        )
     )
     store.write(Lock("tail"), tail)
     with opened(base, "tail", pds) as page:
-        items = page.locator(".actions")
-        expect(items).to_contain_text(f"brief challenge F4, rejection not reviewed: {said}")  # whole, never cut
-        expect(items).not_to_contain_text("No review yet")  # while shaping, the line on v2 says it
-        page.get_by_role("button", name="Approve v2").click()
-        dialog = pds.modal(page)
-        confirm = dialog.get_by_role("button", name="Approve and start")
-        expect(confirm).to_be_disabled()  # TD-255
-        dialog.get_by_label("no challenger reviewed that revision", exact=False).check()
-        expect(confirm).to_be_enabled()
-        with replied(page, "/approve-brief"):
-            confirm.click()
-        expect(page.get_by_role("dialog")).to_be_hidden()
-    assert store.fold(Lock("tail"), "tail", NOW)[0].brief.approved_version == 2
-    with opened(base, "tail", pds) as page:  # approved, the unreviewed revision is still open
-        expect(page.locator(".actions")).to_contain_text(
-            "No review yet of brief v2, revised after its last challenge (brief challenge)"
-        )
+        expect(page.locator(".actions")).to_contain_text("F1")
+        expect(page.get_by_role("button", name="Approve v2")).to_be_disabled()
+        page.locator("#details-switch").click()
+        expect(page.get_by_text("Brief challenge findings", exact=True)).to_be_visible()
+        expect(page.locator("#detail")).to_contain_text(said)
+    assert store.read("tail").brief.approved_version is None
 
 
 @pytest.mark.browser

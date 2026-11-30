@@ -21,7 +21,7 @@ from owlbear_delivery_next.change_contracts.amendment_records import Amendment
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Criterion, Exit, Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
-from owlbear_delivery_next.change_contracts.round_records import BRIEF, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy
 from owlbear_delivery_next.change_flow import amending, loop
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -132,7 +132,7 @@ def test_premise_sessions_keep_authority_across_successive_amendments(picking, m
     c.amendments = [Amendment(id=f"A{i}", at=NOW, source="worker", step="build", session="s", base=1, items=[],
                               state="declined", declined="not now") for i in (1, 2, 3)]  # fmt: skip
     picking.store.write(Lock(picking.slug), c)
-    before, loops, told = c.brief.model_dump(), c.loops[BRIEF].model_dump(), len(picking.told)
+    before, loops, told = c.brief.model_dump(), c.brief_read.model_dump(), len(picking.told)
 
     c = run.premised(AC1)
 
@@ -152,7 +152,7 @@ def test_premise_sessions_keep_authority_across_successive_amendments(picking, m
         False,
         False,
     )
-    assert (c.brief.requested, c.loops[BRIEF].model_dump()) == (before["requested"], loops)  # no brief challenge
+    assert (c.brief.requested, c.brief_read.model_dump()) == (before["requested"], loops)  # no brief challenge
     (*_, a) = c.amendments
     assert (a.state, a.level, a.verdict, a.challenger, c.brief.version) == (
         "applied",
@@ -177,7 +177,7 @@ def test_premise_sessions_keep_authority_across_successive_amendments(picking, m
 def test_a_pinned_brief_loop_setting_is_honoured_and_the_verdict_binds_the_revised_wording(picking, monkeypatch):
     run = Amending(picking, monkeypatch)
     c = picking.change()
-    c.loops[BRIEF].policy = RoundPolicy(max_rounds=3, max_findings=5, last_round_at=0, ask_owner_at=4)
+    c.brief_read.policy = RoundPolicy(max_rounds=3, max_findings=5, last_round_at=0, ask_owner_at=4)
     picking.store.write(Lock(picking.slug), c)
     told = len(picking.told)
     revised = "farewell('  Ada ') and farewell('Ada') return 'Bye, Ada!'"

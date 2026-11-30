@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import (
     VISUAL,
@@ -19,7 +20,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
     VisualState,
 )
-from owlbear_delivery_next.change_contracts.round_records import BRIEF, RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import VisualRound
 from owlbear_delivery_next.change_flow import budgets
 from owlbear_delivery_next.change_flow.loop import StepResult
@@ -65,7 +66,7 @@ def test_shaping_keeps_its_stage_round_while_the_briefs_versions_track_challenge
         "merge": "upcoming",
     }
     c.step = Step(kind=StepKind.SHAPE, mode="challenge")
-    c.loops[BRIEF] = RoundLoop(subject=BRIEF, round=2, policy=RoundPolicy())
+    c.brief_read = BriefRead(policy=RoundPolicy(), verdicts=[Verdict(round=1, version=1)])
 
     p = progress(c)
 

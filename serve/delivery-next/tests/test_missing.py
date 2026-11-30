@@ -20,19 +20,18 @@ from owlbear_delivery_next.change_contracts.models import (
     Step,
     StepKind,
     Task,
-    Waiting,
 )
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_contracts.round_records import RoundLoop, RoundPolicy
-from owlbear_delivery_next.change_flow import asking, brief_rounds, budgets, loop, plan_rounds, worktree
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy
+from owlbear_delivery_next.change_flow import asking, budgets, loop, plan_rounds, worktree
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.commands import runner, worker_input
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.runtimes import missing, sdk_adapter, step_input
 from owlbear_delivery_next.runtimes.session_result import Run, to_result
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import brief_round, conversation, held, plan_round
+from owlbear_delivery_next.workflow_steps import conversation, held, plan_round
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 K = StepKind
@@ -182,15 +181,10 @@ def test_a_tool_no_runtime_has_changes_the_work_that_asked_for_it(enclosing, exi
         assert (c.step.kind, c.step.task, c.plan, loop.next_step(c, NOW)) == (K.CHECK, "visual", completed, c.step)
 
 
-def test_a_brief_challenge_without_the_tool_makes_it_the_rounds_finding_for_the_shaper() -> None:
+def test_a_missing_tool_for_a_brief_reader_is_an_operational_failure() -> None:
     r = to_result(run(report("matlab", "matlab: license server unknown")), K.REVIEW, NOW, K.SHAPE)
-    due = change(K.SHAPE).model_copy(update={"brief": Brief(version=1, requested=1)})
-    due.step.mode = brief_rounds.CHALLENGE
-    due.loops["brief"] = RoundLoop(subject="brief", policy=RoundPolicy())
-    assert brief_round.judged(due, r, r.model_copy(), NOW) is None
-    assert (due.loops["brief"].findings[0].text.startswith("the brief needs matlab"), due.outcome.waiting) == (
-        True, Waiting.CHAT
-    )  # fmt: skip
+    assert (r.exit, r.operational, r.back_to) == (Exit.BACK, True, K.SHAPE)
+    assert "matlab" in r.reason
 
 
 def test_the_quota_never_overrides_a_report() -> None:

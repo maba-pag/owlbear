@@ -1,9 +1,9 @@
 {
   "replies": {
     "GET /changes": ["[].handle", "[].slug", "[].step", "[].line", "[].action", "[].actor"],
-    "GET /chat/brief/{slug}": ["challenge.version", "challenge.attempt", "problem"],
+    "GET /chat/brief/{slug}": ["challenge.version", "challenge.round", "problem"],
     "GET /chat/capture/{slug}": ["running", "version"],
-    "GET /chat/challenge/{slug}": ["running", "version"],
+    "GET /chat/challenge/{slug}": ["running", "version", "round", "findings", "approvable", "next"],
     "GET /chat/contract": ["supported"],
     "GET /chat/decisions": [
       "decisions_in_force[]",
@@ -37,7 +37,7 @@
       "links[].type",
       "links[].id"
     ],
-    "POST /briefs/challenge": ["slug", "attempt", "paused"],
+    "POST /briefs/challenge": ["slug", "round", "paused"],
     "POST /decisions/lookups": ["lookup_id"]
   },
   "routes": {
@@ -93,11 +93,18 @@
         },
         {
           "in": "query",
-          "name": "attempt",
-          "required": true,
+          "name": "round",
+          "required": false,
           "schema": {
-            "minimum": 0,
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       ]
@@ -489,32 +496,38 @@
         "content": {
           "application/json": {
             "schema": {
+              "additionalProperties": false,
               "properties": {
-                "change": {
-                  "maxLength": 20,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "rejected": {
+                "answers": {
                   "items": {
                     "additionalProperties": false,
                     "properties": {
+                      "disposition": {
+                        "enum": ["revised", "no_change"],
+                        "type": "string"
+                      },
                       "finding": {
-                        "maxLength": 10,
                         "minLength": 1,
                         "type": "string"
                       },
+                      "owner_choice": {
+                        "default": "",
+                        "type": "string"
+                      },
                       "reason": {
-                        "maxLength": 1000,
                         "minLength": 1,
                         "type": "string"
                       }
                     },
-                    "required": ["finding", "reason"],
+                    "required": ["finding", "disposition", "reason"],
                     "type": "object"
                   },
-                  "maxItems": 20,
                   "type": "array"
+                },
+                "change": {
+                  "maxLength": 20,
+                  "minLength": 1,
+                  "type": "string"
                 },
                 "version": {
                   "minimum": 1.0,
@@ -1328,33 +1341,41 @@
     "challenge_brief": {
       "input": {
         "$defs": {
-          "Rejection": {
+          "Answer": {
             "additionalProperties": false,
             "properties": {
+              "disposition": {
+                "$ref": "#/$defs/Disposition"
+              },
               "finding": {
-                "maxLength": 10,
-                "minLength": 1,
+                "$ref": "#/$defs/Text"
+              },
+              "owner_choice": {
+                "default": "",
                 "type": "string"
               },
               "reason": {
-                "maxLength": 1000,
-                "minLength": 1,
-                "type": "string"
+                "$ref": "#/$defs/Text"
               }
             },
-            "required": ["finding", "reason"],
+            "required": ["finding", "disposition", "reason"],
             "type": "object"
+          },
+          "Disposition": {
+            "enum": ["revised", "no_change"],
+            "type": "string"
+          },
+          "Text": {
+            "minLength": 1,
+            "type": "string"
           }
         },
         "properties": {
-          "change": {
-            "type": "string"
-          },
-          "rejected": {
+          "answers": {
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/$defs/Rejection"
+                  "$ref": "#/$defs/Answer"
                 },
                 "type": "array"
               },
@@ -1363,6 +1384,9 @@
               }
             ],
             "default": null
+          },
+          "change": {
+            "type": "string"
           },
           "version": {
             "type": "integer"

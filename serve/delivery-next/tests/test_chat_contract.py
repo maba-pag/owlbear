@@ -170,7 +170,7 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
     chat, host = hosted(monkeypatch, {
         "GET /chat/contract": SERVES, "GET /changes": [row], "GET /chat/brief/c1-shop": {"version": 2},
         "GET /chat/decisions": {"decisions_in_force": []},
-        "POST /briefs/challenge": {"slug": "c1-shop", "attempt": 1},
+        "POST /briefs/challenge": {"slug": "c1-shop", "round": 1},
         "GET /chat/challenge/c1-shop": {"running": False, "version": 2},
         "GET /decisions": {"available": True, "decisions": []}, "POST /decisions/lookups": {"lookup_id": "L1"},
         "GET /decisions/lookups/L1": {"running": False, "answer": {"decisions": []}},
@@ -185,12 +185,12 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
     assert [s.get("error") for s in said] == [None, None, None, "question: c1.q1 is not open", None, None, None]
     assert said[1]["brief"] == {"version": 2}
     assert said[1]["decisions_in_force"] == []
-    assert said[2] == {"requested": True, "version": 2}
+    assert (said[2]["requested"], said[2]["version"], said[2]["running"]) == (True, 2, False)
     assert said[5] == {"decisions": []}
     assert [(m, p) for m, p, _ in host.got] == [
         ("GET", "/chat/contract"), ("POST", "/briefs"), ("GET", "/changes"), ("GET", "/chat/brief/c1-shop"),
         ("GET", "/chat/decisions?change=c1"),
-        ("POST", "/briefs/challenge"), ("GET", "/chat/challenge/c1-shop?version=2&attempt=1"), ("GET", "/changes"),
+        ("POST", "/briefs/challenge"), ("GET", "/chat/challenge/c1-shop?version=2&round=1"), ("GET", "/changes"),
         ("GET", "/changes"), ("POST", "/changes/c1-shop/answers"), ("GET", "/decisions?text=x&where=all&retired=false"),
         ("POST", "/decisions/lookups"), ("GET", "/decisions/lookups/L1"), ("POST", "/decisions/propose"),
     ]  # fmt: skip  # its contract asked once, before the first write
@@ -217,9 +217,9 @@ def test_a_chat_writes_nothing_to_a_host_older_than_its_contract_and_asks_again_
 
 def test_a_challenge_is_read_through_a_host_handover_and_never_asked_for_again(monkeypatch):
     monkeypatch.setattr(chat_client, "_pause", lambda _s: None)
-    answers = iter([(200, {"running": True, "version": 3}), (503, {"error": "down"}),
+    answers = iter([(200, {"running": True, "version": 3, "round": 2}), (503, {"error": "down"}),
                     (200, {"running": False, "version": 3, "verdict": "ok"})])  # fmt: skip
-    asked = {"GET /chat/contract": SERVES, "POST /briefs/challenge": {"slug": "c1-shop", "attempt": 2},
+    asked = {"GET /chat/contract": SERVES, "POST /briefs/challenge": {"slug": "c1-shop", "round": 2},
              "GET /changes": [{"slug": "c1-shop", "step": "shape"}]}  # fmt: skip
     chat, host = hosted(monkeypatch, asked, record())
     reads = host.__call__
@@ -229,7 +229,8 @@ def test_a_challenge_is_read_through_a_host_handover_and_never_asked_for_again(m
         return next(answers) if "/chat/challenge/" in url else out
 
     monkeypatch.setattr(chat, "send", call)
-    assert chat.challenge_brief("c1", 3, []) == {"requested": True, "version": 3, "verdict": "ok"}
+    out = chat.challenge_brief("c1", 3, [])
+    assert (out["requested"], out["version"], out["running"], out["verdict"]) == (True, 3, False, "ok")
     assert [m for m, p, _ in host.got if "challenge" in p] == ["POST", "GET", "GET", "GET"]
     assert [p for _, p, _ in host.got].count("/changes") == 1  # the row read at the end of the wait
 
@@ -323,7 +324,7 @@ def test_a_host_that_does_not_answer_its_contract_yet_is_asked_again_and_a_chall
     assert chat.call("GET", "/changes") == (503, {"error": "starting"})
     host.answers["GET /chat/contract"] = SERVES
     assert chat.call("GET", "/changes") == (200, {})
-    host.answers["POST /briefs/challenge"] = {"slug": "c1-shop", "attempt": 1}
+    host.answers["POST /briefs/challenge"] = {"slug": "c1-shop", "round": 1}
     host.answers["GET /chat/challenge/c1-shop"] = (409, {"detail": "refused"})
     assert chat.challenge_brief("c1", 1, [])["error"] == "refused"  # a refusal ends the wait and is told
 
@@ -428,7 +429,7 @@ def http(monkeypatch):
     m.stop_all()
 
 
-@pytest.mark.parametrize("sent", ["9", "", "01", "²", "1" * 5000, None])
+@pytest.mark.parametrize("sent", ["10", "", "01", "²", "1" * 5000, None])
 def test_a_host_refuses_a_contract_it_does_not_serve_before_any_route_runs(tmp_path, http, shared_repo, monkeypatch,
                                                                            sent):  # fmt: skip
     monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))
@@ -459,9 +460,9 @@ def test_a_host_refuses_a_contract_it_does_not_serve_before_any_route_runs(tmp_p
 
 
 def test_a_host_reply_without_what_a_chat_reads_breaks_the_contract(chat_replied):
-    chat_replied("POST", "/briefs/challenge", {"slug": "c1-shop", "attempt": 1, "paused": False, "more": 1})
+    chat_replied("POST", "/briefs/challenge", {"slug": "c1-shop", "round": 1, "paused": False, "more": 1})
     lost = [
-        ("POST", "/briefs/challenge", {"attempt": 1, "paused": False}),  # the chat would never read its outcome
+        ("POST", "/briefs/challenge", {"round": 1, "paused": False}),  # the chat would never read its outcome
         ("GET", "/p/x/api/next/changes", [{"handle": "c1"}]),
         ("GET", "/api/next/owlbear/decisions?text=", {"available": True, "decisions": [{"id": "D-1"}]}),
         ("GET", "/api/next/chat/contract", {"served": [1]}),
@@ -482,11 +483,11 @@ def test_a_brief_the_host_could_not_give_is_told_not_left_out(monkeypatch):
 
 ROW = {"handle": "c1", "slug": "c1-shop", "step": "shape", "line": "Shape · the challenger runs", "action": None,
        "actor": "delivery"}  # fmt: skip
-RUNNING = {"running": True, "version": 2}
+RUNNING = {"running": True, "version": 2, "round": 1}
 FOUND = {"running": False, "version": 2, "findings": [{"id": "F1", "state": "open"}], "approvable": False}
 WAITING = {  # a challenge that never ends, asked for at v2, as the host answers it
-    "GET /chat/contract": SERVES, "POST /briefs/challenge": {"slug": "c1-shop", "attempt": 1},
-    "GET /changes": [ROW], "GET /chat/brief/c1-shop": {"challenge": {"version": 2, "attempt": 1}},
+    "GET /chat/contract": SERVES, "POST /briefs/challenge": {"slug": "c1-shop", "round": 1},
+    "GET /changes": [ROW], "GET /chat/brief/c1-shop": {"challenge": {"version": 2, "round": 1}},
     "GET /chat/challenge/c1-shop": RUNNING,
 }  # fmt: skip
 
@@ -581,10 +582,11 @@ def test_a_refused_lookup_start_or_read_says_failed_and_asks_nothing_more(monkey
 def test_a_wait_for_a_version_that_is_not_the_draft_any_more_gets_the_error_not_the_findings_of_the_draft(monkeypatch):
     slow = Slow(monkeypatch, WAITING | {"GET /chat/challenge/c1-shop": FOUND | {"version": 3}})
     assert slow.chat.await_challenge("c1", 2) == {"error": "brief v2 was replaced: the host's current draft is v3"}
-    assert slow.chat.await_challenge("c1", 1) == {"error": "brief v1 is not the current draft v2"}
+    assert slow.chat.await_challenge("c1", 1) == {"error": "brief v1 was replaced: the host's current draft is v3"}
     assert [p for _, p, _ in slow.host.got if p.startswith("/chat/challenge")] == [
-        "/chat/challenge/c1-shop?version=2&attempt=1"
-    ]  # the second asked nothing of the challenge
+        "/chat/challenge/c1-shop?version=2",
+        "/chat/challenge/c1-shop?version=1",
+    ]
 
 
 @pytest.mark.parametrize(("row", "told"), [
@@ -653,7 +655,6 @@ def test_a_read_that_fails_keeps_its_error_text_and_says_the_outcome_is_unknown(
 
 @pytest.mark.parametrize(("failing", "error"), [
     ("GET /changes", "the host is handing over"),
-    ("GET /chat/brief/c1-shop", "brief: the host is handing over; call show_status again"),
 ])  # fmt: skip
 def test_a_wait_whose_first_reads_fail_says_the_outcome_is_unknown_but_an_unknown_handle_is_only_unknown(
     monkeypatch, failing, error

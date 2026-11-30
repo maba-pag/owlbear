@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts import chat_contract, tool_schema, tools
+from owlbear_delivery_next.change_contracts import brief_review, chat_contract, tool_schema, tools
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
     Change,
@@ -27,9 +28,9 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_contracts.preparation import Preparation
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
-from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import VisualResult
-from owlbear_delivery_next.change_flow import loop
+from owlbear_delivery_next.change_flow import brief_snapshot, loop
 from owlbear_delivery_next.change_flow.shaping_capture import CAPTURING
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import chat_client, setup
@@ -125,6 +126,14 @@ def test_brief_errors_name_each_field(tmp_path):
     assert c.post("/api/next/briefs", json={**BRIEF, "change": "c7"}).json()["errors"][0].startswith("change: c7")
 
 
+def read_clean(c):
+    version = c.brief.version
+    c.brief_read = BriefRead(
+        policy=RoundPolicy(), snapshot=brief_snapshot.snapshot(c), verdicts=[Verdict(round=1, version=version)]
+    )
+    c.brief.challenged = version
+
+
 def test_a_saved_brief_waits_for_approval_of_its_exact_version(tmp_path):
     store = Store(tmp_path)
     c = client(store)
@@ -139,10 +148,10 @@ def test_a_saved_brief_waits_for_approval_of_its_exact_version(tmp_path):
     assert store.read(slug).brief.criteria[0].version == 2
     assert c.post(f"/api/next/changes/{slug}/approve-brief", json={"version": 1}).status_code == 409
     unchallenged = c.post(f"/api/next/changes/{slug}/approve-brief", json={"version": 2})
-    assert (unchallenged.status_code, "has not been challenged" in unchallenged.json()["detail"]) == (409, True)
+    assert (unchallenged.status_code, "needs its first challenge" in unchallenged.json()["detail"]) == (409, True)
     with store.lock(slug) as lock:
         change = store.read(slug)
-        change.brief.challenged = 2  # its challenge loop ended on v2 (TD-249)
+        read_clean(change)
         store.write(lock, change)
     assert c.post(f"/api/next/changes/{slug}/approve-brief", json={"version": 2}).json() == {
         "accepted": "brief-approval"
@@ -174,12 +183,19 @@ def test_decisions_and_non_goals_stay_on_the_brief_version_reach_the_workers_and
     brief = change.brief
     assert (brief.version, brief.non_goals) == (2, ["No translations"])
     assert [d.model_dump(include={"question", "answer", "origin", "reason"}) for d in brief.decisions] == DECIDED
-    shown = [step_input.plan(change, Profile(), Path("/w"), {}), challenge_input.brief_challenge(change, Path("/w"))]
-    for text in [*shown, "\n".join(step_input.brief(change))]:  # planner, challenger, reviewers
+    shown = [
+        step_input.plan(change, Profile(), Path("/w"), {}),
+        challenge_input.brief_challenge(change, Path("/w"), reviewer="route"),
+    ]
+    for text in [shown[0], "\n".join(step_input.brief(change))]:  # planner, challenger, reviewers
         assert "Non-goals:\n- No translations" in text
         assert "- Which wording? -> 'Bye, Ada!' (decided)\n- Where does it live?" in text
         assert "> Leaving the app shows nothing.\n> His example: after `quit` the prompt just returns.\n>" in text
         assert text.index("> Leaving the app") < text.index("> farewell(name) says goodbye")  # the problem comes first
+    assert "Non-goals:\n- Non-goals 1: No translations" in shown[1]
+    assert all(d["question"] in shown[1] and d["answer"] in shown[1] for d in DECIDED)
+    assert problem in shown[1]
+    assert shown[1].index("Problem: Leaving the app") < shown[1].index("Outcome: farewell")
     read_back = hosted(store, chat_replied).show_status("c1")["brief"]
     assert read_back["decisions"] == [{**d, "scope": "change"} for d in DECIDED]  # what the shaper sends again
     assert (read_back["non_goals"], read_back["version"]) == (["No translations"], 2)
@@ -217,10 +233,10 @@ def test_a_saved_brief_reaches_the_workers_whole(repo):
 
     for text in (step_input.plan(change, Profile(), Path("/w"), {}), "\n".join(step_input.brief(change))):
         assert f"- {' '.join(question.split())} -> {answer} (decided)" in text
-    challenge = challenge_input.brief_challenge(change, Path("/w"))
-    assert f"> {outcome}" in challenge
+    challenge = challenge_input.brief_challenge(change, Path("/w"), reviewer="route")
+    assert f"Outcome: {outcome}" in challenge
     assert f"- AC-1: {criterion}" in challenge
-    assert f"- {non_goal}" in challenge
+    assert f"- Non-goals 1: {non_goal}" in challenge
     assert all(f"\n  - {s}\n" in challenge for s in steps)
     assert "(cut)" not in challenge
 
@@ -232,7 +248,7 @@ def test_a_saved_brief_reaches_the_workers_whole(repo):
         "plan": step_input.plan(change, Profile(), Path("/w"), {}),
         "check": step_input.check(change, change.checks[0], Path("/w"), []),
         "visual": step_input.visual(change, [("home", 1280, "a.png")]),
-        "challenge": challenge_input.brief_challenge(change, Path("/w")),
+        "challenge": challenge_input.brief_challenge(change, Path("/w"), reviewer="route"),
     }
     wanted = {"plan": [expect], "check": [expect, f"> {step}"], "visual": [state], "challenge": [expect, step, state]}
     assert {k: [w for w in wanted[k] if w not in v] for k, v in shown.items()} == {k: [] for k in shown}
@@ -262,10 +278,10 @@ def test_what_the_owner_stated_himself_is_recorded_and_survives_a_visual_save_an
     assert store.read(slug).brief.specified == owned
     read_back = hosted(Store.open(repo)).show_status("c1")["brief"]  # what a resumed chat resaves
     assert read_back["specified"] == ["AC-2"]
-    assert read_back["states"] == [{"name": "home", "owner": True}, {"name": "copy", "owner": False}]
+    assert read_back["states"] == [states[0], states[1] | {"owner": False}]
     assert read_back["person_checks"] == [
-        {"name": "feel", "covers": ["AC-1", "AC-2"], "owner": True},
-        {"name": "copy", "covers": ["AC-2"], "owner": False},
+        checks[0] | {"covers": ["AC-1", "AC-2"], "visual": False},
+        checks[1] | {"owner": False, "visual": False},
     ]  # fmt: skip
     assert [p.procedure for p in store.read(slug).checks] == [1, 1]  # the visual check's resave kept what they cover
     unknown = c.post("/api/next/briefs", json={**body, "specified": ["AC-3"]}).json()["errors"]
@@ -287,7 +303,7 @@ def test_a_brief_with_clicks_waits_for_its_capture_and_a_declared_test_preparati
     slug = store.slugs()[0]
     with store.lock(slug) as lock:
         change = store.read(slug)
-        change.brief.challenged = 1
+        read_clean(change)
         store.write(lock, change)
     capturing = c.post(f"/api/next/changes/{slug}/approve-brief", json={"version": 1})
     assert (capturing.status_code, capturing.json()["detail"]) == (409, f"brief v1 cannot be approved yet: {CAPTURING}")
@@ -744,18 +760,20 @@ def test_each_projects_command_by_hand_opens_its_own_change(tmp_path):
     assert [(o["started"], o["command"]) for o in out] == [(False, command(prompt, s.root)) for s in stores]
 
 
-def due_finding() -> dict:
-    finding = RoundFinding(id="F1", text="t", raised=1, reconsider="due")
-    return {"loops": {"brief": RoundLoop(subject="brief", policy=RoundPolicy(), findings=[finding])}}
-
-
 @pytest.mark.parametrize(
     ("update", "reason"),
     [
         ({"step": Step(kind=StepKind.PLAN)}, "c1 is approved; ask for changes in the Changes page"),
         ({"finished_at": NOW}, "c1 is approved; ask for changes in the Changes page"),
-        ({"step": Step(kind=StepKind.SHAPE, mode="challenge")}, "its challenge runs; save the revision after it"),
-        (due_finding(), "a finding of its challenge waits for the owner's decision in the Changes page"),
+        (
+            {
+                "step": Step(kind=StepKind.SHAPE, mode="challenge"),
+                "brief_read": brief_review.BriefRead(
+                    policy=RoundPolicy(), request=brief_review.Request(version=1, round=1)
+                ),
+            },
+            "its challenge runs; save the revision after it",
+        ),
     ],
 )
 def test_a_state_that_refuses_a_revision_says_why_and_opens_no_chat(tmp_path, update, reason):

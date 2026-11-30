@@ -1,5 +1,5 @@
 {
-  "format": 8,
+  "format": 10,
   "intent": {
     "words": "",
     "paused_at": null,
@@ -42,8 +42,8 @@
     "version": 4,
     "approved_version": 0,
     "approved_at": null,
-    "challenged": 4,
-    "requested": 4,
+    "challenged": null,
+    "requested": null,
     "title": "Charts on the Metrics page: credits, compaction timing, tool-use health",
     "outcome": "The owner rarely opens Metrics because its tables are tiring; after this Change one look shows the…",
     "scope": [
@@ -402,125 +402,6 @@
     "checks": [],
     "reference": null
   },
-  "loops": {
-    "brief": {
-      "subject": "brief",
-      "attempt": 1,
-      "since": 0,
-      "round": 2,
-      "found": 1,
-      "extra": 0,
-      "policy": {
-        "max_rounds": 3,
-        "max_findings": 10,
-        "last_round_at": 4,
-        "ask_owner_at": 7
-      },
-      "findings": [
-        {
-          "id": "F1",
-          "text": "AC-4: Omission: compacted sessions do not always have a timing share. compaction_report.py::_count…",
-          "raised": 1,
-          "tasks": [],
-          "state": "fixed",
-          "reason": "",
-          "judgement": "",
-          "note": "",
-          "repair": "v3",
-          "reconsider": "",
-          "clarified": ""
-        },
-        {
-          "id": "F2",
-          "text": "AC-9: Contradiction with the code: chart emptiness is not section emptiness. A readable session…",
-          "raised": 1,
-          "tasks": [],
-          "state": "fixed",
-          "reason": "",
-          "judgement": "",
-          "note": "",
-          "repair": "v3",
-          "reconsider": "",
-          "clarified": ""
-        },
-        {
-          "id": "F3",
-          "text": "AC-8: Contradiction: AC-8 prescribes original Okabe-Ito colours in dark mode for every part, while…",
-          "raised": 1,
-          "tasks": [],
-          "state": "fixed",
-          "reason": "",
-          "judgement": "",
-          "note": "",
-          "repair": "v3",
-          "reconsider": "",
-          "clarified": ""
-        },
-        {
-          "id": "F4",
-          "text": "Person-only checks: real-page-look / AC-7: Omission: the owner's screen-reader usability…",
-          "raised": 1,
-          "tasks": [],
-          "state": "fixed",
-          "reason": "",
-          "judgement": "",
-          "note": "",
-          "repair": "v3",
-          "reconsider": "",
-          "clarified": ""
-        },
-        {
-          "id": "F5",
-          "text": "F5's text, which named recorded decisions, worded for the fixture.",
-          "raised": 1,
-          "tasks": [],
-          "state": "fixed",
-          "reason": "Both decisions govern how a brief is shaped and challenged (the shaping conversation and the…",
-          "judgement": "F5's judgement, which named recorded decisions, worded for the fixture.",
-          "note": "",
-          "repair": "v4",
-          "reconsider": "",
-          "clarified": ""
-        },
-        {
-          "id": "F6",
-          "text": "Brief v3 input: AC-1, AC-3, AC-4, AC-6, AC-8, AC-9 and real-page-look: Unsafe ambiguity: these…",
-          "raised": 2,
-          "tasks": [],
-          "state": "fixed",
-          "reason": "",
-          "judgement": "",
-          "note": "",
-          "repair": "v4",
-          "reconsider": "",
-          "clarified": ""
-        }
-      ],
-      "last": true,
-      "ended": "count",
-      "unreviewed": ["v4"],
-      "reviewed": ["v3"],
-      "batch": [],
-      "head": "3",
-      "reentry": false,
-      "completion": null,
-      "rebuild": [],
-      "undo": "",
-      "history": [],
-      "verdicts": [
-        {
-          "round": 1,
-          "version": 2,
-          "recheck": false
-        },
-        {
-          "round": 2,
-          "version": 3,
-          "recheck": false
-        }
-      ]
-    }
-  },
   "step": {
     "kind": "shape"
   },
@@ -528,11 +409,375 @@
     "exit": "pending",
     "waiting": "chat",
     "who": "you",
-    "reason": "approve brief v4",
+    "reason": "challenge brief v4, then approve it",
     "at": "2026-11-03T11:40:00Z"
   },
   "names": {
     "branch": "owlbear/c1-fixture",
     "target": "main"
+  },
+  "brief_read": {
+    "snapshot": {
+      "version": 3,
+      "items": {
+        "Title": "Charts on the Metrics page: credits, compaction timing, tool-use health",
+        "Problem": "",
+        "Outcome": "The owner rarely opens Metrics because its tables are tiring; after this Change one look shows...",
+        "AC-1": "ECharts is vendored like lit-html: one pinned stable release's unmodified echarts.min.js under…",
+        "AC-2": "Metrics shows filters, totals with the 'How exact' notes, the credits, compaction and tool-use…",
+        "AC-3": "Credits chart: axis = the split table's keys in its order (Day: vertical columns by date, no 'Time…",
+        "AC-4": "Compaction chart: a row per table row with compacted sessions; a dot per compacted session with a…",
+        "AC-5": "Tool-use chart: one bar per tool, stacked by its 7 disjoint outcomes (accepted, invalid arguments,…",
+        "AC-6": "Interactions: a relative-length switch on credits and tool charts shows parts as shares of…",
+        "AC-7": "Keyboard and state: each chart is one Tab stop; arrow keys move between bars and parts, each focus…",
+        "AC-8": "Colours: credits stacks and the 6 refusal kinds use Okabe-Ito (light: orange, sky blue, yellow…",
+        "AC-9": "Sections keep their 'none' texts under today's conditions, with no chart; readable sessions with…",
+        "AC-10": "No number changes: for the same fixture /metrics returns today's totals, split, compaction and tool…",
+        "Scope 1": "serve/delivery-next/src/owlbear_delivery_next/web/metrics.html",
+        "Scope 2": "serve/delivery-next/src/owlbear_delivery_next/web/pages/metrics",
+        "Scope 3": "serve/delivery-next/src/owlbear_delivery_next/web/vendor/echarts",
+        "Scope 4": "serve/delivery-next/src/owlbear_delivery_next/project_host/metrics_routes.py",
+        "Scope 5": "serve/delivery-next/src/owlbear_delivery_next/project_host/pages.py",
+        "Scope 6": "serve/delivery-next/src/owlbear_delivery_next/machine_host/selfcheck.py",
+        "Scope 7": "serve/delivery-next/src/owlbear_delivery_next/state_store/spend_metrics.py",
+        "Scope 8": "serve/delivery-next/src/owlbear_delivery_next/runtimes/compaction_report.py",
+        "Scope 9": "serve/delivery-next/tests",
+        "Non-goals 1": "The context-at-start chart and its recording: Change B, shaped next, reusing this Change's...",
+        "Non-goals 2": "Zoom and pan, save as image, linked charts, sorting, a stacked/side-by-side switch, row bru...",
+        "Non-goals 3": "A tool filter on the server or the page",
+        "Non-goals 4": "A chart for the runs list",
+        "Non-goals 5": "Any change to how spend, tool use or compaction is measured or counted",
+        "Non-goals 6": "An updates page for ECharts: a newer release is a Change of its own",
+        "Non-goals 7": "Observable Plot, D3 or a hand-drawn SVG chart layer",
+        "Non-goals 8": "Screen-reader support for the charts: accessible summaries, announcements and a screen-read...",
+        "Shaping choices: Decision 1": {
+          "question": "Decision 1",
+          "answer": "The answer to decision 1, worded for the fixture.",
+          "origin": "decided",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 2": {
+          "question": "Decision 2",
+          "answer": "The answer to decision 2, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 3": {
+          "question": "Decision 3",
+          "answer": "The answer to decision 3, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 4": {
+          "question": "Decision 4",
+          "answer": "The answer to decision 4, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 5": {
+          "question": "Decision 5",
+          "answer": "The answer to decision 5, worded for the fixture.",
+          "origin": "decided",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 6": {
+          "question": "Decision 6",
+          "answer": "The answer to decision 6, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 7": {
+          "question": "Decision 7",
+          "answer": "The answer to decision 7, worded for the fixture.",
+          "origin": "decided",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 8": {
+          "question": "Decision 8",
+          "answer": "The answer to decision 8, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 9": {
+          "question": "Decision 9",
+          "answer": "The answer to decision 9, worded for the fixture.",
+          "origin": "decided",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 10": {
+          "question": "Decision 10",
+          "answer": "The answer to decision 10, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 11": {
+          "question": "Decision 11",
+          "answer": "The answer to decision 11, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 12": {
+          "question": "Decision 12",
+          "answer": "The answer to decision 12, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 13": {
+          "question": "Decision 13",
+          "answer": "The answer to decision 13, worded for the fixture.",
+          "origin": "decided",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 14": {
+          "question": "Decision 14",
+          "answer": "The answer to decision 14, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 15": {
+          "question": "Decision 15",
+          "answer": "The answer to decision 15, worded for the fixture.",
+          "origin": "approved",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 16": {
+          "question": "Decision 16",
+          "answer": "The answer to decision 16, worded for the fixture.",
+          "origin": "decided",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 17": {
+          "question": "Decision 17",
+          "answer": "The answer to decision 17, worded for the fixture.",
+          "origin": "decided",
+          "reason": "",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 18": {
+          "question": "Decision 18",
+          "answer": "The answer to decision 18, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 18, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 19": {
+          "question": "Decision 19",
+          "answer": "The answer to decision 19, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 19, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 20": {
+          "question": "Decision 20",
+          "answer": "The answer to decision 20, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 20, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 21": {
+          "question": "Decision 21",
+          "answer": "The answer to decision 21, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 21, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 22": {
+          "question": "Decision 22",
+          "answer": "The answer to decision 22, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 22, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 23": {
+          "question": "Decision 23",
+          "answer": "The answer to decision 23, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 23, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 24": {
+          "question": "Decision 24",
+          "answer": "The answer to decision 24, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 24, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 25": {
+          "question": "Decision 25",
+          "answer": "The answer to decision 25, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 25, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 26": {
+          "question": "Decision 26",
+          "answer": "The answer to decision 26, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 26, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 27": {
+          "question": "Decision 27",
+          "answer": "The answer to decision 27, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 27, worded for the fixture.",
+          "scope": "change"
+        },
+        "Shaping choices: Decision 28": {
+          "question": "Decision 28",
+          "answer": "The answer to decision 28, worded for the fixture.",
+          "origin": "autonomous",
+          "reason": "The reason for decision 28, worded for the fixture.",
+          "scope": "change"
+        },
+        "Owner intent": "",
+        "Owner-stated items": [],
+        "check:real-page-look": {
+          "name": "real-page-look",
+          "steps": [
+            "Open Metrics from this PR's branch with your real data, in light mode",
+            "Hover the bars; Tab into each chart, use the arrow keys, press Enter",
+            "Click a legend entry, All and Invert; toggle relative length and model/step",
+            "Change Split by and Period; click a credits bar and a tool bar",
+            "Switch the OS to dark mode and look again"
+          ],
+          "expect": "In both modes: charts readable, colours distinguishable, exact values in tooltips, smooth…",
+          "visual": true,
+          "covers": ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7", "AC-8", "AC-9", "AC-10"],
+          "owner": false,
+          "covered_texts": [
+            "ECharts is vendored like lit-html: one pinned stable release's unmodified echarts.min.js under…",
+            "Metrics shows filters, totals with the 'How exact' notes, the credits, compaction and tool-use…",
+            "Credits chart: axis = the split table's keys in its order (Day: vertical columns by date, no 'Time…",
+            "Compaction chart: a row per table row with compacted sessions; a dot per compacted session with a…",
+            "Tool-use chart: one bar per tool, stacked by its 7 disjoint outcomes (accepted, invalid arguments,…",
+            "Interactions: a relative-length switch on credits and tool charts shows parts as shares of…",
+            "Keyboard and state: each chart is one Tab stop; arrow keys move between bars and parts, each focus…",
+            "Colours: credits stacks and the 6 refusal kinds use Okabe-Ito (light: orange, sky blue, yellow…",
+            "Sections keep their 'none' texts under today's conditions, with no chart; readable sessions with…",
+            "No number changes: for the same fixture /metrics returns today's totals, split, compaction and tool…"
+          ]
+        },
+        "UI change": true,
+        "screen:by-agent": {
+          "name": "by-agent",
+          "path": "/metrics?period=all&by=agent",
+          "expect": "Above Runs, three charts: credits as horizontal bars per agent, stacked in up to 7 colours wit...",
+          "owner": false,
+          "steps": []
+        },
+        "screen:by-day": {
+          "name": "by-day",
+          "path": "/metrics?period=all&by=day",
+          "expect": "The credits chart shows vertical columns, one per day in date order, stacked by model in disti...",
+          "owner": false,
+          "steps": []
+        },
+        "screen:empty": {
+          "name": "empty",
+          "path": "/metrics?period=custom&from=2000-01-01&to=2000-01-01",
+          "expect": "No chart is drawn; the credits, compaction and tool-use sections show their existing texts say...",
+          "owner": false,
+          "steps": []
+        },
+        "Render recipe": null,
+        "Preparation": ""
+      }
+    },
+    "policy": {
+      "max_rounds": 3,
+      "max_findings": 10,
+      "last_round_at": 4,
+      "ask_owner_at": 7
+    },
+    "verdicts": [
+      {
+        "round": 1,
+        "version": 2,
+        "recheck": false
+      },
+      {
+        "round": 2,
+        "version": 3,
+        "recheck": false
+      }
+    ],
+    "findings": [
+      {
+        "id": "F1",
+        "place": "AC-4",
+        "problem": "AC-4: Omission: compacted sessions do not always have a timing share. compaction_report.py::_co...",
+        "ordinary_case": "The owner cannot check the stated result.",
+        "reader": "need",
+        "raised": 1,
+        "state": "settled"
+      },
+      {
+        "id": "F2",
+        "place": "AC-9",
+        "problem": "AC-9: Contradiction with the code: chart emptiness is not section emptiness. A readable session…",
+        "ordinary_case": "The owner cannot check the stated result.",
+        "reader": "need",
+        "raised": 1,
+        "state": "settled"
+      },
+      {
+        "id": "F3",
+        "place": "AC-8",
+        "problem": "AC-8: Contradiction: AC-8 prescribes original Okabe-Ito colours in dark mode for every part, wh...",
+        "ordinary_case": "The owner cannot check the stated result.",
+        "reader": "need",
+        "raised": 1,
+        "state": "settled"
+      },
+      {
+        "id": "F4",
+        "place": "Person-only checks",
+        "problem": "Person-only checks: real-page-look / AC-7: Omission: the owner's screen-reader usability…",
+        "ordinary_case": "The owner cannot check the stated result.",
+        "reader": "need",
+        "raised": 1,
+        "state": "settled"
+      },
+      {
+        "id": "F5",
+        "place": "F5's text, which named recorded decisions, worded for the fixture.",
+        "problem": "F5's text, which named recorded decisions, worded for the fixture.",
+        "ordinary_case": "The owner cannot check the stated result.",
+        "reader": "need",
+        "raised": 1,
+        "state": "settled",
+        "answer": {
+          "finding": "F5",
+          "disposition": "revised",
+          "reason": "Both decisions govern how a brief is shaped and challenged (the shaping conversation and the…"
+        }
+      },
+      {
+        "id": "F6",
+        "place": "Brief v3 input",
+        "problem": "Brief v3 input: AC-1, AC-3, AC-4, AC-6, AC-8, AC-9 and real-page-look: Unsafe ambiguity: these…",
+        "ordinary_case": "The owner cannot check the stated result.",
+        "reader": "route",
+        "raised": 2,
+        "state": "settled"
+      }
+    ]
   }
 }

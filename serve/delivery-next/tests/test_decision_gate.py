@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, read, write
 from owlbear_delivery_next.change_contracts import tools
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Snapshot
 from owlbear_delivery_next.change_contracts.curation_records import Share, TestReview
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval, IntentItem
 from owlbear_delivery_next.change_contracts.models import (
@@ -37,6 +38,7 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_contracts.preparation import Preparation
 from owlbear_delivery_next.change_contracts.profile_record import Profile
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_flow import loop, worktree
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -265,7 +267,10 @@ def test_large_set_reaches_consumers_whole(tmp_path):
 
 def test_approval_pins_the_baseline_and_an_unreadable_one_adopts_the_recovered_set_in_force(tmp_path, shared, ran):
     rule = put(shared, make())
-    c = change().model_copy(update={"brief": Brief(version=1, challenged=1, scope=["web"])})
+    c = change(K.SHAPE).model_copy(update={"brief": Brief(version=1, challenged=1, scope=["web"])})
+    c.brief_read = BriefRead(
+        policy=RoundPolicy(), snapshot=Snapshot(version=1, items={}), verdicts=[Verdict(round=1, version=1)]
+    )
     store = Store(tmp_path / "store", shared, PROJECT)
 
     baseline, owed = decisions_gate.pinned(store, c, AT, decisions_gate.loaded(store))

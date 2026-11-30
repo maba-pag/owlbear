@@ -10,10 +10,11 @@ import pytest
 
 from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.amendment_records import Amending
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Request
 from owlbear_delivery_next.change_contracts.inbox import IntentItem
 from owlbear_delivery_next.change_contracts.models import Change, Exit, Names, Plan, Question, Step, StepKind, Task
 from owlbear_delivery_next.change_contracts.permissions import Policy
-from owlbear_delivery_next.change_contracts.round_records import BRIEF, PLAN, RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import PLAN, RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity, card, status
 from owlbear_delivery_next.commands import runner
@@ -190,13 +191,22 @@ def test_a_step_without_an_agent_reserves_nothing_and_a_visual_check_asks_for_th
     wants = [
         (Step(kind=StepKind.PLAN), {}),  # the planner, whose first challenge follows in its runner
         (Step(kind=StepKind.PLAN, mode="challenge"), {PLAN: fresh}),
-        (Step(kind=StepKind.SHAPE, mode="challenge"), {BRIEF: fresh.model_copy(update={"subject": BRIEF})}),
+        (Step(kind=StepKind.SHAPE, mode="challenge"), {}),
         (Step(kind=StepKind.PLAN), {PLAN: later}),  # a revision: its challenge is one session
         (Step(kind=StepKind.PLAN), {PLAN: later.model_copy(update={"ended": "replanned"})}),  # a new attempt
         (Step(kind=StepKind.PLAN, mode="recheck"), {PLAN: fresh}),
         (Step(kind=StepKind.SHAPE), {}),
     ]
-    assert [session_slots.wanted(Change(slug="c1", step=s, loops=lp), s) for s, lp in wants] == [4, 4, 4, 1, 4, 1, 1]
+    read = BriefRead(policy=RoundPolicy(), request=Request(version=1, round=1))
+    assert [session_slots.wanted(Change(slug="c1", step=s, loops=lp, brief_read=read), s) for s, lp in wants] == [
+        4,
+        4,
+        4,
+        1,
+        4,
+        1,
+        1,
+    ]
     fake.host.wants["m1"] = 0
     assert fake.host.slots.take("q", "q1", 1, 1) == 1  # the machine is full
     assert session_slots.reserve(fake.host, "m1") == 0  # a merge still runs

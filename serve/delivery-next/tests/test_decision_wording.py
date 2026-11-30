@@ -240,8 +240,15 @@ def test_ambiguous_wording_stops_a_brief_read_and_is_reported_to_shaping(picking
     assert bad.id in reason
     assert picking.told == []
     assert picking.http.get("/api/next/chat/decisions").json() == {"detail": reason}
-    path = f"/api/next/chat/challenge/{picking.slug}?version=1&attempt={after.loops['brief'].attempt}"
-    assert picking.http.get(path).json() == {"running": False, "version": 1, "approvable": False, "next": reason}
+    path = f"/api/next/chat/challenge/{picking.slug}?version=1&round=1"
+    out = picking.http.get(path).json()
+    assert (out["running"], out["version"], out["round"], out["approvable"], out["next"]) == (
+        False,
+        1,
+        1,
+        False,
+        reason,
+    )
 
 
 def test_a_foreign_project_legacy_ambiguity_does_not_poison_this_projects_lookup(shared, store):

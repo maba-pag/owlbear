@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from owlbear_delivery_next.change_contracts import evidence, failures
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Snapshot
 from owlbear_delivery_next.change_contracts.inbox import (
     AnswerItem,
     BriefApproval,
@@ -31,6 +32,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
     Waiting,
 )
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_flow import budgets, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.runtimes import session_result
@@ -125,7 +127,10 @@ def test_walk_from_brief_approval_to_done():
     c.brief.approved_version = None
     c, step = loop.schedule(c, [BriefApproval(at=NOW, version=1)], NOW)
     assert (c.brief.approved_version, step.kind) == (None, K.SHAPE)
-    c.brief.challenged = 1  # its challenge loop ended on v1 (TD-249)
+    c.brief.challenged = 1
+    c.brief_read = BriefRead(
+        policy=RoundPolicy(), snapshot=Snapshot(version=1, items={}), verdicts=[Verdict(round=1, version=1)]
+    )
     c, step = loop.schedule(c, [BriefApproval(at=NOW, version=1)], NOW)
     assert (step.kind, c.brief.approved[0].version, c.brief.approved[0].criteria) == (K.PLAN, 1, c.brief.criteria)
     review = Review(commit="abc", inputs=Inputs(criteria={"AC-1": 1}), verdict="pass")

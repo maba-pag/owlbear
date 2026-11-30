@@ -26,7 +26,6 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_flow import loop
-from owlbear_delivery_next.change_flow.brief_rounds import ready
 from owlbear_delivery_next.change_flow.curation_flow import CURATE
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity, status
@@ -110,7 +109,7 @@ def test_maintenance_starts_one_pinned_fixed_test_review(repo, monkeypatch, pack
     assert (c.step.kind, c.tests.packages, c.brief.scope, [t.id for t in c.plan.tasks]) == (
         StepKind.TESTS, packages, packages, ["t1"]
     )  # fmt: skip
-    assert ready(c)
+    assert c.brief.approved_version == c.brief.version
     assert (c.brief.approved_at, len(c.brief.criteria)) == (NOW, 4)
     assert c.tests.commit == git(repo, "rev-parse", "main") == git(c.names.worktree, "rev-parse", "HEAD")
     assert [s.paths for s in c.tests.shares] == paths
