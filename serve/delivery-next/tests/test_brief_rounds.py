@@ -33,10 +33,12 @@ from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.runtimes import challenge_input
+from owlbear_delivery_next.runtimes import challenge_input, step_decisions
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store import briefs
 from owlbear_delivery_next.state_store.store import Lock, Store
+
+from .test_decision_gate import make
 
 NOW = datetime(2026, 10, 18, 4, tzinfo=UTC)
 K = StepKind
@@ -385,6 +387,28 @@ def test_a_clarified_reconsideration_hands_the_finding_to_the_shaper_who_may_sav
     assert (c.step.mode, c.outcome.waiting, c.loops[BRIEF].findings[0].state) == (None, Waiting.CHAT, "owner-fix")
     assert (note in shaping.told[-1].message, note in shaper_prompt(c, "Test project")) == (True, True)
     assert shaping.save(title="Add a farewell")["version"] == 2
+
+
+def test_a_brief_reconsideration_reads_the_complete_list(picking):
+    rules = [picking.put(make()), picking.put(make(title="Invoices are PDF", statement="Invoices are sent as PDF."))]
+    picking.save()
+    picking.ask(1)
+    clarified = [{"finding": "F1", "verdict": "clarified", "text": "AC-1: name the exact text", "reason": "r"}]
+    picking.verdicts += first_round(verdict("AC-1"))
+    picking.verdicts += [verdict(upheld={"F1": True}), ReconsiderResult(reconsidered=clarified)]
+    picking.step()
+    picking.ask(1, {"F1": "no"})
+    question = loop.open_question(picking.step())
+    answer = AnswerItem(at=NOW, question=question.id, option="reconsider", text="narrow it")
+    picking.store.put_inbox(picking.slug, answer)
+    picking.approved()
+
+    picking.step()
+
+    said = picking.told[-1].message
+    assert said.startswith("You reconsider brief challenge findings")
+    assert said.count(step_decisions.HEAD) == 1
+    assert all(said.index(step_decisions.HEAD) < said.index(step_decisions.entry(rule)) for rule in rules)
 
 
 def test_a_return_to_shaping_after_approval_waits_for_the_revision_and_never_plans_by_itself(shaping):

@@ -253,7 +253,7 @@ def test_large_set_reaches_consumers_whole(tmp_path):
     assert sum(len(line) + 1 for line in lines if line.startswith("- D-")) > 12_000
     assert all(f"- {r.id} (project, approved): {r.title}: {r.statement}" in lines for r in rules)
     c = change()
-    with step_decisions.using(lines, []):
+    with step_decisions.using(lines):
         build = step_input.build(c, c.plan.tasks[0], tmp_path, [])
         planned = challenge_input.plan_challenge(c, Profile(), tmp_path, {})
         tree = SimpleNamespace(base="a" * 40, head="b" * 40, changed=())
@@ -296,7 +296,7 @@ def test_approval_pins_the_complete_baseline_from_one_read(picking, monkeypatch)
     rule = picking.put(make())
     picking.save()
     assert picking.ask(1).status_code == 200
-    picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 3)
+    picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
     picking.step()
     real, reads = decision_store.load, []
 
