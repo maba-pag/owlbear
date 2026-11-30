@@ -128,6 +128,8 @@ def answered(store: Store, lock: Lock, body: ApproveBody) -> tuple[str, str]:
     c = store.read(lock.slug)
     if body.version != c.brief.version:
         return f"brief version {body.version} is not the current draft", ""
+    if not brief_rounds.shaped(c) and c.brief.approved_version == body.version and brief_rounds.clean(c):
+        return "", "brief-approval"
     if not brief_starts.waiting(c):
         return approved(store, lock, body), "brief-approval"
     if c.intent.paused_at:  # its round could not run, yet it would hold every save

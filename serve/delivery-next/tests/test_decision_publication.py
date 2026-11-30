@@ -21,11 +21,12 @@ from owlbear_decisions import (
     validate_repo,
     write,
 )
-from owlbear_delivery_next.change_contracts import tools
+from owlbear_delivery_next.change_contracts import brief_review, tools
 from owlbear_delivery_next.change_contracts.curation_records import TestReview
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Plan, Step, StepKind, Task
-from owlbear_delivery_next.change_flow import loop, status
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
+from owlbear_delivery_next.change_flow import brief_snapshot, loop, status
 from owlbear_delivery_next.change_flow.budgets import EPISODE_ASK
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import runner
@@ -87,9 +88,20 @@ def approvable(picking, version: int, *decisions: dict) -> Change:
     assert picking.save(decisions=list(decisions))["version"] == version
     with picking.store.lock(picking.slug) as lock:
         c = picking.store.read(picking.slug)
-        c.brief.challenged = version
+        read_clean(c)
         picking.store.write(lock, c)
     return c
+
+
+def read_clean(c: Change) -> None:
+    version = c.brief.version
+    c.brief.challenged = version
+    if c.brief_read is None:
+        c.brief_read = brief_review.BriefRead(policy=RoundPolicy())
+    read = c.brief_read
+    read.snapshot = brief_snapshot.snapshot(c)
+    if not read.verdicts or read.verdicts[-1].version != version:
+        read.verdicts.append(Verdict(round=len(read.verdicts) + 1, version=version))
 
 
 def reshape(picking) -> None:
@@ -166,10 +178,12 @@ def test_approved_rule_is_visible_replaced_and_retained_at_end(picking, shared_r
         {lasting.id: rule.rule_revision},
     )
     assert f"new: {lasting.id} {WHERE}" in adopted(picking.store, "tags")
-    written, before = (root / rel(lasting.id)).read_bytes(), commits(remote)
+    written, before, approved = (root / rel(lasting.id)).read_bytes(), commits(remote), picking.change()
     assert picking.approve(1).status_code == 200
     assert ((root / rel(lasting.id)).read_bytes(), commits(remote)) == (written, before)
-    (again,) = picking.approved().decisions_published
+    repeated = picking.approved()
+    assert repeated == approved
+    (again,) = repeated.decisions_published
     assert (again.id, again.published, again.revision) == (lasting.id, True, rule.revision)
     stepped(picking, picking.slug)
     assert ran == ["tags", picking.slug]  # neither Change waits for a decision question
@@ -560,10 +574,11 @@ def test_scope_transitions_publish_no_dangling_predecessor_link(picking, shared_
 def reviewed_legacy_decisions(picking, field: str, value: str, count: int) -> Change:
     """Seed an older stored draft, bypassing only today's draft-input validator."""
     drafts = [LASTING | {"question": f"Where do notes live {i}?"} for i in range(count)]
-    approvable(picking, 1, *drafts)
+    assert picking.save(decisions=drafts)["version"] == 1
     with picking.store.lock(picking.slug) as lock:
         c = picking.store.read(picking.slug)
         c.brief.decisions[-1] = c.brief.decisions[-1].model_copy(update={field: value})
+        read_clean(c)
         picking.store.write(lock, c)
     return picking.change()
 
@@ -614,7 +629,7 @@ def legacy_approved(picking, version):
     """Seed an approval written by the old software, which could omit malformed authority records."""
     with picking.store.lock(picking.slug) as lock:
         c = picking.store.read(picking.slug)
-        c.brief.challenged = version
+        read_clean(c)
         approval = BriefApproval(at=AT, version=version, published=c.decisions_published)
         picking.store.write(lock, loop.fold(c, [approval], AT))
 
