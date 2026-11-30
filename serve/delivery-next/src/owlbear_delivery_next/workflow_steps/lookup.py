@@ -24,7 +24,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from owlbear_decisions import Decision, Scope, State, new_id
+from owlbear_decisions import Decision, Scope, State
 from owlbear_delivery_next.change_contracts import pick_tools
 from owlbear_delivery_next.change_contracts.decision_wording import problem
 from owlbear_delivery_next.git.command_failure import failure
@@ -100,15 +100,15 @@ def own(c: Change, project: str, found: list[Decision]) -> list[Decision]:
     fields = {"scope": Scope.CHANGE, "project": project, "change": stem, "state": State.IN_FORCE}
     shaped = [
         Decision(
-            id=d.id or new_id(at, seed=f"{c.slug}\n{i}\n{d.question}"), title=_one(d.question), topic=brief.title,
+            id=d.id, title=_one(d.question), topic=brief.title,
             statement=d.answer, origin=d.origin, actor="owner" if d.origin == "decided" else "shaper", created_at=at,
             **fields,
         )
-        for i, d in enumerate(brief.decisions)
+        for d in brief.decisions
     ]  # fmt: skip
     later = [
         Decision(
-            id=d.id or new_id(d.at, seed=f"{c.slug}\n{d.text}"), title=_one(d.title or d.text), topic=brief.title,
+            id=d.id, title=_one(d.title or d.text), topic=brief.title,
             statement=d.text, origin=d.origin, actor="owner" if d.origin == "decided" else "delivery",
             created_at=d.at, **fields,
         )
