@@ -1,0 +1,102 @@
+"""Records and tool inputs for pre-approval brief reads."""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import Field, JsonValue, StringConstraints
+
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
+from owlbear_delivery_next.change_contracts.tool_types import Args, Spec
+
+type Reader = Literal["need", "build", "pipeline", "route"]
+READERS: tuple[Reader, ...] = ("need", "build", "pipeline", "route")
+type State = Literal["open", "escalated", "answered", "settled"]
+type Disposition = Literal["revised", "no_change"]
+type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class Finding(Args):
+    place: Text = Field(
+        description="Give the criterion ID, check key, state key or brief field. "
+        "Quote the sentence if the place names more than one sentence."
+    )
+    problem: Text = Field(description="Say what is wrong and cite the evidence from the brief, code or configuration.")
+    ordinary_case: Text = Field(
+        description="Say who or what reaches the problem in ordinary use, and what happens instead of "
+        "what the brief calls for."
+    )
+    repeats: Text | None = Field(
+        default=None,
+        description="In a later read only, on a finding: the ID of an earlier finding on the same sentence, if any.",
+    )
+
+
+class Checked(Args):
+    finding: Text = Field(description="Give the earlier finding ID as listed in your message.")
+    settled: bool = Field(description="True if the answer settles the finding, false if the finding still holds.")
+    reason: Text = Field(description="Give the evidence for that judgement. If the finding still holds, say why.")
+
+
+class BriefReadResult(Args):
+    findings: list[Finding] = Field(description="Every new problem found in this read. Give no fix.")
+    checked: list[Checked] = Field(
+        default_factory=list,
+        description="For a later read, list each answer you were given to check once; empty on a first read.",
+    )
+
+
+SUBMIT = Spec(
+    "submit_result",
+    "Submit the brief challenge result once, after reading the assigned material. "
+    "An empty findings list is a valid result.",
+    BriefReadResult,
+    "result",
+)
+
+
+class Answer(Args):
+    finding: Text = Field(description="The finding ID from the last read.")
+    disposition: Disposition = Field(
+        description="Use revised for a saved change to the affected item. Use no_change when the text stays: "
+        "the brief already answers the point, the finding's claim is false, or the owner chose to keep the wording."
+    )
+    reason: Text = Field(
+        description="For revised, name the changed place and how it settles the problem. "
+        "For no_change, give the evidence, or say that the owner chose to keep the wording."
+    )
+    owner_choice: str = Field(
+        default="", description="The exact saved question the owner decided. Required for a finding marked as the owner's."
+    )
+
+
+class BriefFinding(Finding):
+    id: str
+    reader: Reader
+    raised: int
+    state: State = "open"
+    owner: bool = False
+    answer: Answer | None = None
+    judgement: str = ""
+    prior: JsonValue = None
+    owner_answer: str = ""
+
+
+class Snapshot(Args):
+    version: int
+    items: dict[str, JsonValue]
+
+
+class Request(Args):
+    version: int
+    round: int
+    answers: list[Answer] = Field(default_factory=list)
+    readers: dict[Reader, BriefReadResult] = Field(default_factory=dict)
+
+
+class BriefRead(Args):
+    policy: RoundPolicy
+    verdicts: list[Verdict] = Field(default_factory=list)
+    findings: list[BriefFinding] = Field(default_factory=list)
+    snapshot: Snapshot | None = None
+    request: Request | None = None
