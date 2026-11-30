@@ -73,7 +73,7 @@ def contract() -> dict[str, Any]:
 
 
 def decisions(store: Store, change: Change | None) -> dict[str, list[dict[str, str]]]:
-    """The project and Global decisions in force, with any standing rules scoped to this Change."""
+    """The project and Global decisions in force, with the named Change's own: its brief's and those of its work."""
     if store.shared is None:
         return {"decisions_in_force": []}
     try:
@@ -83,6 +83,8 @@ def decisions(store: Store, change: Change | None) -> dict[str, list[dict[str, s
     found = decisions_gate.in_force(view.snapshot, change)
     if why := decisions_gate.unreadable(found):
         raise HTTPException(409, why)
+    if change is not None:
+        found += lookup.own(change, store.name, found)
     return {"decisions_in_force": [lookup.row(d, "") for d in found]}
 
 
