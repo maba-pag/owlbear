@@ -277,6 +277,7 @@ def test_an_unreviewed_last_revision_is_approved_only_once_the_owner_ticks_that_
 
     store, base = page_url
     tail = change().model_copy(update={"slug": "tail"})
+    tail.brief.decisions = [d.model_copy(update={"scope": "change"}) for d in tail.brief.decisions]
     said = "AC-2: the empty state has no check, so a list that renders nothing at all would pass every check we run"
     kept = RoundFinding(id="F4", text=said, raised=3, state="rejected")
     tail.loops["brief"] = RoundLoop(

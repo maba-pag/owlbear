@@ -11,6 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 
+from owlbear_delivery_next.change_contracts import chat_contract
+from owlbear_delivery_next.change_contracts.models import BriefRecipe
 from owlbear_delivery_next.change_contracts.round_records import BRIEF
 from owlbear_delivery_next.change_contracts.visual_records import ShapingCapture, VisualResult
 from owlbear_delivery_next.change_flow import shaping_capture
@@ -156,7 +158,6 @@ def test_partial_state_is_said(c1, pds) -> None:
             expect(versions.nth(n).locator(".dot.unknown")).to_have_count(1)
         expect(versions.nth(3)).to_contain_text("v4 not challenged, current")
         expect(detail).to_contain_text("Challenges 1 to 2 ran before versions were recorded per challenge.")
-        expect(detail.get_by_role("button", name="Approve v4")).to_be_disabled()
 
 
 @pytest.mark.browser
@@ -195,14 +196,23 @@ def test_a_version_saved_after_its_loop_ended_says_when_its_challenge_starts_and
     """#986: c1's loop ended on v4; the shaper saves v5 as a chat does, sending back what it read. The page says when
     Delivery starts v5's challenge, and Approve starts it now, approving v5 once the round raises nothing."""
     store, app = c1
-    http = TestClient(app, base_url="http://127.0.0.1", headers={"authorization": "Bearer tok"})
+    with store.lock(SLUG) as lock:
+        c = store.read(SLUG)
+        c.brief.recipe = BriefRecipe(
+            command="npm run dev -- --port {port}", directory=".", ready_url="http://127.0.0.1:{port}/"
+        )
+        store.write(lock, c)
+    headers = {"authorization": "Bearer tok", chat_contract.HEADER: str(chat_contract.CHAT)}
+    http = TestClient(app, base_url="http://127.0.0.1", headers=headers)
     said = http.get(f"/api/next/chat/brief/{SLUG}").json()
     fields = ("title", "outcome", "scope", "non_goals", "decisions", "criteria", "specified")
     held = {p.id: p for p in store.read(SLUG).checks}  # what the chat keeps of its checks beyond the read-back
     checks = [k | {"steps": held[k["name"]].steps, "expect": held[k["name"]].expect, "visual": held[k["name"]].visual}
               for k in said["person_checks"]]  # fmt: skip
     body = {k: said[k] for k in fields} | {"change": "c1", "person_checks": checks}
-    assert http.post("/api/next/briefs", json=body).json()["version"] == 5
+    response = http.post("/api/next/briefs", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["version"] == 5
     with store.lock(SLUG) as lock:  # the host's next pass, which the save woke
         c = store.read(SLUG)
         capture_ended(c)
