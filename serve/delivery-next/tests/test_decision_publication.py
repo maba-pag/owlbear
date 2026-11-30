@@ -180,10 +180,8 @@ def test_approved_rule_is_visible_replaced_and_retained_at_end(picking, shared_r
     assert f"new: {lasting.id} {WHERE}" in adopted(picking.store, "tags")
     written, before, approved = (root / rel(lasting.id)).read_bytes(), commits(remote), picking.change()
     assert picking.approve(1).status_code == 200
-    assert ((root / rel(lasting.id)).read_bytes(), commits(remote)) == (written, before)
-    repeated = picking.approved()
-    assert repeated == approved
-    (again,) = repeated.decisions_published
+    assert ((root / rel(lasting.id)).read_bytes(), commits(remote), picking.change()) == (written, before, approved)
+    (again,) = picking.approved().decisions_published
     assert (again.id, again.published, again.revision) == (lasting.id, True, rule.revision)
     stepped(picking, picking.slug)
     assert ran == ["tags", picking.slug]  # neither Change waits for a decision question
