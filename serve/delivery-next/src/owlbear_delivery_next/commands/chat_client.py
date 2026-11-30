@@ -236,39 +236,36 @@ class Chat:
                 out["error"] = chat_contract.DECISIONS_UNREADABLE + why.removeprefix(chat_contract.DECISIONS_UNREADABLE)
         return out
 
-    def challenge_brief(self, change: str, version: int, rejected: list[dict[str, str]]) -> dict[str, Any]:
+    def challenge_brief(self, change: str, version: int, answers: list[dict[str, str]]) -> dict[str, Any]:
         """Ask for the version's challenge, then wait a while for the outcome; findings by ID."""
         start = time.monotonic()
-        body = {"change": change, "version": version, "rejected": rejected}
+        body = {"change": change, "version": version, "answers": answers}
         code, out = self.call("POST", "/briefs/challenge", body)
         if code != OK:
             return {"requested": done(code), **out}
         if out.get("paused"):  # TD-283: recorded now, judged once the owner resumes Delivery
-            return {"requested": True, "running": False, "next": PAUSED}
-        code, now = self._wait(out["slug"], version, out["attempt"], start + WAIT)  # only its outcome is read
-        out = self._ended(out["slug"], version, out["attempt"], code, now)
-        if "version" in out:  # the verdict, as the host read it: its guidance kept
-            return {"requested": True, **{k: v for k, v in out.items() if k != "running"}}
-        return {"requested": True, **out}
+            return {"requested": True, "version": version, "round": out["round"], "running": False, "next": PAUSED}
+        slug, number = out["slug"], out["round"]
+        code, now = self._wait(slug, version, number, start + WAIT)
+        return self._ended(slug, version, code, now) | {"requested": True}
 
     def await_challenge(self, change: str, version: int) -> dict[str, Any]:
         """Wait for the version's challenge, which is only read: its findings by ID, who must act, or that it runs."""
         start = time.monotonic()
-        read = self.show_status(change)
-        row, brief = next(iter(read.get("changes", [])), None), read.get("brief")
-        if row is None or brief is None:
-            failed = row is not None or "message" in read  # a read failed: it is not an unknown handle
-            return {"error": read.get("error") or read.get("message")} | ({"next": UNKNOWN_OUTCOME} if failed else {})
-        if version != (current := brief["challenge"]["version"]):
-            return {"error": f"brief v{version} is not the current draft v{current}"}
-        slug, attempt = row["slug"], brief["challenge"]["attempt"]
-        return self._ended(slug, version, attempt, *self._wait(slug, version, attempt, start + WAIT))
+        code, rows = self.call("GET", "/changes")
+        if code != OK:
+            return _told(version, code, rows)
+        row = next((r for r in rows if r.get("handle") == change), None)
+        if row is None:
+            return {"error": f"change: {change} is not a Change here - leave it empty to list all"}
+        slug = row["slug"]
+        return self._ended(slug, version, *self._wait(slug, version, None, start + WAIT))
 
     def await_capture(self, change: str) -> dict[str, Any]:
         """Wait for the draft's capture of the current pages: each state's picture at the first width, or running."""
         return capture_wait.wait(self, change, time.monotonic() + WAIT)
 
-    def _ended(self, slug: str, version: int, attempt: int, code: int, now: dict[str, Any]) -> dict[str, Any]:
+    def _ended(self, slug: str, version: int, code: int, now: dict[str, Any]) -> dict[str, Any]:
         """How challenge_brief's and await_challenge's wait ended, from its last read.
 
         It tells the verdict, who must act, why the Change is no longer shaped, that it still runs, or why the read
@@ -285,28 +282,33 @@ class Chat:
             return _told(version, code, rows)
         row = next((r for r in rows if r.get("slug") == slug), {})
         if now.get("running"):
-            code, now = self._read(slug, version, attempt)
+            code, now = self._read(slug, version, now["round"])
             if code != OK or now.get("version") != version:
                 return _told(version, code, now)
         line = row.get("line")
         if row.get("step") != StepKind.SHAPE:  # abandoned or finished: no challenge will end
             return {"running": False, "line": line, "next": "the Change is no longer being shaped"}
         if not now.get("running"):
-            return now
+            return now | {"changes_page": api.link(self.record())}
         waits = row.get("actor") == "delivery" or row.get("action") in {APPROVE, CONTINUE}  # no one else must act
         told = {"running": True, "next": STILL} if waits else {"running": False, "owner_action": row.get("action")}
-        return told | {"line": line}
+        return now | told | {"line": line}
 
-    def _read(self, slug: str, version: int, attempt: int) -> tuple[int, dict[str, Any]]:
-        return self.call("GET", f"/chat/challenge/{urllib.parse.quote(slug)}?version={version}&attempt={attempt}")
+    def _read(self, slug: str, version: int, number: int | None) -> tuple[int, dict[str, Any]]:
+        query = {"version": version}
+        if number is not None:
+            query["round"] = number
+        return self.call("GET", f"/chat/challenge/{urllib.parse.quote(slug)}?{urllib.parse.urlencode(query)}")
 
-    def _wait(self, slug: str, version: int, attempt: int, deadline: float) -> tuple[int, dict[str, Any]]:
+    def _wait(self, slug: str, version: int, number: int | None, deadline: float) -> tuple[int, dict[str, Any]]:
         """Read the version's challenge until it is over or another draft's, a read fails, or *deadline*."""
         while True:
-            code, now = self._read(slug, version, attempt)
+            code, now = self._read(slug, version, number)
             ended = code == OK and (not now.get("running") or now.get("version", version) != version)
             if ended or code not in {OK, 503} or time.monotonic() >= deadline:  # 503: the host is handing over
                 return code, now
+            if code == OK:
+                number = now["round"]
             _pause(POLL)
 
     def answer_question(self, question: str, option: str, text: str, said: dict[str, Any]) -> dict[str, Any]:

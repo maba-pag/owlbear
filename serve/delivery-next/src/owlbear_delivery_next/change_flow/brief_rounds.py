@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from itertools import zip_longest
 from typing import TYPE_CHECKING
 
@@ -45,7 +46,10 @@ def clean(c: Change) -> bool:
     """Whether a completed read found the current version clean."""
     read = c.brief_read
     return bool(
-        read and read.snapshot and read.verdicts and not read.request
+        read
+        and read.snapshot
+        and read.verdicts
+        and not read.request
         and read.snapshot.version == read.verdicts[-1].version == c.brief.version == c.brief.challenged
         and all(f.state == "settled" for f in read.findings)
     )
@@ -87,16 +91,23 @@ def _refusal(c: Change, version: int) -> str:
 
 def _answers(c: Change, answers: Sequence[review.Answer]) -> str:
     found, given = {f.id: f for f in addressing(c)}, {a.finding: a for a in answers}
-    if twice := list(dict.fromkeys(a.finding for a in answers if sum(x.finding == a.finding for x in answers) > 1)):
+    if twice := [k for k, count in Counter(a.finding for a in answers).items() if count > 1]:
         return f"answers: {', '.join(twice)} listed twice - one entry per finding"
     if unknown := [key for key in given if key not in found]:
         return f"answers: {', '.join(unknown)} are not outstanding findings"
     if missing := [key for key in found if key not in given]:
         return f"answers: give one answer for each outstanding finding: {', '.join(missing)}"
-    if not found or not c.brief_read or not (old := c.brief_read.snapshot):
-        return ""
+    return _validate_answers(c, found, given) if found else ""
+
+
+def _validate_answers(c: Change, found: dict[str, review.BriefFinding], given: dict[str, review.Answer]) -> str:
+    if c.brief_read is None or c.brief_read.snapshot is None:
+        msg = "outstanding brief findings have no last-read snapshot"
+        raise ValueError(msg)
+    old = c.brief_read.snapshot
     choices = {d.question: d.answer for d in c.brief.decisions if d.origin == "decided"}
-    changed = {x.before for x in brief_snapshot.edits(old, brief_snapshot.snapshot(c)) if x.before == x.after or not x.after}
+    edits = brief_snapshot.edits(old, brief_snapshot.snapshot(c))
+    changed = {x.before for x in edits if x.before == x.after or not x.after}
     for key, answer in given.items():
         f = found[key]
         if (f.owner or answer.owner_choice) and answer.owner_choice not in choices:
@@ -138,9 +149,7 @@ def expected(c: Change) -> review.Expectation:
     )
 
 
-def _new_findings(c: Change, active: review.Request, current: review.Snapshot) -> None:
-    read = c.brief_read
-    assert read is not None
+def _new_findings(read: review.BriefRead, active: review.Request, current: review.Snapshot) -> None:
     readers = review.READERS if read.snapshot is None else ("route",)
     streams = [[(name, f) for f in active.readers[name].findings] for name in readers]
     for batch in zip_longest(*streams):
@@ -152,8 +161,13 @@ def _new_findings(c: Change, active: review.Request, current: review.Snapshot) -
             items = current.items["Owner-stated items"]
             owner = bool(f.repeats or (reader == "route" and isinstance(items, list) and place in items))
             found = review.BriefFinding(
-                **f.model_dump(), id=f"F{len(read.findings) + 1}", reader=reader,
-                raised=active.round, state="escalated" if owner else "open", owner=owner, prior=current.items.get(place),
+                **f.model_dump(),
+                id=f"F{len(read.findings) + 1}",
+                reader=reader,
+                raised=active.round,
+                state="escalated" if owner else "open",
+                owner=owner,
+                prior=current.items.get(place),
             )
             read.findings.append(found)
 
@@ -170,19 +184,24 @@ def complete(c: Change, active: review.Request, now: datetime) -> None:
     checks = {x.finding: x for name in readers for x in active.readers[name].checked}
     moves_ = (
         {x.before: x.after for x in brief_snapshot.edits(read.snapshot, current) if x.before and x.after}
-        if read.snapshot else {}
+        if read.snapshot
+        else {}
     )
     for f in read.findings:
         if read.snapshot and (key := brief_snapshot.key_of(f.place, read.snapshot.items)) in moves_:
-            f.place = moves_[key] + f.place[len(key):]
+            f.place = moves_[key] + f.place[len(key) :]
         if (check := checks.get(f.id)) is not None:
             f.state = "settled" if check.settled else "escalated"
             f.owner, f.judgement = not check.settled, check.reason
-    _new_findings(c, active, current)
+    _new_findings(read, active, current)
     read.snapshot, read.request = current, None
-    read.verdicts.append(Verdict(
-        round=active.round, version=active.version, upheld=sum(not x.settled for x in checks.values()),
-    ))
+    read.verdicts.append(
+        Verdict(
+            round=active.round,
+            version=active.version,
+            upheld=sum(not x.settled for x in checks.values()),
+        )
+    )
     b = c.brief
     b.requested = None
     if addressing(c):

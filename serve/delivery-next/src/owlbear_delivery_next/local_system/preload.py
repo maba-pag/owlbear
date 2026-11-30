@@ -43,9 +43,7 @@ REQUIRED: dict[str, tuple[str, ...]] = {
 UI: dict[str, tuple[str, ...]] = {"builder": ("owlbear-interface-design",)}  # added when the brief has a UI (TD-76)
 JUDGED = ("owlbear-acceptance-criteria", "owlbear-review-judgment")  # no code to judge: no module design (TD-166)
 JOBS: dict[str, tuple[str, ...]] = (
-    dict.fromkeys(
-        ("visual-review", "brief-challenge", "amendment-challenge", "amendment-reconsider"), JUDGED
-    )
+    dict.fromkeys(("visual-review", "brief-challenge", "amendment-challenge", "amendment-reconsider"), JUDGED)
     | {"pds-audit": ("pds-audit-deprecations-js",), "pds-update": ("pds-knowledge-js",)}  # a PDS candidate's (#777)
     | {"doc-audit": ("owlbear-doc-audit",), "agent-audit": ("owlbear-agent-audit",)}
     | {"exception-judgment": ("owlbear-exception-judgment",)}

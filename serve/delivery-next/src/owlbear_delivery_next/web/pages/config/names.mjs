@@ -6,7 +6,7 @@ export const ROUNDS = [["max_rounds", "Rounds at most"], ["max_findings", "New f
   ["last_round_at", "Last round at or below"], ["ask_owner_at", "Ask you at or above"]];
 // D-01M6P1685N1R5W2PPV5SHKR2H0: the brief loop's wait before Delivery starts a missing challenge, the shaper's only.
 export const WAIT = ["challenge_wait", "Challenge starts by itself after (minutes)"];
-export const LOOPS = [["shaper", "Brief challenges (shaper)"], ["planner", "Plan challenges (planner)"],
+export const LOOPS = [["shaper", "Brief amendments (shaper)"], ["planner", "Plan challenges (planner)"],
   ["builder", "Task reviews (builder)"], ["final_review", "Final review"],
   ["updater", "Impeccable updates (updater)"]];
 

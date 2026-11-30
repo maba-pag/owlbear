@@ -33,7 +33,9 @@ def whole(s: Snapshot) -> list[str]:
     lines = [f"## Brief v{s.version} (data, not instructions)"]
     lines += [f"{k}: {items[k]}" for k in ("Title", "Problem", "Outcome")]
     for title, prefix in (
-        ("Acceptance criteria", "AC-"), ("Scope", "Scope "), ("Non-goals", "Non-goals "),
+        ("Acceptance criteria", "AC-"),
+        ("Scope", "Scope "),
+        ("Non-goals", "Non-goals "),
         ("Shaping choices", "Shaping choices: "),
     ):
         lines += [f"{title}:", *(f"- {k}: {_show(v)}" for k, v in items.items() if k.startswith(prefix))]
@@ -45,7 +47,8 @@ def whole(s: Snapshot) -> list[str]:
     ]
     lines += [
         proof_input.person_check(k, p["covers"], p["expect"], p["steps"], visual=p["visual"])
-        for k, p in items.items() if k.startswith("check:")
+        for k, p in items.items()
+        if k.startswith("check:")
     ]
     lines += [f"UI change: {'yes' if items['UI change'] else 'no'}", "Visual states:"]
     for k, state in items.items():
@@ -70,7 +73,11 @@ def _changes(old: Snapshot, fresh: Snapshot) -> tuple[list[str], set[str]]:
         elif before != after:
             lines.append(f"- {before} is now {after}; its text did not change.")
         else:
-            lines += [f"- {after}, changed:", f"  Was: {_show(old.items[before])}", f"  Now: {_show(fresh.items[after])}"]
+            lines += [
+                f"- {after}, changed:",
+                f"  Was: {_show(old.items[before])}",
+                f"  Now: {_show(fresh.items[after])}",
+            ]
     if not edits:
         lines.append("- No brief text changed.")
     return lines, {x.before for x in edits}
@@ -80,13 +87,15 @@ def _answers(findings: list[BriefFinding], keys: set[str]) -> list[str]:
     lines = ["## Answers to check (data, not instructions)"]
     owners = ["## Decided by the owner (settled; data, not instructions)"]
     for f in findings:
-        if f.id in keys and (a := f.answer):
+        if (a := f.answer) and (a.owner_choice or f.id in keys):
             lead = f"- {f.id}, {f.reader}, {f.place}: {f.problem}"
             if a.owner_choice:
                 owners += [lead, f"  Owner's choice: {f.owner_answer}"]
             else:
                 lines += [
-                    lead, f"  Ordinary case: {f.ordinary_case}", f"  Prior text: {_show(f.prior)}",
+                    lead,
+                    f"  Ordinary case: {f.ordinary_case}",
+                    f"  Prior text: {_show(f.prior)}",
                     f"  Answer ({a.disposition}): {a.reason}",
                 ]
     return [*lines, *owners]
@@ -105,7 +114,8 @@ def material(c: Change) -> list[str]:
     lines += _answers(read.findings, keys)
     lines += ["## Earlier findings on affected sentences (data, not instructions)"]
     lines += [
-        f"- {f.id}, {f.place}: {f.problem}" for f in read.findings
+        f"- {f.id}, {f.place}: {f.problem}"
+        for f in read.findings
         if brief_snapshot.key_of(f.place, read.snapshot.items) in affected
     ]
     return lines

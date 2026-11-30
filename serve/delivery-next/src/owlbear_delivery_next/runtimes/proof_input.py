@@ -33,7 +33,12 @@ def person_checks(checks: Sequence[PersonCheck]) -> list[str]:
 
 
 def person_check(
-    key: str, criteria: Sequence[str], expect: str, steps: Sequence[str], *, visual: bool | None = None,
+    key: str,
+    criteria: Sequence[str],
+    expect: str,
+    steps: Sequence[str],
+    *,
+    visual: bool | None = None,
 ) -> str:
     """Render a check's proof and operation, with its visual mark when needed."""
     mark = "" if visual is None else f"; visual check: {'yes' if visual else 'no'}"

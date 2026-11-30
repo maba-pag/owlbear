@@ -16,7 +16,14 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from owlbear_delivery_next.change_contracts import amend_tools, approval_tools, dispute_tools, pick_tools, tools
+from owlbear_delivery_next.change_contracts import (
+    amend_tools,
+    approval_tools,
+    brief_review,
+    dispute_tools,
+    pick_tools,
+    tools,
+)
 from owlbear_delivery_next.change_contracts.failures import UNREAD, VISUAL_MODEL
 from owlbear_delivery_next.change_contracts.held_records import HeldRecord, HeldRun
 from owlbear_delivery_next.change_contracts.models import Change, Exit, StepKind
@@ -38,10 +45,6 @@ if TYPE_CHECKING:
 
 ACCEPT = "accept"  # the gate question's option that processes the held result
 HEAD_SECONDS = 3  # the page polls through this check; a slower Git offers no accept rather than stalling it
-UNRECORDED = "the usage of a session held by an older build was not recorded; it is unknown, not zero"
-# Fields a result model no longer has, dropped from a result held before the change; a new call stays strict.
-# A build's changed_paths had to equal the paths Delivery read at its head, so they stand in for its own record.
-OBSOLETE = {"BuildResult": ("changed_paths",)}
 READ_ONLY = frozenset({StepKind.PLAN, StepKind.REVIEW})  # their sessions run in the Change's read-only worktree
 
 
@@ -52,7 +55,7 @@ class Held(HeldRecord):
     and the run with its accounting, so counting it needs no session.
     """
 
-    change: Change | None = None  # None in a hold an older build kept; its Change is then the stored one
+    change: Change
 
 
 def _path(store: Store, slug: str) -> Path:
@@ -81,11 +84,10 @@ def dump_run(run: Run) -> HeldRun:
         subagents=run.subagents,
         tool_calls=run.tool_calls,
         wrong=run.wrong,
-        counted=True,
     )
 
 
-RESULTS = (tools, amend_tools, approval_tools, dispute_tools, pick_tools)  # kept worker and paid-child result schemas
+RESULTS = (tools, amend_tools, approval_tools, brief_review, dispute_tools, pick_tools)
 
 
 def load_run(data: HeldRun) -> Run:
@@ -99,9 +101,8 @@ def load_run(data: HeldRun) -> Run:
     if p and not (isinstance(model, type) and issubclass(model, tools.Args)):
         msg = f"held payload {p.get('model')!r} is not a result model"
         raise ValueError(msg)
-    args, old = _current(p)
     run = _unloaded(data)
-    return replace(run, payload=model.model_validate(args) if p and model else None, changed=run.changed or old)
+    return replace(run, payload=model.model_validate(p.get("args")) if p and model else None)
 
 
 def _unloaded(data: HeldRun) -> Run:
@@ -121,17 +122,6 @@ def _unloaded(data: HeldRun) -> Run:
         quota=data.quota,
         quota_reset=data.quota_reset,
     )
-
-
-def _current(payload: dict[str, Any] | None) -> tuple[object, list[str]]:
-    """A held payload's fields without those its model no longer has, and an older build's changed_paths."""
-    args = payload.get("args") if payload else None
-    if not isinstance(args, dict):
-        return args, []
-    gone = OBSOLETE.get(str(payload.get("model")), ()) if payload else ()
-    paths = args.get("changed_paths") if "changed_paths" in gone else None
-    kept = {k: v for k, v in args.items() if k not in gone}
-    return kept, [str(x) for x in paths] if isinstance(paths, list) else []
 
 
 def hold(  # noqa: PLR0913, PLR0917 - the store, its lock, the step's change and run, the head and the step label
@@ -223,8 +213,9 @@ def read(store: Store, slug: str) -> Held | None:
         held = None
     if held is not None:
         return held
-    record = store.read(slug).held_fallback
-    return Held.model_validate(record.model_dump()) if record is not None else None
+    change = store.read(slug)
+    record = change.held_fallback
+    return Held.model_validate(record.model_dump() | {"change": change}) if record is not None else None
 
 
 def _matches(held: Held, change: Change) -> bool:
@@ -327,8 +318,7 @@ def uncounted(store: Store, change: Change) -> Held | None:
 def accounted(data: HeldRun) -> Run:
     """The held run's usage and tool calls as its gate kept them, so counting it happens exactly once.
 
-    Its result is not loaded: one that no longer loads still counts once, and is retired when it would be taken. A
-    hold an older build kept has no usage record: its usage is unknown and counts as unread, never as zero.
+    Its result is not loaded: one that no longer loads still counts once, and is retired when it would be taken.
     """
     return _with_usage(_unloaded(data), data)
 
@@ -339,8 +329,6 @@ def restored(data: HeldRun) -> Run:
 
 
 def _with_usage(run: Run, data: HeldRun) -> Run:
-    if not data.counted:
-        return replace(run, usage={"error": "held-unrecorded"}, usage_unread=UNRECORDED)
     return replace(
         run,
         usage=dict(data.usage),
@@ -421,9 +409,8 @@ def gate_unread(store: Store, lock: Lock, exc: sessions.UsageUnreadError) -> Non
 def counted_hold(store: Store, lock: Lock, pending: Held) -> None:
     """A held session counts once, with the gate question it was asked on, and only then does the step wait (RUN-04).
 
-    The count goes on the Change the store has now, so the owner's latest transitions survive. An older hold keeps no
-    Change of its own, so the stored one is the base it counts on. A hold whose step the owner has left can never be
-    accepted: once its count is durable it is retired.
+    The count goes on the Change the store has now, so the owner's latest transitions survive. A hold whose step
+    the owner has left can never be accepted: once its count is durable it is retired.
     """
     change = _gated(store.read(lock.slug), pending)
     change.counted_holds = [*change.counted_holds, gen(pending)]
@@ -449,7 +436,7 @@ def _gated(change: Change, pending: Held) -> Change:
     """
     snap, s = pending.change, change.step
     waiting = change.outcome is not None and change.outcome.exit in {Exit.ASK, Exit.STOP}
-    if snap is None or not _fits(change, pending) or waiting or any(q.id == pending.question for q in change.questions):
+    if not _fits(change, pending) or waiting or any(q.id == pending.question for q in change.questions):
         return change
     gate = session_result.usage_gate(accounted(pending.run), s.kind, accept=True)
     gated = loop.apply(change, gate, datetime.now(UTC))

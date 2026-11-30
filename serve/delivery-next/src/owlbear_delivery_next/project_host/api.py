@@ -33,7 +33,6 @@ from owlbear_delivery_next.project_host import (
     answers,
     audit_routes,
     backlog_routes,
-    brief_actions,
     brief_routes,
     brief_view,
     change_view,
@@ -46,7 +45,6 @@ from owlbear_delivery_next.project_host import (
     release_look,
     screenshots,
     session_slots,
-    shaping_chat,
     stop_routes,
     token_guard,
 )
@@ -256,8 +254,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
 
     def save(body: object, *, visual: bool = False) -> tuple[int, dict[str, Any]]:
         write = save_visual if visual else save_brief
-        tool = "save_visual_check" if write is save_visual else "save_brief"
-        code, out = write(store, body, binding=lambda: shaping_chat.binding(host.repo, tool, body))
+        code, out = write(store, body)
         if code == 200:  # noqa: PLR2004 - HTTP OK
             host.wake.set()  # a version saved after its loop ended gets its challenge's start time at once (#986)
             out["next"] = (
@@ -372,7 +369,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
             row(store, c, act, datetime.now(UTC))
             | shown_suppressions(store, c)
             | {
-                "brief": brief_view.shown(store, c, paused=act.paused),
+                "brief": brief_view.shown(store, c),
                 "criteria": [k.model_dump() for k in c.brief.criteria],
                 "plan": [t.model_dump() for t in c.plan.tasks] if c.plan else [],
                 "plan_versions": versions.plan(c),
@@ -476,7 +473,6 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     wake, ending = lambda: host.wake.set(), lambda: host.draining()  # noqa: PLW0108 - read late
     router.include_router(brief_routes.router(store, read, wake, ending))
     router.include_router(brief_routes.revising(read, start_chat))
-    router.include_router(brief_actions.router(store, read, wake))
     router.include_router(stop_routes.router(store, read, wake))
     router.include_router(release_look.router(store, read))
     router.include_router(change_view.router(store, read))

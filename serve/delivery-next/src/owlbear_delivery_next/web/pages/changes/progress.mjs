@@ -115,9 +115,8 @@ export function findingDetails(summary, loops) {
     ${text(`${label}, ${m.said.charAt(0).toLowerCase()}${m.said.slice(1)}`, { size: "xs", weight: "semibold" })}
     ${list(m.findings.map((f) => said(f, who)))}`)));
 }
-export const WORKERS = { task: ["Builder", "Reviewer"], plan: ["Planner", "Challenger"],
-  brief: ["Shaper", "Challenger"] };
-export const LOOPS = (loop) => ({ final: "final review", plan: "plan challenge", brief: "brief challenge" })[loop]
+export const WORKERS = { task: ["Builder", "Reviewer"], plan: ["Planner", "Challenger"] };
+export const LOOPS = (loop) => ({ final: "final review", plan: "plan challenge" })[loop]
   ?? `task ${loop}`;
 
 // A plan task's markers, task review and final review apart, with their finding details; nothing without rounds.
@@ -134,10 +133,6 @@ export function taskRounds(id, d, where = "") {
 // stand.
 export function roundsInfo(r) {
   const parts = [];
-  if (r.brief?.length) {
-    parts.push(marks("Brief challenge", r.brief),
-      findingDetails("Finding details of the brief challenge", [["Brief challenge", r.brief, WORKERS.brief]]));
-  }
   if (r.plan?.length) {
     parts.push(marks("Plan challenge", r.plan),
       findingDetails("Finding details of the plan challenge", [["Plan challenge", r.plan, WORKERS.plan]]));

@@ -29,8 +29,12 @@ def draft(c: Change) -> dict[str, Any]:
         "specified": [places[k] for k in b.specified if k in places],
         "person_checks": [
             {
-                "name": p.id, "steps": p.steps, "expect": p.expect, "visual": p.visual,
-                "covers": [places.get(k, k) for k in p.criteria], "owner": f"check:{p.id}" in b.specified,
+                "name": p.id,
+                "steps": p.steps,
+                "expect": p.expect,
+                "visual": p.visual,
+                "covers": [places.get(k, k) for k in p.criteria],
+                "owner": f"check:{p.id}" in b.specified,
             }
             for p in c.checks
         ],
@@ -50,7 +54,9 @@ def snapshot(c: Change) -> Snapshot:
     d = draft(c)
     criteria = {f"AC-{i}": text for i, text in enumerate(d["criteria"], 1)}
     items = {
-        "Title": d["title"], "Problem": d["problem"], "Outcome": d["outcome"],
+        "Title": d["title"],
+        "Problem": d["problem"],
+        "Outcome": d["outcome"],
         **criteria,
         **{f"Scope {i}": text for i, text in enumerate(d["scope"], 1)},
         **{f"Non-goals {i}": text for i, text in enumerate(d["non_goals"], 1)},
@@ -61,10 +67,7 @@ def snapshot(c: Change) -> Snapshot:
             *(f"check:{p['name']}" for p in d["person_checks"] if p["owner"]),
             *(f"screen:{s['name']}" for s in d["visual"] if s["owner"]),
         ],
-        **{
-            f"check:{p['name']}": p | {"covered_texts": [criteria[k] for k in p["covers"]]}
-            for p in d["person_checks"]
-        },
+        **{f"check:{p['name']}": p | {"covered_texts": [criteria[k] for k in p["covers"]]} for p in d["person_checks"]},
         "UI change": d["ui"],
         **{
             f"screen:{s['name']}": s | {"steps": [x for x in d["steps"] if x["state"] == s["name"]]}
@@ -78,6 +81,8 @@ def snapshot(c: Change) -> Snapshot:
 
 @dataclass(frozen=True)
 class Edit:
+    """The old and new labels of one item in a diff."""
+
     before: str = ""
     after: str = ""
 

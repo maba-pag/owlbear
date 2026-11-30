@@ -10,7 +10,7 @@ from owlbear_delivery_next.change_contracts.failures import QUOTA, WRONG_MODEL
 from owlbear_delivery_next.change_contracts.merge_records import QUEUE_UNSEEN
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Waiting
 from owlbear_delivery_next.change_flow import brief_starts, loop, shaping_capture, step_stages
-from owlbear_delivery_next.change_flow.brief_rounds import MODES
+from owlbear_delivery_next.change_flow.brief_rounds import MODES, clean
 from owlbear_delivery_next.change_flow.budgets import EPISODE_QUIET, RETRY_LIMIT, WRONG_MODEL_LIMIT, episode
 from owlbear_delivery_next.change_flow.loop import CONSENT, stop_action
 from owlbear_delivery_next.local_system.mask import redact
@@ -220,7 +220,7 @@ def _owned(c: Change, s: str, o: Outcome, activity: Activity) -> Status | None:
         return None
     action = (
         CONTINUE  # the shaping chat acts next, unless the owner approves a challenged version
-        if o.waiting == Waiting.CHAT and not c.brief.challenged == c.brief.version != c.brief.approved_version
+        if o.waiting == Waiting.CHAT and not (clean(c) and c.brief.version != c.brief.approved_version)
         else _ACTION.get(o.waiting)
     )
     refused = o.cause == brief_starts.REFUSED  # the approval he asked for, refused: its reason whole (#986)

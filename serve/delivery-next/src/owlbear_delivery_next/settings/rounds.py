@@ -26,6 +26,11 @@ def pinned(c: Change, subject: str, settings: Settings, role: Role = "builder") 
     return lp.policy if lp is not None else policy(settings, subject, role)
 
 
+def shaper(c: Change, settings: Settings) -> RoundPolicy:
+    """The amendment policy pinned at the first brief read, or today's policy before a pin exists."""
+    return c.brief_read.policy if c.brief_read else policy(settings, "amendment", "shaper")
+
+
 def loop(c: Change, subject: str, settings: Settings, role: Role = "builder") -> RoundLoop:
     """The subject's loop; a new one pins the policy in force now, so later setting edits never change it."""
     if subject not in c.loops:

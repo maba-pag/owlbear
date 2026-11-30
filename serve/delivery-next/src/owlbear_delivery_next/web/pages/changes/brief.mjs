@@ -155,7 +155,7 @@ function approveButton(d) {
   const version = d.brief.version, key = `${d.key}:approve:${version}`;
   const start = async () => {
     if (await ask(d.brief.challenge_waits ? challengeFirst(d) : approving(d))) {
-      send("/approve-brief", { version, unreviewed: Boolean(d.brief.unreviewed) }, d, key);
+      send("/approve-brief", { version }, d, key);
     }
   };
   return button(`Approve v${version}`, start,
@@ -173,55 +173,37 @@ function startsWhen(d) {
 // #986: a version saved after its loop ended waits for the challenge Delivery starts; Approve starts it now.
 function waitLine(d) {
   const v = d.brief.version;
-  if (d.paused) return `Brief v${v}'s challenge starts by itself after you resume this Change; resume it to approve`;
-  return `Brief v${v}'s challenge starts by itself ${startsWhen(d)}; Approve starts it now and approves it if it is `
-    + "clean";
+  if (d.paused) return `Delivery will start the read of brief v${v} after you resume this Change; resume it to approve.`;
+  return `Delivery will start the read of brief v${v} ${startsWhen(d)}, unless the shaper starts it first; `
+    + "Approve starts it now and approves the version if the read finds nothing.";
 }
 
 // Approve on such a version: its challenge first, then the approval today's dialog describes, if nothing was found.
 function challengeFirst(d) {
   const v = d.brief.version, base = approving(d);
-  return { ...base, title: `Approve brief v${v} once its challenge is clean?`, yes: "Challenge and approve",
-    now: `A challenger reads brief v${v} at once, even while paused, using AI credits. Nothing is approved yet.`,
-    then: `If it finds nothing: ${base.now} That happens without another step from you, even while paused. `
-      + `${base.then} If it finds something, the shaper revises the brief in the shaping chat and v${v} stays `
-      + "unapproved.",
-    instead: `The challenge starts by itself ${startsWhen(d)}; you approve after it.` };
+  return { ...base, title: `Approve brief v${v} once its read is clean?`, yes: "Read and approve",
+    now: `Route reads what changed in brief v${v} at once, even while paused, using AI credits. Nothing is approved yet.`,
+    then: `If it finds nothing: ${base.now} ${base.then} That happens without another step from you, even while paused. `
+      + `If it finds something, the shaper settles it with you in the shaping chat and v${v} stays unapproved.`,
+    instead: `The read starts by itself ${startsWhen(d)}; you approve after it.` };
 }
 
-// One more challenge of the current version, whose revision after its last challenge no challenger read (#966).
-function challengeButton(d) {
-  const version = d.brief.version, key = `${d.key}:approve:${version}`;
-  const start = async () => {
-    if (await ask({
-      title: `Challenge brief v${version} once more?`, yes: "Challenge it", no: "Keep it waiting",
-      now: `A challenger reads brief v${version}, including the revision no challenger reviewed. It starts at once, `
-        + "even while paused, and uses AI credits.",
-      then: `If it finds nothing, you approve v${version} without ticking that revision. If it finds something, the `
-        + "shaper revises the brief for it in the shaping chat.",
-      after: `The challenge only reads brief v${version}, which stays as it is. Once it runs, a pause doesn't stop it `
-        + "and the credits it uses stay spent.",
-      instead: `Brief v${version} waits; you can approve it as it is, ticking that no challenger reviewed its `
-        + "revision.",
-    })) {
-      send("/challenge-brief", { version }, d, key);
-    }
-  };
-  return button(`Challenge v${version}`, start, { variant: "secondary", aria: DIALOG, ...starts(d) });
-}
-
-function chatReceipt(d) {
-  const c = d.brief.chat;
-  return c ? html`<div class="shaping-chat-state">${text(c.text, { weight: "semibold" })}
-    ${c.detail ? text(c.detail) : nothing}</div>` : nothing;
+function readDetails(d) {
+  const findings = d.brief.read?.findings ?? [];
+  const state = { open: "To answer", escalated: "Your choice in the shaping chat", settled: "Settled" };
+  return findings.length ? part("Brief challenge findings", ...findings.map((f) => html`
+    ${text(`${f.reader}, ${f.id}: ${f.place}: ${f.problem}`, { weight: "semibold" })}
+    ${text(state[f.state] ?? (f.disposition === "revised" ? "Revision to read" : "No-change answer to read"))}
+    ${text(`Ordinary case: ${f.ordinary_case}`)}
+    ${f.reason ? text(`Shaper's answer: ${f.reason}`) : nothing}
+    ${f.judgement ? text(`Route's judgement: ${f.judgement}`) : nothing}
+    ${f.owner_answer ? text(`Owner's choice: ${f.owner_answer}`) : nothing}`)) : nothing;
 }
 
 export function approval(d) {
   const version = d.brief.version, key = `${d.key}:approve:${version}`, on = detailsOn(), got = decisionsOf(d, on);
-  // TD-249: off until its loop ended on this version; the wait line says the rest while its challenge waits
-  const why = d.brief.challenge_waits && !d.brief.capture?.running ? "" : d.brief.approve_off;
-  const act = (v) => [v.actions.includes("approve") ? approveButton(d) : nothing,
-    v.actions.includes("challenge") ? challengeButton(d) : nothing];
+  const why = d.brief.approve_off || d.brief.read?.next;
+  const act = (v) => v.actions.includes("approve") ? approveButton(d) : nothing;
   return panel(`Brief v${version}${d.brief.title ? `: ${d.brief.title}` : ""}`, key,
     html`<div class="brief">${d.brief.outcome ? text(d.brief.outcome, { size: "md" }) : nothing}${agreement(d)}
       ${technical(d)}${currentPages(d.key, d.brief.capture, d.brief.visual)}${on
@@ -230,12 +212,12 @@ export function approval(d) {
       + "details; your own choices stay yours to change. Approval authorises work within this brief, not new "
       + `product commitments. To change the brief before approving, ${d.brief.unrevisable === ""
         ? "revise it in a new chat or in the shaping chat" : "return to the shaping chat"}.`),
-    d.brief.challenge_waits ? text(`${waitLine(d)}.`, { weight: "semibold" }) : nothing,
-    why ? text(`Not yet: ${why}.`, { weight: "semibold" }) : nothing,
+    why ? text(why, { weight: "semibold" }) : nothing,
+    d.brief.challenge_waits ? text(waitLine(d), { weight: "semibold" }) : nothing,
     d.brief.approve_refused ? refusal(d.brief.approve_refused) : nothing,
-    chatReceipt(d),
+    on ? readDetails(d) : nothing,
     versionList(d.brief.versions, "Versions", act),
-    d.brief.revising.length ? nothing : row(reviseButton(d, key)));  // while the shaper revises, Open items offers it
+    d.brief.read?.findings.some((f) => f.state !== "settled") ? nothing : row(reviseButton(d, key)));
 }
 
 // What approving starts (TD-151): the brief, details included, becomes the baseline; then the challenge, planning,
@@ -260,9 +242,6 @@ function approving(d) {
       + "running step. Spent credits and finished work are not undone. To change the brief, revise it in the shaping "
       + "chat and approve the new version."].join(" "),
     instead: "Nothing is built. The brief waits here; revise it in the shaping chat or come back later.",
-    ...(d.brief.unreviewed ? {  // TD-255: the revision after the challenge's last round, which no challenger judged
-      tick: `I accept brief v${v} as revised after its last challenge round; no challenger reviewed that revision.`,
-    } : {}),
   };
 }
 
@@ -273,12 +252,12 @@ export function briefInfo(d) {
   const added = (d.owner_criteria || []).map((k) => [`You added in visual round ${k.round}`, k.text]);
   const on = detailsOn();
   return info(`Brief v${v}${at ? `, approved ${at}` : ""}`, html`<div class="brief">
-    ${d.brief.outcome ? text(d.brief.outcome) : nothing}${chatReceipt(d)}
+    ${d.brief.outcome ? text(d.brief.outcome) : nothing}
     ${agreement(d, true)}${technical(d)}
     ${d.brief.capture?.unavailable ? currentPages(d.key, d.brief.capture, d.brief.visual) : nothing}
     ${on ? part("Changes since you approved", added.length ? saidList(added)
       : text("None besides the amendments below.")) : nothing}
-    ${on ? amendmentsPart(d) : nothing}${versionList(d.brief.versions, "Versions")}</div>
+    ${on ? amendmentsPart(d) : nothing}${on ? readDetails(d) : nothing}${versionList(d.brief.versions, "Versions")}</div>
     ${d.brief.unrevisable === "" ? row(reviseButton(d)) : nothing}`);
 }
 

@@ -1,8 +1,8 @@
 """The demo's six example Changes, each under a fixed slug, written through Delivery's own question and stop code.
 
 Only the inputs are made up here: briefs, a challenge finding, a worker's proposal and the error evidence. The
-questions, their options and the stop report come from ``brief_rounds.question``, ``worker_questions.admitted`` and
-``asking.stop``, as a running Delivery would write them.
+worker questions, their options and the stop report come from ``worker_questions.admitted`` and ``asking.stop``,
+as a running Delivery would write them.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.change_contracts import pick_tools, tools
+from owlbear_delivery_next.change_contracts import brief_review, pick_tools, tools
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
@@ -19,13 +19,15 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Names,
+    Outcome,
     Plan,
     Step,
     StepKind,
     Task,
+    Waiting,
 )
-from owlbear_delivery_next.change_contracts.round_records import BRIEF, RoundFinding, RoundLoop, RoundPolicy
-from owlbear_delivery_next.change_flow import asking, brief_rounds, loop, moves
+from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
+from owlbear_delivery_next.change_flow import asking, brief_rounds, brief_snapshot, loop
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import worker_questions
 
@@ -95,18 +97,30 @@ def _disputed(now: datetime) -> Change:
         ["A valid gift card code lowers the order total by its balance, at most to zero."],
         approved=False,
     )
-    c.brief.requested = 1
-    finding = RoundFinding(
+    finding = brief_review.BriefFinding(
         id="F1",
-        text="AC-1: an expired or already used code is not covered - fix: say what the shopper sees for each",
+        reader="route",
+        place="AC-1",
+        problem="An expired or already used code is not covered.",
+        ordinary_case="A shopper enters an expired code and sees an untranslated payment provider error.",
         raised=1,
         state="escalated",
-        reason="Expired and used codes are the payment provider's errors, shown as they come; no criterion needed.",
-        judgement="The provider's message is in English only, and the shop is in German and French too.",
+        owner=True,
     )
-    lp = RoundLoop(subject=BRIEF, round=2, policy=RoundPolicy(), findings=[finding], head="1")
-    c.loops[BRIEF] = lp
-    moves.ask(c, brief_rounds.question(lp, finding), now - timedelta(minutes=40))
+    c.brief.specified = ["AC-1"]
+    c.brief_read = brief_review.BriefRead(
+        policy=RoundPolicy(),
+        findings=[finding],
+        snapshot=brief_snapshot.snapshot(c),
+        verdicts=[Verdict(round=1, version=1)],
+    )
+    c.outcome = Outcome(
+        exit=Exit.PENDING,
+        waiting=Waiting.CHAT,
+        who="you",
+        reason=brief_rounds.next_reason(c),
+        at=now,
+    )
     return c
 
 

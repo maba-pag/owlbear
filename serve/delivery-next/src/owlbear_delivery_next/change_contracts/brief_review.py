@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.tool_types import Args, Spec
@@ -18,6 +18,8 @@ type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 
 
 class Finding(Args):
+    """A problem encountered by an assigned reader."""
+
     place: Text = Field(
         description="Give the criterion ID, check key, state key or brief field. "
         "Quote the sentence if the place names more than one sentence."
@@ -34,12 +36,16 @@ class Finding(Args):
 
 
 class Checked(Args):
+    """Route's judgement of one shaper answer."""
+
     finding: Text = Field(description="Give the earlier finding ID as listed in your message.")
     settled: bool = Field(description="True if the answer settles the finding, false if the finding still holds.")
     reason: Text = Field(description="Give the evidence for that judgement. If the finding still holds, say why.")
 
 
 class BriefReadResult(Args):
+    """The accepted result of one brief reader."""
+
     findings: list[Finding] = Field(description="Every new problem found in this read. Give no fix.")
     checked: list[Checked] = Field(
         default_factory=list,
@@ -49,6 +55,8 @@ class BriefReadResult(Args):
 
 @dataclass(frozen=True)
 class Expectation:
+    """The references a reader has been given to check."""
+
     checked: tuple[str, ...] = ()
     earlier: tuple[str, ...] = ()
 
@@ -76,6 +84,8 @@ SUBMIT = Spec(
 
 
 class Answer(Args):
+    """The shaper's answer to a finding, optionally on the owner's word."""
+
     finding: Text = Field(description="The finding ID from the last read.")
     disposition: Disposition = Field(
         description="Use revised for a saved change to the affected item. Use no_change when the text stays: "
@@ -86,11 +96,14 @@ class Answer(Args):
         "For no_change, give the evidence, or say that the owner chose to keep the wording."
     )
     owner_choice: str = Field(
-        default="", description="The exact saved question the owner decided. Required for a finding marked as the owner's."
+        default="",
+        description="The exact saved question the owner decided. Required for a finding marked as the owner's.",
     )
 
 
 class BriefFinding(Finding):
+    """One finding and its current settlement, kept under one ID."""
+
     id: str
     reader: Reader
     raised: int
@@ -103,18 +116,26 @@ class BriefFinding(Finding):
 
 
 class Snapshot(Args):
+    """The labelled text of the last draft read completely."""
+
     version: int
     items: dict[str, JsonValue]
 
 
 class Request(Args):
+    """A read in progress, with partial verdicts for the bound version and round."""
+
     version: int
     round: int
     answers: list[Answer] = Field(default_factory=list)
     readers: dict[Reader, BriefReadResult] = Field(default_factory=dict)
 
 
-class BriefRead(Args):
+class BriefRead(BaseModel):
+    """Every finding, completed verdict and the currently bound read of a Change."""
+
+    model_config = ConfigDict(extra="forbid")
+
     policy: RoundPolicy
     verdicts: list[Verdict] = Field(default_factory=list)
     findings: list[BriefFinding] = Field(default_factory=list)

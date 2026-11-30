@@ -18,8 +18,8 @@ from pydantic import BaseModel, Field
 
 from owlbear_decisions.models import ID_PATTERN
 from owlbear_delivery_next.change_contracts import (
+    brief_review,
     exception_chat,
-    tools,
 )
 from owlbear_delivery_next.change_flow import brief_tools
 from owlbear_delivery_next.commands.chat_client import WAIT, Chat, Closed, workspace
@@ -103,24 +103,22 @@ def save_visual_check(  # noqa: PLR0913, PLR0917 - the visual check's six fields
 
 
 @mcp.tool(
-    description="Ask for the saved version's brief challenge and wait about 70 seconds. Gives findings by ID, "
+    description="Ask for a read of the saved brief version and wait about 70 seconds. Gives findings by ID, "
     "or says it is still running. While it runs, call await_challenge.",
     annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=False, destructive_hint=False),
 )
 def challenge_brief(
-    change: Annotated[str, Field(description="Handle of the Change", examples=["c1"])],
-    version: Annotated[int, Field(description="The brief version you saved and ask to be challenged", examples=[2])],
-    rejected: Annotated[
-        list[tools.Rejection] | None,
+    change: Annotated[str, Field(description="Handle of the Change.", examples=["c1"])],
+    version: Annotated[int, Field(description="The current saved brief version to read.", examples=[2])],
+    answers: Annotated[
+        list[brief_review.Answer] | None,
         Field(
-            description="Findings of the previous round you do not take, by ID, with your evidence; the next "
-            "challenger judges each"
+            description="One answer to each outstanding finding. Empty for a first read or a save after a clean read.",
         ),
     ] = None,
 ) -> dict[str, Any]:
     """Request a brief challenge and wait for its result."""
-    found = [r.model_dump() for r in rejected or []]
-    return _STATE["chat"].challenge_brief(change, version, found)
+    return _STATE["chat"].challenge_brief(change, version, [a.model_dump() for a in answers or []])
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, destructive_hint=False))

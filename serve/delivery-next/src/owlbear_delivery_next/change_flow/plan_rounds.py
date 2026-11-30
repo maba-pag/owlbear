@@ -26,7 +26,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Step,
     StepKind,
 )
-from owlbear_delivery_next.change_contracts.round_records import BRIEF, FINAL, PLAN, RECHECK, LeftOpen, RoundLoop
+from owlbear_delivery_next.change_contracts.round_records import FINAL, PLAN, RECHECK, LeftOpen, RoundLoop
 from owlbear_delivery_next.change_flow import asking
 
 if TYPE_CHECKING:
@@ -387,7 +387,7 @@ def accepted(c: Change, now: datetime) -> None:
     if lp is None:
         return
     lp.ended = lp.ended or (lp.ending() if lp.unreviewed else "clean")
-    lp.history += [c.loops.pop(k) for k in [k for k in c.loops if k not in {FINAL, PLAN, BRIEF}]]
+    lp.history += [c.loops.pop(k) for k in [k for k in c.loops if k not in {FINAL, PLAN}]]
     retire(c, now)
 
 

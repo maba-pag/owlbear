@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import brief_review, tools
-from owlbear_delivery_next.change_contracts.models import Exit, StepKind
+from owlbear_delivery_next.change_contracts.failures import cause_key
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_flow import brief_rounds, challenge_reviewers, loop, worktree
 from owlbear_delivery_next.local_system.git_files import git_common_dir
@@ -44,7 +45,9 @@ def run(store: Store, lock: Lock, change: Change, repo: Path) -> None:
 
 def _challenge(store: Store, lock: Lock, change: Change, path: Path) -> None:
     read, active = change.brief_read, brief_rounds.pending(change)
-    assert read is not None and active is not None
+    if read is None or active is None:
+        msg = "brief reader has no bound request"
+        raise ValueError(msg)
     readers = brief_review.READERS if read.snapshot is None else ("route",)
     remaining = [name for name in readers if name not in active.readers]
     journal = sdk_adapter.Journal(lambda e: store.log(lock, change.slug, e))
@@ -73,8 +76,11 @@ def _challenge(store: Store, lock: Lock, change: Change, path: Path) -> None:
 
 
 def _kept(
-    c: Change, active: brief_review.Request, name: brief_review.Reader,
-    verdict: loop.StepResult, run: session_result.Run,
+    c: Change,
+    active: brief_review.Request,
+    name: brief_review.Reader,
+    verdict: loop.StepResult,
+    run: session_result.Run,
 ) -> loop.StepResult | None:
     if sessions.unread(run):
         return verdict
@@ -82,14 +88,23 @@ def _kept(
         if not (errors := brief_rounds.expected(c).errors(run.payload)):
             active.readers[name] = run.payload
             return None
-        return loop.StepResult(exit=Exit.RETRY, reason="; ".join(errors))
+        return _incomplete("; ".join(errors))
     if verdict.exit == Exit.DONE:
-        return loop.StepResult(exit=Exit.RETRY, reason="the reader ended without an accepted brief result")
+        return _incomplete("the reader ended without an accepted brief result")
     return verdict.model_copy(update={"exit": Exit.RETRY}) if verdict.exit == Exit.BACK else verdict
 
 
+def _incomplete(reason: str) -> loop.StepResult:
+    return loop.StepResult(
+        exit=Exit.RETRY, cause=cause_key(ErrorKind.RESULT, StepKind.SHAPE, "brief-read"), reason=reason
+    )
+
+
 def _sessions(
-    change: Change, readers: list[brief_review.Reader], journal: sdk_adapter.Journal, memory: Path | None,
+    change: Change,
+    readers: list[brief_review.Reader],
+    journal: sdk_adapter.Journal,
+    memory: Path | None,
 ) -> Callable[[Path], list[tuple[str, sdk_adapter.Session]]]:
     expectation = brief_rounds.expected(change)
 

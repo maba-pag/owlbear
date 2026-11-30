@@ -25,15 +25,16 @@ def waiting(c: Change) -> bool:
     b, o = c.brief, c.outcome
     saved = o is not None and (o.exit, o.waiting, o.who) == (Exit.PENDING, Waiting.CHAT, "you")
     return bool(
-        brief_rounds.shaped(c) and saved and b.challenged is not None
+        brief_rounds.shaped(c)
+        and saved
+        and b.challenged is not None
         and b.version not in {b.challenged, b.approved_version}
-        and not brief_rounds.pending(c) and not brief_rounds.addressing(c)
+        and not brief_rounds.pending(c)
+        and not brief_rounds.addressing(c)
     )
 
 
 def approving(c: Change) -> bool:
     """Whether the owner's recorded approval takes effect now: the loop ended on its version and nothing was raised."""
     b = c.brief
-    return (
-        brief_rounds.shaped(c) and b.approve_if_clean == b.version != b.approved_version and brief_rounds.clean(c)
-    )
+    return brief_rounds.shaped(c) and b.approve_if_clean == b.version != b.approved_version and brief_rounds.clean(c)

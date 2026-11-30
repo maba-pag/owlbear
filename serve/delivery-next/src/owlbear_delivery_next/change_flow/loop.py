@@ -460,7 +460,7 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
     return c
 
 
-def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901, PLR0912, PLR0915 - a case per kind
+def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901, PLR0912 - a case per kind
     s = c.step
     paths = r.paths if r else {}
     match s.kind:

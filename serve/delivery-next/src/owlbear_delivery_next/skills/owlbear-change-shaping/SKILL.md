@@ -114,22 +114,14 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
    Resolve missing setup where possible and show the actual reasons when it cannot render before inviting
    approval. Keep the person check for transient behaviour that screenshots cannot prove.
    Approval waits until the capture has ended, with pictures or reasons.
-8. Call the pre-approval check a brief challenge, not a review. Once the draft is ready, call
-   `challenge_brief` with the handle and the saved version. A challenger
-   judges that version; the tool waits about 70 s for its verdict and returns the findings by ID. A challenge
-   takes minutes: while a reply says `running`, call `await_challenge` with the handle and the version at once,
-   again and again; it only reads, it asks for nothing. A verdict, an `owner_action` (tell the owner what to do,
-   from its `line`), a Change no longer being shaped or an error ends the wait: act on it or tell the owner. Never
-   end your turn to wait for a challenge, and do not poll with `show_status`.
-   Judge each finding critically: take the ones that hold and revise the brief with the owner where the
-   choice is his (`save_brief`, Read-Back for changed choices); a finding you judge wrong you reject, by
-   its ID, with your evidence, in the next `challenge_brief` call. A finding marked as the owner's is never
-   rejected. Then ask for the next round the same way. The next challenger judges your rejections; one it
-   does not accept goes to the owner in the Changes page, and nothing can be saved until he decides.
-9. When the challenge says the brief is approvable, tell the owner to approve that version in the Changes
-   page, using the link exactly as given (it carries the page's access token), and name the rejections
-   that stand and a last revision no round reviewed (the owner ticks that he accepts it). Nothing starts
-   before that approval; a later save needs one more challenge round.
+8. Call the pre-approval check a brief challenge, not a review. Once the draft is ready, call `challenge_brief` with the handle and exact saved version. The first round has four readers. The tool waits about 70 seconds and gives findings by ID or says it is still running. While it says `running`, call `await_challenge` with the same handle and version at once, and repeat while it runs. That tool only reads; do not request the round again. A verdict, an `owner_action`, a Change no longer being shaped, or an error ends the wait. Act on it or tell the owner what the reply says. Do not end your turn or poll with `show_status` while a read runs.
+
+   Settle every finding. Make the smallest change to the sentence that is wrong or unclear. Keep the brief's shape. If the planner may choose either approach, say so instead of choosing one in the brief. Add a criterion, person check or visual state only on the owner's word. Without the owner's choice, leave the text unchanged only if you can show where the brief already answers the point or why the finding's claim is false.
+
+   If a choice is the owner's, ask him one question in this shaping chat. A finding the reply marks `owner: true` is always his: a Route finding against an item he stated himself, a finding on a sentence that already drew a finding in an earlier round, and an answer of yours that Route did not accept. So is a change to a choice he decided, and so is a new finding on a sentence you revised for an earlier finding, also when the reply does not mark it: after a criterion was removed, a later one can carry another number. Give the sentence, the ordinary case and the evidence, in the Read-Back format, and record his choice in the brief with origin `decided`. His choice settles the finding: Route does not report that problem again, and reads what you saved for it like any other change. Keeping the wording as it is is a valid choice. Do not send him to the Changes page to settle a finding. If several findings turn on the same choice, ask once and answer each finding by ID.
+
+   Save the necessary changes with `save_brief` or `save_visual_check`. In a chat that did not save this brief, call `show_status` with the handle first and send every field back as saved, changing only what the finding needs. Call `challenge_brief` with the current saved version and one entry in `answers` for each outstanding finding. For `revised`, give the place that changed and how the change settles the finding. For `no_change`, give the evidence for leaving the text unchanged, or say that the owner chose to keep it. If the owner settled the choice, include the exact saved question as `owner_choice`. You can answer without a wording change, but cannot leave a finding unanswered. Route reads the changes, what depends on them and every answer you gave without him. Repeat until a read finds nothing. No round count settles a finding.
+9. When the result says the current version is `approvable`, give the owner that version and its Changes page link exactly as returned. Name each finding you left unchanged without him, with your reason in one line. Say that nothing is built until he approves that version. A later save needs a new read of what changed before he can approve it; do not give approval instructions for an unread version.
 
 ## Read-Back
 

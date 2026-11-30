@@ -241,8 +241,6 @@ class Gate:
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             return [f"changes: the worktree could not be read ({failure(exc)}); try again"], None
         cfg = self.cfg
-        if isinstance(args, brief_review.BriefReadResult):
-            return cfg.brief_expectation.errors(args), tree
         if isinstance(args, design_tools.DesignLook | exception_tools.ExceptionVerdicts):
             errors = (
                 exception_tools.check(args, cfg.policy.root)
@@ -278,4 +276,6 @@ class Gate:
         )
         if isinstance(args, pack_tools.PackReview):  # TD-194: one judgement per file the updater changed
             found += pack_tools.check(args, cfg.changed)
+        if isinstance(args, brief_review.BriefReadResult):
+            found += cfg.brief_expectation.errors(args)
         return errors + found, tree

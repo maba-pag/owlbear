@@ -24,17 +24,13 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_flow import brief_rounds, brief_tools, shaping_capture
+from owlbear_delivery_next.change_flow import brief_rounds, brief_snapshot, brief_tools, shaping_capture
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.state_store import identities
 from owlbear_delivery_next.state_store.store import LockHeldError, StoreError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from owlbear_delivery_next.change_contracts.models import Brief
-    from owlbear_delivery_next.change_contracts.shaper_records import SavingChat
     from owlbear_delivery_next.state_store.store import Store
 
 SLUG = 40
@@ -69,9 +65,8 @@ def drafted(old: Change | None, d: brief_tools.BriefDraft, slug: str, handle: st
         "problem": d.problem or c.brief.problem,
         "scope": d.scope,
         "criteria": criteria,
-        "saving_chat": None,
+        "approve_if_clean": None,
     }
-    c.shaper_notice = None
     owner = [*(placed.get(k, k) for k in d.specified), *(f"screen:{s.name}" for s in d.visual if s.owner)]
     owner += [f"check:{p.name}" for p in d.person_checks if p.owner]
     fields |= {"ui": d.ui, "visual": visual, "non_goals": d.non_goals, "specified": list(dict.fromkeys(owner))}
@@ -79,8 +74,6 @@ def drafted(old: Change | None, d: brief_tools.BriefDraft, slug: str, handle: st
     fields["decisions"] = _decisions(c, d)
     c.brief = c.brief.model_copy(update=fields)
     c.shaped = shaping_capture.requested(c)  # its current pages are captured before approval
-    if c.step.mode == brief_rounds.PLANNED:  # a new version waits for its own challenge and approval
-        c.step = c.step.model_copy(update={"mode": None})
     ids, paths, shown = [k.id for k in criteria], evidence.coverage(c), {p.id: p for p in c.checks}
     c.checks = []
     for p in d.person_checks:
@@ -95,11 +88,6 @@ def drafted(old: Change | None, d: brief_tools.BriefDraft, slug: str, handle: st
         at=datetime.now(UTC),
     )  # fmt: skip
     return c
-
-
-def positions(b: Brief) -> dict[str, str]:
-    """Each criterion's id as a draft names it: AC-n for the nth, whatever id an amendment left it (TD-185)."""
-    return {k.id: f"AC-{n}" for n, k in enumerate(b.criteria, 1)}
 
 
 def _decisions(c: Change, d: brief_tools.BriefDraft) -> list[BriefDecision]:
@@ -150,11 +138,8 @@ def new_slug(title: str, taken: list[str]) -> str:
 
 def _visual_of(c: Change) -> dict[str, Any]:
     """A Change's visual check as draft fields."""
-    states = [{"name": s.name, "path": s.path, "expect": s.expect, "owner": f"screen:{s.name}" in c.brief.specified}
-              for s in c.brief.visual]  # fmt: skip
-    steps = [{"state": s.name} | x.model_dump() for s in c.brief.visual for x in s.steps]
-    recipe = c.brief.recipe.model_dump() if c.brief.recipe else None
-    return {"ui": c.brief.ui, "visual": states, "steps": steps, "recipe": recipe, "preparation": c.brief.preparation}
+    draft = brief_snapshot.draft(c)
+    return {k: draft[k] for k in ("ui", "visual", "steps", "recipe", "preparation")}
 
 
 def _kept(store: Store, body: object) -> object:
@@ -168,9 +153,7 @@ def _kept(store: Store, body: object) -> object:
         return body
 
 
-def save_brief(
-    store: Store, body: object, *, binding: Callable[[], SavingChat] | None = None
-) -> tuple[int, dict[str, Any]]:
+def save_brief(store: Store, body: object) -> tuple[int, dict[str, Any]]:
     """Validate a brief draft and write a new Change, or a new version of a shaping one, awaiting approval."""
     draft, errors = tool_schema.parse(brief_tools.BriefDraft, _kept(store, body))
     errors = brief_tools.check_brief(draft) if draft else errors
@@ -182,7 +165,7 @@ def save_brief(
         return 409, {"errors": [f"change: {failure(exc)}; try again"]}
     if errors:
         return 422, {"errors": errors}
-    return _revise(store, draft, binding) if draft.change else _create(store, draft, binding)
+    return _revise(store, draft) if draft.change else _create(store, draft)
 
 
 def _prepared(store: Store, d: brief_tools.BriefDraft) -> tuple[brief_tools.BriefDraft, list[str]]:
@@ -213,9 +196,7 @@ def unrevisable(c: Change) -> str:
     return brief_rounds.saving(c)
 
 
-def _revise(
-    store: Store, draft: brief_tools.BriefDraft, binding: Callable[[], SavingChat] | None = None
-) -> tuple[int, dict[str, Any]]:
+def _revise(store: Store, draft: brief_tools.BriefDraft) -> tuple[int, dict[str, Any]]:
     if (slug := identities.handles(store).get(draft.change)) is None:
         return 422, {"errors": [f"change: {draft.change} is not a Change here - leave it empty for a new one"]}
     try:
@@ -224,7 +205,6 @@ def _revise(
             if why := unrevisable(old):
                 return 409, {"errors": [f"change: {why}"]}
             c = drafted(old, draft, slug, old.handle, store.read_profile() or Profile())
-            c.brief.saving_chat = binding() if binding else None
             store.write(lock, c)
     except LockHeldError as exc:
         return 409, {"errors": [f"change: {exc}; try again"]}
@@ -234,17 +214,12 @@ def _revise(
     return 200, {"change": c.handle, "version": c.brief.version, "slug": slug} | capturing
 
 
-def _create(
-    store: Store, draft: brief_tools.BriefDraft, binding: Callable[[], SavingChat] | None = None
-) -> tuple[int, dict[str, Any]]:
+def _create(store: Store, draft: brief_tools.BriefDraft) -> tuple[int, dict[str, Any]]:
     try:
         prof = store.read_profile() or Profile()
-        caller = binding() if binding else None
 
         def made(number: int, taken: list[str]) -> Change:
-            c = drafted(None, draft, new_slug(draft.title, taken), f"c{number}", prof)
-            c.brief.saving_chat = caller
-            return c
+            return drafted(None, draft, new_slug(draft.title, taken), f"c{number}", prof)
 
         c = identities.publish_new(store, made)
     except StoreError as exc:
@@ -252,9 +227,7 @@ def _create(
     return 200, {"change": c.handle, "version": c.brief.version, "slug": c.slug}
 
 
-def save_visual(
-    store: Store, body: object, *, binding: Callable[[], SavingChat] | None = None
-) -> tuple[int, dict[str, Any]]:
+def save_visual(store: Store, body: object) -> tuple[int, dict[str, Any]]:
     """Set a shaping Change's UI flag, states and steps as a new brief version; the rest of its brief stays."""
     draft, errors = tool_schema.parse(brief_tools.VisualDraft, body)
     if draft is None:
@@ -265,22 +238,7 @@ def save_visual(
         c = store.read(slug)
     except StoreError as exc:
         return 409, {"errors": [f"change: {failure(exc)}"]}
-    owner, placed = set(c.brief.specified), positions(c.brief)
-    checks = [{"name": p.id, "steps": p.steps, "expect": p.expect, "covers": [placed.get(k, k) for k in p.criteria],
-               "visual": p.visual, "owner": f"check:{p.id}" in owner} for p in c.checks]  # fmt: skip
-    brief = {
-        "change": draft.change,
-        "title": c.brief.title,
-        "outcome": c.brief.outcome,
-        "scope": c.brief.scope,
-        "problem": c.brief.problem,
-    }
-    brief |= {"criteria": [k.text for k in c.brief.criteria], "person_checks": checks, "ui": draft.ui}
-    brief |= {
-        "non_goals": c.brief.non_goals,
-        "decisions": [x.model_dump(exclude={"id", "replaces"}) for x in c.brief.decisions],
-    }
-    brief |= {"specified": [placed[k.id] for k in c.brief.criteria if k.id in owner]}
+    brief = brief_snapshot.draft(c) | {"ui": draft.ui}
     brief |= {"visual": [s.model_dump() for s in draft.states], "steps": [s.model_dump() for s in draft.steps]}
     brief |= {"recipe": draft.recipe.model_dump() if draft.recipe else None, "preparation": draft.preparation}
-    return save_brief(store, brief, binding=binding)
+    return save_brief(store, brief)
