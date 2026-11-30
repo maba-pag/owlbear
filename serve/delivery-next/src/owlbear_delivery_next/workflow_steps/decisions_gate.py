@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from owlbear_decisions import Scope, State
+from owlbear_delivery_next.change_contracts.chat_contract import DECISIONS_UNREADABLE
 from owlbear_delivery_next.change_contracts.decision_records import DecisionBaseline, Said
 from owlbear_delivery_next.change_contracts.decision_wording import problem
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Stop
@@ -48,7 +49,6 @@ UNPINNED = (
     "The decisions could not be read when this Change's brief was approved. "
     "Decisions in force now (not pinned at approval) that it would follow:"
 )
-UNREADABLE = "The decisions in force could not be read: "
 
 
 @dataclass(frozen=True)
@@ -68,12 +68,12 @@ def stem(c: Change) -> str:
     return f"{c.brief.approved_at:%Y%m%d-%H%M%S}-{c.slug}" if c.brief.approved_at else ""
 
 
-def reaches(d: Decision, c: Change) -> bool:
+def reaches(d: Decision, c: Change | None) -> bool:
     """Whether *d* is in force for *c*: a Global or project decision, or one of *c*'s own Change decisions."""
-    return d.state is State.IN_FORCE and (d.scope is not Scope.CHANGE or d.change == stem(c))
+    return d.state is State.IN_FORCE and (d.scope is not Scope.CHANGE or c is not None and d.change == stem(c))
 
 
-def in_force(seen: Snapshot, c: Change) -> list[Decision]:
+def in_force(seen: Snapshot, c: Change | None) -> list[Decision]:
     """Every decision in force for *c*, in the view's order: the complete list a challenger checks (TD-452)."""
     return [e.decision for e in seen.entries if reaches(e.decision, c)]
 
@@ -180,7 +180,7 @@ def shaping(store: Store, c: Change, now: datetime) -> list[str] | StepResult:
     try:
         view = decision_store.load(store.shared, store.name)
     except decision_store.DecisionsUnavailable as exc:
-        reason = UNREADABLE + failure(exc)
+        reason = DECISIONS_UNREADABLE + failure(exc)
         return StepResult(exit=Exit.STOP, reason=reason, stop=exc.stop(now).model_copy(update={"reason": reason}))
     if why := unreadable(in_force(view.snapshot, c)):
         return _stopped(ErrorKind.STATE, why, FAULTY, "The full decision wording is resolved", now)
@@ -224,7 +224,7 @@ def _faulty_wording(found: Iterable[Decision]) -> list[str]:
 
 def unreadable(found: Iterable[Decision]) -> str:
     """The full diagnostic when an in-force decision's wording cannot be read."""
-    return UNREADABLE + "; ".join(faults) if (faults := _faulty_wording(found)) else ""
+    return DECISIONS_UNREADABLE + "; ".join(faults) if (faults := _faulty_wording(found)) else ""
 
 
 def _wording_faults(view: DataView, c: Change, now: datetime) -> Gate | None:

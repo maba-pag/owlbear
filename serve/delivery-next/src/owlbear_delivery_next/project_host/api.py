@@ -27,7 +27,6 @@ from owlbear_delivery_next.change_contracts.inbox import (
 )
 from owlbear_delivery_next.change_contracts.models import Change, ErrorKind, Exit, PersonCheck, Waiting
 from owlbear_delivery_next.change_flow import loop, moves, rebuilds, round_flow, round_marks, versions
-from owlbear_delivery_next.change_flow.status import for_chat
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import (
     amendment_routes,
@@ -231,7 +230,8 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     async def local_only(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         if request.headers.get("host", "").rsplit(":", 1)[0] not in LOCAL_HOSTS:  # DNS rebinding
             return JSONResponse({"detail": "host not allowed"}, status_code=403)
-        if not chat_contract.served(sent := request.headers.get(chat_contract.HEADER)):  # before any route runs
+        sent = request.headers.get(chat_contract.HEADER)
+        if not chat_contract.served(sent, request.headers.get(chat_contract.USE)):
             return JSONResponse(chat_contract.refusal(sent or ""), status_code=409)
         return await call_next(request)
 
@@ -254,10 +254,10 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         host.wake.set()
         return {"accepted": item.kind}
 
-    def save(body: object, contract: str | None, *, visual: bool = False) -> tuple[int, dict[str, Any]]:
+    def save(body: object, *, visual: bool = False) -> tuple[int, dict[str, Any]]:
         write = save_visual if visual else save_brief
         tool = "save_visual_check" if write is save_visual else "save_brief"
-        code, out = write(store, body, contract, binding=lambda: shaping_chat.binding(host.repo, tool, body))
+        code, out = write(store, body, binding=lambda: shaping_chat.binding(host.repo, tool, body))
         if code == 200:  # noqa: PLR2004 - HTTP OK
             host.wake.set()  # a version saved after its loop ended gets its challenge's start time at once (#986)
             out["next"] = (
@@ -309,7 +309,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
             body = await request.json()
         except ValueError:
             body = ""
-        code, out = save(body, request.headers.get(chat_contract.HEADER))
+        code, out = save(body)
         return JSONResponse(out, status_code=code)
 
     @router.post("/briefs/visual")
@@ -318,7 +318,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
             body = await request.json()
         except ValueError:
             body = ""
-        code, out = save(body, request.headers.get(chat_contract.HEADER), visual=True)
+        code, out = save(body, visual=True)
         return JSONResponse(out, status_code=code)
 
     @router.get("/changes")
@@ -326,7 +326,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         chat = request.headers.get(chat_contract.HEADER)  # a chat's status holds each Change's tool use; no page does
         with store.db.read():  # one hold of the database's fence for every row's reads
             return [
-                for_chat(summary(store, slug, host.activity(slug), datetime.now(UTC), tools=chat is not None), chat)
+                summary(store, slug, host.activity(slug), datetime.now(UTC), tools=chat is not None)
                 for slug in store.slugs()
             ]
 
@@ -471,7 +471,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     router.include_router(config_routes.router(store, host))
     router.include_router(answers.router(store, read, put))
     router.include_router(amendment_routes.router(read, put))
-    router.include_router(chat_routes.router(read, lambda slug, s: captures.folder(store, slug, s)))
+    router.include_router(chat_routes.router(store, read, lambda slug, s: captures.folder(store, slug, s)))
     router.include_router(screenshots.router(store, read))
     wake, ending = lambda: host.wake.set(), lambda: host.draining()  # noqa: PLW0108 - read late
     router.include_router(brief_routes.router(store, read, wake, ending))

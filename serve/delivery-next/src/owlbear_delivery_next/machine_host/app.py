@@ -128,11 +128,13 @@ class Dispatcher:
 
     async def _audit(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Delegate an authenticated machine chat through the fixed project's normal request gate."""
-        sent = dict(scope.get("headers", [])).get(chat_contract.HEADER.lower().encode())
+        headers = dict(scope.get("headers", []))
+        sent = headers.get(chat_contract.HEADER.lower().encode())
         value = sent.decode("latin-1") if sent is not None else None
+        use = headers.get(chat_contract.USE.lower().encode(), b"").decode("latin-1")
         target = (
             _audit_project(self.machine)
-            if chat_contract.served(value)
+            if chat_contract.served(value, use)
             else JSONResponse(chat_contract.refusal(value or ""), 409)
         )
         if isinstance(target, JSONResponse):
@@ -197,7 +199,8 @@ def create(machine: Machine, ended: Callable[[], None] = lambda: None) -> ASGIAp
     async def local_only(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         if not _local(request.headers.get("host", "")):  # DNS rebinding
             return JSONResponse({"detail": "host not allowed"}, status_code=403)
-        if not chat_contract.served(sent := request.headers.get(chat_contract.HEADER)):  # before any route runs
+        sent = request.headers.get(chat_contract.HEADER)
+        if not chat_contract.served(sent, request.headers.get(chat_contract.USE)):
             return JSONResponse(chat_contract.refusal(sent or ""), status_code=409)
         return await call_next(request)
 

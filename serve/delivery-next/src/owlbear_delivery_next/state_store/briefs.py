@@ -8,7 +8,7 @@ from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from owlbear_decisions import new_id
-from owlbear_delivery_next.change_contracts import chat_contract, evidence, owner_look, tool_schema
+from owlbear_delivery_next.change_contracts import evidence, owner_look, tool_schema
 from owlbear_delivery_next.change_contracts.models import (
     BriefDecision,
     BriefRecipe,
@@ -66,7 +66,7 @@ def drafted(old: Change | None, d: brief_tools.BriefDraft, slug: str, handle: st
         "version": v,
         "title": d.title,
         "outcome": d.outcome,
-        "problem": d.problem or c.brief.problem,  # a save without it (the visual check, an earlier chat) keeps it
+        "problem": d.problem or c.brief.problem,
         "scope": d.scope,
         "criteria": criteria,
         "saving_chat": None,
@@ -169,14 +169,11 @@ def _kept(store: Store, body: object) -> object:
 
 
 def save_brief(
-    store: Store, body: object, contract: str | None = None, *, binding: Callable[[], SavingChat] | None = None
+    store: Store, body: object, *, binding: Callable[[], SavingChat] | None = None
 ) -> tuple[int, dict[str, Any]]:
-    """Validate a brief draft and write a new Change, or a new version of a shaping one, awaiting approval.
-
-    A chat of an earlier *contract* than ``chat_contract.CAPTURES`` sends no render recipe; its draft gets no capture.
-    """
+    """Validate a brief draft and write a new Change, or a new version of a shaping one, awaiting approval."""
     draft, errors = tool_schema.parse(brief_tools.BriefDraft, _kept(store, body))
-    errors = brief_tools.check_brief(draft, recipe=chat_contract.captures(contract)) if draft else errors
+    errors = brief_tools.check_brief(draft) if draft else errors
     if draft is None or errors:
         return 422, {"errors": errors}
     try:
@@ -256,7 +253,7 @@ def _create(
 
 
 def save_visual(
-    store: Store, body: object, contract: str | None = None, *, binding: Callable[[], SavingChat] | None = None
+    store: Store, body: object, *, binding: Callable[[], SavingChat] | None = None
 ) -> tuple[int, dict[str, Any]]:
     """Set a shaping Change's UI flag, states and steps as a new brief version; the rest of its brief stays."""
     draft, errors = tool_schema.parse(brief_tools.VisualDraft, body)
@@ -271,7 +268,10 @@ def save_visual(
     owner, placed = set(c.brief.specified), positions(c.brief)
     checks = [{"name": p.id, "steps": p.steps, "expect": p.expect, "covers": [placed.get(k, k) for k in p.criteria],
                "visual": p.visual, "owner": f"check:{p.id}" in owner} for p in c.checks]  # fmt: skip
-    brief = {"change": draft.change, "title": c.brief.title, "outcome": c.brief.outcome, "scope": c.brief.scope}
+    brief = {
+        "change": draft.change, "title": c.brief.title, "outcome": c.brief.outcome, "scope": c.brief.scope,
+        "problem": c.brief.problem,
+    }
     brief |= {"criteria": [k.text for k in c.brief.criteria], "person_checks": checks, "ui": draft.ui}
     brief |= {
         "non_goals": c.brief.non_goals,
@@ -280,4 +280,4 @@ def save_visual(
     brief |= {"specified": [placed[k.id] for k in c.brief.criteria if k.id in owner]}
     brief |= {"visual": [s.model_dump() for s in draft.states], "steps": [s.model_dump() for s in draft.steps]}
     brief |= {"recipe": draft.recipe.model_dump() if draft.recipe else None, "preparation": draft.preparation}
-    return save_brief(store, brief, contract, binding=binding)
+    return save_brief(store, brief, binding=binding)

@@ -80,7 +80,6 @@ _WHO = {
 }
 APPROVE = "Approve brief"  # the wait to approve a challenged brief version
 CONTINUE = "Continue in the shaping chat"  # a Change whose shaping chat acts next (D-01M6JY6QW936SGFAJ6W3DV48KA)
-_SAYS_CONTINUE = 6  # the chat contract from which a row may say CONTINUE; an earlier chat reads APPROVE there
 _ACTION = {Waiting.PERSON_CHECK: "Report result", Waiting.OWNER_ACTION: "Act in GitHub", Waiting.CHAT: APPROVE}
 RESUME = "Resume Delivery"
 _WORK = {
@@ -149,17 +148,6 @@ def stage(c: Change) -> str:
 def unloadable(stop: Stop) -> Status:
     """Status of a Change whose state cannot load, from the store error's stop (restore or upgrade)."""
     return Status(f"stopped: {stop.reason}", stop.action, stop.actor, error=True, stopped=True)
-
-
-def for_chat(row: dict[str, Any], contract: str | None) -> dict[str, Any]:
-    """A Change's row as a chat of *contract* (a served header, or None for a page) reads its action.
-
-    Before contract 6 every wait for the shaping chat said APPROVE, which such a chat's await_challenge reads as its
-    own.
-    """
-    if contract is not None and int(contract) < _SAYS_CONTINUE and row.get("action") == CONTINUE:
-        return row | {"action": APPROVE}
-    return row
 
 
 def _tool_at(c: Change, tool: dict[str, Any] | None) -> datetime | None:
