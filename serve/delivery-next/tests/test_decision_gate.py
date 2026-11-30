@@ -45,7 +45,7 @@ from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.runtimes import challenge_input, sdk_adapter, step_answers, step_decisions, step_input
 from owlbear_delivery_next.state_store import decision_archive, decision_store, read_backs
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, curation, decisions_gate, prepare
+from owlbear_delivery_next.workflow_steps import check, curation, decisions_gate, plan_round, prepare, reconsider
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -118,7 +118,7 @@ def step(store: Store, repo: Path) -> Change:
     return store.read("c1")
 
 
-def test_a_change_approved_without_a_pick_gives_every_role_every_decision_in_force(
+def test_a_change_gives_every_role_every_decision_in_force(
     tmp_path, shared, change_repo, monkeypatch
 ):
     earlier = Change(slug="notes", brief=Brief(version=1, approved_version=1, approved_at=AT, title="Notes", decisions=[
@@ -140,7 +140,6 @@ def test_a_change_approved_without_a_pick_gives_every_role_every_decision_in_for
 
     monkeypatch.setattr(runner, "_kept", kept)
     store = stored(tmp_path, shared, change(scope=()))
-    assert store.read("c1").decisions_baseline.picked is False  # Brief.picked is None: approved before picking
 
     with pytest.raises(Started):
         step(store, change_repo)
@@ -173,7 +172,7 @@ def test_an_applicable_change_after_approval_is_adopted_before_the_next_step_and
     assert (c.brief.approved_version, c.brief.scope) == (1, ["web"])
     assert c.decisions_baseline.revisions == {new.id: new.rule_revision}
     assert set(c.decisions_baseline.said) == {new.id}
-    assert (c.decisions_unpinned_at, c.decisions_offered) == (None, None)
+    assert c.decisions_unpinned_at is None
     assert step(store, tmp_path).outcome is None
     assert ran == [kind, kind]
     assert adopted(store, kind) == lines  # the unchanged boundary records no second adoption
@@ -280,10 +279,22 @@ def test_approval_pins_the_baseline_and_an_unreadable_one_adopts_the_recovered_s
     assert f'{rule.id} {rule.title}: "{rule.statement}"' in lines
     assert (c.decisions_baseline.revisions, c.decisions_unpinned_at) == ({rule.id: rule.rule_revision}, None)
     assert set(c.decisions_baseline.said) == {rule.id}
-    assert c.decisions_offered is None
     assert step(store, tmp_path).outcome is None
     assert ran == [K.BUILD, K.BUILD]
     assert adopted(store, K.BUILD) == lines
+
+
+@pytest.mark.parametrize("which", ["plan", "code"])
+def test_plan_and_code_reconsiderations_read_the_complete_list(tmp_path, which):
+    rule, other = make(), make(title="Invoices are PDF", topic="billing", statement="Invoices are sent as PDF.")
+    task = Task(id="t1", title="Add farewell")
+    c = Change(slug="c1", plan=Plan(tasks=[task]))
+
+    with step_decisions.using(step_decisions.section([rule, other])):
+        said = plan_round.prompt(c, tmp_path) if which == "plan" else reconsider.prompt(c, task, tmp_path)
+
+    assert said.index(step_decisions.HEAD) < said.index(step_decisions.entry(rule))
+    assert said.index(step_decisions.entry(rule)) < said.index(step_decisions.entry(other))
 
 
 def test_queueing_and_answering_a_read_back_after_approval_never_makes_the_gate_ask(tmp_path, shared, ran):

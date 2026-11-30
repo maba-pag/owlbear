@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import APIRouter, Query
 
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_flow import brief_rounds, picks, shaping_capture
+from owlbear_delivery_next.change_flow import brief_rounds, shaping_capture
 from owlbear_delivery_next.state_store import briefs
 
 if TYPE_CHECKING:
@@ -91,7 +91,7 @@ def router(read: Callable[[str], Change], folder: Callable[[str, ShapingCapture]
         slug: str, version: Annotated[int, Query(ge=0)], attempt: Annotated[int, Query(ge=0)]
     ) -> dict[str, Any]:
         c = read(slug)
-        if brief_rounds.running(c, version, attempt) or picks.owed(c):
+        if brief_rounds.running(c, version, attempt):
             return {"running": True, "version": c.brief.version}  # the draft it answers for (chat contract 3)
         return {"running": False, **brief_rounds.status(c)}
 

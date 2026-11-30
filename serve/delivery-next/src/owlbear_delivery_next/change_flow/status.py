@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from owlbear_delivery_next.change_contracts.failures import QUOTA, WRONG_MODEL
 from owlbear_delivery_next.change_contracts.merge_records import QUEUE_UNSEEN
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Waiting
-from owlbear_delivery_next.change_flow import brief_starts, loop, picks, shaping_capture, step_stages
+from owlbear_delivery_next.change_flow import brief_starts, loop, shaping_capture, step_stages
 from owlbear_delivery_next.change_flow.brief_rounds import MODES
 from owlbear_delivery_next.change_flow.budgets import EPISODE_QUIET, RETRY_LIMIT, WRONG_MODEL_LIMIT, episode
 from owlbear_delivery_next.change_flow.loop import CONSENT, stop_action
@@ -312,11 +312,11 @@ def _left(events: Sequence[dict[str, Any]], since: datetime | None) -> str:
 def passes(c: Change, now: datetime) -> bool:
     """Whether the next step runs while Delivery is paused (TD-287, TD-303).
 
-    A cleanup, or the brief challenge the owner's chat asked for, its decision pick and the draft's capture: pause never
+    A cleanup, the brief challenge the owner's chat asked for, or the draft's capture: pause never
     blocks shaping (D-01M5DW3X0016A1M4CK96QKWM6Z). Planning, building, publishing and merging wait for Resume.
     """
     step = loop.next_step(c, now)
-    owed = picks.owed(c) or shaping_capture.owed(c)
+    owed = shaping_capture.owed(c)
     shaping = step is not None and step.kind == StepKind.SHAPE and (step.mode in MODES or owed)
     return step is not None and (step.kind == StepKind.CLEANUP or shaping)
 

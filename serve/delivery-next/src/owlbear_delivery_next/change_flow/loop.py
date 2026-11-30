@@ -52,7 +52,6 @@ from owlbear_delivery_next.change_flow import (
     delivery_target,
     disputes,
     owner_answers,
-    picks,
     plan_rounds,
     rebuilds,
     round_flow,
@@ -216,8 +215,8 @@ def next_step(c: Change, now: datetime) -> Step | None:
         return c.step
     if o.exit in {Exit.ASK, Exit.STOP}:
         return None
-    if o.who == "you":  # an owed pick or the draft's capture runs while the chat revises or approves (TD-459)
-        return c.step if o.waiting == Waiting.CHAT and (picks.owed(c) or shaping_capture.owed(c)) else None
+    if o.who == "you":  # the draft's capture runs while the chat revises or approves
+        return c.step if o.waiting == Waiting.CHAT and shaping_capture.owed(c) else None
     return None if o.wake_at and o.wake_at > now else c.step
 
 
@@ -275,7 +274,6 @@ def fold(  # noqa: C901, PLR0912 - per item kind
                 decision_baseline.approved(c, item.baseline, item.at if item.unpinned else None)
                 c.brief.approved_version, c.brief.approved_at, c.brief.reference = version, item.at, version
                 c.brief.approve_if_clean = None  # the owner's recorded approval is spent with this one (#986)
-                c.brief.picked = item.picked or c.brief.picked  # what the approval validated, not a later retry
                 c.reference = c.shaped  # its capture, ended before approval: the design reference
                 held = {p.id: p for p in c.decisions_published} | {p.id: p for p in item.published}
                 c.decisions_published = list(held.values())
@@ -396,8 +394,6 @@ def _decided(c: Change, q: Question, item: AnswerItem, target: str, *, gate: boo
         plan_rounds.decided(c, q, target, item.text, item.at)
     elif brief_rounds.owned(q):  # TD-221: the brief loop's disputes and its last round
         brief_rounds.decided(c, q, target, item.text, item.at)
-    elif decision_baseline.owned(q):  # TD-419: continue on the decisions now in force
-        decision_baseline.decided(c, target)
     elif answer_kinds.owned(q):  # TD-461: the worker's question opens again for an answer within the brief
         answer_kinds.decided(c, q, target, item.at)
     elif (q.cause or "").endswith(f":{VISUAL_MODEL}"):  # TD-94: the step reruns and takes a waived round if it holds

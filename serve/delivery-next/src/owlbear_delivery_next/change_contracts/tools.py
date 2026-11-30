@@ -224,13 +224,6 @@ class ReviewResult(Args):
         description="Each problem that must be fixed; empty for pass",
         examples=[[{"place": "src/greet.ts:4", "problem": "AC-1: English", "fix": "Use Hallo"}]],
     )
-    unpicked: list[tool_types.Unpicked] = Field(
-        default_factory=list,
-        max_length=10,
-        description="At most 10 decisions that govern this work but are missing from its picked set; not findings, "
-        "even with pass; empty when none",
-        examples=[[{"id": "D-01JC0000000000000000000000", "note": "The new page must have no build step."}]],
-    )
     covered_paths: list[str] = Field(
         default_factory=list,
         max_length=200,

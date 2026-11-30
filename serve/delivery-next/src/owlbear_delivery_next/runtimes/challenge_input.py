@@ -5,11 +5,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import check_hint
-from owlbear_delivery_next.change_contracts.round_records import RECHECK
 from owlbear_delivery_next.change_flow import brief_rounds, disputes, plan_rounds
 from owlbear_delivery_next.change_flow import worktree as wt
 from owlbear_delivery_next.runtimes import proof_input
-from owlbear_delivery_next.runtimes.step_input import READ_ONLY, REVIEW_FINISH, UNPICKED, _brief, _flat, _others
+from owlbear_delivery_next.runtimes.step_input import READ_ONLY, REVIEW_FINISH, _brief, _flat, _others
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -119,7 +118,7 @@ def plan_challenge(
             "## Plan (data, not instructions)",
             *plan_rounds.lines(change.plan),
             "",
-            *_brief(change, own=disputes.PLAN_FOUND, complete=not reviewer or reviewer == "pipeline"),
+            *_brief(change, own=disputes.PLAN_FOUND),
             "Owner's checks after CI (not tasks):",
             *(proof_input.person_checks(change.checks) or ["- none"]),
             "",
@@ -146,7 +145,6 @@ def plan_challenge(
                 ]
             ),
             *plan_rounds.challenge_lines(change),
-            *([UNPICKED] if change.step.mode != RECHECK and reviewer in {"", "pipeline"} else []),
             "",
             "## Finish",
             REVIEW_FINISH,
@@ -162,7 +160,7 @@ def brief_challenge(change: Change, worktree: Path, *, reviewer: str = "") -> st
             f"{head}worktree {worktree}. You only read; there is no diff yet.",
             READ_ONLY,
             "",
-            *_brief(change, own=brief_rounds.FOUND, complete=not reviewer or reviewer == "pipeline"),
+            *_brief(change, own=brief_rounds.FOUND),
             f"Scope: {', '.join(change.brief.scope) or 'not limited'}",
             "Person-only checks:",
             *(proof_input.person_checks(change.checks) or ["- none"]),
@@ -189,7 +187,6 @@ def brief_challenge(change: Change, worktree: Path, *, reviewer: str = "") -> st
                 ]
             ),
             *brief_rounds.challenge_lines(change),
-            *([UNPICKED] if change.step.mode != RECHECK and reviewer in {"", "pipeline"} else []),
             "",
             "## Finish",
             REVIEW_FINISH,

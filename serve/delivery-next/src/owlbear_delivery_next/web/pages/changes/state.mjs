@@ -95,7 +95,7 @@ export function notify(message) {
 export function formsOf(d) {
   const r = d.visual_round, asked = d.checks.filter((c) => c.waiting).map((c) => [c.id, c.url, c.inputs]);
   return JSON.stringify([d.key, d.question?.id, d.question?.options?.map((o) => o.id), d.merge?.head, asked,
-    d.brief.version, d.brief.approved, d.brief.picked?.status, d.pullback?.state, d.paused, r?.number, r?.outcome,
+    d.brief.version, d.brief.approved, d.pullback?.state, d.paused, r?.number, r?.outcome,
     d.owner_criteria.map((k) => k.id), d.retry?.attempt, d.retry?.head]);
 }
 

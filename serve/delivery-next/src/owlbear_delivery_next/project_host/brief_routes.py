@@ -15,12 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from owlbear_delivery_next.change_contracts import owner_look, tools
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval
 from owlbear_delivery_next.change_contracts.round_records import BRIEF
-from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, picks, shaping_capture
+from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, shaping_capture
 from owlbear_delivery_next.settings import profile, rounds
 from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.state_store.briefs import unrevisable
 from owlbear_delivery_next.state_store.store import LockHeldError, StoreError
-from owlbear_delivery_next.workflow_steps import decision_publication, decisions_gate, pick
+from owlbear_delivery_next.workflow_steps import decision_publication, decisions_gate
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,7 +42,6 @@ class ChallengeBody(BaseModel):
     change: str = Field(min_length=1, max_length=20)
     version: int = Field(ge=1)
     rejected: list[tools.Rejection] = Field(default_factory=list, max_length=20)
-    retry_pick: bool = False  # pick the version's decisions again, without a challenge round (TD-459)
 
 
 class ApproveBody(BaseModel):
@@ -76,8 +75,7 @@ def refused(store: Store, c: Change, body: ApproveBody, view: DataView | None) -
         return f"brief v{brief.version} cannot be approved yet: {why}"
     if brief_rounds.unreviewed(c) and not body.unreviewed:  # TD-255: the owner ticks that he accepts it
         return f"brief v{brief.version}'s last revision was not reviewed; accept that to approve"
-    # TD-459: approval pins the pick, never picks; wording is checked before the baseline reads it
-    if why := pick.unapproved(store, c) or decisions_gate.unworded(view, c):
+    if why := decisions_gate.unworded(view, c):
         return f"brief v{brief.version} cannot be approved yet: {why}"
     deferred = (
         brief.ui
@@ -104,28 +102,22 @@ def approved(store: Store, lock: Lock, body: ApproveBody) -> str:
         return why
     now = datetime.now(UTC)  # the decisions in force now are the Change's baseline (TD-419)
     baseline, owed = decisions_gate.pinned(store, c, now, view)
-    approval = BriefApproval(at=now, version=body.version, baseline=baseline, unpinned=owed, picked=c.brief.picked)
+    approval = BriefApproval(at=now, version=body.version, baseline=baseline, unpinned=owed)
     return decision_publication.approve(store, lock, c, approval)  # TD-453: in force at approval
 
 
 def asked(store: Store, c: Change, body: ChallengeBody) -> str:
-    """Record the shaper's request on *c*: a challenge, whose first for a version owes its pick, or a pick retry.
+    """Record the shaper's challenge request on *c*.
 
     Returns:
         Why it is refused, or "".
     """
-    if body.retry_pick:
-        return picks.retry(c, body.version) if store.shared else "there are no decisions to pick here"
     try:
         policy = rounds.pinned(c, BRIEF, store.settings(), "shaper")
     except SettingsUnset as exc:
         return str(exc)
     said = {r.finding: r.reason for r in body.rejected}
-    if why := brief_rounds.request(c, body.version, said, policy, datetime.now(UTC)):
-        return why
-    if store.shared is not None:  # without a data repository there are no decisions to pick
-        picks.owe(c)
-    return ""
+    return brief_rounds.request(c, body.version, said, policy, datetime.now(UTC))
 
 
 def answered(store: Store, lock: Lock, body: ApproveBody) -> tuple[str, str]:
@@ -182,8 +174,6 @@ def router(
         keys = [r.finding for r in body.rejected]
         if twice := sorted({k for k in keys if keys.count(k) > 1}):
             raise HTTPException(422, f"rejected: {', '.join(twice)} listed twice - one entry per finding")
-        if body.retry_pick and keys:
-            raise HTTPException(422, "rejected: a pick retry answers no findings - ask for the challenge without it")
         try:
             with store.lock(slug) as lock:
                 c = store.read(slug)

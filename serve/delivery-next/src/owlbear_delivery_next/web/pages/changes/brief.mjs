@@ -70,51 +70,16 @@ function checkSaid(c) {
   return `${c.steps.join("; ")}${c.expect ? `. Expected: ${c.expect}` : ""}`;
 }
 
-const SCOPES = [["global", "Global"], ["project", "This project"], ["change", "This Change"],
-  [null, "Not in the current decisions"]];
-
-// One picked decision, linked to its entry on its project's Decisions page; one no longer in force says what it is now.
-function pickedItem(project, x) {
-  if (!x.scope) return x.title;
-  const was = x.state === "in_force" ? "" : ` (${x.state})`;
-  return html`<a href=${here({ project, decision: x.id }, "/decisions")}>${x.title}</a>${was}`;
-}
-
-// What the brief shows from the project's decisions: where each picked decision applies, and the read-backs that
-// wait. Read beside the detail, for the brief version and the pick it shows, and only while one of the two can show:
-// the details are on, and the picked decisions' list is open or read-backs are due.
-const decisions = beside("decisions", (got) => `${got.version} ${got.picked_at}`);
+const decisions = beside("decisions", (got) => String(got.version));
 
 function decisionsOf(d, on) {
-  const p = d.brief.picked, listed = p?.status === "ok" && p.decisions.length && state.opened.has(`${d.key}:picked`);
-  if (!on || !(listed || d.brief.read_backs_due)) return decisions.drop();
-  return decisions.read(d, `${d.brief.version} ${d.brief.picked_at}`);
+  if (!on || !d.brief.read_backs_due) return decisions.drop();
+  return decisions.read(d, String(d.brief.version));
 }
 
 // Why an answer of that read holds no decisions: the read failed, or the decisions can't be read now.
 function unread(got) {
   return got instanceof Error ? got.message : got?.unavailable;
-}
-
-// The decisions in force this version's work follows, as Delivery's picker chose them (TD-459). Without the details
-// one line counts them; with them they fold under their count, grouped by where each applies, each linked. *got* is
-// the decisions' read: until it answers for this pick, the list shows them by title alone.
-function picked(d, on, got) {
-  const p = d.brief.picked, title = "Decisions this work follows", n = p?.decisions.length;
-  if (!p || (!on && p.status !== "ok")) return nothing;
-  if (!on) return text(`This version follows ${n} decision${n === 1 ? "" : "s"}.`);
-  if (p.status === "owed") return part(title, text("Delivery is picking them from the decisions in force."));
-  if (p.status === "failed") {
-    return part(title, text(`The pick failed: ${p.reason}. Pick the decisions again under Open items.`));
-  }
-  if (!n) return part(title, text("None of the decisions in force governs it."));
-  const why = unread(got), items = got?.picked_items;
-  const groups = items ? SCOPES.map(([scope, name]) => {
-    const held = items.filter((x) => x.scope === scope);
-    if (!held.length) return nothing;
-    return [hd(5, `${name} (${held.length})`, "xs"), list(held.map((x) => pickedItem(d.project, x)))];
-  }) : [text(why ? `They can't be grouped or linked: ${why}.` : "Reading where each applies"), list(p.decisions)];
-  return html`<section>${toggle(`${d.key}:picked`, `${title} (${n})`, groups)}</section>`;
 }
 
 // A screen as the owner reads it: what it must show, then where and after which clicks.
@@ -259,7 +224,7 @@ export function approval(d) {
     v.actions.includes("challenge") ? challengeButton(d) : nothing];
   return panel(`Brief v${version}${d.brief.title ? `: ${d.brief.title}` : ""}`, key,
     html`<div class="brief">${d.brief.outcome ? text(d.brief.outcome, { size: "md" }) : nothing}${agreement(d)}
-      ${picked(d, on, got)}${technical(d)}${currentPages(d.key, d.brief.capture, d.brief.visual)}${on
+      ${technical(d)}${currentPages(d.key, d.brief.capture, d.brief.visual)}${on
         ? readBacks(d, got) : nothing}</div>`,
     text("Nothing is built until you approve. You approve the whole brief, including the collapsed technical "
       + "details; your own choices stay yours to change. Approval authorises work within this brief, not new "
@@ -309,7 +274,7 @@ export function briefInfo(d) {
   const on = detailsOn();
   return info(`Brief v${v}${at ? `, approved ${at}` : ""}`, html`<div class="brief">
     ${d.brief.outcome ? text(d.brief.outcome) : nothing}${chatReceipt(d)}
-    ${agreement(d, true)}${picked(d, on, decisionsOf(d, on))}${technical(d)}
+    ${agreement(d, true)}${technical(d)}
     ${d.brief.capture?.unavailable ? currentPages(d.key, d.brief.capture, d.brief.visual) : nothing}
     ${on ? part("Changes since you approved", added.length ? saidList(added)
       : text("None besides the amendments below.")) : nothing}

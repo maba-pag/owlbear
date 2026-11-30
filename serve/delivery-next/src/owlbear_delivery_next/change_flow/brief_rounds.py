@@ -23,7 +23,6 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.round_records import BRIEF, RECHECK, RoundLoop
-from owlbear_delivery_next.change_flow import picks
 from owlbear_delivery_next.change_flow.moves import ask
 
 if TYPE_CHECKING:
@@ -126,8 +125,8 @@ def revising(c: Change) -> tuple[str, ...]:
 
 def _held(c: Change) -> tuple[str, tuple[str, ...]]:
     b, lp = c.brief, c.loops.get(BRIEF)
-    if b.challenged == b.version or picks.unready(c):
-        return picks.unready(c), ()
+    if b.challenged == b.version:
+        return "", ()
     if c.step.mode in MODES:
         return f"the challenge of brief v{b.version} is running", ()
     if first(c) is not None or due(c) or owned_open(c):
@@ -202,22 +201,21 @@ def _refusal(c: Change, version: int) -> str:
     if version != b.version:
         return f"brief v{version} is not the current draft v{b.version}"
     if b.challenged == version:
-        return picks.unready(c) or f"brief v{version} is challenged already; the owner may approve it"
+        return f"brief v{version} is challenged already; the owner may approve it"
     if c.step.mode in MODES or first(c) is not None or owned_open(c):
-        return picks.unready(c) or "its challenge runs or waits for the owner's decision; ask again after it"
+        return "its challenge runs or waits for the owner's decision; ask again after it"
     return ""
 
 
 def unchallengeable(c: Change, version: int) -> str:
     """Why the owner may not ask for one more challenge of *version* (#966), or "": only an unreviewed revision."""
-    b, p = c.brief, picks.current(c)
+    b = c.brief
     busy = c.step.mode in MODES or first(c) is not None or due(c) or owned_open(c)
     refusals = (
         (c.step.kind != StepKind.SHAPE or c.finished_at or c.intent.abandoned_at, "the Change is not being shaped"),
         (version != b.version, f"brief v{version} is not the current draft v{b.version}"),
         (b.approved_version == version, f"brief v{version} is approved"),
         (busy, "its challenge runs or waits for your decision"),
-        (p is not None and p.status == "failed", f"picking brief v{version}'s decisions failed; pick them again first"),
         (not unreviewed(c), f"a challenge has read brief v{version}'s last revision"),
     )
     return next((why for held, why in refusals if held), "")
@@ -266,13 +264,6 @@ def _mode(c: Change, mode: str | None) -> None:
 
 def _wait(c: Change, reason: str, now: datetime) -> None:
     c.outcome = Outcome(exit=Exit.PENDING, waiting=Waiting.CHAT, who="you", reason=reason, at=now)
-
-
-def idle(c: Change, now: datetime) -> None:
-    """With no session left to run, a version its loop ended on waits for the approval again (after a pick)."""
-    b = c.brief
-    if c.outcome is None and c.step.mode is None and b.challenged == b.version != b.approved_version:
-        _wait(c, f"approve brief v{b.version}", now)
 
 
 def _ended(c: Change, version: int, ended: Ended, now: datetime) -> None:
@@ -417,8 +408,6 @@ def running(c: Change, version: int, attempt: int) -> bool:
     lp = c.loops.get(BRIEF)
     if lp is None or lp.attempt != attempt or c.brief.requested != version or c.brief.challenged == version:
         return False
-    if (p := picks.current(c)) is not None and p.status == "failed":
-        return False  # its challenge waits for the pick's retry: the chat reads why instead of waiting on
     return not owned_open(c) and (c.step.mode in MODES or lp.head != str(version))
 
 
@@ -434,7 +423,7 @@ def status(c: Change) -> dict[str, object]:
     out: dict[str, object] = {
         "version": c.brief.version, "challenged": c.brief.challenged, "round": lp.round if lp else 0,
         "attempt": lp.attempt if lp else 0, "findings": found, "approvable": not why, "next": why or (
-            f"the owner may approve brief v{c.brief.version} in the Changes page"), "picked": picks.shown(c),
+            f"the owner may approve brief v{c.brief.version} in the Changes page"),
     }  # fmt: skip
     if lp and lp.round == 0 and lp.history and (old := lp.history[-1]).ended == "retried":
         said = "; ".join(f"{f.id}: {_flat(f.text, 600)}" for f in old.findings if f.raised == old.round)

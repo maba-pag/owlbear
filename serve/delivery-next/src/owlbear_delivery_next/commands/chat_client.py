@@ -235,12 +235,10 @@ class Chat:
                 out["error"] = f"brief: {brief.get('error') or brief.get('detail')}; call show_status again"
         return out
 
-    def challenge_brief(
-        self, change: str, version: int, rejected: list[dict[str, str]], *, retry_pick: bool = False
-    ) -> dict[str, Any]:
-        """Ask for the version's challenge or its pick again, then wait a while for the outcome; findings by ID."""
+    def challenge_brief(self, change: str, version: int, rejected: list[dict[str, str]]) -> dict[str, Any]:
+        """Ask for the version's challenge, then wait a while for the outcome; findings by ID."""
         start = time.monotonic()
-        body = {"change": change, "version": version, "rejected": rejected, "retry_pick": retry_pick}
+        body = {"change": change, "version": version, "rejected": rejected}
         code, out = self.call("POST", "/briefs/challenge", body)
         if code != OK:
             return {"requested": done(code), **out}

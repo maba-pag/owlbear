@@ -55,7 +55,6 @@ def save(
         "amendments": [a.model_dump(mode="json") for a in c.amendments],
         "decisions": [d.model_dump(mode="json", include={"text", "origin", "at"}) for d in c.decisions],
         "decisions_applied": sorted(c.decisions_baseline.said) if c.decisions_baseline else [],  # its impact (TD-428)
-        "decisions_picked": {d.id: d.revision for d in brief.picked.decisions} if brief.picked else {},  # TD-459
         "spend": c.spend.model_dump(mode="json", exclude={"last"}),
         "tool_use": c.tool_use.model_dump(mode="json"),
     }

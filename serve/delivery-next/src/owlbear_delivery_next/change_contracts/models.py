@@ -14,7 +14,6 @@ from owlbear_delivery_next.change_contracts.decision_records import (
     BriefDecision,
     Decision,
     DecisionBaseline,
-    Pick,
     Published,
 )
 from owlbear_delivery_next.change_contracts.env_records import Environment, Recipe
@@ -165,7 +164,6 @@ class Brief(Record):
     scope: list[str] = Field(default_factory=list)
     non_goals: list[str] = Field(default_factory=list)
     decisions: list[BriefDecision] = Field(default_factory=list)
-    picked: Pick | None = None  # the existing decisions this version's work follows (TD-459)
     criteria: list[Criterion] = Field(default_factory=list)
     ui: bool = False
     visual: list[VisualState] = Field(default_factory=list)
@@ -494,7 +492,5 @@ class Change(Record):
     tests: TestReview | None = None  # a test review's shares and report (TD-373)
     pending_question: PendingQuestion | None = None
     decisions_baseline: DecisionBaseline | None = None  # pinned at brief approval (TD-419 slice 4)
-    decisions_named: dict[str, str] = Field(default_factory=dict)  # unpicked rules named while shaping
-    decisions_offered: DecisionBaseline | None = None  # the set the owner's open decisions question would pin
     decisions_unpinned_at: datetime | None = None  # approved while unreadable: the owner confirms the set to pin
     decisions_published: list[Published] = Field(default_factory=list)  # the brief's project ones (TD-453)

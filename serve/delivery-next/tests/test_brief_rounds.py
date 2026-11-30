@@ -8,7 +8,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.change_contracts import tools
-from owlbear_delivery_next.change_contracts.decision_records import Pick
 from owlbear_delivery_next.change_contracts.dispute_tools import ReconsiderResult
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, IntentItem
 from owlbear_delivery_next.change_contracts.models import (
@@ -111,6 +110,22 @@ class Shaping:
     def approve(self, version: int, *, unreviewed: bool = False):
         body = {"version": version, "unreviewed": unreviewed}
         return self.http.post(f"/api/next/changes/{self.slug}/approve-brief", json=body)
+
+    def again(self, version: int):
+        return self.http.post(f"/api/next/changes/{self.slug}/challenge-brief", json={"version": version})
+
+    def unreviewed(self) -> None:
+        self.save()
+        with self.store.lock(self.slug) as lock:
+            c = self.change()
+            policy = RoundPolicy(max_rounds=1, last_round_at=0, ask_owner_at=1)
+            c.loops[BRIEF] = RoundLoop(subject=BRIEF, policy=policy)
+            self.store.write(lock, c)
+        self.ask_challenge(1)
+        self.verdicts += first_round(verdict("AC-1"))
+        self.step()
+        self.save(criteria=["farewell('Ada') returns exactly 'Bye, Ada!'"])
+        self.ask_challenge(2)
 
 
 @pytest.fixture
@@ -216,6 +231,41 @@ def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping
     assert not brief_starts.waiting(shaping.change())  # the loop ended on this version: approvable
     shaping.save(title="Add a farewell, kindly")
     assert brief_starts.waiting(shaping.change())
+
+
+@pytest.mark.parametrize("place", ["", "scope"])
+def test_one_more_challenge_reads_the_unreviewed_draft(shaping, place):
+    shaping.unreviewed()
+    before = shaping.change().loops[BRIEF]
+    assert (before.round, before.extra, before.unreviewed) == (1, 0, ["v2"])
+    assert shaping.again(2).json() == {"accepted": "brief-challenge"}
+    c = shaping.change()
+    assert (c.step.mode, c.brief.challenged, c.loops[BRIEF].extra) == ("challenge", None, 1)
+    assert "the challenge of brief v2 is running" in shaping.approve(2, unreviewed=True).json()["detail"]
+    assert shaping.change().brief == c.brief
+    assert shaping.again(2).status_code == 409
+    shaping.verdicts.append(verdict(place) if place else verdict())
+    c = shaping.step()
+    assert "## Focus" in shaping.told[-1].message
+    if place:
+        assert c.outcome.reason == "the shaper revises brief v2 for F2"
+        assert shaping.again(2).status_code == 409
+    else:
+        lp = c.loops[BRIEF]
+        assert (lp.round, lp.unreviewed, lp.ended, [v.version for v in lp.verdicts]) == (2, [], "clean", [1, 2])
+        assert shaping.approve(2).json() == {"accepted": "brief-approval"}
+
+
+def test_a_stale_or_approved_version_is_refused_and_nothing_changes(shaping):
+    shaping.unreviewed()
+    before = shaping.change().model_dump()
+    assert shaping.again(1).json()["detail"] == "brief v1 is not the current draft v2"
+    assert shaping.change().model_dump() == before
+    assert shaping.approve(2, unreviewed=True).status_code == 200
+    shaping.store.fold(Lock(shaping.slug), shaping.slug, NOW)
+    approved = shaping.change().model_dump()
+    assert shaping.again(2).status_code == 409
+    assert shaping.change().model_dump() == approved
 
 
 def test_the_last_allowed_round_with_many_findings_asks_the_owner(shaping):
@@ -397,10 +447,6 @@ def _owner_asked(c: Change) -> None:
     c.outcome = Outcome(exit=Exit.ASK, question="q1", at=NOW)
 
 
-def _pick_failed(c: Change) -> None:
-    c.brief.picked = Pick(version=2, status="failed", reason="the runtime did not start")
-
-
 @pytest.mark.parametrize(
     ("change", "said"),
     [
@@ -408,7 +454,6 @@ def _pick_failed(c: Change) -> None:
         (_reviewed, "a challenge has read brief v2's last revision"),
         (_running, "its challenge runs or waits for your decision"),
         (_owner_asked, "its challenge runs or waits for your decision"),
-        (_pick_failed, "picking brief v2's decisions failed; pick them again first"),  # as the chat's request is
     ],
 )
 def test_one_more_challenge_is_refused_unless_the_version_waits_unreviewed(change, said):

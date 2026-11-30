@@ -113,21 +113,13 @@ def challenge_brief(
             "challenger judges each"
         ),
     ] = None,
-    *,
-    retry_pick: Annotated[
-        bool,
-        Field(
-            description="True only to pick the version's decisions again after the pick failed or the decisions "
-            "changed; it uses no challenge round and needs no new version"
-        ),
-    ] = False,
 ) -> dict[str, Any]:
     """Ask for the brief version's challenge once the draft is ready; waits about 70 s for its verdict.
 
     Gives findings by ID, or says it still runs: then call await_challenge.
     """
     found = [r.model_dump() for r in rejected or []]
-    return _STATE["chat"].challenge_brief(change, version, found, retry_pick=retry_pick)
+    return _STATE["chat"].challenge_brief(change, version, found)
 
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True, destructive_hint=False))
