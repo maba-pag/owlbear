@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 from owlbear_delivery_next.change_contracts.brief_review import Snapshot
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from pydantic import JsonValue
 
     from owlbear_delivery_next.change_contracts.models import Change
@@ -114,9 +116,9 @@ def edits(old: Snapshot, new: Snapshot) -> list[Edit]:
     return moved + changed + [Edit("", k) for k in after if k not in same_keys]
 
 
-def key_of(place: str, items: dict[str, JsonValue]) -> str:
+def key_of(place: str, keys: Iterable[str]) -> str:
     """A label may be followed by the sentence the reader quoted."""
-    for key in sorted(items, key=len, reverse=True):
+    for key in sorted(keys, key=len, reverse=True):
         if place.casefold() == key.casefold() or (
             place.casefold().startswith(key.casefold()) and place[len(key)] in ": \n\"'"
         ):
@@ -125,9 +127,16 @@ def key_of(place: str, items: dict[str, JsonValue]) -> str:
 
 
 def keys_at(place: str, items: dict[str, JsonValue]) -> list[str]:
-    """A named item or, for a brief field with numbered entries, the entries it contains."""
+    """A named item or all items under a collection heading."""
     key = key_of(place, items)
     if key in items:
         return [key]
-    fields = {"scope": "Scope ", "non-goals": "Non-goals ", "shaping choices": "Shaping choices: "}
-    return [k for k in items if k.startswith(prefix)] if (prefix := fields.get(key.rstrip(":").casefold())) else []
+    fields = {
+        "Acceptance criteria": "AC-",
+        "Scope": "Scope ",
+        "Non-goals": "Non-goals ",
+        "Shaping choices": "Shaping choices: ",
+        "Person-only checks": "check:",
+        "Visual states": "screen:",
+    }
+    return [k for k in items if k.startswith(prefix)] if (prefix := fields.get(key_of(place, fields))) else []

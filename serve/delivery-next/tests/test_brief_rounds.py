@@ -133,7 +133,7 @@ def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(
     assert loop.next_step(shaping.change(), NOW).kind == K.SHAPE
     assert shaping.ask_challenge(1).status_code == 409
     assert shaping.save(title="Add a farewell")["errors"] == ["change: its challenge runs; save the revision after it"]
-    shaping.verdicts += first_round(verdict("AC-1", "scope"))
+    shaping.verdicts += first_round(verdict("Acceptance criteria:", "scope"))
     c = shaping.step()
     assert ([f.id for f in c.brief_read.findings], c.outcome.waiting) == (["F1", "F2"], Waiting.CHAT)
     assert c.brief_read.verdicts == [Verdict(round=1, version=1)]
