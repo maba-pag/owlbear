@@ -106,15 +106,24 @@ def _validate_answers(c: Change, found: dict[str, review.BriefFinding], given: d
         raise ValueError(msg)
     old = c.brief_read.snapshot
     choices = {d.question: d.answer for d in c.brief.decisions if d.origin == "decided"}
-    edits = brief_snapshot.edits(old, brief_snapshot.snapshot(c))
+    current = brief_snapshot.snapshot(c)
+    edits = brief_snapshot.edits(old, current)
     changed = {x.before for x in edits if x.before == x.after or not x.after}
+    added = {x.after for x in edits if not x.before}
     for key, answer in given.items():
         f = found[key]
         if (f.owner or answer.owner_choice) and answer.owner_choice not in choices:
             return f"answers: {key} needs the exact saved question the owner decided"
-        if answer.disposition == "revised" and brief_snapshot.key_of(f.place, old.items) not in changed:
+        before = brief_snapshot.keys_at(f.place, old.items)
+        if answer.disposition == "revised" and not _revised(f.place, before, current, changed, added):
             return f"answers: {key} names a revision but the affected item did not change"
     return ""
+
+
+def _revised(place: str, keys: list[str], current: review.Snapshot, changed: set[str], added: set[str]) -> bool:
+    if not changed.isdisjoint(keys):
+        return True
+    return bool(added.intersection(brief_snapshot.keys_at(place, current.items)).difference(keys))
 
 
 def request(c: Change, version: int, answers: Sequence[review.Answer], policy: RoundPolicy) -> str:
@@ -158,6 +167,7 @@ def _new_findings(read: review.BriefRead, active: review.Request, current: revie
                 continue
             reader, f = item
             place = brief_snapshot.key_of(f.place, current.items)
+            keys = brief_snapshot.keys_at(f.place, current.items)
             items = current.items["Owner-stated items"]
             owner = bool(f.repeats or (reader == "route" and isinstance(items, list) and place in items))
             found = review.BriefFinding(
@@ -167,7 +177,7 @@ def _new_findings(read: review.BriefRead, active: review.Request, current: revie
                 raised=active.round,
                 state="escalated" if owner else "open",
                 owner=owner,
-                prior=current.items.get(place),
+                prior=current.items[place] if place in current.items else {key: current.items[key] for key in keys},
             )
             read.findings.append(found)
 

@@ -121,3 +121,12 @@ def key_of(place: str, items: dict[str, JsonValue]) -> str:
         ):
             return key
     return place
+
+
+def keys_at(place: str, items: dict[str, JsonValue]) -> list[str]:
+    """A named item or, for a brief field with numbered entries, the entries it contains."""
+    key = key_of(place, items)
+    if key in items:
+        return [key]
+    fields = {"scope": "Scope ", "non-goals": "Non-goals ", "shaping choices": "Shaping choices: "}
+    return [k for k in items if k.startswith(prefix)] if (prefix := fields.get(key.casefold())) else []
