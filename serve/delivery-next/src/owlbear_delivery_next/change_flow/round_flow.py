@@ -11,7 +11,16 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts.evidence import criteria
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.merge_records import QUEUE_UNSEEN
-from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Outcome, Question, StepKind
+from owlbear_delivery_next.change_contracts.models import (
+    Answer,
+    ErrorKind,
+    Exit,
+    Option,
+    Outcome,
+    Part,
+    Question,
+    StepKind,
+)
 from owlbear_delivery_next.change_contracts.round_records import FINAL, PLAN, RECHECK, Completion, RoundLoop
 from owlbear_delivery_next.change_flow.disputes import DISPUTED
 from owlbear_delivery_next.change_flow.moves import ask, go, loop_of, open_task, resolved, subject_of
@@ -28,16 +37,27 @@ PREFIX = cause_key(ErrorKind.REVIEW, StepKind.REVIEW, "round ")
 RETRY = "rebuild"  # a build step's mode while its rejected attempt is undone before a fresh build (TD-210)
 CLEAN = "clean"  # the final review step's mode while the Change's work is undone for a plan from a clean state
 OPTIONS = [
-    Option(id="another", label="Yes: review the work once more", next="another"),
-    Option(id="retry", label="No: rebuild this task from its plan; the rejected work stays on a branch", next=RETRY),
-]
+    Option(id="another", label="Yes: review the work once more", next="another", short="Yes: review it once more",
+           effect="Delivery reviews the task's work once more."),
+    Option(id="retry", label="No: rebuild this task from its plan; the rejected work stays on a branch", next=RETRY,
+           short="No: rebuild this task",
+           effect="Delivery undoes the task's work and builds it again from its plan; the rejected work stays on a "
+           "branch."),
+]  # fmt: skip
 FINAL_OPTIONS = [  # TD-217: every retry of the final review is a rebuild of tasks or a new plan (TD-210)
-    Option(id="rebuild", label="Rebuild the ticked tasks", next=RETRY),
-    Option(id="accept", label="Accept as done", next="accept"),
-    Option(id="another", label="Another round", next="another"),
-    Option(id="replan", label="Plan again from the brief on the existing code", next=RETRY),
-    Option(id=CLEAN, label="Plan again from the brief from a clean state", next=RETRY),
-]
+    Option(id="rebuild", label="Rebuild the ticked tasks", next=RETRY, short="Rebuild the ticked tasks",
+           effect="Undoes the ticked plan tasks' work and has fresh builders build them again; the rejected work is "
+           "archived on a branch."),
+    Option(id="accept", label="Accept as done", next="accept", short="Accept as done",
+           effect="Publishes the Change as it is, with these findings recorded as accepted by you."),
+    Option(id="another", label="Another round", next="another", short="Another round",
+           effect="Reviews the whole Change again."),
+    Option(id="replan", label="Plan again from the brief on the existing code", next=RETRY,
+           short="Plan again on the existing code", effect="Makes a new plan from the brief on the existing code."),
+    Option(id=CLEAN, label="Plan again from the brief from a clean state", next=RETRY,
+           short="Plan again from a clean state",
+           effect="Undoes the Change's work, archived on a branch, and makes a new plan from the brief."),
+]  # fmt: skip
 HOW = {
     "fixed": "fixed, not re-reviewed",
     "standing": "rejected; the reviewer accepted that",
@@ -150,9 +170,23 @@ def question(c: Change, lp: RoundLoop, task: Task) -> Question:
     limit = f"{what} found {lp.found} new findings, and it was the last allowed round."
     text = f"{wrong}{' ' if wrong else ''}{limit} {then}\n\nDetails: {said}"
     cause = f"{PREFIX}{lp.subject} {task.id}"  # the answer's task; the loop's subject counts it (#1064)
+    if lp.subject == FINAL:
+        headline = (
+            f"Final review round {lp.round}, the last allowed, left findings: rebuild tasks, accept the work as done, "
+            "review it again or plan again? The Change goes on only once you choose."
+        )
+    else:
+        headline = (
+            f"Review round {lp.round} of task {lp.subject}, the last allowed, left findings: review the work once "
+            "more? The task's work waits on your answer."
+        )
+    parts = [Part(label="What may still be wrong", text=wrong)] if wrong else []
     return Question(
         step=StepKind.REVIEW,
         text=text,
+        headline=headline,
+        parts=[*parts, Part(label="The review", text=limit)],
+        details=said,
         options=options,
         cause=cause,
         follows=f"{PREFIX}{lp.subject}",

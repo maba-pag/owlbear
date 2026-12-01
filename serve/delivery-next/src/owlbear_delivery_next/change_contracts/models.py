@@ -196,14 +196,35 @@ class PersonCheck(Record):
     answer: Answer | None = None
 
 
+def _unset(value: object) -> bool:
+    return not value
+
+
 class Option(Record):
-    """One answer option; ``next`` names the step it leads to, or ``done``, ``pause``, ``abandon`` or ``retry``."""
+    """One answer option; ``next`` names the step it leads to, or ``done``, ``pause``, ``abandon`` or ``retry``.
+
+    ``label`` is its whole wording, which answers and the answer console read; ``short`` names the pick and
+    ``effect`` says what picking it does, both unset on an option saved before them.
+    """
 
     id: str
     label: str
     next: StepKind | Move | None = None
     action: OptionAction | None = None
     proof: OptionProof | None = None
+    short: str = Field(default="", exclude_if=_unset)
+    effect: str = Field(default="", exclude_if=_unset)
+
+
+HEADLINE = 300  # the most characters a question's headline holds
+PARTS = 4  # the most labelled parts a question holds
+
+
+class Part(Record):
+    """One labelled fact the owner needs to decide a question."""
+
+    label: str
+    text: str
 
 
 class Answer(Record):
@@ -222,12 +243,20 @@ class Answer(Record):
 
 
 class Question(Record):
-    """A durable question; its answer is delivered to a session, and its cause clears once the effect is observed."""
+    """A durable question; its answer is delivered to a session, and its cause clears once the effect is observed.
+
+    ``text`` is its whole wording. A question asked from this format on also reads as a ``headline`` (what is to be
+    decided and why now), labelled ``parts`` with the facts needed, and complete ``details``; one saved before them
+    has none, and saving it again keeps exactly its saved fields.
+    """
 
     id: str = ""
     step: StepKind
     kind: Literal["decision"] = "decision"
     text: str
+    headline: str = Field(default="", exclude_if=_unset)
+    parts: list[Part] = Field(default_factory=list, exclude_if=_unset)
+    details: str = Field(default="", exclude_if=_unset)
     options: list[Option] = Field(default_factory=list)
     cause: str | None = None
     repair: list[Task] = Field(default_factory=list)  # a review round gate's pending repair, built only on its Fix
@@ -244,6 +273,22 @@ class Question(Record):
     def awaiting_answer(self) -> bool:
         """A settled question takes no further answer, even when settled without an answer record."""
         return self.answer is None and self.effect_observed_at is None
+
+    def unshaped(self) -> list[str]:
+        """What keeps this question from being created as a new one; empty when its headline and parts hold.
+
+        Never checked on load: a question saved before headlines stays as it is.
+        """
+        errors = []
+        if not self.headline.strip():
+            errors.append("headline: empty - say what is to be decided and why now")
+        elif len(self.headline) > HEADLINE:
+            errors.append(f"headline: {len(self.headline)} characters - at most {HEADLINE}")
+        if not 1 <= len(self.parts) <= PARTS:
+            errors.append(f"parts: {len(self.parts)} - one to {PARTS} labelled parts")
+        errors += [f"parts[{i}]: a part needs a label and a text" for i, p in enumerate(self.parts)
+                   if not (p.label.strip() and p.text.strip())]  # fmt: skip
+        return errors
 
 
 class ItemRef(Record):

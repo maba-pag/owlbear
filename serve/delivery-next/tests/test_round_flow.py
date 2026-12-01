@@ -29,6 +29,8 @@ from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import retry, review
 
+from .test_question_shape import shaped
+
 NOW = datetime(2026, 10, 17, 3, tzinfo=UTC)
 DONE = Termination(confirmed=True)
 K = StepKind
@@ -211,6 +213,7 @@ def test_the_owner_is_asked_only_after_the_last_allowed_round_with_many_findings
     assert q.subject == "product"
     assert details.startswith("F1 fixed, not re-reviewed: a.txt:1: problem 1 - fix: fix 1; F2 ")
     assert details.endswith("; F8 rejected; the reviewer accepted that (F8 is wrong): a.txt:8: problem 8 - fix: fix 8")
+    shaped(q, "problem 1; problem 2; problem 3; and 4 more", "found 8 new findings", details)
     c = answer(store, "another")
     assert (c.loops["t1"].extra, at(c)) == (1, (K.REVIEW, "t3", None))
     reviewed(store, clone, monkeypatch, range(9, 17))

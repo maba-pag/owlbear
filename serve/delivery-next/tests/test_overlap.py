@@ -31,6 +31,8 @@ from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import overlap, plan_round
 
+from .test_question_shape import shaped
+
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 K = StepKind
 C1 = Lock("c1")  # the integrating Change's writer lock
@@ -185,6 +187,7 @@ def test_a_reported_difference_asks_which_behaviour_to_keep_and_no_difference_as
     assert [(o.id, o.next) for o in q.options] == [("keep", K.BUILD), ("adopt", K.BUILD), ("pause", "pause")]
     assert q.text.endswith("in one situation. Keep this Change's behaviour there?")
     assert [o.label for o in q.options[:2]] == [f"Yes: {SHOWS}", f"No, the merged-in work's: {HIDES}"]
+    shaped(q, SHOWS, HIDES)
     assert overlap.integrated(store, C1, c, repo, start, done, told("", "")) is done  # nothing is left for him
     kept = answered(c, asked)
     assert overlap.integrated(store, C1, kept, repo, start, done, told()) is done  # answered: not asked again

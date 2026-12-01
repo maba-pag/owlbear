@@ -12,7 +12,16 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import evidence
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Overlap, Question, StepKind, Stop
+from owlbear_delivery_next.change_contracts.models import (
+    ErrorKind,
+    Exit,
+    Option,
+    Overlap,
+    Part,
+    Question,
+    StepKind,
+    Stop,
+)
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.change_flow.moves import integration_of
 from owlbear_delivery_next.change_flow.worktree import GIT, failure
@@ -146,11 +155,31 @@ def collision(c: Change, told: MergeReport, sides: list[tuple[str, str]]) -> Ste
         "Keep this Change's behaviour there?"
     )
     options = [  # each label carries its behaviour whole: the answer's label is what the next builder is told
-        Option(id="keep", label=f"Yes: {told.this}", next=c.step.kind),
-        Option(id="adopt", label=f"No, the merged-in work's: {told.other}", next=c.step.kind),
-        Option(id="pause", label="Pause this Change", next="pause"),
-    ]
-    q = Question(step=c.step.kind, text=text, cause=cause, options=options, subject="product", follows=_cause(c, sides))
+        Option(id="keep", label=f"Yes: {told.this}", next=c.step.kind, short="Yes: keep this Change's behaviour",
+               effect="The builder keeps this Change's behaviour there and the integration goes on."),
+        Option(id="adopt", label=f"No, the merged-in work's: {told.other}", next=c.step.kind,
+               short="No: take the merged-in work's behaviour",
+               effect="The builder changes this Change to the merged-in work's behaviour there and goes on."),
+        Option(id="pause", label="Pause this Change", next="pause", short="Pause this Change",
+               effect="The Change pauses with the integration unfinished until you resume it."),
+    ]  # fmt: skip
+    where = f"integration task {c.step.task}" if c.step.task else f"{c.step.kind} step"
+    q = Question(
+        step=c.step.kind,
+        text=text,
+        headline=(
+            "Keep this Change's behaviour where it and the work merged into it need the product to behave "
+            f"differently? The {where} waits on your answer."
+        ),
+        parts=[
+            Part(label="With this Change", text=told.this),
+            Part(label="With the merged-in work", text=told.other),
+        ],
+        cause=cause,
+        options=options,
+        subject="product",
+        follows=_cause(c, sides),
+    )
     return StepResult(exit=Exit.ASK, reason=text, cause=cause, question=q)
 
 

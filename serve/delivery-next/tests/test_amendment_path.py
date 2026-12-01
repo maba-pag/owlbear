@@ -37,7 +37,7 @@ from owlbear_delivery_next.change_contracts.models import (
     VisualState,
     VisualStep,
 )
-from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
+from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import VisualResult
 from owlbear_delivery_next.change_flow import amend_apply, amending, brief_snapshot, loop
 from owlbear_delivery_next.local_system.processes import Termination
@@ -46,6 +46,8 @@ from owlbear_delivery_next.runtimes import amendments, session_result, step_inpu
 from owlbear_delivery_next.state_store import briefs
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import check, queue
+
+from .test_question_shape import shaped
 
 NOW = datetime(2026, 11, 4, 9, tzinfo=UTC)
 K = StepKind
@@ -126,6 +128,25 @@ def test_a_candidate_that_does_not_qualify_asks_the_owner(said):
     assert (a.state, c.brief.version, c.amending.phase, options(c)) == ("proposed", 3, "ask", ASKS)
     q = loop.open_question(c)
     assert all(x in q.text for x in (AC1, "greet() trims spaces", "AC-1 is over-specific", "Redone after it"))
+    shaped(q, AC1, "greet() trims spaces", "AC-1 is over-specific", "Redone after it", "Brief v3", "A1")
+
+
+@pytest.mark.parametrize(("reconsidered", "asks"), [("", ["fix", "reconsider", "drop"]), ("unsure", ["fix", "drop"])])
+def test_an_upheld_amendment_finding_asks_fix_reconsider_or_drop_with_both_sides(reconsidered, asks):
+    c = change()
+    a = amending.start(c, "worker", reason="AC-1 is over-specific", now=NOW)
+    amending.prepared(c, CandidateResult(items=[item()]), RoundPolicy(), NOW)
+    finding = RoundFinding(id="F1", text="AC-1: drops tabs - fix: keep them", raised=1, state="escalated",
+                           reason="Tabs never reach greet()", judgement="They do from the form",
+                           reconsider=reconsidered, note="Check the form", clarified="Only pasted names")  # fmt: skip
+    c.loops[amending.key(a)].findings.append(finding)
+
+    amending.proceed(c, NOW)
+
+    q = loop.open_question(c)
+    assert [o.id for o in q.options] == asks
+    facts = [finding.text, finding.reason, finding.judgement]
+    shaped(q, "F1", a.id, *facts, *(["Check the form", "Only pasted names"] if reconsidered else []))
 
 
 @pytest.mark.parametrize(
@@ -337,6 +358,7 @@ def test_an_objection_names_only_the_tasks_built_on_the_amendment():
     amending.objected(c, ObjectionItem(amendment="A1", at=NOW), NOW)
 
     assert "Built and judged on it since: tasks t2," in loop.open_question(c).text
+    shaped(loop.open_question(c), "Tasks t2,", "Brief v4", "Merged or published work can't be undone.")
 
 
 def test_an_objection_after_a_replan_names_its_tasks_though_their_ids_repeat():

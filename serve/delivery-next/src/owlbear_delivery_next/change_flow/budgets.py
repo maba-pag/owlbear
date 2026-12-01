@@ -21,6 +21,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Exit,
     Option,
     Outcome,
+    Part,
     Question,
     StepKind,
     Stop,
@@ -48,6 +49,16 @@ PAUSE = timedelta(minutes=1)
 PAUSE_CAP = timedelta(minutes=30)
 EPISODE_QUIET = timedelta(hours=1)
 EPISODE_ASK = timedelta(hours=24)
+WAITS = "The work waits on your answer."
+EFFECTS = {  # what picking each of these options does, for the questions of this module
+    "done": "You resolved it: the step runs again.",
+    "pause": "The Change pauses until you resume it.",
+    "revise": "The shaper reshapes what this Change delivers with you.",
+    "narrow": "Delivery plans again for a narrower scope.",
+    "retry": "The step runs again.",
+    "without": "The test review goes on with the shares that ended; the others are not reviewed.",
+    "abandon": "The test review ends here.",
+}
 
 
 def episode(c: Change) -> Budget | None:
@@ -171,7 +182,11 @@ def _environment(c: Change, r: StepResult, now: datetime) -> None:
     if not quota and now - (b.since or now) >= EPISODE_ASK:
         last = r.detail or r.reason
         text = f"{kind} keeps failing for {c.step.kind} since {b.since:%Y-%m-%d %H:%M}; last error: {last}"
-        ask(c, _internal(c, text, cause), now)
+        headline = (
+            f"A {kind} failure has kept the {c.step.kind} step from running since {b.since:%Y-%m-%d %H:%M}: "
+            "continue once it is resolved, or pause?"
+        )
+        ask(c, _internal(c, text, cause, headline, Part(label="Last error", text=last)), now)
         return
     if kind == ErrorKind.CAPACITY and r.wake_at and r.wake_at > now:
         wake = r.wake_at  # a quota or rate limit resets at its own time
@@ -195,7 +210,11 @@ def _defect(c: Change, r: StepResult, now: datetime) -> None:
         return
     if count >= DEFECT_LIMIT:
         text = f"Delivery failed the same way {count} times ({cause}): {r.reason}"
-        ask(c, _internal(c, text, cause), now)
+        headline = (
+            f"Delivery failed the {c.step.kind} step the same way {count} times: continue once it is resolved, "
+            "or pause?"
+        )
+        ask(c, _internal(c, text, cause, headline, Part(label="The error", text=r.reason)), now)
     else:
         c.step.attempt += 1
 
@@ -208,19 +227,38 @@ def _wrong_model(c: Change, r: StepResult, now: datetime) -> None:
     c.budgets.causes[cause] = Budget(count=count, task=c.step.task, at=now)
     if count >= WRONG_MODEL_LIMIT:
         text = f"The step ran on the wrong model again after one rerun: {r.reason}"
-        ask(c, _internal(c, text, cause), now)
+        headline = (
+            f"The {c.step.kind} step ran on the wrong model again after one rerun: continue once that is resolved, "
+            "or pause?"
+        )
+        ask(c, _internal(c, text, cause, headline, Part(label="What ran", text=r.reason)), now)
     else:
         c.step.attempt += 1
 
 
-def _internal(c: Change, text: str, cause: str) -> Question:
+def _internal(c: Change, text: str, cause: str, headline: str, part: Part) -> Question:
     """Delivery's own problem: after approval the gate stops it, never asks (#1062)."""
-    return Question(step=c.step.kind, text=text, options=_resolve_or_pause(c), cause=cause, subject="internal")
+    return Question(
+        step=c.step.kind,
+        text=text,
+        headline=f"{headline} {WAITS}",
+        parts=[part],
+        details=f"Cause: {cause}",
+        options=_said(_resolve_or_pause(c)),
+        cause=cause,
+        subject="internal",
+    )
 
 
 def _resolve_or_pause(c: Change) -> list[Option]:
     resolved = [Option(id="done", label="Done, continue"), Option(id="pause", label="Pause", next="pause")]
     return [*resolved, *curation_flow.without(c)]
+
+
+def _said(options: list[Option]) -> list[Option]:
+    """Each option with its name and what picking it does."""
+    return [o.model_copy(update={"short": o.short or o.label, "effect": o.effect or EFFECTS.get(o.id, "")})
+            for o in options]  # fmt: skip
 
 
 def _exhausted(c: Change, r: StepResult, now: datetime) -> None:
@@ -242,10 +280,11 @@ def _exhausted(c: Change, r: StepResult, now: datetime) -> None:
         Option(id="narrow", label="Deliver less: narrow the scope", next=StepKind.PLAN),
         Option(id="pause", label="Pause this Change", next="pause"),
     ]
-    options = curation_flow.options(c) if c.tests else options  # a test review is never revised or re-planned
+    options = _said(curation_flow.options(c) if c.tests else options)  # a test review is never revised or re-planned
     task = next((t.title for t in c.plan.tasks if t.id == c.step.task), "") if c.plan else ""
     split = (b := c.budgets.causes.get(cause)) is not None and b.alternative
     what = f"{task!r}" if task else f"the {c.step.kind} step"
+    named = f"task {c.step.task}" if task else what
     text = (  # the product consequence in plain words; the worker's evidence stays in the outcome (#1062)
         f"Delivery could not finish {what} after several tries{', and a smaller plan did not help' if split else ''}."
         + (
@@ -254,9 +293,27 @@ def _exhausted(c: Change, r: StepResult, now: datetime) -> None:
             else " It goes on only with a smaller or different goal, or after a pause."
         )
     )
-    asked = ask(c, Question(step=c.step.kind, text=text, options=options, cause=cause, subject="product"), now)
+    detail = f"{r.reason} keeps failing ({cause})"
+    question = Question(
+        step=c.step.kind,
+        text=text,
+        headline=(
+            f"Delivery could not finish {named} after several tries: "
+            + ("how should the test review go on? " if c.tests else "change what it delivers, deliver less, or pause? ")
+            + WAITS
+        ),
+        parts=[
+            Part(label="The work", text=f"Task {c.step.task}: {task}" if task else f"The {c.step.kind} step"),
+            *([Part(label="Tried", text="A smaller plan did not help.")] if split else []),
+        ],
+        details=detail,
+        options=options,
+        cause=cause,
+        subject="product",
+    )
+    asked = ask(c, question, now)
     if asked and c.outcome:
-        c.outcome.reason = f"{text}\n\nDetails: {r.reason} keeps failing ({cause})"
+        c.outcome.reason = f"{text}\n\nDetails: {detail}"
 
 
 def _alternative(c: Change, r: StepResult, now: datetime) -> bool:
@@ -283,10 +340,13 @@ def _round(c: Change, r: StepResult, now: datetime) -> None:
     c.budgets.loops[key] = c.budgets.loops.get(key, 0) + 1  # what the owner sees; resets nowhere (TD-97)
     if c.budgets.rounds[key] > ROUND_LIMIT and not r.ungated:  # task loops end by TD-208; the owner's Fix it once
         fix = StepKind.BUILD if s.kind == StepKind.REVIEW else s.kind
+        doer = "The builder" if fix == StepKind.BUILD else f"The {fix} step"
         options = [
-            Option(id="fix", label="Fix the findings", next=fix),
-            Option(id="accept", label="Accept as it is", next="done"),
-        ]
+            Option(id="fix", label="Fix the findings", next=fix, short="Fix the findings",
+                   effect=f"{doer} works on them again."),
+            Option(id="accept", label="Accept as it is", next="done", short="Accept as it is",
+                   effect="The work ships with them open."),
+        ]  # fmt: skip
         what = "the final review" if key == FINAL else (f"task {s.task}" if s.task else f"the {s.kind}")
         cause = cause_key(ErrorKind.REVIEW, s.kind, key)
         held = [r.fix_task, *r.more_fixes] if s.kind == StepKind.REVIEW and r.fix_task else []
@@ -296,7 +356,19 @@ def _round(c: Change, r: StepResult, now: datetime) -> None:
             f"Review findings remain on {what} after {ROUND_LIMIT} rounds.{wrong} Accept: the work ships with them "
             f"open. Fix: the builder works on them again.\n\nDetails: {r.reason}"
         )
-        ask(c, Question(step=s.kind, text=text, options=options, cause=cause, repair=held, subject="product"), now)
+        part = Part(label="What may still be wrong", text=f"{some(found)}.") if found else None
+        q = Question(
+            step=s.kind,
+            text=text,
+            headline=f"Review findings remain on {what} after {ROUND_LIMIT} rounds: fix them or accept them? {WAITS}",
+            parts=[part or Part(label="The last round", text=r.reason)],
+            details=r.reason if part else "",
+            options=options,
+            cause=cause,
+            repair=held,
+            subject="product",
+        )
+        ask(c, q, now)
     elif s.kind == StepKind.REVIEW:
         go(c, StepKind.BUILD, fix_task(c, r, s.task or FINAL) or s.task)
     else:

@@ -8,12 +8,21 @@ his answer settles it, or he is asked. ``workflow_steps.amending`` runs its sess
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from owlbear_delivery_next.change_contracts.amendment_records import Amending, Amendment
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
-from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Outcome, Question, StepKind
+from owlbear_delivery_next.change_contracts.models import (
+    Answer,
+    ErrorKind,
+    Exit,
+    Option,
+    Outcome,
+    Part,
+    Question,
+    StepKind,
+)
 from owlbear_delivery_next.change_contracts.round_records import RoundLoop
 from owlbear_delivery_next.change_flow import amend_apply
 from owlbear_delivery_next.change_flow.moves import ask, go
@@ -31,18 +40,73 @@ if TYPE_CHECKING:
 
 SUBJECT = "amend"  # a question's cause: scope:<step>:amend <id> <what>
 OWNER = frozenset({"answer", "allow", "revert", "request"})
-YES = Option(id="yes", label="Yes: apply it")
-UNREVIEWED = Option(id="accept-unreviewed", label="Apply this wording, which no challenge round reviewed")
-WITHIN = Option(id="within", label="No: work on within the approved brief (your reason goes to the work)")
-RESHAPE = Option(id="reshape", label="Reshape the brief with the shaper", next=StepKind.SHAPE)
-STOP = Option(id="stop", label="Stop the Change", next="abandon")
-FIX = Option(id="fix", label="The shaper revises the candidate for it")
-RECONSIDER = Option(id="reconsider", label="Ask the challenger to reconsider", next="reconsider")
-DROP = Option(id="drop", label="Drop the finding")
-ANOTHER = Option(id="another", label="Another round")
-NOW = Option(id="now", label="Decide on the candidate now")
-REVERT = Option(id="revert", label="Revert it: a new brief version without it")
-KEEP = Option(id="keep", label="Keep it and continue")
+YES = Option(
+    id="yes",
+    label="Yes: apply it",
+    short="Yes: apply it",
+    effect="The brief gets a new version with this change, and the work goes on under it.",
+)
+UNREVIEWED = Option(
+    id="accept-unreviewed",
+    label="Apply this wording, which no challenge round reviewed",
+    short="Apply this wording",
+    effect="The brief gets a new version with this wording, which no challenge round reviewed.",
+)
+WITHIN = Option(
+    id="within",
+    label="No: work on within the approved brief (your reason goes to the work)",
+    short="No: work on within the approved brief",
+    effect="The brief stays as approved and the work goes on within it; your reason goes to the work.",
+)
+RESHAPE = Option(
+    id="reshape",
+    label="Reshape the brief with the shaper",
+    next=StepKind.SHAPE,
+    short="Reshape the brief",
+    effect="The shaper reshapes the brief with you before the work goes on.",
+)
+STOP = Option(
+    id="stop", label="Stop the Change", next="abandon", short="Stop the Change", effect="The Change is abandoned."
+)
+FIX = Option(
+    id="fix",
+    label="The shaper revises the candidate for it",
+    short="Have it fixed",
+    effect="The shaper revises the candidate for this finding.",
+)
+RECONSIDER = Option(
+    id="reconsider",
+    label="Ask the challenger to reconsider",
+    next="reconsider",
+    short="Reconsider",
+    effect="The challenger judges the finding again with your note.",
+)
+DROP = Option(
+    id="drop",
+    label="Drop the finding",
+    short="Drop the finding",
+    effect="The finding is dropped and the amendment goes on without it.",
+)
+ANOTHER = Option(
+    id="another",
+    label="Another round",
+    short="Another round",
+    effect="The challenger judges the candidate in one more round.",
+)
+NOW = Option(
+    id="now",
+    label="Decide on the candidate now",
+    short="Decide now",
+    effect="You are asked about the candidate as it stands.",
+)
+REVERT = Option(
+    id="revert",
+    label="Revert it: a new brief version without it",
+    short="Revert it",
+    effect="A new brief version without it is prepared and checked like any amendment.",
+)
+KEEP = Option(id="keep", label="Keep it and continue", short="Keep it", effect="The amendment stays and work goes on.")
+WAITS = "The work waits on your answer."
 CHOICES: dict[str, Choice] = {YES.id: "yes", UNREVIEWED.id: "yes", WITHIN.id: "within", RESHAPE.id: "reshape",
                               STOP.id: "stop"}  # fmt: skip
 OBJECTIONS: dict[str, Objection] = {REVERT.id: "revert", KEEP.id: "keep", RESHAPE.id: "reshape"}
@@ -137,7 +201,14 @@ def _refused(c: Change, a: Amendment, why: str, now: datetime) -> None:
         f"the approved brief, reshape it, or stop the Change?\n\n"
         f"Details: amendment {a.id}"
     )
-    _ask(c, a, "decide", text, WITHIN, RESHAPE, STOP, now=now)
+    said = Said(
+        text,
+        "The change asked for is no amendment of the approved brief: work on within the brief, reshape it, or stop "
+        f"the Change? {WAITS}",
+        [Part(label="Asked for", text=a.reason[:300]), Part(label="Why it is no amendment", text=a.refused)],
+        f"Amendment {a.id}, from {_SOURCES[a.source]}.",
+    )
+    _ask(c, a, "decide", said, WITHIN, RESHAPE, STOP, now=now)
 
 
 def judged(c: Change, r: VerdictResult, session: str, now: datetime) -> None:
@@ -167,11 +238,20 @@ def proceed(c: Change, now: datetime) -> None:
     if (f := next((f for f in lp.findings if f.state == "escalated" and f.reconsider != "due"), None)) is not None:
         text = f"The challenger upheld finding {f.id} of amendment {a.id} the shaper rejected: {f.text} Shaper: "
         text += f"{f.reason} Challenger: {f.judgement}"
+        parts = [
+            Part(label="The finding", text=f.text),
+            Part(label="The shaper", text=f.reason),
+            Part(label="The challenger", text=f.judgement),
+        ]
+        lead = f"The challenger upheld finding {f.id} on amendment {a.id}, which the shaper rejected:"
         if f.reconsider == "unsure":  # reconsidered once already (TD-193): only his fix or drop is left
             said = f" Your note: {f.note} Reconsidering challenger, unsure: {f.clarified}"
-            _ask(c, a, f"finding {f.id}", f"{text}{said}", FIX, DROP, now=now)
+            parts.append(Part(label="Reconsidered", text=said.strip()))
+            shape = Said(f"{text}{said}", f"{lead} have it fixed or drop it? {WAITS}", parts)
+            _ask(c, a, f"finding {f.id}", shape, FIX, DROP, now=now)
         else:
-            _ask(c, a, f"finding {f.id}", text, FIX, RECONSIDER, DROP, now=now)
+            headline = f"{lead} have it fixed, ask the challenger to reconsider, or drop it? {WAITS}"
+            _ask(c, a, f"finding {f.id}", Said(text, headline, parts), FIX, RECONSIDER, DROP, now=now)
     elif any(f.reconsider == "due" for f in lp.findings):
         am.phase = "reconsider"
     elif any(f.state in {"open", "owner-fix"} for f in lp.findings):
@@ -179,7 +259,13 @@ def proceed(c: Change, now: datetime) -> None:
     elif lp.last and lp.many():
         said = "; ".join(f"{f.id}: {f.text}" for f in lp.findings if f.raised == lp.round)
         text = f"Amendment {a.id}'s challenge found {lp.found} new findings in its last allowed round: {said}."
-        _ask(c, a, "round", text, ANOTHER, NOW, now=now)
+        shape = Said(
+            text,
+            f"Amendment {a.id}'s challenge found {lp.found} new findings in its last allowed round: another round, "
+            f"or decide on the candidate now? {WAITS}",
+            [Part(label="The findings", text=f"{said}.")],
+        )
+        _ask(c, a, "round", shape, ANOTHER, NOW, now=now)
     else:
         lp.ended = lp.ending() if lp.unreviewed else "clean"
         a.unreviewed = bool(lp.unreviewed)
@@ -256,21 +342,33 @@ def decide(c: Change, now: datetime) -> None:
         _ask(c, a, "decide", question_text(a), UNREVIEWED if a.unreviewed else YES, WITHIN, RESHAPE, STOP, now=now)
 
 
-def question_text(a: Amendment) -> str:
+class Said(NamedTuple):
+    """How an amendment's question reads: its whole text, and its headline, labelled parts and details."""
+
+    text: str
+    headline: str
+    parts: list[Part]
+    details: str = ""
+
+
+def question_text(a: Amendment) -> Said:
     """The owner's question: the reason first, then old and new with what is his to settle, then the record."""
     items = "; ".join(_item_line(i) for i in a.items)
     ask = [f"Change the approved brief like this? {items}."]
-    ask += [f"Tightening, its scope and cost: {a.tightening}"] if a.tightening else []
-    ask += [f"Beyond your answer: {a.beyond}"] if a.beyond else []
-    ask += [f"Open doubt: {a.doubts}"] if a.doubts else []
-    ask += ["Its final wording was revised after the last challenge round: no round reviewed it."] * a.unreviewed
+    open_ = [f"Tightening, its scope and cost: {a.tightening}"] if a.tightening else []
+    open_ += [f"Beyond your answer: {a.beyond}"] if a.beyond else []
+    open_ += [f"Open doubt: {a.doubts}"] if a.doubts else []
+    open_ += ["Its final wording was revised after the last challenge round: no round reviewed it."] * a.unreviewed
     redo = ["the final review", *a.affected, *(f"{i.field}:{i.key}" for i in a.items if i.field in {"visual", "check"})]
     details = (
-        f"Details: brief v{a.base}, amendment {a.id}, from {_SOURCES[a.source]}. "
+        f"brief v{a.base}, amendment {a.id}, from {_SOURCES[a.source]}. "
         f"Challenger: {a.verdict or 'unsure'} - {a.judged[:800].rstrip('.')}. "
         f"Redone after it: {', '.join(dict.fromkeys(redo))}."
     )
-    return "\n\n".join([a.reason[:500], " ".join(ask), details])
+    parts = [Part(label="Why", text=a.reason[:500]), Part(label="The change", text=f"{items}.")]
+    parts += [Part(label="Yours to settle", text=" ".join(open_))] if open_ else []
+    text = "\n\n".join([a.reason[:500], " ".join(ask + open_), f"Details: {details}"])
+    return Said(text, f"Change the approved brief as amendment {a.id} proposes? {WAITS}", parts, f"B{details[1:]}")
 
 
 _SOURCES = {
@@ -290,11 +388,20 @@ def _item_line(i: AmendedItem) -> str:
     return f"{name}: {i.old!r} -> {i.new!r}{shape}" if i.old else f"add {name}: {i.new!r}{shape}"
 
 
-def _ask(c: Change, a: Amendment, what: str, text: str, *options: Option, now: datetime) -> None:
+def _ask(c: Change, a: Amendment, what: str, said: Said, *options: Option, now: datetime) -> None:
     if c.amending is not None and what != "objection":
         c.amending.phase = "ask"
     cause = cause_key(ErrorKind.SCOPE, c.step.kind, f"{SUBJECT} {a.id} {what}")
-    ask(c, Question(step=c.step.kind, text=text, options=[o.model_copy() for o in options], cause=cause), now)
+    q = Question(
+        step=c.step.kind,
+        text=said.text,
+        headline=said.headline,
+        parts=said.parts,
+        details=said.details,
+        options=[o.model_copy() for o in options],
+        cause=cause,
+    )
+    ask(c, q, now)
 
 
 def owned(q: Question) -> tuple[str, str] | None:
@@ -470,14 +577,24 @@ def objected(c: Change, item: ObjectionItem, now: datetime) -> None:
         for r in c.reviews
         if r.brief is not None and r.brief >= (a.version or 0)
     ]
+    items = "; ".join(_item_line(i) for i in a.items)
+    since = (
+        f"tasks {', '.join(done) or 'none'}, reviews: {', '.join(reviews) or 'none'}; checks: "
+        f"{_objection_checks(c, a)}; later amendments {', '.join(later) or 'none'}"
+    )
     text = (
-        f"You objected to amendment {a.id} (brief v{a.version}: {'; '.join(_item_line(i) for i in a.items)})"
-        f"{f': {item.text}' if item.text else ''}. Built and judged on it since: tasks {', '.join(done) or 'none'}, "
-        f"reviews: {', '.join(reviews) or 'none'}; checks: {_objection_checks(c, a)}; "
-        f"later amendments {', '.join(later) or 'none'}. Merged or "
+        f"You objected to amendment {a.id} (brief v{a.version}: {items})"
+        f"{f': {item.text}' if item.text else ''}. Built and judged on it since: {since}. Merged or "
         "published work can't be undone. Revert it as a new version, keep it, or reshape the brief?"
     )
-    _ask(c, a, "objection", text, REVERT, KEEP, RESHAPE, now=now)
+    parts = [Part(label="The amendment", text=f"Brief v{a.version}: {items}.")]
+    parts += [Part(label="Your objection", text=item.text)] if item.text else []
+    parts += [
+        Part(label="Built and judged on it since", text=f"{since[0].upper()}{since[1:]}."),
+        Part(label="What stays", text="Merged or published work can't be undone."),
+    ]
+    headline = f"You objected to amendment {a.id}: revert it as a new version, keep it, or reshape the brief? {WAITS}"
+    _ask(c, a, "objection", Said(text, headline, parts), REVERT, KEEP, RESHAPE, now=now)
 
 
 def _objection(c: Change, a: Amendment, item: AnswerItem, now: datetime) -> None:

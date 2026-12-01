@@ -280,9 +280,12 @@ def test_lock_excludes_a_second_process_until_it_dies(repo, store):
 def test_inbox_written_without_the_lock_is_folded_by_its_holder(store):
     asked = StepResult(exit=Exit.ASK, question=Question(step=StepKind.BUILD, text="key?"))
     save(store, apply(Change(slug="c1", step=Step(kind=StepKind.BUILD)), asked, NOW))
+    saved = set(json.loads(record(store, "c1"))["questions"][0])
     store.put_inbox("c1", AnswerItem(at=NOW, question="q1", text="FOO"))
     with store.lock("c1") as lock:
         change, step = store.fold(lock, "c1", NOW)
+    assert set(json.loads(record(store, "c1"))["questions"][0]) == saved  # a text-only question keeps its keys
+    assert saved.isdisjoint({"headline", "parts", "details"})
     assert (change.questions[0].answer.text, step.kind) == ("FOO", StepKind.BUILD)
     assert store.read("c1") == change
     with store.db.read() as db:

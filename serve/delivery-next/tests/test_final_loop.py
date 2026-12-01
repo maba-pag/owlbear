@@ -40,6 +40,8 @@ from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import publish, review
 
+from .test_question_shape import shaped
+
 NOW = datetime(2026, 10, 17, 3, tzinfo=UTC)
 DONE = Termination(confirmed=True)
 K = StepKind
@@ -299,6 +301,7 @@ def test_the_owner_is_asked_after_the_last_final_round_and_may_accept_it_as_done
     assert q.text.startswith("Reported fixed or rejected by the builder, and not reviewed again: problem 1; ")
     assert "Final review round 1 found 8 new findings, and it was the last allowed round. Rebuild undoes" in q.text
     assert "\n\nDetails: F1 fixed" in q.text
+    shaped(q, "problem 1; ", "Final review round 1 found 8 new findings", q.text.split("\n\nDetails: ")[1])
     c = answer(store, "another")
     assert (c.loops[FINAL].extra, c.loops[FINAL].completion, at(c)) == (1, None, FINAL_STEP)
     reviewed(store, clone, monkeypatch, range(9, 17))

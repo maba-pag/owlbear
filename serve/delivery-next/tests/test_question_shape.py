@@ -1,0 +1,138 @@
+"""AC-1/AC-2: a question about a Change reads as a headline, labelled parts, options with their effects, and details."""
+
+import re
+from datetime import UTC, datetime
+
+from owlbear_delivery_next.change_contracts import pick_tools, tools
+from owlbear_delivery_next.change_contracts.models import (
+    HEADLINE,
+    Brief,
+    Change,
+    Exit,
+    Plan,
+    Question,
+    Step,
+    StepKind,
+    Task,
+)
+from owlbear_delivery_next.change_flow import answer_kinds, budgets, loop
+from owlbear_delivery_next.change_flow.loop import StepResult
+from owlbear_delivery_next.workflow_steps import worker_questions
+
+NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
+K = StepKind
+
+
+def shaped(q: Question, *facts: str) -> None:
+    """The creation rule holds, no part repeats the headline or another part, and each of *facts* is still shown."""
+    assert q.unshaped() == []
+    assert len(re.findall(r"[.?!](?=\s|$)", q.headline)) <= 2, q.headline
+    texts = [p.text for p in q.parts]
+    assert len(set(texts)) == len(texts)
+    assert not [t for t in texts if t in q.headline]
+    assert all(o.short and o.effect for o in q.options)
+    shown = " ".join([q.headline, *(f"{p.label}: {p.text}" for p in q.parts), q.details,
+                      *(f"{o.short}: {o.effect}" for o in q.options)])  # fmt: skip
+    missing = [f for f in facts if " ".join(f.split()) not in " ".join(shown.split())]
+    assert not missing, (missing, shown)
+
+
+def building() -> Change:
+    plan = Plan(tasks=[Task(id="t1", title="The filter panel", scope=["a"])])
+    brief = Brief(version=1, approved_version=1, approved_at=NOW)
+    return Change(slug="c1", brief=brief, plan=plan, step=Step(kind=K.BUILD, task="t1", started_at=NOW))
+
+
+def worker(question: str, why: str) -> Question:
+    """A builder's question as admission records it, its first option the one the builder would take."""
+    proposed = tools.AskQuestion(
+        question=question,
+        why=why,
+        options=[
+            {"label": "In stock only", "effect": "List only colours with stock today.", "action": "continue"},
+            {"label": "Pause", "effect": "Pause the Change until the shop decides.", "action": "pause"},
+        ],
+        recommended=0,
+    )
+    judged = [{"index": i, "executable": True, "why": "The step carries it.", "check_related": False,
+               "recommends": i == 0} for i in range(2)]  # fmt: skip
+    verdict = pick_tools.QuestionJudgment(subject="product", plain=True, why="It changes the page.", options=judged)
+    return worker_questions.admitted(building(), proposed, verdict, None).question
+
+
+def test_a_long_worker_question_leads_with_its_decision_and_repeats_nothing_of_it():
+    lead = "The results page lists colours from the catalogue. " * 4
+    decision = "Should the colour filter offer only colours in stock, or every colour the shop has ever sold?"
+    after = "Either answer ships in this task."
+    question = f"{lead}{decision} {after}".ljust(500, ".")[:500]
+    why = ("The brief names the colour filter but not which colours it lists. " * 8)[:500]
+    assert (len(question), len(why)) == (500, 500)
+
+    q = worker(question, why)
+
+    shaped(q, lead.strip(), after, why.strip(), "The build step of task t1 (The filter panel) waits on your answer.")
+    assert q.headline == f"{decision} {worker_questions.WAITS}"
+    assert [p.label for p in q.parts] == ["Context", "Why it is yours", "Waiting"]
+    assert q.options[0].short == "In stock only"
+    assert q.options[0].effect == f"List only colours with stock today. {worker_questions.BARE}"
+    assert q.details.startswith("Checked before offering:")
+    assert q.text.startswith(question)  # the whole wording stays for the answer console
+
+
+def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once():
+    question = f"Should the colour filter {'and its many neighbouring filters ' * 7}list only colours in stock?"
+    assert len(f"{question} {worker_questions.WAITS}") > HEADLINE
+
+    q = worker(question, "That changes what shoppers see.")
+
+    shaped(q, question)
+    assert q.headline == f"The builder needs your decision. {worker_questions.WAITS}"
+    assert [p.label for p in q.parts] == ["The question", "Why it is yours", "Waiting"]
+    assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count(question) == 1
+
+
+def test_a_question_without_a_headline_or_parts_cannot_be_created_as_new():
+    q = Question(step=K.BUILD, text="Keep it?")
+    assert [e.split(":")[0] for e in q.unshaped()] == ["headline", "parts"]
+
+
+def test_a_step_the_spotter_stopped_asks_with_its_reason_as_a_part():
+    said = "The builder was about to delete the shop's product photos."
+    shaped(answer_kinds.spotter(K.BUILD, said), said)
+
+
+def test_a_delivery_defect_before_approval_asks_with_its_whole_error_and_cause():
+    c = building()
+    c.brief = Brief(version=1)  # after approval it stops instead (asking.offered)
+    c.step = Step(kind=K.PUBLISH, started_at=NOW)  # a counted step stops at the second repeat
+    error = "git push: remote rejected main -> main (pre-receive hook declined)"
+    for _ in range(budgets.DEFECT_LIMIT):
+        c = loop.apply(c, StepResult(exit=Exit.RETRY, cause="tooling:publish:git", reason=error), NOW)
+    q = loop.open_question(c)
+    shaped(q, f"{budgets.DEFECT_LIMIT} times", error, "tooling:publish:git")
+    assert [o.id for o in q.options] == ["done", "pause"]
+
+
+def test_a_step_that_could_not_finish_after_several_tries_keeps_its_evidence_in_the_details():
+    c = building()
+    c.step = Step(kind=K.PUBLISH, started_at=NOW)
+    for i in range(budgets.RETRY_LIMIT + 2):  # the first exhaustion re-plans to split the work, the second asks
+        if i == budgets.RETRY_LIMIT + 1:
+            c.step = Step(kind=K.PUBLISH, started_at=NOW)
+        c = loop.apply(c, StepResult(exit=Exit.RETRY, cause="conflict:publish:push", reason="push rejected"), NOW)
+    q = loop.open_question(c)
+    shaped(q, "publish step", "A smaller plan did not help.", "push rejected keeps failing (conflict:publish:push)")
+    assert [o.id for o in q.options] == ["revise", "narrow", "pause"]
+    assert c.outcome.reason.endswith("Details: push rejected keeps failing (conflict:publish:push)")
+
+
+def test_a_repair_task_whose_findings_remain_after_the_round_limit_asks_fix_or_accept():
+    c = building()
+    c.plan.tasks.append(Task(id="f1", title="fix", origin="review", fixes="t1"))
+    c.step = Step(kind=K.REVIEW, task="f1", started_at=NOW)
+    c.budgets.rounds[budgets.round_key(c)] = budgets.ROUND_LIMIT
+    repair = Task(id="f2", title="fix again", origin="review", detail="- F1: a.txt:1: drops tabs - fix: keep them")
+    c = loop.apply(c, StepResult(exit=Exit.RETRY, reason="F1 still open", fix_task=repair), NOW)
+    q = loop.open_question(c)
+    assert [o.id for o in q.options] == ["fix", "accept"]
+    shaped(q, "task f1", "drops tabs", "F1 still open", "The work ships with them open.")
