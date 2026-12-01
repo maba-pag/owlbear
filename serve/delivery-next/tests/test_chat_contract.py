@@ -482,11 +482,12 @@ def test_a_saved_check_reads_back_whether_it_is_served_and_unstated_is_served(tm
     chat = AUTH | {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
     http = TestClient(api.create_app(store, "t", host), base_url="http://127.0.0.1", headers=chat)
     checks = [
-        {"name": "terminal", "steps": ["Run `shop greet Ada` in a terminal"], "expect": "It prints Bye", "served": False},
+        {"name": "terminal", "steps": ["Run `shop greet Ada`"], "expect": "It prints Bye", "served": False},
         {"name": "page", "steps": ["Open the greeting page"], "expect": "The page shows Bye"},
     ]
     body = {"title": "Add farewell", "outcome": "farewell(name) says goodbye in the app package.",
-            "criteria": ["farewell('Ada') returns 'Bye, Ada!'"], "scope": ["packages/app"], "person_checks": checks}  # fmt: skip
+            "criteria": ["farewell('Ada') returns 'Bye, Ada!'"], "scope": ["packages/app"],
+            "person_checks": checks}  # fmt: skip
     saved = http.post("/api/next/briefs", json=body)
     assert saved.status_code == 200, saved.text
 
