@@ -390,8 +390,10 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
     ]
     old = c.brief.approved[0].model_dump()
     a1 = amending.start(c, "worker", reason="the home page greets after a click", now=NOW)
-    swapped = [item("check", "check-1", "it says hi", actions=[]), item("visual", "home", "Hi", visual=True,
-                                                                       served=False)]  # fmt: skip
+    swapped = [
+        item("check", "check-1", "it says hi", actions=[]),
+        item("visual", "home", "Hi", visual=True, served=False),
+    ]
     assert amendments.check(CandidateResult(items=swapped), amendments.amendable(c)) == [
         "items: actions are only for a visual state", "items: visual is only for a check",
         "items: served is only for a check",
@@ -420,8 +422,8 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
             [VisualStep(do="type", target="Name", text="Ada"), VisualStep(do="click", target="Greet")],
         )
     ]
-    assert (c.checks[0].criteria, c.checks[0].steps, c.checks[0].visual, c.checks[0].served) == (
-        [], ["open /hi"], True, False)  # fmt: skip
+    changed = c.checks[0]
+    assert (changed.criteria, changed.steps, changed.visual, changed.served) == ([], ["open /hi"], True, False)
 
     amending.objected(c, ObjectionItem(amendment=a1.id, at=NOW), NOW)
     answer(c, "revert")
