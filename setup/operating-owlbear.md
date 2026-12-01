@@ -372,6 +372,9 @@ on GitHub if they have one.
 OwlBear's versions are Git tags such as `v1.0`. OwlBear installs a new version beside the running
 one, checks it, and switches only while nothing runs; it never moves to an older version.
 
+Version 2 does not read or convert the Changes of version 1, finished or not. Settings, profiles, decisions,
+memory and the spend history carry over.
+
 - By default it takes every new minor version after 15 minutes without use, announced on open
   pages 2 minutes ahead. **Settings → This machine** chooses major versions only, and whether it
   updates when idle or while paused.
