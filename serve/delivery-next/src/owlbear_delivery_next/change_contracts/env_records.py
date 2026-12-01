@@ -38,3 +38,10 @@ class Recipe(Record):
     directory: str
     ready_url: str
     inputs: str | None = None  # digest of the directory's own files at launch; unknown is never reused
+
+
+class HandOver(Record):
+    """A person check with no served app, handed over to the owner at one commit of the Change worktree."""
+
+    check: str
+    commit: str

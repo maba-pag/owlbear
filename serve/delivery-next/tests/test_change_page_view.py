@@ -12,18 +12,20 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_contracts.models import BriefRecipe
+from owlbear_delivery_next.change_contracts.models import BriefRecipe, PersonCheck, Step, StepKind
 from owlbear_delivery_next.change_contracts.round_records import Verdict
 from owlbear_delivery_next.change_contracts.visual_records import ShapingCapture, VisualResult
-from owlbear_delivery_next.change_flow import brief_snapshot, shaping_capture
+from owlbear_delivery_next.change_flow import brief_snapshot, loop, shaping_capture, worktree
 from owlbear_delivery_next.project_host import brief_timer
 from owlbear_delivery_next.state_store.store import Lock
+from owlbear_delivery_next.workflow_steps import handover
 
 from .test_approval_view import big, served
 from .test_machine_pages import page_at
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from pathlib import Path
 
     from owlbear_delivery_next.change_contracts.models import Change
     from owlbear_delivery_next.state_store.store import Store
@@ -203,3 +205,23 @@ def test_a_version_saved_after_its_loop_ended_says_when_its_challenge_starts_and
         )).to_be_visible()  # fmt: skip
     c = store.read(SLUG)
     assert (c.brief.approve_if_clean, c.step.mode, c.brief.requested) == (5, "challenge", 5)
+
+
+@pytest.mark.browser
+def test_a_not_served_check_shows_its_steps_expectation_worktree_and_commit_and_no_preview(
+    c1, pds, change_repo: Path
+) -> None:
+    root, head = change_repo, worktree.head(change_repo)
+    steps = ["Run `shop greet Ada` in a terminal", "Read what it prints"]
+    terminal = PersonCheck(id="terminal", steps=steps, expect="It prints Hello, Ada!", served=False)
+
+    def handed(c: Change) -> None:
+        c.checks, c.step, c.names.worktree = [terminal], Step(kind=StepKind.CHECK, task="terminal"), str(root)
+        c.outcome = loop.apply(c, handover.pending(c, terminal, root), datetime.now(UTC)).outcome
+
+    with opened(c1, pds, handed) as page:
+        detail = page.locator("#detail")
+        expect(detail.locator(".status")).to_contain_text(f"worktree {root} · commit {head}")
+        for said in [*terminal.steps, f"Expected: {terminal.expect}"]:
+            expect(detail.get_by_text(said, exact=True)).to_be_visible()
+        expect(detail.get_by_role("link", name="Open the preview")).to_have_count(0)
