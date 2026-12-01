@@ -11,7 +11,7 @@ import re
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.failures import CHECK, ENVIRONMENT, cause_key, transient
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Question, StepKind
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Part, Question, StepKind
 from owlbear_delivery_next.change_flow.loop import StepResult
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.tools import MissingTool
     from owlbear_delivery_next.runtimes.session_result import Run
 
-PAUSE = Option(id="pause", label="Pause", next="pause")
+PAUSE = Option(id="pause", label="Pause", next="pause", short="Pause", effect="The Change pauses until you resume it.")
 # Setup texts that name the tool itself, so "npm: ENOENT package.json" never reads as "npm is not installed".
 _ABSENT = (
     r"command not found:\s*{n}(?![\w.-])",
@@ -91,12 +91,37 @@ def _without(enclosing: StepKind, tool: str) -> list[Option]:
     if enclosing == StepKind.SHAPE:
         return []
     if enclosing == StepKind.PLAN:
-        return [Option(id="revise", label=f"Revise the brief without {tool}", next=StepKind.SHAPE)]
-    return [Option(id="replan", label=f"Plan again without {tool}", next=StepKind.PLAN)]
+        return [
+            Option(
+                id="revise",
+                label=f"Revise the brief without {tool}",
+                next=StepKind.SHAPE,
+                short="Revise the brief",
+                effect=f"The shaper revises the brief with you so it needs no {tool}.",
+            )
+        ]
+    return [
+        Option(
+            id="replan",
+            label=f"Plan again without {tool}",
+            next=StepKind.PLAN,
+            short="Plan again",
+            effect=f"Delivery plans the work again without {tool}.",
+        )
+    ]
 
 
-def _ask(enclosing: StepKind, text: str, cause: str, options: list[Option]) -> StepResult:
-    question = Question(step=enclosing, text=text, options=options, cause=cause)
+def _ask(p: MissingTool, enclosing: StepKind, why: str, text: str, cause: str) -> StepResult:
+    """Ask how the Change goes on without the tool; *why* says why no Delivery step can use it."""
+    question = Question(
+        step=enclosing,
+        text=text,
+        headline=f"The {enclosing} step needs {p.tool.strip()}, {why}: how should this Change go on without it?",
+        parts=[Part(label="Needed for", text=p.need)],
+        details=f"The error: {p.error}",
+        options=[*_without(enclosing, p.tool.strip()), PAUSE],
+        cause=cause,
+    )
     return StepResult(exit=Exit.ASK, reason=text, cause=cause, question=question, operational=True)
 
 
@@ -134,12 +159,12 @@ def _classify(run: Run, p: MissingTool, enclosing: StepKind, now: datetime) -> S
         )
     if window_only(names(tool)):
         text = f"{tool} exists only in a VS Code window; Delivery steps run only through the SDK. The step needs {said}"
-        options = [*_without(enclosing, tool), PAUSE]
-        return _ask(enclosing, text, cause_key(ErrorKind.PROJECT_ENV, enclosing, subject), options)
-    return _nowhere(tool, said, enclosing, subject)
+        why = "which exists only in a VS Code window, while Delivery steps run only through the SDK"
+        return _ask(p, enclosing, why, text, cause_key(ErrorKind.PROJECT_ENV, enclosing, subject))
+    return _nowhere(p, said, enclosing, subject)
 
 
-def _nowhere(tool: str, said: str, enclosing: StepKind, subject: str) -> StepResult:
+def _nowhere(p: MissingTool, said: str, enclosing: StepKind, subject: str) -> StepResult:
     """No runtime here has it: a plan, build, review or check stops with a setup problem."""
     reason = f"needs {said}, which no runtime here provides"
     cause = cause_key(ErrorKind.SCOPE, enclosing, subject)
@@ -147,4 +172,4 @@ def _nowhere(tool: str, said: str, enclosing: StepKind, subject: str) -> StepRes
         return setup(cause, f"the {enclosing} {reason}")
     if enclosing == StepKind.SHAPE:
         return StepResult(exit=Exit.BACK, back_to=StepKind.SHAPE, cause=cause, reason=reason, operational=True)
-    return _ask(enclosing, f"The step {reason}.", cause, [*_without(enclosing, tool), PAUSE])
+    return _ask(p, enclosing, "which no runtime here provides", f"The step {reason}.", cause)

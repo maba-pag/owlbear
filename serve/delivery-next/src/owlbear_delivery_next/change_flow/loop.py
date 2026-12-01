@@ -29,6 +29,7 @@ from owlbear_delivery_next.change_contracts.models import (
     MergeConsent,
     Option,
     Outcome,
+    Part,
     Plan,
     Question,
     Record,
@@ -220,11 +221,35 @@ def schedule(  # noqa: PLR0913 - the PR observation, the profile's consent setti
             # A closed-PR question holds until it is answered and, for reopen, the PR is observed open again.
             go(c, StepKind.MERGE)
             options = [
-                Option(id="reopen", label="Yes: reopen it and go on", next=StepKind.FOLLOW),
-                Option(id="abandon", label="No: abandon this Change", next="abandon"),
+                Option(
+                    id="reopen",
+                    label="Yes: reopen it and go on",
+                    next=StepKind.FOLLOW,
+                    short="Reopen it",
+                    effect="Delivery reopens the pull request where this project's GitHub account may push, and "
+                    "follows it again once it is open.",
+                ),
+                Option(
+                    id="abandon",
+                    label="No: abandon this Change",
+                    next="abandon",
+                    short="Abandon this Change",
+                    effect="The Change ends: Delivery keeps any work only its worktree holds, then removes it.",
+                ),
             ]
             text = "This Change's pull request was closed on GitHub without being merged. Reopen it and go on?"
-            q = Question(step=StepKind.MERGE, text=text, options=options, cause=PR_CLOSED, subject="reserved")
+            q = Question(
+                step=StepKind.MERGE,
+                text=text,
+                headline=(
+                    "This Change's pull request was closed on GitHub without being merged: reopen it and go on, or "
+                    "abandon this Change?"
+                ),
+                parts=[Part(label="Pull request", text=f"#{c.names.pr} from {c.names.branch} into {c.names.target}")],
+                options=options,
+                cause=PR_CLOSED,
+                subject="reserved",
+            )
             ask(c, q, now)
         elif c.intent.hold and c.step.kind != StepKind.MERGE:
             amending.left(c, "the brief is reshaped")  # its question no longer approves anything

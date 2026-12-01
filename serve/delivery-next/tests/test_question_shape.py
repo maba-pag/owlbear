@@ -19,6 +19,8 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_flow import answer_kinds, budgets, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
+from owlbear_delivery_next.local_system.processes import Termination
+from owlbear_delivery_next.runtimes import session_result
 from owlbear_delivery_next.workflow_steps import worker_questions
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
@@ -147,3 +149,12 @@ def test_a_repair_task_whose_findings_remain_after_the_round_limit_asks_fix_or_a
     q = loop.open_question(c)
     assert [o.id for o in q.options] == ["fix", "accept"]
     shaped(q, "task f1", "drops tabs", "F1 still open", "The work ships with them open.")
+
+
+def test_an_unreadable_read_only_inspection_keeps_its_detail_and_the_processes_still_present():
+    detail = "git config --list --show-origin failed: fatal: bad config line 3 in file .git/config"
+    ended = Termination(confirmed=False, survivors=(4242,))
+    run = session_result.Run("s1", "read-only-unread", detail=detail, termination=ended)
+    q = session_result.to_result(run, K.BUILD, NOW, K.REVIEW).question
+    shaped(q, detail, "processes 4242 still present", "No shared Git setting was restored")
+    assert ([o.id for o in q.options], q.step) == (["retry"], K.REVIEW)

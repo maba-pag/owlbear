@@ -29,6 +29,7 @@ from owlbear_delivery_next.workflow_steps import approvals, exception_workers, e
 
 from .test_approval_view import big
 from .test_change_page_view import opened
+from .test_question_shape import shaped
 
 NOW = datetime(2026, 11, 17, 21, tzinfo=UTC)
 MANIFEST = '[project]\nname = "fixture"\nversion = "1"\ndependencies = []\n\n[tool.ruff]\nline-length = 100\n'
@@ -112,6 +113,8 @@ def test_dependency_only_is_accepted_but_configuration_needs_the_exact_approval(
     assert "-line-length = 100" in q.text
     assert "+line-length = 110" in q.text
     assert WHY in q.text
+    shaped(q, "Quality exceptions need your approval", WHY, "pyproject.toml")
+    assert "line-length" not in q.details  # the patch stays after DIFF in the text, shown once from there
     c = loop.fold(c, [AnswerItem(question=q.id, option="approve", at=NOW)], NOW)
     assert answer_kinds.delivered_next(c).id == q.id
     store = Store(tmp_path / "store")
@@ -319,6 +322,7 @@ def test_a_refused_suppression_needs_the_owners_approve(project, picking, script
     q = c.questions[-1]
     assert "generated_name" in q.text
     assert "Evidence: this boundary is generated." in q.text
+    shaped(q, "refused suppressions", "edge.txt:1", "generated_name", "Evidence: this boundary is generated.")
     assert ":suppressions-" in q.cause
     picking.store.write(Lock(c.slug), c)
     picking.store.put_inbox(c.slug, AnswerItem(question=q.id, option="approve", at=NOW))

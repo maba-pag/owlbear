@@ -21,6 +21,7 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Inputs,
+    Names,
     Outcome,
     PersonCheck,
     Plan,
@@ -37,6 +38,8 @@ from owlbear_delivery_next.change_flow import budgets, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.runtimes import session_result
 from owlbear_delivery_next.runtimes.session_result import Run
+
+from .test_question_shape import shaped
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 LATER = NOW + timedelta(hours=1)
@@ -263,6 +266,7 @@ def test_unread_usage_blocks_until_the_owner_runs_the_same_step_again_fresh():
     q = loop.open_question(c)
     assert (c.outcome.exit, loop.ordinary(q), [o.next for o in q.options]) == (Exit.ASK, False, ["retry"])
     assert "could not be read (RuntimeError)" in q.text
+    shaped(q, "review step", run.usage_unread)
     assert loop.next_step(c, LATER) is None
     for item in (AnswerItem(at=LATER, question=q.id, option="retry"), AnswerItem(at=LATER, question=q.id, text="go")):
         after, step = loop.schedule(c, [item], LATER)
@@ -337,7 +341,8 @@ def test_merged_pr_reaches_cleanup_while_paused_and_waiting():
 
 
 def test_closed_pr_reopen_holds_until_the_pr_is_seen_open_again():
-    c, _ = loop.schedule(change(), [], NOW, "closed")
+    c, _ = loop.schedule(change(names=Names(pr=7, branch="owlbear/c1", target="main")), [], NOW, "closed")
+    shaped(loop.open_question(c), "closed on GitHub without being merged", "#7 from owlbear/c1 into main")
     c, step = loop.schedule(c, [], NOW, "closed")
     assert (step, c.step.kind, len(c.questions)) == (None, K.MERGE, 1)
     c, step = loop.schedule(c, [AnswerItem(at=NOW, question="q1", option="reopen")], NOW, "closed")

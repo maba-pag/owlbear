@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Question, StepKind, Stop
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Part, Question, StepKind, Stop
 from owlbear_delivery_next.change_flow.moves import ask, go
 
 if TYPE_CHECKING:
@@ -52,11 +52,29 @@ def question(c: Change, why: str) -> Question:
     return Question(
         step=c.step.kind,
         text=text,
+        headline=(
+            f"Delivery cannot confirm that this Change was delivered to {c.names.target} through its recorded pull "
+            "request: abandon it without delivery credit, or pause?"
+        ),
+        parts=[Part(label="What merged", text=f"{why}.")],
         cause=f"{PREFIX}{c.names.pr}:{c.names.target}:{c.names.branch}",
         subject="reserved",
         options=[
-            Option(id="abandon", label="Abandon without delivery credit", next="abandon"),
-            Option(id="pause", label="Pause and keep the Change", next="pause"),
+            Option(
+                id="abandon",
+                label="Abandon without delivery credit",
+                next="abandon",
+                short="Abandon",
+                effect=f"This Change ends here: the merge that happened is not undone, and work {c.names.target} "
+                "lacks is kept.",
+            ),
+            Option(
+                id="pause",
+                label="Pause and keep the Change",
+                next="pause",
+                short="Pause",
+                effect="This Change and its work stay as they are.",
+            ),
         ],
     )
 

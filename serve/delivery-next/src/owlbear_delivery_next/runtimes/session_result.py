@@ -33,6 +33,7 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Option,
+    Part,
     Plan,
     Question,
     StepKind,
@@ -129,20 +130,41 @@ def usage_gate(run: Run, kind: StepKind, *, accept: bool = False) -> StepResult:
     TD-56: a held result may be accepted while the step, brief version and commit it depends on match.
     """
     cause = cause_key(ErrorKind.LIVENESS, kind, UNREAD)
-    retry = Option(id="retry", label="Run this step again", next="retry")
+    retry = Option(
+        id="retry",
+        label="Run this step again",
+        next="retry",
+        short="Run it again",
+        effect="The step runs again in a fresh session; this result is not used.",
+    )
+    why = [Part(label="Why the model is unknown", text=run.usage_unread)]
     if accept:  # reserved (TD-94, TD-56): his yes or no on the held result
         text = (
             f"Delivery could not verify which AI model did this step ({run.usage_unread}), so it did not accept the "
             "result. Accept the result anyway?"
         )
         options = [
-            Option(id="accept", label="Yes: accept it without the model check", next="accept"),
+            Option(
+                id="accept",
+                label="Yes: accept it without the model check",
+                next="accept",
+                short="Accept it",
+                effect="Delivery accepts the held result without the model check while the step, brief version and "
+                "commit it depends on still match.",
+            ),
             retry.model_copy(update={"label": "No: run the step again"}),
         ]
-        question = Question(step=kind, text=text, options=options, cause=cause, subject="reserved")
+        headline = (
+            f"Delivery could not verify which AI model did the {kind} step, so it did not accept its result: accept "
+            "it anyway, or run the step again?"
+        )
+        question = Question(
+            step=kind, text=text, headline=headline, parts=why, options=options, cause=cause, subject="reserved"
+        )
     else:
         text = f"The step's model is unknown: {run.usage_unread}. The step's result was not accepted."
-        question = Question(step=kind, text=text, options=[retry], cause=cause)
+        headline = f"The {kind} step's model is unknown, so its result was not accepted: run the step again?"
+        question = Question(step=kind, text=text, headline=headline, parts=why, options=[retry], cause=cause)
     return StepResult(exit=Exit.ASK, reason=text, question=question)
 
 
@@ -222,11 +244,39 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         if not t.confirmed:
             text += f"\n{unverified(t)}. A rerun waits until the previous processes are confirmed gone."
         cause = cause_key(ErrorKind.STATE, enclosing, READ_ONLY_UNREAD)
+        check = (
+            "No shared Git setting was restored: resolve the inspection problem and check the repository's shared Git "
+            "config and hooks."
+        )
+        gone = (
+            []
+            if t.confirmed
+            else [
+                Part(label="Previous processes", text=f"{unverified(t)}. A rerun waits until they are confirmed gone.")
+            ]
+        )
         question = Question(
             step=enclosing,
             text=text,
+            headline=(
+                f"Delivery could not inspect the shared Git settings after the read-only {enclosing} session, so it "
+                "voided the result: rerun the step once you have checked them?"
+            ),
+            parts=[
+                Part(label="Before you rerun", text=check),
+                *gone,
+            ],
+            details=run.detail,
             cause=cause,
-            options=[Option(id="retry", label="Resolved: rerun this step", next="retry")],
+            options=[
+                Option(
+                    id="retry",
+                    label="Resolved: rerun this step",
+                    next="retry",
+                    short="Resolved: rerun",
+                    effect=f"The {enclosing} step runs again.",
+                )
+            ],
         )
         return StepResult(exit=Exit.ASK, reason=run.detail, question=question)
     if not t.confirmed:

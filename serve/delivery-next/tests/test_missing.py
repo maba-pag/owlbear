@@ -33,6 +33,8 @@ from owlbear_delivery_next.runtimes.session_result import Run, to_result
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import conversation, held, plan_round
 
+from .test_question_shape import shaped
+
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 K = StepKind
 
@@ -140,6 +142,7 @@ def test_a_window_only_tool_asks_the_owner_by_name_and_no_other_runtime_runs_the
         f"The step needs {tool} for run the integration tests: unknown tool"
     )
     assert options(r) == [("replan", K.PLAN), ("pause", "pause")]  # no switch to another runtime
+    shaped(r.question, f"needs {tool}", "only in a VS Code window", "run the integration tests", "unknown tool")
 
 
 def test_a_window_only_tool_changes_the_plan_or_the_brief_only_where_they_can_change() -> None:
@@ -167,6 +170,7 @@ def test_a_tool_no_runtime_has_changes_the_work_that_asked_for_it(enclosing, exi
         assert (r.setup, r.back_to) == (True, None)
     else:
         assert options(r) == [("replan", target), ("pause", "pause")]
+        shaped(r.question, "no runtime here provides", "run the integration tests", "license server unknown")
     c = change(enclosing)
     c.plan.tasks[0].done = True
     c.plan.tasks[0].spans = [f"{'a' * 40}..{'b' * 40}"]

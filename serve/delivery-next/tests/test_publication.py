@@ -108,6 +108,8 @@ from owlbear_delivery_next.workflow_steps import (
     review,
 )
 
+from .test_question_shape import shaped
+
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 A, B = "681d75b8f76e8c9a53053a9054812a449926e2aa", "b" * 40  # A: the clone fixture's base commit (fixed dates)
 FORBIDDEN = Rules(state="unknown", evidence="HTTP 403: Upgrade to GitHub Pro")
@@ -2596,6 +2598,7 @@ def test_owner_usage_continuation_cannot_replace_a_missing_integration_base(
     held_run = Run("prior-integration", "result", usage_unread="metrics unavailable", head=head)
     c = loop.apply(c, session_result.usage_gate(held_run, StepKind.BUILD, accept=True), NOW)
     q = loop.open_question(c)
+    shaped(q, "metrics unavailable", "without the model check")
     c, step = loop.schedule(c, [AnswerItem(at=NOW, question=q.id, option=option)], NOW)
     assert (step.kind, step.task, step.session, step.started_at) == (StepKind.BUILD, tid, None, None)
     store.write(lock, c)
@@ -3169,6 +3172,7 @@ def test_observing_a_wrong_target_merge_asks_the_owner_without_scheduling_cleanu
     assert {o.id for o in q.options} == {"abandon", "pause"}
     assert "main" in q.text
     assert "not" in q.text
+    shaped(q, "PR #7 merged, but not as owlbear/c1 into main", "the merge that happened is not undone")
 
 
 def test_paused_build_discrepancy_restores_its_owner_gate_after_restart_and_resume_without_a_pr_read(tmp_path):
