@@ -46,6 +46,7 @@ class AmendedItem(_Strict):
     covers: list[str] = Field(default_factory=list)  # a person check's criterion ids; empty keeps or gives all
     actions: list[VisualStep] | None = None  # a visual state's steps before its screenshot; None keeps them
     visual: bool | None = None  # whether the person judges how a check's UI looks; None keeps it
+    served: bool | None = None  # whether a check uses a served app (False: his editor, terminal, app); None keeps it
 
 
 class Amendment(_Strict):

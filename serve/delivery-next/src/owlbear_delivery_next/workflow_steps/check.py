@@ -196,7 +196,7 @@ def action(c: Change, *, live: bool, paths: Mapping[str, str]) -> Action | None:
     if e is None:
         return None
     person = next((p for p in c.checks if p.id == e.check), None)
-    known = person is not None or e.check == VISUAL
+    known = (person is not None and person.served) or e.check == VISUAL  # a not-served check has no environment
     stale = (c.step.kind, c.step.task) != (StepKind.CHECK, e.check)
     if c.finished_at or not known or stale or loop.owner_gated(c) or c.amending is not None:  # rerun relaunches
         return "dispose"
@@ -405,11 +405,16 @@ def pending(c: Change, e: Environment) -> loop.StepResult:
         reason = f"capturing {len(c.brief.visual)} visual states at {url(e)}"
         return loop.StepResult(exit=Exit.PENDING, waiting=Waiting.REVIEWER, reason=reason)
     person = next(p for p in c.checks if p.id == e.check)
-    reason = f"{'; '.join(person.steps) or person.id} · {url(e)}"
+    reason = f"{'; '.join(person.steps) or person.id} · {url(e)}{again(c, person)}"
+    return loop.StepResult(exit=Exit.PENDING, waiting=Waiting.PERSON_CHECK, who="you", reason=reason)
+
+
+def again(c: Change, person: PersonCheck) -> str:
+    """What changed since the check's earlier answer, which it asks again for; empty when nothing did."""
     a = person.answer
     if a and a.inputs and (what := evidence.changed(a.inputs, evidence.check_inputs(c, person, declared(c)))):
-        reason += f" · asked again: changed {', '.join(what)}"
-    return loop.StepResult(exit=Exit.PENDING, waiting=Waiting.PERSON_CHECK, who="you", reason=reason)
+        return f" · asked again: changed {', '.join(what)}"
+    return ""
 
 
 def failed(reason: str) -> loop.StepResult:

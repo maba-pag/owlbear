@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from owlbear_delivery_next.change_flow.amend_apply import NOT_SERVED
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -29,18 +31,15 @@ AMENDMENT = (
 
 def person_checks(checks: Sequence[PersonCheck]) -> list[str]:
     """The owner checks' proof, operation and criterion coverage for shaping and planning."""
-    return [person_check(p.id, p.criteria, p.expect, p.steps) for p in checks]
+    return [person_check(p.id, p.criteria, p.expect, p.steps, mark=marks(served=p.served)) for p in checks]
 
 
-def person_check(
-    key: str,
-    criteria: Sequence[str],
-    expect: str,
-    steps: Sequence[str],
-    *,
-    visual: bool | None = None,
-) -> str:
-    """Render a check's proof and operation, with its visual mark when needed."""
-    mark = "" if visual is None else f"; visual check: {'yes' if visual else 'no'}"
+def marks(*, visual: bool | None = None, served: bool = True) -> str:
+    """A check's visual mark when needed, and that it has no served app."""
+    return ("" if visual is None else f"; visual check: {'yes' if visual else 'no'}") + ("" if served else NOT_SERVED)
+
+
+def person_check(key: str, criteria: Sequence[str], expect: str, steps: Sequence[str], *, mark: str = "") -> str:
+    """Render a check's proof and operation, with its *mark* from ``marks``."""
     head = f"- {key}: covers {', '.join(criteria) or 'all criteria'}{mark}; expect {' '.join(expect.split())}"
     return head + "".join(f"\n  - {' '.join(s.split())}" for s in steps)
