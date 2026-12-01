@@ -157,6 +157,10 @@ moves to an older version. **Run updates now** on a paused page, or `owlbear upd
 once; `owlbear versions` shows the version it runs and the next one. See
 [Upgrading OwlBear](setup/operating-owlbear.md#upgrading-owlbear).
 
+Version 2 is the rebuilt core: four readers check each brief before you can approve it, and parts
+outside the path from an idea to a merged pull request are parked ([PARKED.md](PARKED.md) lists
+them). It does not read the Changes of version 1.
+
 | Surface | Status | What it does |
 | --- | --- | --- |
 | Delivery | Core | Shapes, plans, builds, reviews, publishes, and recovers one change; pages for Changes, Backlog, Memory, Settings, and Maintenance |
