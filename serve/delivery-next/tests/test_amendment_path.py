@@ -36,6 +36,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
     VisualState,
     VisualStep,
+    Waiting,
 )
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import VisualResult
@@ -45,7 +46,7 @@ from owlbear_delivery_next.project_host import chat_routes
 from owlbear_delivery_next.runtimes import amendments, session_result, step_input
 from owlbear_delivery_next.state_store import briefs
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, queue
+from owlbear_delivery_next.workflow_steps import check, handover, queue
 
 NOW = datetime(2026, 11, 4, 9, tzinfo=UTC)
 K = StepKind
@@ -849,12 +850,18 @@ def test_a_check_answer_never_settles_past_his_open_objection():
     c.step = Step(kind=K.CHECK, task="check-1")
     p = c.checks[0]
     p.answer = Answer(at=NOW, passed=True, inputs=evidence.check_inputs(c, p, {}))
+    handed = c.model_copy(deep=True)  # its no-env twin: the same check, done in his terminal
+    handed.checks[0].served = False
+    waits = loop.StepResult(exit=Exit.PENDING, waiting=Waiting.PERSON_CHECK, who="you", reason="check-1")
+    handed = loop.apply(handed, waits, NOW)
     c.env = Environment(check="check-1", command="npm run x", directory=".", ready_url="http://127.0.0.1:{port}/")
-    assert check.action(c, live=True, paths={}) == "settle"
+    assert (check.action(c, live=True, paths={}), handover.answered(handed)) == ("settle", True)
 
-    amending.objected(c, ObjectionItem(amendment="A1", at=NOW), NOW)
+    for each in (c, handed):
+        amending.objected(each, ObjectionItem(amendment="A1", at=NOW), NOW)
 
     assert check.action(c, live=True, paths={}) == "dispose"  # his answer to the objection comes first
+    assert not handover.answered(handed)
 
 
 def test_a_new_check_covers_just_the_criterion_its_candidate_adds():

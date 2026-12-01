@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts import brief_review, chat_contract
+from owlbear_delivery_next.change_contracts import brief_review, chat_contract, failures
 from owlbear_delivery_next.change_contracts.amend_tools import CandidateItem, CandidateResult, VerdictResult
 from owlbear_delivery_next.change_contracts.amendment_records import Amending
 from owlbear_delivery_next.change_contracts.evidence import check_inputs, next_check
@@ -802,6 +802,117 @@ def test_the_host_keeps_a_waiting_hand_over_at_the_worktrees_commit_and_says_wha
     after, head = store.read("c1"), worktree.head(tmp_path)
     assert (after.handover.commit, after.env) == (head, None)
     assert after.outcome.reason.endswith(f"worktree {tmp_path} · commit {head} · asked again: changed the worktree")
+
+
+def _commit(root, name, text):
+    (root / name).parent.mkdir(parents=True, exist_ok=True)
+    (root / name).write_text(text)
+    for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", name]):
+        subprocess.run(  # noqa: S603 - Inline fixture Git add/commit loop owns argv and temporary repository paths; no shell.
+            [resolve_git_executable(), *args], cwd=root, check=True, capture_output=True
+        )
+    return worktree.head(root)
+
+
+def _handing(store, tmp_path, monkeypatch):
+    """A not-served check covering ``app`` at its first commit, with runners that hand it over or follow the PR.
+
+    A merge runner stays alive until the test ends it; every other runner records its exit at once.
+    """
+    fake = Fake(store, tmp_path)
+    store.write_profile(Profile(version=1))
+    head = _commit(tmp_path, "app/greet.txt", "Hello\n")
+    c = checking().model_copy(update={"env": None, "checks": [TERMINAL.model_copy(update={"served": False})]})
+    c.checks[0].paths, c.names.worktree = ["app"], str(tmp_path)
+    save(store, c)
+
+    def spawn(slug):
+        c, fake.pid = store.read(slug), fake.pid + 1
+        if c.step.kind == StepKind.CHECK:
+            monkeypatch.setattr(sessions, "GRANT", fake.host.grants[slug])
+            step(store, tmp_path)
+        elif c.step.kind == StepKind.FOLLOW:  # CI passed: on to the checks against the current paths
+            save(store, apply(c, StepResult(exit=Exit.DONE, paths=check.declared(c)), NOW))
+        else:
+            fake.live.add(fake.pid)
+        return RunnerRecord(pid=fake.pid, created=1.0, started_at=NOW)
+
+    fake.host.spawn = spawn
+    assert (fake.host.tick(NOW), fake.host.tick(NOW)) == (["c1"], [])  # handed over, then it waits
+    return fake, client(store, fake), head
+
+
+def _token(api_client):
+    [shown] = api_client.get("/api/next/changes/c1").json()["checks"]
+    return shown["inputs"]
+
+
+def _post(api_client, token, *, passed=True, note=""):
+    body = {"check": "preview", "passed": passed, "note": note, "inputs": token}
+    return api_client.post("/api/next/changes/c1/check-results", json=body)
+
+
+def test_a_pass_on_a_not_served_check_moves_on_and_is_asked_again_after_a_covered_commit(store, tmp_path, monkeypatch):
+    fake, api_client, _head = _handing(store, tmp_path, monkeypatch)
+    assert _post(api_client, _token(api_client)).json() == {"accepted": "check-result"}
+    assert fake.host.tick(NOW) == ["c1"]
+    assert (store.read("c1").step.kind, store.read("c1").handover) == (StepKind.MERGE, None)
+
+    again = _commit(tmp_path, "app/greet.txt", "Hallo\n")  # a covered input changes before the merge
+    c = store.read("c1")
+    person = next_check(c, check.declared(c))  # the merge gate's return to the checks
+    cause = failures.cause_key(ErrorKind.GATE, StepKind.MERGE, person.id)
+    reason = f"{person.id} needs your result again"
+    save(store, apply(c, StepResult(exit=Exit.BACK, back_to=StepKind.FOLLOW, cause=cause, reason=reason), NOW))
+    fake.live.clear()
+    assert [fake.host.tick(NOW) for _ in range(3)] == [["c1"], ["c1"], []]  # follow, then the check is handed over
+
+    detail = api_client.get("/api/next/changes/c1").json()
+    assert [x["waiting"] for x in detail["checks"]] == [True]
+    assert detail["line"].endswith(f"commit {again} · asked again: changed app/greet.txt")
+    assert _post(api_client, _token(api_client)).json() == {"accepted": "check-result"}
+    assert fake.host.tick(NOW) == ["c1"]
+    assert store.read("c1").step.kind == StepKind.MERGE
+
+
+def test_a_fail_on_a_not_served_check_goes_back_to_build_with_his_note(store, tmp_path, monkeypatch):
+    fake, api_client, _head = _handing(store, tmp_path, monkeypatch)
+    said = _post(api_client, _token(api_client), passed=False, note="it printed nothing")
+    assert said.json() == {"accepted": "check-result"}
+    assert fake.host.tick(NOW) == ["c1"]
+    after = store.read("c1")
+    fix = after.plan.tasks[-1]
+    assert (after.step.kind, after.step.task, fix.origin, fix.detail) == (
+        StepKind.BUILD,
+        fix.id,
+        "person-check",
+        "it printed nothing",
+    )
+
+
+def test_a_result_for_an_earlier_commit_settles_nothing_and_its_token_is_refused(store, tmp_path, monkeypatch):
+    fake, api_client, _a = _handing(store, tmp_path, monkeypatch)
+    at_a = _token(api_client)
+    assert _post(api_client, at_a).json() == {"accepted": "check-result"}  # folded only by the host's next pass
+    b = _commit(tmp_path, "app/greet.txt", "Hallo\n")
+    assert _token(api_client) is None  # the page still shows A: no result can be given for it
+    assert _post(api_client, at_a).status_code == 409
+
+    assert fake.host.tick(NOW) == []
+    after = store.read("c1")
+    assert (after.step.kind, after.outcome.waiting, after.handover.commit) == (StepKind.CHECK, Waiting.PERSON_CHECK, b)
+    line = api_client.get("/api/next/changes/c1").json()["line"]
+    assert line.endswith(f"commit {b} · asked again: changed app/greet.txt")
+    assert _post(api_client, at_a).status_code == 409
+
+    at_b = _token(api_client)
+    c = _commit(tmp_path, "README.md", "outside\n")  # HEAD moves, the covered inputs do not
+    assert _token(api_client) is None
+    assert fake.host.tick(NOW) == []
+    assert (store.read("c1").handover.commit, _post(api_client, at_b).status_code) == (c, 409)
+    assert _post(api_client, _token(api_client)).json() == {"accepted": "check-result"}
+    assert fake.host.tick(NOW) == ["c1"]
+    assert store.read("c1").step.kind == StepKind.MERGE
 
 
 def test_a_not_served_check_with_a_due_clarification_keeps_its_grant_for_the_clarifications_check():

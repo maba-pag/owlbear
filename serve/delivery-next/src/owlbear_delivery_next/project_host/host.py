@@ -316,6 +316,7 @@ class Host:
             if c.step.kind == StepKind.MERGE:
                 merge.settle_method(c, self.store.settings().prefs.merge_method)
             settle_ci_basis(self.store, lock, c, now)
+            c = handover.settled(c, now)  # his result on a not-served check, which has no environment to settle
             act = self.env_action(c)
             if c.env and act in {"dispose", "settle"}:
                 if left := self.clear(c, c.env):
