@@ -170,7 +170,7 @@ def _first(prof: Profile, missing: list[str], cause: str) -> loop.StepResult:
             "rerun the plan step."
         )
         parts = [Part(label="Packages without a check", text=named)]
-        result = engine.ask(StepKind.PLAN, text, cause, headline=headline, parts=parts, details="")
+        result = engine.ask(StepKind.PLAN, engine.Wording(text, headline, parts, ""), cause)
         if result.question is not None:
             result.question.subject = "internal"
         return result
@@ -202,7 +202,7 @@ def _first(prof: Profile, missing: list[str], cause: str) -> loop.StepResult:
              "task of every Change waits for them to pass."),
         Part(label="Left to CI", text="What these tests leave out is tested only in CI before merge."),
     ]  # fmt: skip
-    result = engine.ask(StepKind.PLAN, text, cause, options, headline=headline, parts=parts, details="")
+    result = engine.ask(StepKind.PLAN, engine.Wording(text, headline, parts, ""), cause, options)
     if result.question is not None:
         result.question.subject = "reserved"
     return result
@@ -244,13 +244,7 @@ def _read_back(prof: Profile, missing: list[str], first: Question, cause: str) -
         *([Part(label="Not understood", text="; ".join(unparsed))] if unparsed else []),
     ]
     return engine.ask(
-        StepKind.PLAN,
-        "\n".join(lines),
-        f"{cause}{TYPED}{first.id}",
-        options,
-        headline=headline,
-        parts=parts,
-        details="",
+        StepKind.PLAN, engine.Wording("\n".join(lines), headline, parts, ""), f"{cause}{TYPED}{first.id}", options
     )
 
 

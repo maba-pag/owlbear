@@ -1442,11 +1442,8 @@ def test_consent_api_accepts_only_the_offered_head(tmp_path):
         change(),
         engine.ask(
             StepKind.MERGE,
-            "approve merging bbbbbbb",
+            engine.Wording("approve merging bbbbbbb", "Merge bbbbbbb?", [Part(label="Head", text=B)], ""),
             loop.CONSENT,
-            headline="Merge bbbbbbb?",
-            parts=[Part(label="Head", text=B)],
-            details="",
         ),
         NOW,
     )

@@ -155,9 +155,7 @@ def ask(head: str, kept: VisualRound) -> StepResult:
         Part(label="Verdicts", text="; ".join(verdicts)),
         *(Part(label="Conflicts", text=x) for x in conflicts),
     ]
-    return engine.ask(
-        StepKind.CHECK, text, CAUSE, options, headline=headline, parts=parts, details="", subject="product"
-    )
+    return engine.ask(StepKind.CHECK, engine.Wording(text, headline, parts, ""), CAUSE, options, subject="product")
 
 
 def unknown(head: str, kept: VisualRound) -> StepResult:
@@ -182,9 +180,7 @@ def unknown(head: str, kept: VisualRound) -> StepResult:
         Part(label="Verdicts", text="; ".join(said)),
         Part(label="If you use it", text="Its Pass or Fail results still decide what happens next."),
     ]
-    return engine.ask(
-        StepKind.CHECK, text, MODEL, options, headline=headline, parts=parts, details="", subject="reserved"
-    )
+    return engine.ask(StepKind.CHECK, engine.Wording(text, headline, parts, ""), MODEL, options, subject="reserved")
 
 
 def matches(c: Change, kept: VisualRound, head: str | None, widths: Sequence[int]) -> bool:

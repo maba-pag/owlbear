@@ -387,12 +387,9 @@ def _retire_branch(ctx: Ctx, c: Change, pr: PullRequest | None) -> StepResult | 
     details = f"Branch {branch} on GitHub is at {retired.head}; pull request #{pr.number} merged {pr.head_sha}."
     return engine.ask(
         StepKind.CLEANUP,
-        text,
+        engine.Wording(text, headline, parts, details),
         cause,
         [keep, engine.PAUSE],
-        headline=headline,
-        parts=parts,
-        details=details,
         subject="reserved",
     )
 

@@ -219,14 +219,7 @@ def renew(ctx: Ctx, c: Change, rules: Rules) -> StepResult | None:
         Part(label="What still holds", text="Existing confirmed named checks and pauses still hold."),
     ]
     result = engine.ask(
-        c.step.kind,
-        text,
-        cause,
-        [yes, engine.PAUSE],
-        headline=headline,
-        parts=parts,
-        details="",
-        subject="reserved",
+        c.step.kind, engine.Wording(text, headline, parts, ""), cause, [yes, engine.PAUSE], subject="reserved"
     )
     result.question.ci_basis = basis
     result.question.follows = asking.DECLARED.rstrip("-")

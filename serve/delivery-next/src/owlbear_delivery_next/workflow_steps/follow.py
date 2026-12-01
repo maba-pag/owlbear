@@ -159,7 +159,7 @@ def declared(ctx: Ctx, c: Change, pr: PullRequest, step: StepKind) -> tuple[tupl
         Part(label="Checks Delivery read", text=f"{detection}{changed}: {could}."),
         *([Part(label="What changed", text=delta)] if delta else []),
     ]
-    result = engine.ask(step, text, cause, options, headline=headline, parts=parts, details="", subject="reserved")
+    result = engine.ask(step, engine.Wording(text, headline, parts, ""), cause, options, subject="reserved")
     cast("Question", result.question).ci_basis = basis
     return (), result
 

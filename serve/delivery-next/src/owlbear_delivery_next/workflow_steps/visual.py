@@ -287,7 +287,7 @@ def held(c: Change, head: str, ui: Sequence[str]) -> StepResult:
         Part(label="Files that draw pages", text=shown),
     ]
     return engine.ask(
-        StepKind.MERGE, text, _cause(c, ui), options, headline=headline, parts=parts, details="", subject="product"
+        StepKind.MERGE, engine.Wording(text, headline, parts, ""), _cause(c, ui), options, subject="product"
     )
 
 

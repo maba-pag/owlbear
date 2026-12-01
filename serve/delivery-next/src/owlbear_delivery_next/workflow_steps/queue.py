@@ -135,12 +135,9 @@ def _removed(ctx: Ctx, c: Change, pr: PullRequest, r: QueueEvent) -> StepResult:
         removed = f"Pull request #{pr.number} was taken out of the merge queue{who}{why}."
         result = engine.ask(
             M,
-            text,
+            engine.Wording(text, headline, [Part(label="Taken out", text=removed)], ""),
             REMOVED,
             [AGAIN, PAUSE],
-            headline=headline,
-            parts=[Part(label="Taken out", text=removed)],
-            details="",
             subject="reserved",
         )
     c.queue, c.queue_seen = None, r.id
@@ -289,7 +286,7 @@ def _untraced(ctx: Ctx, c: Change, pr: PullRequest) -> StepResult:
                 ),
             ]
             return engine.ask(
-                M, text, UNSEEN, [ASK_AGAIN, PAUSE], headline=headline, parts=parts, details="", subject="reserved"
+                M, engine.Wording(text, headline, parts, ""), UNSEEN, [ASK_AGAIN, PAUSE], subject="reserved"
             )
     return engine.pending(Waiting.GITHUB, f"waiting for GitHub to show PR #{pr.number} queued", _wake(ctx))
 

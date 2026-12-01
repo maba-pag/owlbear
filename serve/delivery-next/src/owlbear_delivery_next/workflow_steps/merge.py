@@ -115,7 +115,7 @@ def offer(ctx: Ctx, c: Change, pr: PullRequest, state: CiState) -> StepResult:
         *([Part(label="Changed since you approved it", text=f"{old[:7]} to {head}: {delta}")] if old else []),
     ]
     details = f"Pull request: {pr.url}\nHead: {pr.head_sha}"
-    return engine.ask(M, text, loop.CONSENT, headline=headline, parts=parts, details=details, subject="reserved")
+    return engine.ask(M, engine.Wording(text, headline, parts, details), loop.CONSENT, subject="reserved")
 
 
 def _review(ctx: Ctx, pr: PullRequest) -> StepResult | None:

@@ -6,7 +6,7 @@ import hashlib
 import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 from owlbear_delivery_next.change_contracts import failures
 from owlbear_delivery_next.change_contracts.merge_records import CiBasis
@@ -190,32 +190,39 @@ def pending(waiting: Waiting, reason: str, wake: datetime | None, who: Actor = "
     return StepResult(exit=Exit.PENDING, waiting=waiting, reason=reason, who=who, wake_at=wake)
 
 
-def ask(  # noqa: PLR0913 - a question's wording, its reading order and its routing
+class Wording(NamedTuple):
+    """How a question reads, every field required.
+
+    *text* is its whole wording, which the answer console prints; the owner reads its *headline* (what is to be
+    decided and why now), labelled *parts* with the facts needed, and complete *details*.
+    """
+
+    text: str
+    headline: str
+    parts: list[Part]
+    details: str
+
+
+def ask(
     step: StepKind,
-    text: str,
+    said: Wording,
     cause: str | None,
     options: list[Option] | None = None,
     *,
-    headline: str,
-    parts: list[Part],
-    details: str,
     subject: Literal["product", "reserved"] | None = None,
 ) -> StepResult:
-    """Ask the owner; the answer's option names the step that follows. After approval *subject* says why it is his.
-
-    *text* is the whole wording; *headline*, *parts* and *details* are how the owner reads it.
-    """
+    """Ask the owner; the answer's option names the step that follows. After approval *subject* says why it is his."""
     question = Question(
         step=step,
-        text=text,
-        headline=headline,
-        parts=parts,
-        details=details,
+        text=said.text,
+        headline=said.headline,
+        parts=said.parts,
+        details=said.details,
         cause=cause,
         options=options or [],
         subject=subject,
     )
-    return StepResult(exit=Exit.ASK, reason=text, cause=cause, question=question)
+    return StepResult(exit=Exit.ASK, reason=said.text, cause=cause, question=question)
 
 
 def blocked(cause: str, said: str, detail: str, now: datetime | None = None) -> StepResult:
@@ -327,7 +334,7 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
         f"for this project, and the {kind} step waits on your answer."
     )
     parts = [Part(label="What changed", text="; ".join(lines))]
-    result = ask(kind, text, cause, options, headline=headline, parts=parts, details="", subject="reserved")
+    result = ask(kind, Wording(text, headline, parts, ""), cause, options, subject="reserved")
     cast("Question", result.question).ci_basis = basis
     return result, rules
 
