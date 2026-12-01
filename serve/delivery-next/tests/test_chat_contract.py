@@ -95,7 +95,7 @@ def frozen() -> dict[str, object]:
 
 def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
     """A change a server of this contract could notice raises ``chat_contract.CHAT``, with its own fixture."""
-    assert sorted(chat_contract.SUPPORTED) == [13]
+    assert sorted(chat_contract.SUPPORTED) == [14]
     contract = frozen()
     assert tools() == contract["tools"]
     effect = brief_tools.Replacement.model_json_schema()["properties"]["effect"]["description"]
@@ -474,6 +474,26 @@ def test_a_host_reply_without_what_a_chat_reads_breaks_the_contract(chat_replied
     for method, url, out in lost:
         with pytest.raises(AssertionError, match=f"lost what chat contract {chat_contract.CHAT} reads"):
             chat_replied(method, url, out)
+
+
+def test_a_saved_check_reads_back_whether_it_is_served_and_unstated_is_served(tmp_path, chat_replied):
+    store = Store(tmp_path / "store")
+    host = SimpleNamespace(maintenance=None, wake=SimpleNamespace(set=lambda: None), record=record(), repo=tmp_path)
+    chat = AUTH | {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
+    http = TestClient(api.create_app(store, "t", host), base_url="http://127.0.0.1", headers=chat)
+    checks = [
+        {"name": "terminal", "steps": ["Run `shop greet Ada` in a terminal"], "expect": "It prints Bye", "served": False},
+        {"name": "page", "steps": ["Open the greeting page"], "expect": "The page shows Bye"},
+    ]
+    body = {"title": "Add farewell", "outcome": "farewell(name) says goodbye in the app package.",
+            "criteria": ["farewell('Ada') returns 'Bye, Ada!'"], "scope": ["packages/app"], "person_checks": checks}  # fmt: skip
+    saved = http.post("/api/next/briefs", json=body)
+    assert saved.status_code == 200, saved.text
+
+    out = http.get(f"/api/next/chat/brief/{store.slugs()[0]}").json()
+
+    chat_replied("GET", f"/api/next/chat/brief/{store.slugs()[0]}", out)
+    assert [(p["name"], p["served"]) for p in out["person_checks"]] == [("terminal", False), ("page", True)]
 
 
 def test_a_brief_the_host_could_not_give_is_told_not_left_out(monkeypatch):

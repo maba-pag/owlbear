@@ -190,6 +190,7 @@ class PersonCheck(Record):
     steps: list[str] = Field(default_factory=list)
     expect: str = ""
     visual: bool = False  # the person judges how the UI looks
+    served: bool = True  # False: done in the owner's editor, terminal or desktop app, with no served app
     paths: list[str] = Field(default_factory=list)
     procedure: int = 1
     environment: list[str] = Field(default_factory=list)

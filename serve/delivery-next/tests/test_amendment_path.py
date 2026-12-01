@@ -390,14 +390,16 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
     ]
     old = c.brief.approved[0].model_dump()
     a1 = amending.start(c, "worker", reason="the home page greets after a click", now=NOW)
-    swapped = [item("check", "check-1", "it says hi", actions=[]), item("visual", "home", "Hi", visual=True)]
+    swapped = [item("check", "check-1", "it says hi", actions=[]), item("visual", "home", "Hi", visual=True,
+                                                                       served=False)]  # fmt: skip
     assert amendments.check(CandidateResult(items=swapped), amendments.amendable(c)) == [
-        "items: actions are only for a visual state", "items: visual is only for a check"
+        "items: actions are only for a visual state", "items: visual is only for a check",
+        "items: served is only for a check",
     ]  # fmt: skip
     clicks = [Action(do="type", target="Name", text="Ada"), Action(do="click", target="Greet")]
     candidate = [
         item("visual", "home", "shows Hello Ada", path="/hi", actions=clicks),
-        item("check", "check-1", "it says hi", steps=["open /hi"], visual=True),
+        item("check", "check-1", "it says hi", steps=["open /hi"], visual=True, served=False),
         item("check", "check-2", "", remove=True),
         item("visual", "about", "", remove=True),
         item("criterion", "AC-1", "", remove=True),
@@ -407,6 +409,7 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
     text = loop.open_question(c).text
     assert 'actions: type "Ada" into "Name"; click "Greet"' in text
     assert "(judged by look)" in text
+    assert "(not served: done in the owner's editor, terminal or desktop app)" in text
     answer(c, "yes")
     assert (a1.state, [k.id for k in c.brief.criteria], [p.id for p in c.checks]) == ("applied", ["AC-2"], ["check-1"])
     assert [(s.name, s.path, s.expect, s.steps) for s in c.brief.visual] == [
@@ -417,7 +420,8 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
             [VisualStep(do="type", target="Name", text="Ada"), VisualStep(do="click", target="Greet")],
         )
     ]
-    assert (c.checks[0].criteria, c.checks[0].steps, c.checks[0].visual) == ([], ["open /hi"], True)
+    assert (c.checks[0].criteria, c.checks[0].steps, c.checks[0].visual, c.checks[0].served) == (
+        [], ["open /hi"], True, False)  # fmt: skip
 
     amending.objected(c, ObjectionItem(amendment=a1.id, at=NOW), NOW)
     answer(c, "revert")
@@ -429,9 +433,9 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
         ("about", "/about", "shows the team", [("click", "Team")]),
         ("home", "/", "shows Hallo", []),
     ]
-    assert [(p.id, p.criteria, p.steps, p.expect, p.visual) for p in c.checks] == [
-        ("check-1", ["AC-1"], ["open /"], "it greets", False),
-        ("check-2", ["AC-2"], ["open /about"], "it shows the team", True),
+    assert [(p.id, p.criteria, p.steps, p.expect, p.visual, p.served) for p in c.checks] == [
+        ("check-1", ["AC-1"], ["open /"], "it greets", False, True),
+        ("check-2", ["AC-2"], ["open /about"], "it shows the team", True, True),
     ]
     assert [(p.id, p.procedure, p.answer) for p in c.checks] == [("check-1", 3, None), ("check-2", 2, None)]
     assert (next_check(c, {}).id, c.brief.approved[0].model_dump()) == ("check-1", old)

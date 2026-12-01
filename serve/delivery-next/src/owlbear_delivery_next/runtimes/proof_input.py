@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from owlbear_delivery_next.change_flow.amend_apply import NOT_SERVED
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -29,7 +31,7 @@ AMENDMENT = (
 
 def person_checks(checks: Sequence[PersonCheck]) -> list[str]:
     """The owner checks' proof, operation and criterion coverage for shaping and planning."""
-    return [person_check(p.id, p.criteria, p.expect, p.steps) for p in checks]
+    return [person_check(p.id, p.criteria, p.expect, p.steps, served=p.served) for p in checks]
 
 
 def person_check(
@@ -39,8 +41,10 @@ def person_check(
     steps: Sequence[str],
     *,
     visual: bool | None = None,
+    served: bool = True,
 ) -> str:
-    """Render a check's proof and operation, with its visual mark when needed."""
+    """Render a check's proof and operation, with its visual mark when needed and whether it has no served app."""
     mark = "" if visual is None else f"; visual check: {'yes' if visual else 'no'}"
+    mark += "" if served else NOT_SERVED
     head = f"- {key}: covers {', '.join(criteria) or 'all criteria'}{mark}; expect {' '.join(expect.split())}"
     return head + "".join(f"\n  - {' '.join(s.split())}" for s in steps)

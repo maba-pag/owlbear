@@ -46,7 +46,7 @@ def whole(s: Snapshot) -> list[str]:
         "Person-only checks:",
     ]
     lines += [
-        proof_input.person_check(k, p["covers"], p["expect"], p["steps"], visual=p["visual"])
+        proof_input.person_check(k, p["covers"], p["expect"], p["steps"], visual=p["visual"], served=p["served"])
         for k, p in items.items()
         if k.startswith("check:")
     ]

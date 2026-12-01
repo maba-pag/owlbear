@@ -61,6 +61,12 @@ class CandidateItem(tools.Args):
         description="Only for a new or changed person check: true when the person judges how the UI looks; omit to "
         "keep a changed check's",
     )
+    served: bool | None = Field(
+        default=None,
+        description="Only for a new or changed person check: false when the owner does it in his editor, terminal "
+        "or desktop app, true when it uses a served app Delivery starts; omit to keep a changed check's, a new one "
+        "is served",
+    )
     remove: bool = Field(default=False, description="true to remove the item instead of rewording it")
     why: str = tools.bounded(500, "Why the approved wording is wrong and what the new one keeps", "Tabs are not names")
 

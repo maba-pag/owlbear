@@ -29,7 +29,8 @@ def brief(change: Change) -> dict[str, Any]:
     out = brief_snapshot.draft(change)
     out |= {"version": change.brief.version, "states": out["visual"]}
     # a candidate the owner adopts in chat, such as a merged Change's follow-up; the rest went their path (TD-185)
-    shown = {"field", "key", "remove", "old", "new", "why", "path", "actions", "steps", "covers", "visual", "question"}
+    shown = {"field", "key", "remove", "old", "new", "why", "path", "actions", "steps", "covers", "visual", "served",
+             "question"}  # fmt: skip
     proposed = [i.model_dump(mode="json", include=shown) | {"verdict": a.verdict or "not judged"}
                 for a in change.amendments if a.state == "recorded" for i in a.items]  # fmt: skip
     out |= {"challenge": brief_rounds.status(change)}  # TD-221: the brief challenge's findings by ID

@@ -114,6 +114,7 @@ def _shaped(
         *([unkept] if wrong else []),
         *([f"{name}: actions are only for a visual state"] if a.actions is not None and a.field != "visual" else []),
         *([f"{name}: visual is only for a check"] if a.visual is not None and a.field != "check" else []),
+        *([f"{name}: served is only for a check"] if a.served is not None and a.field != "check" else []),
     ]
 
 
@@ -126,8 +127,10 @@ CANDIDATE_RULES = (
     "Write the exact candidate against the current version: per item the field, its key as the brief names it (empty "
     "to add one), the whole new wording, and why; a new visual state's path and a new or changed one's clicks and "
     "typing before its screenshot (`actions`), a new or changed person check's steps, the criterion ids it covers "
-    "(`covers`) and whether the person judges how the UI looks (`visual`). Change only what the reason needs; keep "
-    "the owner's intent and every item you do not need. A change against a project decision the Change follows is a "
+    "(`covers`), whether the person judges how the UI looks (`visual`) and whether it uses a served app Delivery "
+    "starts (`served`: false when the owner does it in his editor, terminal or desktop app). Change only what the "
+    "reason needs; keep the owner's intent and every item you do not need. A change against a project decision the "
+    "Change follows is a "
     "new Change-scoped decision (field decision, empty key, its question and answer) recording the exception; the "
     "project decision stays. A change that needs the outcome or the non-goals is not an amendment: set `refuse` with "
     "why, and no items. A reason that needs no brief change at all (for example: go on with the work as approved) is "

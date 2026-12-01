@@ -29,6 +29,12 @@ class PersonCheckDraft(Args):
         examples=[["AC-1"]],
     )  # fmt: skip
     visual: bool = Field(default=False, description="Whether the owner judges how the UI looks", examples=[True])
+    served: bool = Field(
+        default=True,
+        description="Whether the check uses a served app Delivery starts; false for a check the owner does in his "
+        "editor, terminal or desktop app",
+        examples=[False],
+    )
     owner: bool = Field(default=False, description="Whether the owner stated this check himself", examples=[True])
 
 

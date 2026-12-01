@@ -35,6 +35,7 @@ def draft(c: Change) -> dict[str, Any]:
                 "steps": p.steps,
                 "expect": p.expect,
                 "visual": p.visual,
+                "served": p.served,
                 "covers": [places.get(k, k) for k in p.criteria],
                 "owner": f"check:{p.id}" in b.specified,
             }
@@ -91,6 +92,7 @@ class Edit:
 
 def _same(a: JsonValue, b: JsonValue) -> bool:
     if isinstance(a, dict) and isinstance(b, dict) and "covered_texts" in a:
+        a, b = {"served": True} | a, {"served": True} | b  # a snapshot saved before checks had it: served
         return {k: v for k, v in a.items() if k != "covers"} == {k: v for k, v in b.items() if k != "covers"}
     return a == b
 
