@@ -77,7 +77,7 @@ class Requests:
         parts = [
             *([Part(label="Changed files", text=", ".join(paths))] if paths else []),
             Part(label="Why the worker needs it", text=run.payload.why),
-            *([Part(label="Refused suppressions", text="; ".join(item["place"] for item in items))] if items else []),
+            *([Part(label="Refused suppressions", text=_refused_count(items))] if items else []),
             Part(label="What approving covers", text="This exact change only: a later change to it asks again."),
         ]
         question = Question(
@@ -121,6 +121,11 @@ class Requests:
         except (OSError, ValueError, RuntimeError, StoreError) as exc:
             said = f"\n\nThe quality judge failed: {failure(exc)}"
         return said
+
+
+def _refused_count(items: list[dict]) -> str:
+    n = len(items)
+    return f"{n} suppression{'s' if n != 1 else ''} the quality judge refused; each is in the details."
 
 
 def _unaskable(c: Change, items: list[dict]) -> str:

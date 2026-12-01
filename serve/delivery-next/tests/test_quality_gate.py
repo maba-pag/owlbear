@@ -323,6 +323,7 @@ def test_a_refused_suppression_needs_the_owners_approve(project, picking, script
     assert "generated_name" in q.text
     assert "Evidence: this boundary is generated." in q.text
     shaped(q, "refused suppressions", "edge.txt:1", "generated_name", "Evidence: this boundary is generated.")
+    assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count("edge.txt:1") == 1
     assert ":suppressions-" in q.cause
     picking.store.write(Lock(c.slug), c)
     picking.store.put_inbox(c.slug, AnswerItem(question=q.id, option="approve", at=NOW))

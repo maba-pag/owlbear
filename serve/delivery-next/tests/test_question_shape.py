@@ -151,10 +151,12 @@ def test_a_repair_task_whose_findings_remain_after_the_round_limit_asks_fix_or_a
     shaped(q, "task f1", "drops tabs", "F1 still open", "The work ships with them open.")
 
 
-def test_an_unreadable_read_only_inspection_keeps_its_detail_and_the_processes_still_present():
-    detail = "git config --list --show-origin failed: fatal: bad config line 3 in file .git/config"
+def test_an_unreadable_read_only_inspection_names_the_session_and_reruns_the_step_it_ran_for():
+    detail = "the read-only Git ref writes could not be read: ref watch ended early"
     ended = Termination(confirmed=False, survivors=(4242,))
     run = session_result.Run("s1", "read-only-unread", detail=detail, termination=ended)
-    q = session_result.to_result(run, K.BUILD, NOW, K.REVIEW).question
+    q = session_result.to_result(run, K.REVIEW, NOW, K.PLAN).question  # a planner's review, as sessions.judges runs it
     shaped(q, detail, "processes 4242 still present", "No shared Git setting was restored")
-    assert ([o.id for o in q.options], q.step) == (["retry"], K.REVIEW)
+    assert "read-only Git inspection after the review session" in q.headline
+    assert "rerun the plan step" in q.headline
+    assert ([o.id for o in q.options], q.step, q.details) == (["retry"], K.PLAN, detail)

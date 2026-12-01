@@ -137,7 +137,8 @@ def usage_gate(run: Run, kind: StepKind, *, accept: bool = False) -> StepResult:
         short="Run it again",
         effect="The step runs again in a fresh session; this result is not used.",
     )
-    why = [Part(label="Why the model is unknown", text=run.usage_unread)]
+    why = [Part(label="Model check", text="Only the step's usage proves which model ran it, and it did not.")]
+    usage = f"Usage: {run.usage_unread}"
     if accept:  # reserved (TD-94, TD-56): his yes or no on the held result
         text = (
             f"Delivery could not verify which AI model did this step ({run.usage_unread}), so it did not accept the "
@@ -159,12 +160,21 @@ def usage_gate(run: Run, kind: StepKind, *, accept: bool = False) -> StepResult:
             "it anyway, or run the step again?"
         )
         question = Question(
-            step=kind, text=text, headline=headline, parts=why, options=options, cause=cause, subject="reserved"
+            step=kind,
+            text=text,
+            headline=headline,
+            parts=why,
+            details=usage,
+            options=options,
+            cause=cause,
+            subject="reserved",
         )
     else:
         text = f"The step's model is unknown: {run.usage_unread}. The step's result was not accepted."
         headline = f"The {kind} step's model is unknown, so its result was not accepted: run the step again?"
-        question = Question(step=kind, text=text, headline=headline, parts=why, options=[retry], cause=cause)
+        question = Question(
+            step=kind, text=text, headline=headline, parts=why, details=usage, options=[retry], cause=cause
+        )
     return StepResult(exit=Exit.ASK, reason=text, question=question)
 
 
@@ -259,8 +269,8 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
             step=enclosing,
             text=text,
             headline=(
-                f"Delivery could not inspect the shared Git settings after the read-only {enclosing} session, so it "
-                "voided the result: rerun the step once you have checked them?"
+                f"Delivery could not complete the read-only Git inspection after the {kind} session, so it voided "
+                f"the result: rerun the {enclosing} step once you have resolved the problem?"
             ),
             parts=[
                 Part(label="Before you rerun", text=check),
