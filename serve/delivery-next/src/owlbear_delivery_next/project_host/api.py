@@ -100,7 +100,7 @@ class CheckBody(Body):
     check: str = Field(max_length=64)
     passed: bool
     note: str = Field(default="", max_length=2000)
-    inputs: str = Field(pattern=r"^[0-9a-f]{64}$")  # the snapshot of the check the page showed
+    inputs: str | None = Field(pattern=r"^[0-9a-f]{64}$")  # the check's snapshot; None: the page showed no token
 
 
 class ConsentBody(Body):
@@ -445,7 +445,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         if not (body.passed or body.note.strip()):
             raise HTTPException(422, "a failed check says what failed: the note becomes the builder's fix task")
         inputs = evidence.check_inputs(c, person, check.fingerprints(c, person))
-        if result_token(c, person, inputs) != body.inputs:
+        if body.inputs is None or result_token(c, person, inputs) != body.inputs:
             raise HTTPException(409, "This check changed since you opened it; reload")
         item = CheckResult(at=datetime.now(UTC), check=person.id, passed=body.passed, note=body.note, inputs=inputs)
         return put(slug, item)

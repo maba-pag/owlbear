@@ -894,7 +894,11 @@ def test_a_result_for_an_earlier_commit_settles_nothing_and_its_token_is_refused
     assert _post(api_client, at_a).json() == {"accepted": "check-result"}  # folded only by the host's next pass
     b = _commit(tmp_path, "app/greet.txt", "Hallo\n")
     assert _token(api_client) is None  # the page still shows A: no result can be given for it
-    assert _post(api_client, at_a).status_code == 409
+    reload = (409, "This check changed since you opened it; reload")
+    for sent in (at_a, _token(api_client)):  # A's, or the none the page shows now
+        refused = _post(api_client, sent)
+        assert (refused.status_code, refused.json()["detail"]) == reload
+    assert len(queued(store)) == 1  # only A's earlier result waits to be folded; no null token is queued
 
     assert fake.host.tick(NOW) == []
     after = store.read("c1")
