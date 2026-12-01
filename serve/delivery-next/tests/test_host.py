@@ -788,8 +788,10 @@ def test_a_not_served_check_is_handed_over_with_no_launch_preparation_or_agent(s
         assert (read["served"], after.checks[0].procedure, after.checks[0].answer) == (False, 2, None)
 
 
-def test_the_host_keeps_a_waiting_hand_over_at_the_worktrees_commit_and_says_what_changed(store, tmp_path):
+@pytest.mark.parametrize("pause", [False, True])
+def test_the_host_keeps_a_waiting_hand_over_at_the_worktrees_commit_and_says_what_changed(store, tmp_path, pause):
     fake = Fake(store, tmp_path)
+    paused(fake, [pause])
     _no_option(store, tmp_path)
     step(store, tmp_path)
     c = store.read("c1")

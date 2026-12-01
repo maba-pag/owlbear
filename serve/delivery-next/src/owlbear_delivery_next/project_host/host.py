@@ -369,6 +369,7 @@ class Host:
                 return self._blocked(lock, c, left, now)
             c.env = c.env.model_copy(update={"pids": {}, "pgid": None, "ready_at": None, "launched_at": None})
             self.say(f"{c.slug}: check environment stopped before OwlBear stops")
+        c = handover.current(c, now)  # it starts nothing: the waiting hand-over still shows the commit he checks now
         self.store.write(lock, c)
         return False
 
