@@ -208,8 +208,9 @@ def test_a_version_saved_after_its_loop_ended_says_when_its_challenge_starts_and
 
 
 @pytest.mark.browser
+@pytest.mark.parametrize("pause", [False, True])
 def test_a_not_served_check_shows_its_steps_expectation_worktree_and_commit_and_no_preview(
-    c1, pds, change_repo: Path
+    c1, pds, change_repo: Path, pause
 ) -> None:
     root, head = change_repo, worktree.head(change_repo)
     steps = ["Run `shop greet Ada` in a terminal", "Read what it prints"]
@@ -218,10 +219,12 @@ def test_a_not_served_check_shows_its_steps_expectation_worktree_and_commit_and_
     def handed(c: Change) -> None:
         c.checks, c.step, c.names.worktree = [terminal], Step(kind=StepKind.CHECK, task="terminal"), str(root)
         c.outcome = loop.apply(c, handover.pending(c, terminal, root), datetime.now(UTC)).outcome
+        c.intent.paused_at = datetime.now(UTC) if pause else None  # his result form stays open while paused
 
     with opened(c1, pds, handed) as page:
         detail = page.locator("#detail")
         expect(detail.locator(".status")).to_contain_text(f"worktree {root} · commit {head}")
+        expect(detail.locator(".status")).to_contain_text("paused by you" if pause else "waiting for you")
         for said in [*terminal.steps, f"Expected: {terminal.expect}"]:
             expect(detail.get_by_text(said, exact=True)).to_be_visible()
         expect(detail.get_by_role("link", name="Open the preview")).to_have_count(0)

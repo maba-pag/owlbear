@@ -50,6 +50,17 @@ def shown(c: Change) -> str | None:
     return h.commit if worktree.head(root) == h.commit else None
 
 
+def kept(c: Change, line: str) -> str:
+    """The status *line*, with the waiting hand-over's worktree and commit when another status (a pause) replaced it.
+
+    His result form stays open while the hand-over waits, so the line keeps what he checks.
+    """
+    o = c.outcome
+    if waiting(c) is None or o is None or o.reason in line:
+        return line
+    return f"{line} · {o.reason}"
+
+
 def answered(c: Change) -> bool:
     """Whether the owner's result on the waiting not-served check holds for its current inputs: the host settles it."""
     p = waiting(c)
