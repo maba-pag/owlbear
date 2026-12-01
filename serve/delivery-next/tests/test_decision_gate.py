@@ -48,7 +48,7 @@ from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.runtimes import challenge_input, sdk_adapter, step_answers, step_decisions, step_input
 from owlbear_delivery_next.state_store import decision_archive, decision_store, read_backs
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, curation, decisions_gate, plan_round, prepare, reconsider
+from owlbear_delivery_next.workflow_steps import check, curation, decisions_gate, prepare
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -319,19 +319,6 @@ def test_approval_pins_the_complete_baseline_from_one_read(picking, monkeypatch)
     assert picking.approve(1).status_code == 200
     assert picking.approved().decisions_baseline.revisions == {rule.id: rule.rule_revision}
     assert reads == [PROJECT]
-
-
-@pytest.mark.parametrize("which", ["plan", "code"])
-def test_plan_and_code_reconsiderations_read_the_complete_list(tmp_path, which):
-    rule, other = make(), make(title="Invoices are PDF", topic="billing", statement="Invoices are sent as PDF.")
-    task = Task(id="t1", title="Add farewell")
-    c = Change(slug="c1", plan=Plan(tasks=[task]))
-
-    with step_decisions.using(step_decisions.section([rule, other])):
-        said = plan_round.prompt(c, tmp_path) if which == "plan" else reconsider.prompt(c, task, tmp_path)
-
-    assert said.index(step_decisions.HEAD) < said.index(step_decisions.entry(rule))
-    assert said.index(step_decisions.entry(rule)) < said.index(step_decisions.entry(other))
 
 
 def test_queueing_and_answering_a_read_back_after_approval_never_makes_the_gate_ask(tmp_path, shared, ran):

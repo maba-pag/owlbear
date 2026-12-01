@@ -142,3 +142,15 @@ Under `serve/delivery-next/src/owlbear_delivery_next/`:
 Under `serve/delivery-next/tests/`: `test_fix_ticks.py`.
 
 Read the tag for its old route registration in `project_host/decision_routes.py` and `machine_host/app.py`, reply handling in `commands/chat_client.py`, and checklist updates in `workflow_steps/cleanup.py`. `test_decision_impact.py` keeps its live pinning and replacement-mark cases.
+
+## plan-review-reconsideration
+
+The owner's choice on one upheld PLAN or REVIEW finding, and the fresh session that reconsidered it with the owner's note.
+
+Tag: `parked/plan-review-reconsideration`, the last commit on `main` containing the subsystem before it was parked.
+
+To restore the removed file from the repository root, run
+`git checkout parked/plan-review-reconsideration -- serve/delivery-next/src/owlbear_delivery_next/workflow_steps/reconsider.py`.
+Read the tag for the old code in the surviving PLAN and REVIEW dispatch, prompts, records and mixed test files
+rather than overwriting them. Rejection rechecks, findings left open and the PLAN stop that offers one more
+challenge round remain. The shared reconsideration contract and its other callers remain.

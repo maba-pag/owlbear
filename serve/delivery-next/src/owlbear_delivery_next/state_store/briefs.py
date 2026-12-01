@@ -112,7 +112,7 @@ def _identity(
 
     A published project decision keeps its file's layer, so a changed scope is a successor too (TD-453).
     """
-    if prev is None or not prev.id:
+    if prev is None:
         return new_id(now), ""
     if prev.id in accepted:  # approved as it stands: kept while its answer and scope are, else a successor
         return (prev.id, prev.replaces) if _said(accepted[prev.id]) == said else (new_id(now), prev.id)

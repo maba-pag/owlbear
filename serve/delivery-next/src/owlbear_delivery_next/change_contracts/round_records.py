@@ -59,7 +59,7 @@ class RoundFinding(_Record):
     judgement: str = ""  # the challenger's judgement of that rejection
     note: str = ""  # the owner's note
     repair: str = ""  # the repair task that reported it fixed; for the plan, its revision (`r<round>`)
-    reconsider: Literal["", "due", "unsure"] = ""  # a plan finding the owner sent back to a challenger (TD-193)
+    reconsider: Literal["", "due", "unsure"] = ""  # a finding the owner sent back to a challenger
     clarified: str = ""  # that challenger's narrower restatement, or why it could not settle it
 
     @property
@@ -76,10 +76,6 @@ class Dispute(_Record):
     reason: str  # the builder's
     upheld: bool | None = None
     recheck: str = ""  # the reviewer's reason
-    owner: Literal["", "fix", "drop", "reconsider"] = ""
-    note: str = Field(default="", max_length=2000)  # the owner's note with the decision (TD-193)
-    reconsidered: Literal["", "withdrawn", "clarified", "unsure"] = ""  # a fresh reviewer, after the note
-    clarified: str = ""  # the finding as that reviewer restated it
     left: bool = False  # after approval the rejection stood although the reviewer upheld the finding (#1173)
 
 

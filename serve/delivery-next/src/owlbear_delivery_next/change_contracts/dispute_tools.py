@@ -8,8 +8,6 @@ from pydantic import Field
 
 from owlbear_delivery_next.change_contracts import tools
 
-LABEL = "dispute-reconsider"
-
 
 class Reconsidered(tools.Args):
     """Your judgement of one finding listed under Reconsider."""

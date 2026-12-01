@@ -141,7 +141,7 @@ def test_only_the_typed_flag_marks_a_challenged_plan_never_its_reason_text():
 def test_a_challenged_plan_comes_back_with_the_flag_and_a_display_reason():
     c = change()
     c.step = Step(kind=K.PLAN, mode=plan_rounds.CHALLENGE)
-    plan_rounds.loop(c, RoundPolicy(), NOW)
+    plan_rounds.loop(c, RoundPolicy())
     found = loop.StepResult(exit=Exit.RETRY, reason="t2 has no check")
     review = tools.ReviewResult(verdict="fix", findings=[{"place": "t2", "problem": "AC-1", "fix": "add a check"}])
     back = plan_round.judged(c, found, review)

@@ -35,7 +35,7 @@ from owlbear_delivery_next.change_contracts.visual_records import (
 FORMAT = 10
 DETAIL = 60000  # one review batch: up to 20 new and 20 owner-decided findings of about 1,300 characters
 
-type Actor = Literal["you", "admin", "delivery", "github"]
+type Actor = Literal["you", "delivery", "github"]
 type Channel = Literal["status-view", "chat"]
 type Role = Literal[
     "planner", "builder", "reviewer", "challenger", "design-judge", "preparer", "shaper", "updater", "test-reviewer",
@@ -45,7 +45,7 @@ type Role = Literal[
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 type Context = Literal["default", "long"]  # the model's default context tier, or its long-context tier
 type Move = Literal["done", "pause", "abandon", "retry", "accept", "repair", "reconsider", "another", "rebuild",
-                    "amend", "repair-apply", "repair-stop"]  # fmt: skip
+                    "amend"]  # fmt: skip
 type AnswerKind = Literal["event", "clarification", "brief_change"]  # its relayer's class of a worker's answer
 
 
@@ -226,7 +226,7 @@ class Question(Record):
 
     id: str = ""
     step: StepKind
-    kind: Literal["decision", "action"] = "decision"
+    kind: Literal["decision"] = "decision"
     text: str
     options: list[Option] = Field(default_factory=list)
     cause: str | None = None
@@ -306,8 +306,6 @@ class Task(Record):
     resume: str = ""  # a review repair's producing session, given its one repair chance; "" starts fresh
     earlier: str = Field(default="", max_length=2000)  # that session's accepted work, for a fresh fallback (TD-175)
     disputes: list[Dispute] = Field(default_factory=list)  # findings of this repair task its builder rejected
-    settled: list[str] = Field(default_factory=list)  # finding keys the owner decided to fix: never rejected
-    notes: dict[str, str] = Field(default_factory=dict)  # the owner's whole note per settled finding key (TD-193)
 
 
 class Plan(Record):
@@ -324,10 +322,9 @@ class Review(Record):
     commit: str
     inputs: Inputs
     verdict: Literal["pass", "fix"]
-    round: int = 1
-    tree: str | None = None  # the reviewed tree; ``inputs.paths`` hold the engine-computed covered blobs
+    tree: str  # the reviewed tree; ``inputs.paths`` hold the engine-computed covered blobs
     findings: list[str] = Field(default_factory=list)  # every accepted finding, complete
-    brief: int | None = None  # the brief version it judged; a final review stands for that version only (TD-185)
+    brief: int  # the brief version it judged; a final review stands for that version only (TD-185)
 
 
 class Step(Record):
@@ -409,7 +406,6 @@ class Stop(Record):
     actor: Actor = "you"
     resume: str
     at: datetime
-    fixed_defects: list[int] | None = None
 
 
 class Names(Record):

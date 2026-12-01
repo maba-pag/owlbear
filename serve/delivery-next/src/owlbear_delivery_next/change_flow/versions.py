@@ -24,7 +24,7 @@ WORDS = {
     "clean": "clean",
     "unreviewed": "not challenged",
 }
-_PLAN_MODES = frozenset({plan_rounds.CHALLENGE, plan_rounds.RECONSIDER, RECHECK})
+_PLAN_MODES = frozenset({plan_rounds.CHALLENGE, RECHECK})
 
 
 def _attempts(lp: RoundLoop | None, subject: str) -> list[RoundLoop]:
@@ -37,7 +37,7 @@ def _label(v: Verdict, attempt: int, *, many: bool) -> str:
     return f"Rejections checked after challenge {v.round}{of}" if v.recheck else f"Challenge {v.round}{of}"
 
 
-def _versions(attempts: list[RoundLoop], current: int, *, running: int, waits: int) -> dict:
+def _versions(attempts: list[RoundLoop], current: int, *, running: int) -> dict:
     """Versions 1 to *current*, with the plan challenge rounds that read each."""
     read = [(x, v) for x in attempts for v in x.verdicts]
     out = []
@@ -46,8 +46,6 @@ def _versions(attempts: list[RoundLoop], current: int, *, running: int, waits: i
         full = [(x, v) for x, v in mine if not v.recheck]
         if n == running:
             state = "running"
-        elif n == waits:
-            state = "waits"
         elif full:
             x, v = full[-1]
             state = "findings" if v.upheld or any(f.raised == v.round for f in x.findings) else "clean"
@@ -99,6 +97,4 @@ def plan(c: Change) -> dict:
     attempts = _attempts(c.loops.get(PLAN), PLAN)
     n = c.plan.version
     running = n if c.step.kind == StepKind.PLAN and c.step.mode in _PLAN_MODES else 0  # its loop may not exist yet
-    asks = plan_rounds.first(c) or plan_rounds.due(c) or plan_rounds.owned_open(c)
-    waits = n if plan_rounds.current(c) and asks else 0
-    return _versions(attempts, n, running=running, waits=waits)
+    return _versions(attempts, n, running=running)

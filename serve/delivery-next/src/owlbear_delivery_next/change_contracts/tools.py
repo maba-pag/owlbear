@@ -390,7 +390,7 @@ CURATOR = "curator"  # automatic memory curation: its memory tools, then its rep
 AUDITOR = "auditor"  # the PDS deprecation audit: read tools, then its report as its result (#777)
 # Sessions that judge with a verdict whatever their role, such as the reviewer's screenshot judgement (TD-108)
 VERDICTS = frozenset({
-    "visual-review", "design-review", "plan-challenge", "brief-challenge", "amendment-challenge", "dispute-reconsider",
+    "visual-review", "design-review", "plan-challenge", "brief-challenge", "amendment-challenge",
     "amendment-prepare", "amendment-revise",  # the shaper's candidate: never asks, the owner is asked after it
 })  # fmt: skip
 

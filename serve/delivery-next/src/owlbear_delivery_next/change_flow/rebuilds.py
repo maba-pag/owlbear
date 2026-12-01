@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts import check_hint
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.round_records import FINAL, RoundLoop
-from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.change_flow.moves import go, open_task, subject_of
 from owlbear_delivery_next.change_flow.round_flow import PREFIX
 from owlbear_delivery_next.change_flow.round_marks import kind, unmet
@@ -23,7 +22,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from owlbear_delivery_next.change_contracts.models import Change, Question, Task
-    from owlbear_delivery_next.change_contracts.profile_record import Profile
 
 
 def asking(c: Change, q: Question | None) -> RoundLoop | None:
@@ -137,7 +135,7 @@ def fresh(c: Change, task: Task) -> None:
     task.done, task.base, task.spans, task.built_by, task.earlier = False, None, [], "", ""
 
 
-def checks(c: Change, lp: RoundLoop, profile: Profile, undone: Sequence[Task]) -> list[str]:
+def checks(c: Change, lp: RoundLoop, undone: Sequence[Task]) -> list[str]:
     """Resolve the last rebuilt task's complete check set before any Git undo or task mutation."""
     tasks = c.plan.tasks if c.plan else []
     picked = [t for t in tasks if t.id in lp.rebuild]
@@ -156,7 +154,7 @@ def checks(c: Change, lp: RoundLoop, profile: Profile, undone: Sequence[Task]) -
     roots: dict[str, list[str]] = {}
     retained = []
     for task in (last, *others):
-        for check in check_hint.resolve(task.checks, worktree.checks(profile)):
+        for check in dict.fromkeys(task.checks):
             if (root := check_hint.changed_runner(check)) is None:
                 retained.append(check)
             else:

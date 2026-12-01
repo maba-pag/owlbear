@@ -580,7 +580,8 @@ def test_a_journal_failure_inside_a_record_save_is_a_notice_and_keeps_the_journa
 @pytest.mark.parametrize("refusal", ["unsettled", "planning"])
 def test_a_change_record_failure_is_logged_whole(shared_repo, tmp_path, monkeypatch, whole_error, refusal) -> None:
     """The notice cleanup logs as the "change-record" event: an unreadable journal behind the guard, or planning
-    refused by the decision history; each names the whole error."""
+    refused for an actual decision; each names the whole error."""
+    c = finished()
     if refusal == "unsettled":
 
         def unreadable(_shared):
@@ -589,17 +590,19 @@ def test_a_change_record_failure_is_logged_whole(shared_repo, tmp_path, monkeypa
         monkeypatch.setattr(decision_batch, "pending", unreadable)
         expected = f"the decisions of notes were not archived: Unsettled: JournalError: {whole_error}"
     else:
+        ident = c.decisions[0].id
+        real = decision_archive.check_write
 
-        def unreadable_history(*_args):
-            raise OSError(whole_error)
+        def refusing(current, decision, expected):
+            if decision.id == ident:
+                raise OSError(whole_error)
+            return real(current, decision, expected)
 
-        monkeypatch.setattr(decision_archive, "_history", unreadable_history)
-        expected = (f"no decision of notes was archived; "
-                    f"decision history of notes: OSError: {whole_error}")  # fmt: skip
+        monkeypatch.setattr(decision_archive, "check_write", refusing)
+        expected = f"no decision of notes was archived; decision {ident} of notes: OSError: {whole_error}"
 
     local = LocalStore(tmp_path / "store", DataRepo(shared_repo[0]), "shop-site")
     local.root.mkdir(parents=True)
-    c = finished()
     c.step = Step(kind=StepKind.CLEANUP, mode="abandon")
     _, result = cleanup.run(engine.Ctx(local, Lock(c.slug), tmp_path, Profile(version=1, entries={}), object(), AT), c)
     assert result.exit == Exit.DONE, result.reason
@@ -621,7 +624,7 @@ def test_each_archive_refusal_names_its_whole_error(store, monkeypatch, whole_er
         def unpublishable(*_args):
             raise invalid
 
-        monkeypatch.setattr(decision_archive, "_as_decision", unpublishable)
+        monkeypatch.setattr(Rule, "model_validate", unpublishable)
         lasting = c.brief.approved[0].decisions[1].id
         with pytest.raises(DecisionError) as refused:
             decision_archive.lasting("shop-site", c, STEM)

@@ -72,6 +72,7 @@ def reviewed_change(work) -> Change:
         inputs=Inputs(criteria={"AC-1": 1}, paths=worktree.fingerprints(work, list(paths))),
         verdict="pass",
         tree=worktree.tree(work, head),
+        brief=0,
     )
     return Change(
         slug="c1",

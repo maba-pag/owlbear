@@ -117,9 +117,9 @@ def plan_checks(profile: Profile, path: Path) -> list[tuple[str, str]]:
     return found
 
 
-def task_checks(profile: Profile, task: Task, path: Path, target: str) -> list[str]:
+def task_checks(task: Task, path: Path, target: str) -> list[str]:
     """Exact checks for one task, bound to its recorded base and the actual integration target."""
-    selected = check_hint.resolve(task.checks, checks(profile))
+    selected = list(dict.fromkeys(task.checks))
     if not owns_changed_runner(path) or not any(check_hint.changed_runner(command) for command in selected):
         return selected
     commit = git(path, "rev-parse", f"{tracking(path, target)}^{{commit}}").strip()
@@ -183,7 +183,7 @@ def build_checks(profile: Profile, change: Change, task: Task, path: Path) -> li
                 adapted = check_hint.task_command(adapted, change.tests.commit, change.tests.commit)
             found.append(adapted)
         return found
-    return task_checks(profile, task, path, change.names.target)
+    return task_checks(task, path, change.names.target)
 
 
 def head(path: Path) -> str:

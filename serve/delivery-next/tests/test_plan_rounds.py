@@ -1,20 +1,16 @@
-"""The planner's challenge rounds (TD-190, TD-208): findings by ID, rejections judged, the owner, the end."""
+"""Plan challenges, rejection rechecks and the round-limit stop."""
 
 import asyncio
 import errno
 import os
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
 from owlbear_delivery_next.change_contracts import tools
-from owlbear_delivery_next.change_contracts.dispute_tools import SUBMIT as RECONSIDER
-from owlbear_delivery_next.change_contracts.dispute_tools import ReconsiderResult
-from owlbear_delivery_next.change_contracts.inbox import AnswerItem, Recovery
+from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import (
-    Answer,
     Brief,
     Change,
     Exit,
@@ -24,7 +20,6 @@ from owlbear_delivery_next.change_contracts.models import (
     StepKind,
     Task,
 )
-from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_contracts.round_records import (
     FINAL,
     PLAN,
@@ -38,7 +33,6 @@ from owlbear_delivery_next.change_flow import challenge_reviewers, disputes, loo
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.local_system.processes import Termination
-from owlbear_delivery_next.runtimes import challenge_input, step_input
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.roles import UserConfig
@@ -74,12 +68,11 @@ def store(tmp_path, change_repo, monkeypatch, checks_settled) -> Store:
 
 
 class Sessions:
-    """The planner's, the challenger's and the reconsideration's results, in turn; what each session was told."""
+    """The planner's and challenger's results in turn, and what each session was told."""
 
     def __init__(self, monkeypatch) -> None:
         self.plans: list[tools.PlanResult] = []
         self.reviews: list[tools.ReviewResult | None] = []
-        self.reconsiders: list[ReconsiderResult] = []
         self.told: list[tuple[str, object]] = []
         monkeypatch.setattr(runner.sdk_adapter, "run", self.run)
 
@@ -87,11 +80,6 @@ class Sessions:
         if cfg.submit is tools.PLAN:
             self.told.append(("plan", cfg))
             payload = self.plans.pop(0)
-        elif cfg.submit is RECONSIDER:
-            self.told.append(("reconsider", cfg))
-            payload = self.reconsiders.pop(0)
-            if isinstance(payload, tools.WrongPremise):
-                return Run(cfg.session_id, "premise", payload, termination=Termination(confirmed=True))
         else:
             self.told.append(("challenge", cfg))
             if (payload := self.reviews.pop(0)) is None:
@@ -111,12 +99,6 @@ def step(store: Store, repo) -> Change:
     c = store.read("c1")
     runner._step(store, Lock("c1"), c, c.step, repo)  # noqa: SLF001
     return store.read("c1")
-
-
-def answer(store: Store, option: str, text: str = "") -> Change:
-    q = next(q for q in store.read("c1").questions if q.answer is None)
-    store.put_inbox("c1", AnswerItem(at=datetime.now(UTC), question=q.id, option=option, text=text))
-    return store.fold(Lock("c1"), "c1", datetime.now(UTC))[0]
 
 
 def plan(n: int, rejected: dict[str, str] | None = None, scope: str = "src") -> tools.PlanResult:
@@ -276,16 +258,19 @@ def test_plan_round_limit_stops_with_the_plan_and_attempt_kept(store, change_rep
     step(store, change_repo)
     c = step(store, change_repo)
     assert (c.outcome.exit, c.questions, c.stop.action) == (Exit.STOP, [], plan_rounds.ANOTHER)
-    assert c.stop.reason.startswith(plan_rounds.LAST_STOP)
     lp = c.loops[PLAN]
     assert (c.outcome.exit, c.questions, lp.attempt, lp.round, lp.history) == (Exit.STOP, [], 1, 1, [])
     assert (c.plan.version, len(c.plan.tasks)) == (2, 1)
     if rejected:
         assert (mp.told[-1][1].cap, mp.told[-1][1].rechecks) == (0, ("F1",))
-        assert "F1 rejected; the challenger accepted that (no)" in c.stop.reason
+        finding_state = "rejected; the challenger accepted that (no)"
         assert lp.findings[0].state == "standing"
     else:
-        assert "F1 revised for, not challenged again" in c.stop.reason
+        finding_state = "revised for, not challenged again"
+    assert c.stop.reason == (
+        f"{plan_rounds.LAST_STOP}.\n\nDetails: Plan challenge round 1 found 1 new findings, "
+        f"and it was the last allowed round: F1 {finding_state}: need: t1: AC-1 untested - fix: add a check."
+    )
     assert mp.kinds() == ["plan", *(["challenge"] * 4), "plan"] + (["challenge"] if rejected else [])
     assert loop.next_step(c, datetime.now(UTC)) is None
     # the stop's action: one more round on the revised plan, never the planner again (#1399)
@@ -298,107 +283,17 @@ def test_plan_round_limit_stops_with_the_plan_and_attempt_kept(store, change_rep
     assert (c.loops[PLAN].round, c.step.kind) == (2, K.BUILD)
 
 
-def asked(store: Store) -> None:
-    """A dispute an older version asked the owner about: F1 upheld on the plan step, its question open."""
-    c = store.read("c1")
-    lp = c.loops[PLAN]
-    lp.findings[0].state, lp.ended, c.left, c.step = "escalated", "", [], Step(kind=K.PLAN)
-    loop.ask(c, plan_rounds.question(lp, lp.findings[0]), NOW)
-    store.write(Lock("c1"), c)
-
-
-@pytest.mark.parametrize("premise", [False, True])
-def test_persisted_plan_reconsideration_left_unsure_is_recorded_once(store, change_repo, mp, premise):
-    mp.plans += [plan(1, scope="lib"), plan(1, {"F1": "no"})]
-    mp.reviews += [*first_round(review("t1")), review(upheld={"F1": True})]
-    why = "premise: AC-1 contradicts AC-2" if premise else "only the owner knows"
-    mp.reconsiders += [
-        tools.WrongPremise(stage="brief", reason="AC-1 contradicts AC-2", evidence=["brief"])
-        if premise
-        else ReconsiderResult(reconsidered=[{"finding": "F1", "verdict": "unsure", "reason": why}])
-    ]
-    step(store, change_repo)
-    step(store, change_repo)
-    asked(store)
-    c = answer(store, "reconsider")
-    assert c.outcome.exit == Exit.ASK  # a reconsideration needs the owner's note
-    c = answer(store, "reconsider", "the brief says one task")
-    assert c.step.mode == "reconsider"
-    c = step(store, change_repo)
-    assert "The owner's note: the brief says one task" in mp.said("reconsider")
-    assert (loop.open_question(c), len(c.questions)) == (None, 1)  # reconsidered once, then left open, never asked
-    f = c.loops[PLAN].findings[0]
-    assert (f.state, f.clarified) == ("left-open", "")
-    assert f.judgement == f"see t1 A second challenger was unsure: {why}"
-    assert [(e.id, e.judgement) for e in c.left] == [("F1", f.judgement)]
-    c = step(store, change_repo)
-    assert mp.kinds() == ["plan", *(["challenge"] * 4), "plan", "challenge", "reconsider"]  # no planner revises for it
-    assert c.step.kind == K.BUILD
-
-
-def test_an_already_asked_disputes_clarified_finding_goes_to_the_planner_as_the_owners(store, change_repo, mp):
-    mp.plans += [plan(1), plan(1, {"F1": "no"}), plan(2)]
-    mp.reviews += [*first_round(review("t1")), review(upheld={"F1": True})]
-    verdict = {"finding": "F1", "verdict": "clarified", "text": "t1: AC-1 edge", "reason": "r"}
-    mp.reconsiders.append(ReconsiderResult(reconsidered=[verdict]))
-    step(store, change_repo)
-    step(store, change_repo)
-    asked(store)
-    note = "Narrow it.\n\n  Preserve this example."
-    answer(store, "reconsider", note)
-    c = step(store, change_repo)
-    assert note in mp.said("reconsider")
-    assert (c.step.mode, c.loops[PLAN].findings[0].state) == (None, "owner-fix")
-    step(store, change_repo)
-    assert "> F1. t1: AC-1 edge [the owner's]" in mp.said("plan")
-    assert f"F1:\n{note}" in mp.said("plan")
-
-
-def test_a_plan_question_settles_only_while_it_is_the_open_one_and_retires_with_its_attempt():
-    c = Change(slug="c1", brief=Brief(version=1), step=Step(kind=K.PLAN), plan=Plan(tasks=[Task(id="t1", title="a")]))
-    lp = plan_rounds.loop(c, FEW, NOW)
-    lp.raise_findings(["t1: x - fix: y", "t1: z - fix: w"])
-    for f in lp.findings:
-        f.state, f.reason = "escalated", "no"
-    c.questions.append(plan_rounds.question(lp, lp.findings[1]).model_copy(update={"id": "q1"}))  # never asked
-    loop.ask(c, plan_rounds.question(lp, lp.findings[0]), NOW)
-    c = loop.fold(c, [AnswerItem(at=NOW, question="q1", option="drop")], NOW)
-    assert (c.questions[0].answer, c.loops[PLAN].findings[1].state) == (None, "escalated")  # not the open question
-    c = loop.fold(c, [AnswerItem(at=NOW, question="q2", option="drop")], NOW)
-    assert c.loops[PLAN].findings[0].state == "owner-drop"
-    assert (c.loops[PLAN].findings[1].state, c.step.mode) == ("left-open", plan_rounds.SETTLED)  # not asked
-    c.loops[PLAN].ended = "replanned"
-    plan_rounds.accepted(c, NOW)
-    assert all(q.answer is not None for q in c.questions)  # retired with the attempt
-
-
-def test_the_plan_challenger_never_sees_the_owners_plan_decisions_but_the_planner_does():
-    c = Change(slug="c1", brief=Brief(version=1), step=Step(kind=K.PLAN), plan=Plan(tasks=[Task(id="t1", title="a")]))
-    lp = plan_rounds.loop(c, FEW, NOW)
-    lp.raise_findings(["t1: secret finding - fix: y"])
-    f = lp.findings[0]
-    f.state, f.reason = "escalated", "no"
-    q = plan_rounds.question(lp, f).model_copy(update={"id": "q1"})
-    q.answer = Answer(option="fix", text="do it", at=NOW)
-    c.questions.append(q)
-    assert "secret finding" not in challenge_input.plan_challenge(c, Profile(), Path("/w"), {})
-    assert "secret finding" in step_input.plan(c, Profile(), Path("/w"), {})
-
-
-def test_the_planner_rejects_only_the_listed_findings_never_the_owners_and_needs_no_commit():
+def test_the_planner_rejects_only_the_listed_findings_and_needs_no_commit():
     tree = Worktree(head="a", base="a", changed=(), dirty=())
-    check = lambda keys, allowed, settled=(): disputes.check(  # noqa: E731
-        plan(1, dict.fromkeys(keys, "r")), tree, allowed, (), settled=settled
-    )
+    check = lambda keys, allowed: disputes.check(plan(1, dict.fromkeys(keys, "r")), tree, allowed, ())  # noqa: E731
     assert check(["F1"], ("F1", "F2")) == []
     assert check(["F3"], ("F1",)) == ["rejected: F3 is no finding key of this task - use F1"]
-    assert check(["F2"], ("F1",), ("F2",))[0].startswith("rejected: F2 is the owner's decision")
-    assert check([], ("F1",), ("F2",)) == []  # revising for every finding needs no commit
+    assert check([], ("F1", "F2")) == []  # revising for every finding needs no commit
 
 
 def test_an_accepted_new_plan_retires_the_old_plans_task_loops_and_a_final_replan_keeps_the_planners_loop():
     c = Change(slug="c1", brief=Brief(version=1), step=Step(kind=K.PLAN), plan=Plan(tasks=[Task(id="t1", title="a")]))
-    lp = plan_rounds.loop(c, FEW, NOW)
+    lp = plan_rounds.loop(c, FEW)
     lp.round, lp.ended = 1, "clean"
     c.loops["t1"] = RoundLoop(subject="t1", policy=FEW, round=2)
     c.loops[FINAL] = RoundLoop(subject=FINAL, policy=FEW)
@@ -406,7 +301,7 @@ def test_an_accepted_new_plan_retires_the_old_plans_task_loops_and_a_final_repla
     assert set(c.loops) == {FINAL, PLAN}
     assert [h.subject for h in c.loops[FINAL].history] == [FINAL, "t1"]
     c.loops["t1"] = RoundLoop(subject="t1", policy=FEW, round=2)
-    lp = plan_rounds.loop(c, FEW, NOW)  # the new plan's first challenge: a new attempt
+    lp = plan_rounds.loop(c, FEW)  # the new plan's first challenge: a new attempt
     assert (lp.attempt, [h.ended for h in lp.history]) == (2, ["clean"])
     c = loop.apply(c, StepResult(exit=Exit.DONE, plan=Plan(tasks=[Task(id="t1", title="b")])), NOW)
     assert "t1" not in c.loops  # the new plan's t1 starts its own loop
@@ -416,7 +311,7 @@ def test_an_accepted_new_plan_retires_the_old_plans_task_loops_and_a_final_repla
 
 def test_going_back_to_the_brief_ends_the_plan_attempt():
     c = Change(slug="c1", brief=Brief(version=1), step=Step(kind=K.PLAN))
-    plan_rounds.loop(c, FEW, NOW)
+    plan_rounds.loop(c, FEW)
     back = StepResult(exit=Exit.BACK, back_to=K.SHAPE, cause="scope:plan:brief", reason="AC-1 is wrong")
     c = loop.apply(c, back, NOW)
     assert c.loops[PLAN].ended == "replanned"

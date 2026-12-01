@@ -12,7 +12,7 @@ from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepK
 from owlbear_delivery_next.change_flow import brief_starts, loop, shaping_capture, step_stages
 from owlbear_delivery_next.change_flow.brief_rounds import MODES, clean
 from owlbear_delivery_next.change_flow.budgets import EPISODE_QUIET, RETRY_LIMIT, WRONG_MODEL_LIMIT, episode
-from owlbear_delivery_next.change_flow.loop import CONSENT, stop_action
+from owlbear_delivery_next.change_flow.loop import CONSENT
 from owlbear_delivery_next.local_system.mask import redact
 
 if TYPE_CHECKING:
@@ -324,7 +324,7 @@ def status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | 
 def _stopped(c: Change, s: str) -> Status | None:
     if not (c.outcome and c.outcome.exit == Exit.STOP and c.stop):
         return None
-    return Status(f"{s} · stopped: {c.stop.reason}", stop_action(c, c.stop), c.stop.actor, error=True, stopped=True)
+    return Status(f"{s} · stopped: {c.stop.reason}", c.stop.action, c.stop.actor, error=True, stopped=True)
 
 
 def _status(  # noqa: C901, PLR0911, PLR0912 - D3 rules

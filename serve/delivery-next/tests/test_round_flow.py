@@ -342,8 +342,11 @@ def test_a_looped_review_batch_is_one_repair():
 def test_a_challenged_review_leaves_out_the_owners_answers_on_findings():
     c = Change(slug="c1", brief=Brief(version=1))
     said = Answer(option="fix", text="use Hallo", at=NOW)
+    lp = RoundLoop(subject="t1", policy=RoundPolicy())
+    gate = round_flow.question(c, lp, Task(id="t3", title="repair"))
+    gate.answer = said
     c.questions = [
-        Question(step=K.REVIEW, text="finding F1", cause=f"{disputes.PREFIX}t3 F1", answer=said),
+        gate,
         Question(step=K.BUILD, text="which port", answer=Answer(text="8080", at=NOW)),
     ]
     assert sum("use Hallo" in line for line in step_input._brief(c)) == 1  # noqa: SLF001
@@ -385,21 +388,24 @@ def test_a_repair_of_no_task_whose_builder_rejects_a_finding_gets_only_that_judg
 ):
     store = stored(tmp_path)
     c = store.read("c1")
+    c.brief.approved_version = 1
     c.plan.tasks[0].done = c.plan.tasks[1].done = True
     c.plan.tasks.append(Task(id="t3", title="fix", scope=["a.txt"], origin="review", detail="- a.txt:1: p - fix: f"))
-    c.step = Step(kind=K.BUILD, task="t3")  # a visual check's repair, or a final review's from before TD-208
+    c.step = Step(kind=K.BUILD, task="t3")  # a visual check's repair
     store.write(Lock("c1"), c)
     built(store, clone, monkeypatch, "b\n", "F1")
     assert at(store.read("c1")) == (K.REVIEW, "t3", RECHECK)
     cfg = reviewed(store, clone, monkeypatch, F1=upheld)
     assert (cfg.cap, disputes.ONLY in cfg.message) == (0, True)
-    if upheld:  # you decide it; the repair you asked for goes to the final round, unreviewed on its own (TD-235)
-        answer(store, "fix")
-        monkeypatch.setattr(runner, "_kept", lambda *_a: pytest.fail("a decided dispute starts no session"))
-        step(store, clone)
-        built(store, clone, monkeypatch, "c\n")
     c = store.read("c1")
-    assert ([t.done for t in c.plan.tasks[2:]], at(c)) == ([True] * (2 if upheld else 1), (K.REVIEW, None, "final"))
+    assert (c.questions, [(t.id, t.done) for t in c.plan.tasks[2:]], at(c)) == (
+        [],
+        [("t3", True)],
+        (K.REVIEW, None, "final"),
+    )
+    assert [(r.task, r.verdict) for r in c.reviews] == [("t3", "pass")]
+    expected = [("t3", "F1", "a.txt:1: p - fix: f", "F1 is wrong", "F1 judged")] if upheld else []
+    assert [(e.loop, e.id, e.text, e.reason, e.judgement) for e in c.left] == expected
 
 
 @pytest.mark.parametrize("said", ["str", "bytes"])

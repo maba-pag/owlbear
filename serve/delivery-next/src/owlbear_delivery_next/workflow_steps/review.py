@@ -13,10 +13,9 @@ from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK
 from owlbear_delivery_next.change_flow import disputes, loop, rebuilds, worktree
 from owlbear_delivery_next.change_flow.moves import loop_of, subject_of
 from owlbear_delivery_next.settings import rounds
-from owlbear_delivery_next.workflow_steps import reconsider, retry
+from owlbear_delivery_next.workflow_steps import retry
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
 
     from owlbear_delivery_next.change_contracts.models import Change
@@ -158,12 +157,8 @@ def score(found: list[str], kind: str) -> Score:
     return Score(failing=len(found), findings=sorted(ids))
 
 
-def repair(change: Change, task: Task | None, found: list[str], kept: Mapping[str, str] | None = None) -> list[Task]:
-    """The repair task carrying every finding line: one task for a looped batch, else parts that fit a task.
-
-    *kept* maps the findings the owner decided to fix to the owner's note; the builder never rejects those.
-    """
-    kept = kept or {}
+def repair(change: Change, task: Task | None, found: list[str]) -> list[Task]:
+    """The repair task carrying every finding line: one task for a looped batch, else parts that fit a task."""
     n = len(change.plan.tasks) + 1 if change.plan else 1
     whole = looped(change, task) is not None
     task = task or (change.plan.tasks[-1] if change.plan and change.plan.tasks else None)
@@ -182,19 +177,13 @@ def repair(change: Change, task: Task | None, found: list[str], kept: Mapping[st
             detail=part,
             item=item,
         )
-        listed = dict(zip(disputes.keyed(fix), [ln for ln in part.splitlines() if ln.startswith("- ")], strict=True))
-        fix.settled = [k for k, line in listed.items() if line in kept]
-        fix.notes = {k: kept[listed[k]] for k in fix.settled if kept[listed[k]]}
         tasks.append(fix)
     return tasks
 
 
 def completed(store: Store, lock: Lock, change: Change, repo: Path) -> bool:
-    """A review whose disputed findings the owner decided completes from its held verdict, without a review session.
-
-    A finding the owner sent back with a note is reconsidered first (TD-193); a retry's undo runs before its build.
-    """
-    if retry.undone(store, lock, change, repo) or reconsider.judged(store, lock, change, repo):
+    """Complete from a held review verdict without a new review session, or undo a retry before its build."""
+    if retry.undone(store, lock, change, repo):
         return True
     if (result := disputed(change)) is None:
         return False
@@ -205,30 +194,25 @@ def completed(store: Store, lock: Lock, change: Change, repo: Path) -> bool:
     return True
 
 
-def delegated(change: Change, task: Task | None, result: StepResult) -> StepResult:
+def delegated(change: Change, result: StepResult) -> StepResult:
     """After approval the rejections its reviewer upheld are left open and the review completes (#1173)."""
-    if result.exit == Exit.ASK and disputes.delegated(change, task):
-        return disputed(change) or result
-    return result
+    return disputed(change) or result
 
 
 def disputed(change: Change) -> StepResult | None:
-    """A review whose disputed findings the owner decided: its held verdict plus the findings kept to fix (TD-176).
+    """Complete from the held review verdict after recording upheld rejections as findings left open.
 
-    A repair round is counted only when something is left to fix; the recheck itself never counts one. A finding the
-    owner decided to fix passes the round gate once (TD-193).
+    Count a repair round only if new findings remain to fix.
     """
     s = change.step
     if s.kind != StepKind.REVIEW or s.mode != disputes.DISPUTED:
         return None
     task = next((t for t in change.plan.tasks if t.id == s.task), None) if change.plan else None
-    judged = disputes.target(change, task)
     held = next((v for v in reversed(change.reviews) if v.task == s.task), None)
-    kept = disputes.kept(judged)
-    found = [*(held.findings if held and held.verdict == "fix" else []), *kept]
+    found = held.findings if held and held.verdict == "fix" else []
     if not found:
         return loop.StepResult(exit=Exit.DONE, reason="each disputed finding is settled")
-    fixes = repair(change, task, found, kept)
+    fixes = repair(change, task, found)
     reason = f"{len(found)} finding(s) to fix"
     return loop.StepResult(
         exit=Exit.RETRY,
@@ -236,5 +220,5 @@ def disputed(change: Change) -> StepResult | None:
         fix_task=fixes[0],
         more_fixes=fixes[1:],
         score=score(found, s.kind),
-        ungated=looped(change, task) is not None or disputes.authorised(judged),
+        ungated=looped(change, task) is not None,
     )

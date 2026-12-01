@@ -232,8 +232,14 @@ def ctx(tmp_path, gh, p=None, repo=None):
 
 
 def change(kind=StepKind.MERGE, worktree="", head=A, **fields):
-    if kind == StepKind.MERGE:
-        fields.setdefault("reviews", [Review(commit=head, inputs=Inputs(), verdict="pass")])
+    if kind == StepKind.MERGE and "reviews" not in fields:
+        path = Path(worktree)
+        tree = (
+            publish.worktree.tree(path, head)
+            if worktree and path.is_dir() and publish.worktree.known(path, head)
+            else f"tree-{head}"
+        )
+        fields.setdefault("reviews", [Review(commit=head, tree=tree, inputs=Inputs(), verdict="pass", brief=1)])
     plan = Plan(tasks=[Task(id="t1", title="one", scope=["src"], checks=["cd . && npm test"])])
     names = Names(branch="owlbear/c1", target="main", worktree=worktree, pr=7)
     return Change(slug="c1", brief=Brief(version=1), plan=plan, step=Step(kind=kind), names=names, **fields)
@@ -400,7 +406,7 @@ def test_a_head_change_voids_consent_shows_the_delta_and_asks_again(tmp_path, cl
     gh = FakeGh(pr(head="f" * 40 if changed == "foreign-head" else B if changed == "review" else A))
     c = change(worktree=str(clone), head=A)
     if changed == "foreign-head":
-        c.reviews = [Review(commit=A, inputs=Inputs(), verdict="pass", tree=git(clone, "rev-parse", "HEAD^{tree}"))]
+        c.reviews = [Review(commit=A, inputs=Inputs(), verdict="pass", tree=worktree.tree(clone, A), brief=1)]
     if changed == "local-head":
         git(clone, "commit", "-q", "--allow-empty", "-m", "integrated locally")
     c.consent = MergeConsent(head=B if changed == "consent" else A, at=NOW)
@@ -566,7 +572,7 @@ def test_c2s_q4_yes_covers_q5s_workflow_churn_without_reducing_merge_checks(tmp_
     assert follow.declared(cx, c, gh.pr, StepKind.MERGE) == ((), None)
     assert len(c.questions) == 1
     c.step = Step(kind=StepKind.MERGE)
-    c.reviews = [Review(commit=head, inputs=Inputs(), verdict="pass")]
+    c.reviews = [Review(commit=head, tree=worktree.tree(clone, head), inputs=Inputs(), verdict="pass", brief=1)]
     for checks, expected in (
         ((Check(name="started suite", status="completed", conclusion="success"),), Exit.PENDING),
         (
@@ -631,7 +637,7 @@ def test_empty_inventory_consent_keeps_the_current_profiles_confirmed_named_chec
     assert follow.declared(cx, c, gh.pr, StepKind.FOLLOW) == (("lint",), None)
     c, head = _global_named_then_detected(cx, clone, head)
     c.step = Step(kind=StepKind.MERGE)
-    c.reviews = [Review(commit=head, inputs=Inputs(), verdict="pass")]
+    c.reviews = [Review(commit=head, tree=worktree.tree(clone, head), inputs=Inputs(), verdict="pass", brief=1)]
     gh.checks = (Check(name="CI", status="completed", conclusion="success"),)
     c, held = merge.run(cx, c)
     assert (held.exit, gh.merges) == (Exit.PENDING, [])  # a confirmed but never-started lint check still gates.
@@ -702,7 +708,7 @@ def _persisted_partial_returns_empty(cx, clone):
     assert [q.ci_basis.declared for q in c.questions] == [("suite",), ()]
     assert cx.store.read_profile().entries[profile.DECLARED].ci_named == ("lint",)
     c.step = Step(kind=StepKind.MERGE)
-    c.reviews = [Review(commit=head, inputs=Inputs(), verdict="pass")]
+    c.reviews = [Review(commit=head, tree=worktree.tree(clone, head), inputs=Inputs(), verdict="pass", brief=1)]
     gh.checks = tuple(Check(name=n, status="completed", conclusion="success") for n in ("CI", "lint", "matrix run"))
     merged(gh)
     _, result = merge.run(cx, c)
@@ -1004,7 +1010,7 @@ def test_a_fixed_thread_is_published_before_its_reply_names_the_pr_head_then_res
 
     gh.items.append(comment("c2", "why not a dict?"))
     c.step = Step(kind=StepKind.MERGE)
-    c.reviews.append(Review(commit=head, inputs=Inputs(), verdict="pass"))
+    c.reviews.append(Review(commit=head, tree=worktree.tree(clone, head), inputs=Inputs(), verdict="pass", brief=1))
     c = loop.fold(c, [ConsentItem(at=NOW, head=head)], NOW)
     gh.result = MergeResult(status=MergeStatus.MERGED, sha=B)
     gh.after = pr(head=head, state="closed", merged=True, merge_commit_sha=B)
@@ -1217,7 +1223,7 @@ def test_the_fourth_repost_of_a_disappearing_reply_stops_and_a_rerun_posts_again
     )
     assert len(gh.posts) == 4
     c = loop.apply(c, result, NOW)
-    c, _ = loop.schedule(c, [Recovery(at=NOW, action=c.stop.action)], NOW)  # the owner runs the step again
+    c, _ = loop.schedule(c, [Recovery(at=NOW, action=c.stop.action, stop_at=c.stop.at)], NOW)
     c, result = follow.conversation(cx, c, gh.pr, StepKind.FOLLOW)
     assert (result, len(gh.posts), c.handled[0].reposts) == (None, 5, 1)
 
@@ -1541,12 +1547,14 @@ def test_an_invalid_provider_response_asks_after_three_of_the_same():
 
 
 def test_publish_returns_to_the_final_review_unless_head_is_the_final_reviewed_head(clone, tmp_path):
+    final = Review(commit=A, tree=worktree.tree(clone, A), inputs=Inputs(), verdict="pass", brief=1)
+    commit(clone, "unreviewed.txt")
     head = git(clone, "rev-parse", "HEAD")
-    final = Review(commit=B, inputs=Inputs(), verdict="pass")
     c = change(StepKind.PUBLISH, worktree=str(clone), reviews=[final])
     _, result = publish.run(ctx(tmp_path, FakeGh(pr())), c)
     assert loop.apply(c, result, NOW).step == Step(kind=StepKind.REVIEW, mode="final")
-    assert publish.reviewed(c.model_copy(update={"reviews": [final.model_copy(update={"commit": head})]}), clone, head)
+    c.reviews = [final.model_copy(update={"commit": head, "tree": worktree.tree(clone, head)})]
+    assert publish.reviewed(c, clone, head)
 
 
 class Interrupted(BaseException):
@@ -1659,7 +1667,8 @@ def test_a_later_left_open_finding_changes_only_delivery_s_section_of_the_descri
 def test_a_pr_head_lagging_the_push_is_observed_again_shortly_without_budget(clone, tmp_path):
     commit(clone, "fix.txt")
     head = git(clone, "rev-parse", "HEAD")
-    c = change(StepKind.PUBLISH, worktree=str(clone), reviews=[Review(commit=head, inputs=Inputs(), verdict="pass")])
+    final = Review(commit=head, tree=worktree.tree(clone, head), inputs=Inputs(), verdict="pass", brief=1)
+    c = change(StepKind.PUBLISH, worktree=str(clone), reviews=[final])
     gh = FakeGh(pr(head=A))
     gh.find_pull_request = lambda *_a: gh.pr
     cx = ctx(tmp_path, gh)
@@ -2698,7 +2707,8 @@ def test_a_refused_reopen_is_logged_with_its_whole_error(tmp_path, clone, whole_
     (event,) = [e for e in on.store.events("c1") if e.get("event") == "reopen"]
     said = f"ProviderError: reopen_pull_request: {whole_error}\nNOTE-MARK"
     assert (result.exit, event["error"], result.reason.endswith(f"Details: {said}")) == (Exit.STOP, said, True)
-    c, _ = loop.schedule(loop.apply(c, result, NOW), [Recovery(at=NOW, action=result.stop.action)], NOW)
+    c = loop.apply(c, result, NOW)
+    c, _ = loop.schedule(c, [Recovery(at=NOW, action=c.stop.action, stop_at=c.stop.at)], NOW)
     assert follow.run(on, c)[1].exit == Exit.STOP  # the rerun tries the reopen again, still on the owner's answer
 
 
@@ -3507,7 +3517,7 @@ def both_prefs_unset(tmp_path, monkeypatch):
         plan=Plan(tasks=[Task(id="t1", title="one", scope=["src"], checks=["npm test"])]),
         step=Step(kind=StepKind.MERGE),
         names=Names(target="main", worktree=str(tmp_path), pr=7),
-        reviews=[Review(commit=head, tree=worktree.tree(tmp_path, head), inputs=Inputs(), verdict="pass")],
+        reviews=[Review(commit=head, tree=worktree.tree(tmp_path, head), inputs=Inputs(), verdict="pass", brief=1)],
         queue=QueueClaim(head=head, at=NOW, queued_at=NOW, settled=True),
     )
     with store.lock("c1") as lock:
@@ -4002,7 +4012,7 @@ def _named_after_rules(cx, c, clone, rules, obsolete):
     )
     assert follow.declared(cx, c, cx.gh.pr, StepKind.FOLLOW) == (("lint",), None)
     c.step = Step(kind=StepKind.MERGE)
-    c.reviews = [Review(commit=head, inputs=Inputs(), verdict="pass")]
+    c.reviews = [Review(commit=head, tree=worktree.tree(clone, head), inputs=Inputs(), verdict="pass", brief=1)]
     cx.gh.checks = tuple(Check(name=n, status="completed", conclusion="success") for n in rules.required_checks)
     _, missing = merge.run(cx, c)
     assert missing.exit == Exit.PENDING

@@ -95,7 +95,7 @@ def test_a_step_that_needs_an_unset_setting_stops_for_the_owner_then_runs_the_sa
     assert "agents.reviewer.model" not in stopped.stop.reason  # the page names settings by their rows, never by key
     assert [e["reason"] for e in logged] == ["agents.reviewer.model"]
 
-    again = Recovery(at=datetime.now(UTC), action=stopped.stop.action)
+    again = Recovery(at=datetime.now(UTC), action=stopped.stop.action, stop_at=stopped.stop.at)
     done, step = loop.schedule(stopped, [again], datetime.now(UTC))
     assert done.stop is None
     assert (step.kind, step.task, step.mode) == (kind, asked.step.task, mode)

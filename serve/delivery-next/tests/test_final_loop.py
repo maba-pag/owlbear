@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts import dispute_tools, tools
+from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, ConsentItem, RestartItem
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
@@ -29,7 +29,6 @@ from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK, RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow import loop, round_flow
 from owlbear_delivery_next.change_flow.moves import ask
-from owlbear_delivery_next.change_flow.progress import progress
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -39,7 +38,7 @@ from owlbear_delivery_next.runtimes import sdk_adapter
 from owlbear_delivery_next.runtimes.results import ACCEPTED, Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import publish, reconsider, review
+from owlbear_delivery_next.workflow_steps import publish, review
 
 NOW = datetime(2026, 10, 17, 3, tzinfo=UTC)
 DONE = Termination(confirmed=True)
@@ -182,52 +181,24 @@ def test_final_rounds_name_tasks_and_the_next_final_round_judges_its_repairs_rej
     assert (lp.round, lp.ended, lp.unreviewed, at(c)) == (2, "count", ["t3"], (K.PUBLISH, None, None))  # TD-330
 
 
-def test_a_final_dispute_the_owner_decides_is_fixed_and_ends_the_loop(tmp_path, clone, monkeypatch):
+def test_a_final_dispute_is_left_open_and_its_held_verdict_ends_the_loop(tmp_path, clone, monkeypatch):
     store = stored(tmp_path)
-    reviewed(store, clone, monkeypatch, range(1, 6))
-    built(store, clone, monkeypatch, "c\n", "F2")
-    reviewed(store, clone, monkeypatch, F2=True)
-    q = loop.open_question(store.read("c1"))
-    assert ("did not accept the builder's rejection" in q.text, q.cause.endswith("t2 F2")) == (True, True)
-    c = answer(store, "fix", "use Hallo")
-    assert at(c) == (K.REVIEW, None, "disputed")
-    monkeypatch.setattr(runner, "_kept", lambda *_a: pytest.fail("a decided dispute starts no session"))
-    c = step(store, clone)
-    fix = c.plan.tasks[-1]
-    assert (fix.fixes, fix.settled, fix.detail.startswith("- F2: "), at(c)) == (
-        FINAL,
-        ["F2"],
-        True,
-        (K.BUILD, "t3", None),
-    )
-    assert (c.budgets.loops, progress(c).sub) == ({"final": 2}, "Fixing final review findings")
-    built(store, clone, monkeypatch, "d\n")
     c = store.read("c1")
-    assert (c.loops[FINAL].ended, c.loops[FINAL].findings[1].state, at(c)) == (
-        "count",
-        "fixed",
-        (K.PUBLISH, None, None),
-    )
-
-
-def test_a_final_reconsideration_the_owner_asks_for_runs_before_the_review_completes(tmp_path, clone, monkeypatch):
-    store = stored(tmp_path)
+    c.brief.approved_version = 1
+    store.write(Lock(c.slug), c)
     reviewed(store, clone, monkeypatch, range(1, 6))
     built(store, clone, monkeypatch, "c\n", "F2")
     reviewed(store, clone, monkeypatch, F2=True)
-    assert at(answer(store, "reconsider", "AC-1 allows English")) == (K.REVIEW, None, "disputed")
-    seen = []
-
-    def run(_store, _lock, _change, path, made, _label, **_kw):
-        seen.append(made(path))
-        verdict = {"finding": "F2", "verdict": "withdrawn", "reason": "AC-1 allows English"}
-        result = dispute_tools.ReconsiderResult(reconsidered=[verdict])
-        return loop.StepResult(exit=Exit.DONE, reason="judged"), Run("s", "result", result, termination=DONE)
-
-    monkeypatch.setattr(reconsider.sessions, "review_run", run)
-    c = step(store, clone)
-    assert (seen[0].rechecks, "The owner's note: AC-1 allows English" in seen[0].message) == (("F2",), True)
-    assert (c.loops[FINAL].findings[1].state, at(c)) == ("withdrawn", (K.PUBLISH, None, None))
+    c = store.read("c1")
+    assert (c.questions, [t.id for t in c.plan.tasks], at(c)) == ([], ["t1", "t2"], (K.PUBLISH, None, None))
+    assert c.loops[FINAL].findings[1].state == "left-open"
+    assert [(e.loop, e.id, e.text, e.reason, e.judgement) for e in c.left] == [
+        (FINAL, "F2", "a.txt:2: problem 2 - fix: fix 2", "F2 is wrong", "F2 judged")
+    ]
+    assert [(r.verdict, r.commit) for r in c.reviews if r.verdict == "pass"] == [
+        ("pass", git(clone, "rev-parse", "HEAD"))
+    ]
+    assert c.outcome.reason == "each disputed finding is settled"
 
 
 @pytest.mark.parametrize(
@@ -341,7 +312,7 @@ def test_the_owner_is_asked_after_the_last_final_round_and_may_accept_it_as_done
 
 def test_a_change_with_an_earlier_final_review_starts_the_final_loop(tmp_path, clone):
     c = Change(slug="c1", brief=Brief(version=1), step=Step(kind=K.REVIEW, mode="final"))
-    c.reviews = [Review(commit="a" * 40, inputs=Inputs(), verdict="fix")]
+    c.reviews = [Review(commit="a" * 40, tree="reviewed-tree", inputs=Inputs(), verdict="fix", brief=c.brief.version)]
     review.started(c, None, clone, Store(tmp_path / "s").settings())
     assert c.loops[FINAL].subject == FINAL
 

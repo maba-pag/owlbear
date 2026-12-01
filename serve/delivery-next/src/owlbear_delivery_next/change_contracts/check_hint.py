@@ -1,4 +1,4 @@
-"""Directory-qualified check choices, legacy placement and reported execution identities."""
+"""Directory-qualified check choices and reported execution identities."""
 
 from __future__ import annotations
 
@@ -159,22 +159,3 @@ def task_command(command: str, base: str | None, target: str) -> str:
     arguments = f" --task-base {shlex.quote(base)} --target {shlex.quote(target)}"
     arguments += "".join(f" --keep-span {shlex.quote(span)}" for span in spans)
     return qualified(".", runner + arguments)
-
-
-def resolve(checks: Sequence[str], packages: Sequence[tuple[str, str]]) -> list[str]:
-    """Keep selected identities; qualify an old bare check only when its confirmed owner is unique."""
-    resolved = []
-    for check in checks:
-        if _form(check)[0] is not None:
-            resolved.append(check)
-            continue
-        matches = {qualified(p, c) for p, c in packages if c == check}
-        if len(matches) != 1:
-            available = ", ".join(qualified(p, c) for p, c in packages) or "none"
-            msg = (
-                f"Cannot place legacy check {check!r}: expected one confirmed package, found {len(matches)}; "
-                f"available qualified checks: {available}"
-            )
-            raise ValueError(msg)
-        resolved.extend(matches)
-    return list(dict.fromkeys(resolved))
