@@ -213,7 +213,14 @@ def test_the_owner_is_asked_only_after_the_last_allowed_round_with_many_findings
     assert q.subject == "product"
     assert details.startswith("F1 fixed, not re-reviewed: a.txt:1: problem 1 - fix: fix 1; F2 ")
     assert details.endswith("; F8 rejected; the reviewer accepted that (F8 is wrong): a.txt:8: problem 8 - fix: fix 8")
-    shaped(q, "problem 1; problem 2; problem 3; and 4 more", "found 8 new findings", details)
+    shaped(q, "found 8 new findings", "F4 fixed, not re-reviewed: a.txt:4: problem 4 - fix: fix 4", "(F8 is wrong)")
+    assert [(p.label, p.text) for p in q.parts] == [
+        (
+            "Reported fixed or rejected, and not reviewed again",
+            "F1: problem 1; F2: problem 2; F3: problem 3; and 4 more.",
+        )
+    ]
+    assert q.details.startswith("F1 fixed: a.txt:1 - fix: fix 1; F2 fixed: a.txt:2 - fix: fix 2; F3 fixed: a.txt:3 ")
     c = answer(store, "another")
     assert (c.loops["t1"].extra, at(c)) == (1, (K.REVIEW, "t3", None))
     reviewed(store, clone, monkeypatch, range(9, 17))

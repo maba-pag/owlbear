@@ -3,6 +3,8 @@
 import re
 from datetime import UTC, datetime
 
+import pytest
+
 from owlbear_delivery_next.change_contracts import pick_tools, tools
 from owlbear_delivery_next.change_contracts.models import (
     HEADLINE,
@@ -79,15 +81,24 @@ def test_a_long_worker_question_leads_with_its_decision_and_repeats_nothing_of_i
     assert q.text.startswith(question)  # the whole wording stays for the answer console
 
 
-def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once():
-    question = f"Should the colour filter {'and its many neighbouring filters ' * 7}list only colours in stock?"
+CHOICES = "The builder asks you to choose: In stock only or Pause. The work waits."
+WHOLE = ["The question", "Why it is yours", "Waiting"]
+
+
+@pytest.mark.parametrize(
+    ("repeat", "headline", "labels"),
+    [(8, "{question} The work waits.", ["Why it is yours", "Waiting"]), (9, CHOICES, WHOLE)],
+    ids=["shorter-clause", "choices"],
+)
+def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(repeat, headline, labels):
+    question = f"Should the colour filter {'and its neighbouring filter ' * repeat}list only colours in stock?"
     assert len(f"{question} {worker_questions.WAITS}") > HEADLINE
 
     q = worker(question, "That changes what shoppers see.")
 
     shaped(q, question)
-    assert q.headline == f"The builder needs your decision. {worker_questions.WAITS}"
-    assert [p.label for p in q.parts] == ["The question", "Why it is yours", "Waiting"]
+    assert q.headline == headline.format(question=question)
+    assert [p.label for p in q.parts] == labels
     assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count(question) == 1
 
 
