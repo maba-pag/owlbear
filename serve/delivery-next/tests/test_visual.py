@@ -58,6 +58,8 @@ from owlbear_delivery_next.state_store import briefs
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import before, check, decision, held, judges, merge, sessions, visual
 
+from .test_question_shape import shaped
+
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 MISSING = "Executable doesn't exist"
@@ -163,6 +165,7 @@ def test_a_ui_diff_without_a_visual_check_asks_once_and_not_ui_is_a_decided_deci
     assert result.exit == Exit.ASK
     assert result.question.subject == "product"
     assert result.question.text.endswith("Does this Change alter what a person sees?\n\nDetails: web/app.css")
+    shaped(result.question, "web/app.css", "Delivery cannot tell from the files whether a person sees a difference")
     assert [o.id for o in result.question.options] == ["brief", visual.NOT_UI, "pause"]
     c = loop.apply(c, result, NOW)
     reshaped, _ = loop.schedule(
@@ -299,6 +302,7 @@ def test_doubt_is_only_offered_when_nothing_is_definitely_wrong():
     c, result = visual.judged(c, head, "t", good, verdict=unsure(), now=NOW, kept=rounded(c, head))
     assert (result.exit, c.visual.passed, result.question.options[0].next) == (Exit.ASK, False, "accept")
     assert (result.question.cause, c.visual_rounds[-1].outcome) == (decision.CAUSE, "ask")
+    shaped(result.question, "round 1 at aaaaaaa did not end in a clear pass", "correctness pass; design pass")
     seen = tools.Finding(place="home-1280.png", problem="maybe wraps", fix="decide")
     c = change()
     doubtful = unsure().model_copy(update={"findings": [seen]})
@@ -933,6 +937,7 @@ def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flo
         "merge",
     )
     assert "could not be read (RuntimeError)" in q.text
+    shaped(q, "could not be read (RuntimeError)", "Its Pass or Fail results still decide what happens next.")
     assert (asked.visual.passed, asked.visual.doubts[0].startswith("correctness: model unknown")) == (False, True)
     assert check.action(asked, live=True, paths={}) == "dispose"  # no capture resumes before the owner answers
     assert [o.id for o in held.offered(flow.store, asked, q)] == ["accept", "retry"]

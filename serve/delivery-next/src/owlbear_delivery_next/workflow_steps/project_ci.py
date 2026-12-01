@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.merge_records import CiBasis
-from owlbear_delivery_next.change_contracts.models import Option
+from owlbear_delivery_next.change_contracts.models import Option, Part
 from owlbear_delivery_next.change_contracts.profile_record import ProjectCiConsent
 from owlbear_delivery_next.change_flow import asking
 from owlbear_delivery_next.git.command_failure import failure
@@ -198,11 +198,34 @@ def renew(ctx: Ctx, c: Change, rules: Rules) -> StepResult | None:
         "of this project into this target until its required check names change?"
         f"{head} Existing confirmed named checks and pauses still hold."
     )
+    yes = Option(
+        id="yes",
+        label="Yes: record them and go on",
+        next=c.step.kind,
+        short="Yes: record them and go on",
+        effect="Delivery records this consent for the project, and the step goes on.",
+    )
+    headline = (
+        f"The checks GitHub requires on {c.names.target} changed since your project-wide consent: merge this "
+        "project's Changes on them plus every check that starts on the pull request? The step waits on your answer."
+    )
+    covers = (
+        f"All Changes of this project into {ctx.repository}/{c.names.target} until its required check names change."
+    )
+    parts = [
+        Part(label="Required checks", text=delta),
+        Part(label="What this yes covers", text=covers),
+        *([Part(label="Detected head checks", text=f"Also approve: {', '.join(detected)}.")] if detected else []),
+        Part(label="What still holds", text="Existing confirmed named checks and pauses still hold."),
+    ]
     result = engine.ask(
         c.step.kind,
         text,
         cause,
-        [Option(id="yes", label="Yes: record them and go on", next=c.step.kind), engine.PAUSE],
+        [yes, engine.PAUSE],
+        headline=headline,
+        parts=parts,
+        details="",
         subject="reserved",
     )
     result.question.ci_basis = basis

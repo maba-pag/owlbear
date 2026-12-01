@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import evidence, owner_look
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Waiting
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Part, StepKind, Waiting
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.github import merge_offer
@@ -92,9 +92,30 @@ def offer(ctx: Ctx, c: Change, pr: PullRequest, state: CiState) -> StepResult:
     method = pref(ctx.store.settings(), "merge_method")
     fields = {"pr": pr.number, "url": pr.url, "head": pr.head_sha, "checks": checks(state), "method": method}
     ctx.log(c.slug, "merge-offer", **fields, void=old, delta=delta)
+    target, head = c.names.target, pr.head_sha[:7]
     text = f"Merge pull request #{pr.number} into {c.names.target}?"
     text += f" It changed since you approved it: {delta}." if old else ""
-    return engine.ask(M, text, loop.CONSENT, subject="reserved")
+    headline = (
+        f"Merge pull request #{pr.number} into {target} at {head}? The merge waits on your approval of this exact head."
+    )
+    parts = [  # what approving does, as the Merge panel's confirmation says it
+        Part(
+            label="What approving does",
+            text=f"Delivery merges exactly {head} into {target} ({method}). If the pull request gets a new head "
+            "first, this approval no longer counts.",
+        ),
+        Part(
+            label="Then",
+            text="It checks the gates once more, merges, removes the worktree after saving work only it holds, and "
+            f"updates your local {target} if that is safe.",
+        ),
+        Part(
+            label="After the merge", text=f"The change is on {target}; reversing it needs a revert you make yourself."
+        ),
+        *([Part(label="Changed since you approved it", text=f"{old[:7]} to {head}: {delta}")] if old else []),
+    ]
+    details = f"Pull request: {pr.url}\nHead: {pr.head_sha}"
+    return engine.ask(M, text, loop.CONSENT, headline=headline, parts=parts, details=details, subject="reserved")
 
 
 def _review(ctx: Ctx, pr: PullRequest) -> StepResult | None:

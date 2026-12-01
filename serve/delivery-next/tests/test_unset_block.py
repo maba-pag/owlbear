@@ -18,6 +18,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Environment,
     Exit,
     Names,
+    Part,
     PersonCheck,
     Plan,
     Question,
@@ -76,7 +77,18 @@ class Project:
         plan, names = Plan(tasks=[Task(id="t1", title="greet")]), Names(worktree=str(self.worktree))
         self.save(Change(slug="build", plan=plan, step=Step(kind=StepKind.BUILD, task="t1"), names=names))
         asked = Change(slug="asked", plan=plan, step=Step(kind=StepKind.BUILD, task="t1"), names=names)
-        self.save(apply(asked, StepResult(exit=Exit.ASK, question=Question(step=StepKind.BUILD, text="lang?")), NOW))
+        self.save(
+            apply(
+                asked,
+                StepResult(
+                    exit=Exit.ASK,
+                    question=Question(
+                        step=StepKind.BUILD, text="lang?", headline="lang?", parts=[Part(label="Context", text="greet")]
+                    ),
+                ),
+                NOW,
+            )
+        )
         env = Environment(
             check="preview", command="npm run preview", directory=".", ready_url="http://127.0.0.1:{port}/"
         )

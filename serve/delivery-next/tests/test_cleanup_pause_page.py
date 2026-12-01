@@ -10,7 +10,7 @@ import uvicorn
 from playwright.sync_api import expect, sync_playwright
 
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
-from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Option, Question, Step, StepKind
+from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Option, Part, Question, Step, StepKind
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import Host
@@ -35,6 +35,7 @@ def test_cleanup_resume_uses_actual_completion_not_the_displayed_done_label(  # 
         c.intent.abandoned_at = NOW
     q = Question(
         step=StepKind.CLEANUP, text="Keep the moved remote branch?", cause="state:cleanup:branch-moved",
+        headline="Keep the moved remote branch?", parts=[Part(label="Branch", text="owlbear/c1")],
         options=[Option(id="keep", label="Keep", next="retry"), Option(id="pause", label="Pause", next="pause")],
     )  # fmt: skip
     c = loop.apply(c, loop.StepResult(exit=Exit.ASK, question=q), NOW)

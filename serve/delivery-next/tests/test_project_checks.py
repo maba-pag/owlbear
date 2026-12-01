@@ -15,6 +15,7 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Names,
+    Part,
     Question,
     Step,
     StepKind,
@@ -32,6 +33,8 @@ from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.state_store.store import Lock, Store, StoreError
 from owlbear_delivery_next.workflow_steps import project_checks
+
+from .test_question_shape import shaped
 
 ASKED = cause_key(ErrorKind.GATE, StepKind.PLAN, "checks-")
 APP, LIB = "packages/app", "packages/lib"
@@ -139,8 +142,10 @@ def test_no_profile_is_detected_saved_and_asked_about(store, change_repo, monkey
     monkeypatch.setattr(project_checks.profile, "provider", lambda *_a: GitHub())
     fake = sessions(monkeypatch)
     made(store, change_repo, ["src"])
-    text, options = asked(step(store, change_repo))
+    c = step(store, change_repo)
+    text, options = asked(c)
     assert (options, fake.told) == (["detected", "pause", "typed"], [])
+    shaped(c.questions[-1], "`npm test`, which covers every package", "tested only in CI before merge")
     assert "`npm test`, which covers every package" in text
     assert store.read_profile().entries[profile.REPO].value == "acme/shop-site"
 
@@ -303,14 +308,18 @@ def test_typed_commands_are_read_back_and_saved_only_when_the_owner_saves_them(
     made(store, change_repo, [f"{APP}/x.ts"])
     step(store, change_repo)
     answer(store, "typed", f"{APP}: a\npackages/typo: c")
-    text, options = asked(step(store, change_repo))
+    c = step(store, change_repo)
+    text, options = asked(c)
+    shaped(c.questions[-1], f"`{APP}`: `a`", "packages/typo: c")
     assert f"- `{APP}`: `a`" in text
     assert ("Not understood: packages/typo: c" in text, options) == (True, ["again", "pause"])
     answer(store, "again")
     asked(step(store, change_repo))
     assert (Store(tmp_path / "store").read_profile(), fake.told) == (before, [])
     answer(store, "typed", ".: b")
-    text, _ = asked(step(store, change_repo))
+    c = step(store, change_repo)
+    text, _ = asked(c)
+    shaped(c.questions[-1], "`.`: `b`")
     assert ("- `.`: `b`" in text, Store(tmp_path / "store").read_profile()) == (True, before)
     answer(store, "save")
     assert step(store, change_repo).step.kind == StepKind.BUILD
@@ -377,7 +386,15 @@ def test_only_a_real_checks_question_needs_the_profile_to_settle(store, change_r
     elif question == "unrelated":
         c = loop.apply(
             c,
-            loop.StepResult(exit=Exit.ASK, question=Question(step=StepKind.PLAN, text="Which language?")),
+            loop.StepResult(
+                exit=Exit.ASK,
+                question=Question(
+                    step=StepKind.PLAN,
+                    text="Which language?",
+                    headline="Which language?",
+                    parts=[Part(label="Context", text="greet")],
+                ),
+            ),
             datetime.now(UTC),
         )
     before = c.model_copy(deep=True)

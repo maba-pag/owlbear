@@ -13,7 +13,17 @@ from pathlib import Path
 import psutil
 import pytest
 
-from owlbear_delivery_next.change_contracts.models import Change, Exit, Names, Plan, Question, Step, StepKind, Task
+from owlbear_delivery_next.change_contracts.models import (
+    Change,
+    Exit,
+    Names,
+    Part,
+    Plan,
+    Question,
+    Step,
+    StepKind,
+    Task,
+)
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.local_system import processes
 from owlbear_delivery_next.project_host.host import Host, RunnerRecord
@@ -42,7 +52,16 @@ def runnable(store: Store, tmp_path: Path, slug: str = "c1", ago: float = 10) ->
     started = datetime.now(UTC) - timedelta(seconds=ago)
     step = Step(kind=StepKind.BUILD, task="t1", started_at=started)
     c = Change(slug=slug, plan=plan, step=step, names=Names(worktree=str(work)))
-    c = apply(c, StepResult(exit=Exit.ASK, question=Question(step=StepKind.BUILD, text="language?")), started)
+    c = apply(
+        c,
+        StepResult(
+            exit=Exit.ASK,
+            question=Question(
+                step=StepKind.BUILD, text="language?", headline="language?", parts=[Part(label="Context", text="greet")]
+            ),
+        ),
+        started,
+    )
     c.outcome, c.step.started_at = None, started
     with store.lock(slug) as lock:
         store.write(lock, c)

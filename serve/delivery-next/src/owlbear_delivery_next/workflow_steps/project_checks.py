@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Option, StepKind
+from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Option, Part, StepKind
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_flow import asking, loop, worktree
 from owlbear_delivery_next.github.provider import ProviderError
@@ -36,7 +36,13 @@ if TYPE_CHECKING:
 ROOT = "."
 TYPED = asking.READ_BACK
 PREFIX = cause_key(ErrorKind.GATE, StepKind.PLAN, "checks-")
-_PAUSE = Option(id="pause", label="Pause this Change; nothing is planned until you answer", next="pause")
+_PAUSE = Option(
+    id="pause",
+    label="Pause this Change; nothing is planned until you answer",
+    next="pause",
+    short="Pause this Change",
+    effect="The Change pauses, and nothing is planned until you answer.",
+)
 
 
 def gates(cause: str | None) -> bool:
@@ -159,7 +165,12 @@ def _first(prof: Profile, missing: list[str], cause: str) -> loop.StepResult:
     if not (proposed := _proposed(prof, missing)):
         named = ", ".join(f"`{h}`" for h in missing if not _detected(prof, h))
         text = f"No check command was detected for {named}. Set one in the project profile before rerunning."
-        result = engine.ask(StepKind.PLAN, text, cause)
+        headline = (
+            "Delivery found no check command for packages this Change touches: set one in the project profile, then "
+            "rerun the plan step."
+        )
+        parts = [Part(label="Packages without a check", text=named)]
+        result = engine.ask(StepKind.PLAN, text, cause, headline=headline, parts=parts, details="")
         if result.question is not None:
             result.question.subject = "internal"
         return result
@@ -171,9 +182,27 @@ def _first(prof: Profile, missing: list[str], cause: str) -> loop.StepResult:
         "in CI before merge. Use it?"
     )
     detected = "Yes, use it: if it is wrong or slow, every task fails or slows with it"
-    no = Option(id="pause", label="No: plan nothing until the project has a check you confirm", next="pause")
-    options = [Option(id="detected", label=detected, next="retry"), no, Option(id="typed", label=typed, next="retry")]
-    result = engine.ask(StepKind.PLAN, text, cause, options)
+    options = [
+        Option(id="detected", label=detected, next="retry", short="Yes, use it",
+               effect="Delivery saves it to the project profile and plans; if it is wrong or slow, every task fails "
+               "or slows with it."),
+        Option(id="pause", label="No: plan nothing until the project has a check you confirm", next="pause",
+               short="No: plan nothing", effect="The Change pauses until the project has a check you confirm."),
+        Option(id="typed", label=typed, next="retry", short="Type commands instead",
+               effect="You type one `package: command` per line (`.: command` covers every package) and see them "
+               "again before anything is saved."),
+    ]  # fmt: skip
+    headline = (
+        "Use the check command Delivery found to test every task of this project's Changes? Nothing is planned "
+        "until you confirm one."
+    )
+    parts = [
+        Part(label="Found", text=named),
+        Part(label="Before a task counts as done", text="Delivery runs this project's own tests on it, and every "
+             "task of every Change waits for them to pass."),
+        Part(label="Left to CI", text="What these tests leave out is tested only in CI before merge."),
+    ]  # fmt: skip
+    result = engine.ask(StepKind.PLAN, text, cause, options, headline=headline, parts=parts, details="")
     if result.question is not None:
         result.question.subject = "reserved"
     return result
@@ -195,9 +224,34 @@ def _read_back(prof: Profile, missing: list[str], first: Question, cause: str) -
         *([f"Still not confirmed (asked next): {', '.join(f'`{h}`' for h in left)}"] if left else []),
         *(f"Not understood: {line}" for line in unparsed),
     ]
-    save = [Option(id="save", label="Save these commands", next="retry")] if parsed and not unparsed else []
-    options = [*save, Option(id="again", label="Type them again", next="retry"), _PAUSE]
-    return engine.ask(StepKind.PLAN, "\n".join(lines), f"{cause}{TYPED}{first.id}", options)
+    save = [
+        Option(id="save", label="Save these commands", next="retry", short="Save these commands",
+               effect="Delivery saves them to the project profile, and the Change is planned with them.")
+    ] if parsed and not unparsed else []  # fmt: skip
+    again = Option(id="again", label="Type them again", next="retry", short="Type them again",
+                   effect="You type the commands again and see them once more before anything is saved.")  # fmt: skip
+    options = [*save, again, _PAUSE]
+    headline = (
+        "Save these check commands to the project profile? Every Change's tasks will run them, and nothing is "
+        "planned until you answer."
+        if save
+        else "Type the check commands again? Delivery cannot save what you typed as it is, and nothing is planned "
+        "until you answer."
+    )
+    parts = [
+        Part(label="Commands to save", text="; ".join(f"`{h}`: `{c}`" for h, c in parsed.items()) or "none"),
+        *([Part(label="Still not confirmed (asked next)", text=", ".join(f"`{h}`" for h in left))] if left else []),
+        *([Part(label="Not understood", text="; ".join(unparsed))] if unparsed else []),
+    ]
+    return engine.ask(
+        StepKind.PLAN,
+        "\n".join(lines),
+        f"{cause}{TYPED}{first.id}",
+        options,
+        headline=headline,
+        parts=parts,
+        details="",
+    )
 
 
 def _save(store: Store, lock: Lock, slug: str, prof: Profile, keys: list[str]) -> None:

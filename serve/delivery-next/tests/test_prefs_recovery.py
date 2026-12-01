@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from owlbear_delivery_next.change_contracts.inbox import IntentItem
-from owlbear_delivery_next.change_contracts.models import Change, Exit, Question, Step, StepKind
+from owlbear_delivery_next.change_contracts.models import Change, Exit, Part, Question, Step, StepKind
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.change_flow.loop import StepResult
@@ -237,7 +237,13 @@ def test_an_explicit_no_still_closes_an_open_consent_question(repo, monkeypatch)
     )
     assert notice == ""
     assert store.read_config().prefs.ask_before_merge is False  # the owner's explicit No is the effective value
-    asked = Question(step=StepKind.MERGE, text="merge?", cause=loop.CONSENT)
+    asked = Question(
+        step=StepKind.MERGE,
+        text="merge?",
+        headline="merge?",
+        parts=[Part(label="Head", text="abc")],
+        cause=loop.CONSENT,
+    )
     result = StepResult(exit=Exit.ASK, question=asked)
     change = loop.apply(Change(slug="c1", step=Step(kind=StepKind.MERGE)), result, NOW)
     with store.lock("c1") as lock:

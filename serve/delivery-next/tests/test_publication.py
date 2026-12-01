@@ -28,6 +28,8 @@ from owlbear_delivery_next.change_contracts.models import (
     MergeConsent,
     Names,
     Option,
+    Outcome,
+    Part,
     PersonCheck,
     Plan,
     Question,
@@ -334,6 +336,7 @@ def test_a_retirement_pause_holds_cleanup_across_restart_and_remote_disappearanc
     c, result = cleanup.run(cx, c)
     c = loop.apply(c, result, NOW)
     question = loop.open_question(c)
+    shaped(question, "rather than delete what it has not seen", A[:12])
     c, ready = loop.schedule(c, [IntentItem(at=NOW, intent="resume")], NOW)
     assert ready is None  # Resume cannot waive a still-unanswered cleanup question.
 
@@ -358,6 +361,8 @@ def test_a_paused_cleanup_decision_is_hidden_in_the_changes_api_until_resume(tmp
     q = Question(
         step=StepKind.CLEANUP,
         text="Keep the moved remote branch?",
+        headline="Keep the moved remote branch?",
+        parts=[Part(label="Branch", text="owlbear/c1")],
         cause="state:cleanup:branch-moved",
         options=[
             Option(id="keep", label="Keep", next="retry"),
@@ -426,6 +431,8 @@ def test_a_head_change_voids_consent_shows_the_delta_and_asks_again(tmp_path, cl
     assert (result.exit, result.cause) == (Exit.ASK, loop.CONSENT)
     assert result.reason.startswith("Merge pull request #7 into main? It changed since you approved it: 1 commit(s)")
     assert result.question.subject == "reserved"
+    assert result.question.options == []  # the Merge panel approves; its parts say what that does
+    shaped(result.question, "1 commit(s)", "this approval no longer counts", "reversing it needs a revert")
     assert (offer["head"], offer["void"]) == (A, B)
 
 
@@ -455,6 +462,7 @@ def test_unknown_declared_checks_keep_exact_digest_answers_and_report_save_failu
     assert result.question.subject == "reserved"  # which checks gate a merge is his: a yes or no on what was read
     assert "those it could read: none it could read. Merge on that basis?" in result.question.text
     assert "CI check-detection evidence changed" in result.question.text
+    shaped(result.question, "none it could read", "CI check-detection evidence changed", "named checks are waived")
     assert result.cause.endswith(f"declared-{profile.digest_of(entries[profile.DECLARED])}")
     assert gh.merges == []
     c = loop.apply(c, result, NOW)
@@ -1430,7 +1438,18 @@ class Host:
 
 def test_consent_api_accepts_only_the_offered_head(tmp_path):
     store = Store(tmp_path / "store")
-    c = loop.apply(change(), engine.ask(StepKind.MERGE, "approve merging bbbbbbb", loop.CONSENT), NOW)
+    c = loop.apply(
+        change(),
+        engine.ask(
+            StepKind.MERGE,
+            "approve merging bbbbbbb",
+            loop.CONSENT,
+            headline="Merge bbbbbbb?",
+            parts=[Part(label="Head", text=B)],
+            details="",
+        ),
+        NOW,
+    )
     store.write(Lock("c1"), c)
     store.log(Lock("c1"), "c1", {"event": "merge-offer", "head": B, "url": "u", "checks": [], "delta": ""})
     app = api.create_app(store, "t", Host())
@@ -2868,6 +2887,7 @@ def test_an_attempt_without_evidence_is_never_sent_again_and_then_asks(tmp_path,
         assert (result.exit, result.waiting) == (Exit.PENDING, Waiting.GITHUB)
     c, result = queue_step(tmp_path, gh, c)
     assert (result.exit, result.cause, gh.enqueued) == (Exit.ASK, queue.UNSEEN, [A])
+    shaped(result.question, "GitHub refuses the second, so nothing merges twice")
     c = loop.apply(c, result, NOW)
     c, _ = loop.schedule(c, [AnswerItem(at=NOW, question=c.outcome.question, option="again")], NOW)
     gh.answer = EnqueueResult(status=EnqueueStatus.ENQUEUED)
@@ -2940,6 +2960,7 @@ def test_other_removals_stop_or_ask_and_are_never_enqueued_again_on_their_own(tm
     assert (result.exit, result.question.subject) == (Exit.ASK, "reserved")
     assert [o.id for o in result.question.options] == ["again", "pause"]
     assert result.question.text.endswith("Put it back in the queue so it merges?")
+    shaped(result.question, f"taken out of the merge queue by {actor}")
 
 
 def test_a_removal_before_any_attempt_is_not_handled(tmp_path, clone):
@@ -3246,6 +3267,8 @@ def test_host_terminal_observation_preserves_delivery_and_curation_boundaries(
                 question=Question(
                     step=StepKind.MERGE,
                     text="Merge?",
+                    headline="Merge?",
+                    parts=[Part(label="Head", text=A)],
                     cause=loop.CONSENT,
                     options=[Option(id="merge", label="Merge", next=StepKind.MERGE)],
                 ),
@@ -3754,6 +3777,7 @@ def test_a_yes_to_changed_merge_rules_records_only_the_rules_it_was_shown(tmp_pa
         Exit.ASK, "reserved", ["yes", "pause"]
     )  # fmt: skip
     assert "checks GitHub requires before merging: was not readable, now ci" in asked.question.text
+    shaped(asked.question, "checks GitHub requires before merging: was not readable, now ci")
     c = loop.apply(c, asked, NOW)
     c, step = loop.schedule(c, [AnswerItem(at=NOW, question=c.outcome.question, option="yes")], NOW)
     assert step.kind == StepKind.PUBLISH
@@ -3884,6 +3908,7 @@ def test_completed_project_yes_seeds_shared_intent_releases_a_hold_and_renews_on
     renewal, _ = engine.rules_changed(cx, fresh)
     assert renewal.question.ci_basis == CiBasis(required=("CI", "scan"))
     assert "Added: scan." in renewal.question.text
+    shaped(renewal.question, "Added: scan.", "Existing confirmed named checks and pauses still hold.")
     fresh = loop.apply(fresh, renewal, NOW + timedelta(seconds=2))
     fresh, _ = loop.schedule(
         fresh,
@@ -3973,16 +3998,17 @@ def _named_after_rules(cx, c, clone, rules, obsolete):
     ci_basis.settle(cx.store, Lock("c4"), obsolete, NOW)
     assert loop.open_question(obsolete) is None
     assert obsolete.questions[0].answer is None
-    legacy = loop.apply(
-        change(StepKind.FOLLOW, worktree=str(clone)).model_copy(update={"slug": "c5"}),
-        engine.ask(
-            StepKind.FOLLOW,
-            "The merge rules of main on GitHub differ from what Delivery recorded for this project: "
-            "checks GitHub requires before merging: was old-ci, now CI. Go on under the rules as they are now?",
-            "gate:follow:rules-legacy",
-            subject="reserved",
-        ),
-        NOW,
+    saved = Question(  # a rules question saved before headlines: only its text says what it showed
+        id="q1",
+        step=StepKind.FOLLOW,
+        text="The merge rules of main on GitHub differ from what Delivery recorded for this project: "
+        "checks GitHub requires before merging: was old-ci, now CI. Go on under the rules as they are now?",
+        cause="gate:follow:rules-legacy",
+        subject="reserved",
+    )
+    waiting = Outcome(exit=Exit.ASK, cause=saved.cause, reason=saved.text, who="you", question=saved.id, at=NOW)
+    legacy = change(StepKind.FOLLOW, worktree=str(clone)).model_copy(
+        update={"slug": "c5", "questions": [saved], "outcome": waiting}
     )
     legacy.questions[0].ci_basis = CiBasis(required=("CI",))
     unrelated = legacy.model_copy(deep=True, update={"slug": "c6"})

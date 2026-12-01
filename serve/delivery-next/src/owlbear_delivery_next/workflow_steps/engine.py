@@ -14,6 +14,7 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Option,
+    Part,
     Question,
     StepKind,
     Stop,
@@ -189,16 +190,31 @@ def pending(waiting: Waiting, reason: str, wake: datetime | None, who: Actor = "
     return StepResult(exit=Exit.PENDING, waiting=waiting, reason=reason, who=who, wake_at=wake)
 
 
-def ask(
+def ask(  # noqa: PLR0913 - a question's wording, its reading order and its routing
     step: StepKind,
     text: str,
     cause: str | None,
     options: list[Option] | None = None,
     *,
+    headline: str,
+    parts: list[Part],
+    details: str,
     subject: Literal["product", "reserved"] | None = None,
 ) -> StepResult:
-    """Ask the owner; the answer's option names the step that follows. After approval *subject* says why it is his."""
-    question = Question(step=step, text=text, cause=cause, options=options or [], subject=subject)
+    """Ask the owner; the answer's option names the step that follows. After approval *subject* says why it is his.
+
+    *text* is the whole wording; *headline*, *parts* and *details* are how the owner reads it.
+    """
+    question = Question(
+        step=step,
+        text=text,
+        headline=headline,
+        parts=parts,
+        details=details,
+        cause=cause,
+        options=options or [],
+        subject=subject,
+    )
     return StepResult(exit=Exit.ASK, reason=text, cause=cause, question=question)
 
 
@@ -214,7 +230,13 @@ def blocked(cause: str, said: str, detail: str, now: datetime | None = None) -> 
     return StepResult(exit=Exit.STOP, cause=cause, reason=reason, stop=stop)
 
 
-PAUSE = Option(id="pause", label="No: pause this Change", next="pause")
+PAUSE = Option(
+    id="pause",
+    label="No: pause this Change",
+    next="pause",
+    short="No: pause this Change",
+    effect="The Change pauses until you resume it.",
+)
 _RULES = {  # the profile's rule entries in the owner's words
     profile.RULES: "kinds of rules on the branch",
     profile.REQUIRED: "checks GitHub requires before merging",
@@ -290,10 +312,22 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
         f"The merge rules of {target} on GitHub differ from what Delivery recorded for this project: "
         f"{'; '.join(lines)}. Go on under the rules as they are now?"
     )
-    options = [Option(id="yes", label="Yes: record them and go on", next=kind), PAUSE]
+    yes = Option(
+        id="yes",
+        label="Yes: record them and go on",
+        next=kind,
+        short="Yes: record them and go on",
+        effect="Delivery records the rules as they are now for this project, and the step goes on.",
+    )
+    options = [yes, PAUSE]
     required_shown = any(d.startswith(f"{profile.REQUIRED}:") for d in diffs)
     basis = CiBasis(required=tuple(sorted(rules.required_checks))) if required_shown else None
-    result = ask(kind, text, cause, options, subject="reserved")
+    headline = (
+        f"Go on under the merge rules of {target} as they are now on GitHub? They differ from what Delivery recorded "
+        f"for this project, and the {kind} step waits on your answer."
+    )
+    parts = [Part(label="What changed", text="; ".join(lines))]
+    result = ask(kind, text, cause, options, headline=headline, parts=parts, details="", subject="reserved")
     cast("Question", result.question).ci_basis = basis
     return result, rules
 

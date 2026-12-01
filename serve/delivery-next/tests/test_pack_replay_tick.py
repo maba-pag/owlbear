@@ -17,6 +17,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Change,
     Exit,
     Names,
+    Part,
     Plan,
     Question,
     Step,
@@ -61,7 +62,16 @@ class RunnerProcesses:
 def asking(fake):
     plan = Plan(tasks=[Task(id="t1", title="greet", checks=["npm test"])])
     c = Change(slug="c1", plan=plan, step=Step(kind=StepKind.BUILD, task="t1"), names=Names(worktree=fake.worktree))
-    return apply(c, StepResult(exit=Exit.ASK, question=Question(step=StepKind.BUILD, text="language?")), NOW)
+    return apply(
+        c,
+        StepResult(
+            exit=Exit.ASK,
+            question=Question(
+                step=StepKind.BUILD, text="language?", headline="language?", parts=[Part(label="Context", text="greet")]
+            ),
+        ),
+        NOW,
+    )
 
 
 def session(root):

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 
 from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.failures import VISUAL_MODEL, cause_key
-from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, Option, StepKind
+from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, Option, Part, StepKind
 from owlbear_delivery_next.change_contracts.visual_records import OwnerCriterion
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.impeccable import pack_files
@@ -126,21 +126,38 @@ def ask(head: str, kept: VisualRound) -> StepResult:
 
     A conflict with a state or a brief criterion can also be taken: that answer changes the brief (TD-185).
     """
-    said = [f"{v.lens} {v.verdict}" + (f" ({v.reason})" if v.reason else "") for v in kept.verdicts]
+    verdicts = [f"{v.lens} {v.verdict}" + (f" ({v.reason})" if v.reason else "") for v in kept.verdicts]
     every = [k for v in kept.verdicts for k in v.conflicts]
     taken = [k for k in every if k.departs not in kept.owner]  # an owner's criterion is withdrawn instead
-    said += [f"{len(every)} conflicts with the brief"] if every else []
+    conflicts = [f"{len(every)} conflicts with the brief"] if every else []
+    said = verdicts + conflicts
     text = (
         "Do these pages look right? Delivery's visual review did not end in a clear pass "
         f"(round {kept.number}, at {head[:7]}): {'; '.join(said)}"
     )
     options = [
-        Option(id="pass", label="Pass: the pages are right", next="accept"),
-        Option(id="fail", label="Fail: send them back to be fixed", next="repair"),
-        *([Option(id=AMEND, label="Change the brief to take this", next="amend")] if taken else []),
-        Option(id="pause", label="Pause this Change", next="pause"),
+        Option(id="pass", label="Pass: the pages are right", next="accept", short="Pass: the pages are right",
+               effect="This round passes for its capture, and the Change goes on towards merge."),
+        Option(id="fail", label="Fail: send them back to be fixed", next="repair", short="Fail: send them back",
+               effect="The findings you tick go back to the build to be fixed; your comment becomes a criterion "
+               "every later review checks."),
+        *([Option(id=AMEND, label="Change the brief to take this", next="amend", short="Change the brief",
+                  effect="The brief changes to take the conflict you pick, instead of the pages being fixed.")]
+          if taken else []),
+        Option(id="pause", label="Pause this Change", next="pause", short="Pause this Change",
+               effect="The Change pauses until you resume it."),
+    ]  # fmt: skip
+    headline = (
+        f"Do these pages look right? Delivery's visual review of round {kept.number} at {head[:7]} did not end in a "
+        "clear pass, so the merge waits on your Pass or Fail."
+    )
+    parts = [
+        Part(label="Verdicts", text="; ".join(verdicts)),
+        *(Part(label="Conflicts", text=x) for x in conflicts),
     ]
-    return engine.ask(StepKind.CHECK, text, CAUSE, options, subject="product")
+    return engine.ask(
+        StepKind.CHECK, text, CAUSE, options, headline=headline, parts=parts, details="", subject="product"
+    )
 
 
 def unknown(head: str, kept: VisualRound) -> StepResult:
@@ -152,10 +169,22 @@ def unknown(head: str, kept: VisualRound) -> StepResult:
         "Its Pass or Fail results still decide what happens next."
     )
     options = [
-        Option(id="accept", label="Yes: use the review without the model check", next="accept"),
-        Option(id="retry", label="No: run the review again", next="retry"),
+        Option(id="accept", label="Yes: use the review without the model check", next="accept",
+               short="Yes: use the review", effect="Delivery uses this review without the model check."),
+        Option(id="retry", label="No: run the review again", next="retry", short="No: run it again",
+               effect="The visual review runs again; this round's results are not used."),
+    ]  # fmt: skip
+    headline = (
+        f"Delivery could not verify which AI models reviewed these pages in round {kept.number} at {head[:7]}: use "
+        "this review anyway, or run it again?"
+    )
+    parts = [
+        Part(label="Verdicts", text="; ".join(said)),
+        Part(label="If you use it", text="Its Pass or Fail results still decide what happens next."),
     ]
-    return engine.ask(StepKind.CHECK, text, MODEL, options, subject="reserved")
+    return engine.ask(
+        StepKind.CHECK, text, MODEL, options, headline=headline, parts=parts, details="", subject="reserved"
+    )
 
 
 def matches(c: Change, kept: VisualRound, head: str | None, widths: Sequence[int]) -> bool:

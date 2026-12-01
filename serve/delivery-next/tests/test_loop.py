@@ -23,6 +23,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Inputs,
     Names,
     Outcome,
+    Part,
     PersonCheck,
     Plan,
     Question,
@@ -59,7 +60,11 @@ def change(kind=K.BUILD, task="t1", mode=None, **fields) -> Change:
 def result(kind: StepKind, exit_: Exit, **fields) -> StepResult:
     extra = {
         Exit.RETRY: {"cause": failures.cause_key(ErrorKind.CHECKS, kind, "test")},
-        Exit.ASK: {"question": Question(step=kind, text="which key?")},
+        Exit.ASK: {
+            "question": Question(
+                step=kind, text="which key?", headline="which key?", parts=[Part(label="Context", text="k")]
+            )
+        },
         Exit.BACK: {
             "back_to": min(loop.BACK.get(kind, {K.PLAN})),
             "cause": failures.cause_key(ErrorKind.SCOPE, kind, "x"),
@@ -307,7 +312,16 @@ def _check_pending(c):
 
 
 def _consent_asked(c):
-    asked = StepResult(exit=Exit.ASK, question=Question(step=K.MERGE, text="approve abc", cause=loop.CONSENT))
+    asked = StepResult(
+        exit=Exit.ASK,
+        question=Question(
+            step=K.MERGE,
+            text="approve abc",
+            headline="approve abc?",
+            parts=[Part(label="Head", text="abc")],
+            cause=loop.CONSENT,
+        ),
+    )
     return loop.apply(c.model_copy(update={"step": Step(kind=K.MERGE)}), asked, NOW), ConsentItem(at=NOW, head="abc")
 
 

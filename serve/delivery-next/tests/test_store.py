@@ -14,6 +14,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Brief,
     Change,
     Exit,
+    Part,
     Question,
     Step,
     StepKind,
@@ -278,14 +279,12 @@ def test_lock_excludes_a_second_process_until_it_dies(repo, store):
 
 
 def test_inbox_written_without_the_lock_is_folded_by_its_holder(store):
-    asked = StepResult(exit=Exit.ASK, question=Question(step=StepKind.BUILD, text="key?"))
+    question = Question(step=StepKind.BUILD, text="key?", headline="key?", parts=[Part(label="Context", text="k")])
+    asked = StepResult(exit=Exit.ASK, question=question)
     save(store, apply(Change(slug="c1", step=Step(kind=StepKind.BUILD)), asked, NOW))
-    saved = set(json.loads(record(store, "c1"))["questions"][0])
     store.put_inbox("c1", AnswerItem(at=NOW, question="q1", text="FOO"))
     with store.lock("c1") as lock:
         change, step = store.fold(lock, "c1", NOW)
-    assert set(json.loads(record(store, "c1"))["questions"][0]) == saved  # a text-only question keeps its keys
-    assert saved.isdisjoint({"headline", "parts", "details"})
     assert (change.questions[0].answer.text, step.kind) == ("FOO", StepKind.BUILD)
     assert store.read("c1") == change
     with store.db.read() as db:
@@ -293,7 +292,14 @@ def test_inbox_written_without_the_lock_is_folded_by_its_holder(store):
 
 
 def test_an_open_consent_question_is_closed_and_logged_once_ask_before_merge_is_off(store):
-    asked = StepResult(exit=Exit.ASK, question=Question(step=StepKind.MERGE, text="merge?", cause=loop.CONSENT))
+    question = Question(
+        step=StepKind.MERGE,
+        text="merge?",
+        headline="merge?",
+        parts=[Part(label="Head", text="abc")],
+        cause=loop.CONSENT,
+    )
+    asked = StepResult(exit=Exit.ASK, question=question)
     save(store, apply(Change(slug="c1", step=Step(kind=StepKind.MERGE)), asked, NOW))
     with store.lock("c1") as lock:
         change, step = store.fold(lock, "c1", NOW)

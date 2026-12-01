@@ -14,6 +14,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Dispute,
     Exit,
     Names,
+    Part,
     Plan,
     Question,
     Step,
@@ -187,7 +188,16 @@ def test_a_round_gate_settles_only_by_its_options_while_it_is_open(tmp_path):
     worded, _ = loop.schedule(asked, [said], NOW)
     assert (worded.questions[-1].answer, loop.open_question(worded).id, len(worded.plan.tasks)) == (None, q.id, 3)
     moved = asked.model_copy(deep=True)
-    ask(moved, Question(step=K.REVIEW, text="Another question"), NOW)  # the Change moved on
+    ask(
+        moved,
+        Question(
+            step=K.REVIEW,
+            text="Another question",
+            headline="Another question?",
+            parts=[Part(label="Context", text="x")],
+        ),
+        NOW,
+    )  # the Change moved on
     stale, _ = loop.schedule(moved, [AnswerItem(at=NOW, channel="status-view", question=q.id, option="fix")], NOW)
     assert (len(stale.plan.tasks), stale.step.kind, stale.step.task) == (3, K.REVIEW, "t3")
     assert stale.questions[0].answer is None  # recorded, a resumed session would receive it as the owner's answer

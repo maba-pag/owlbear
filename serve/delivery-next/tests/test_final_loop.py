@@ -18,6 +18,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Inputs,
     MergeConsent,
     Names,
+    Part,
     Plan,
     Question,
     Review,
@@ -351,7 +352,13 @@ def test_the_restart_runs_only_at_or_after_the_final_review_and_starts_a_new_att
         step=Step(kind=K.MERGE),
         loops={FINAL: lp},
     )
-    ask(c, Question(step=K.MERGE, text="merge?", cause=loop.CONSENT), NOW)
+    ask(
+        c,
+        Question(
+            step=K.MERGE, text="merge?", headline="merge?", parts=[Part(label="Head", text="abc")], cause=loop.CONSENT
+        ),
+        NOW,
+    )
     store = Store(tmp_path / "store")
     store.write(Lock("c1"), c)
     host = Host(runs=True)

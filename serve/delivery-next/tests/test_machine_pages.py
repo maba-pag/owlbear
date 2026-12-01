@@ -43,6 +43,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Exit,
     Names,
     Outcome,
+    Part,
     Plan,
     Question,
     Step,
@@ -694,7 +695,9 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
     else:  # a question with a failure-kind cause key that no budget spent: compact
         c = Change(slug=kind, handle="c1", step=Step(kind=StepKind.SHAPE))
         dispute = cause_key(ErrorKind.REVIEW, StepKind.SHAPE, "dispute-t1")
-        moves.ask(c, Question(step=StepKind.SHAPE, text=f"Keep the finding? {reason}", cause=dispute), now)
+        asked = Question(step=StepKind.SHAPE, text=f"Keep the finding? {reason}", headline="Keep the finding?",
+                         parts=[Part(label="Finding", text=reason)], cause=dispute)  # fmt: skip
+        moves.ask(c, asked, now)
         shaping(Path(alpha.path), "Asked brief", kind, outcome=c.outcome, questions=c.questions)
         line = None
     with browsing(monkeypatch, pds) as (page, base):

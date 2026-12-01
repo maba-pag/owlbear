@@ -1,26 +1,30 @@
-"""AC-1/AC-2: a question about a Change reads as a headline, labelled parts, options with their effects, and details."""
+"""AC-1 to AC-4: a question about a Change reads as a headline, labelled parts, options with effects, and details."""
 
+import json
 import re
 from datetime import UTC, datetime
 
 import pytest
 
 from owlbear_delivery_next.change_contracts import pick_tools, tools
+from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.models import (
     HEADLINE,
     Brief,
     Change,
     Exit,
+    Outcome,
     Plan,
     Question,
     Step,
     StepKind,
     Task,
 )
-from owlbear_delivery_next.change_flow import answer_kinds, budgets, loop
+from owlbear_delivery_next.change_flow import answer_kinds, budgets, loop, moves
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.runtimes import session_result
+from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import worker_questions
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
@@ -104,9 +108,31 @@ def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(re
     assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count(question) == 1
 
 
-def test_a_question_without_a_headline_or_parts_cannot_be_created_as_new():
-    q = Question(step=K.BUILD, text="Keep it?")
-    assert [e.split(":")[0] for e in q.unshaped()] == ["headline", "parts"]
+def test_a_new_question_without_a_headline_is_refused_and_a_stored_one_answered_keeps_its_keys(tmp_path):
+    c = building()
+    with pytest.raises(ValueError, match=r"headline: empty.*; parts: 0"):
+        moves.ask(c, Question(step=K.BUILD, text="Keep it?"), NOW)
+    assert (c.questions, c.outcome) == ([], None)
+
+    stored = Question(id="q1", step=K.BUILD, text="Which key?")  # saved before headlines
+    c.questions, c.outcome = [stored], Outcome(exit=Exit.ASK, question="q1", reason=stored.text, who="you", at=NOW)
+    store = Store(tmp_path)
+    with store.lock("c1") as lock:
+        store.write(lock, c)
+    saved = keys(store)
+    store.put_inbox("c1", AnswerItem(at=NOW, question="q1", text="FOO"))
+    with store.lock("c1") as lock:
+        answered, _ = store.fold(lock, "c1", NOW)
+    assert answered.questions[0].answer.text == "FOO"
+    assert keys(store) == saved  # answering writes it again with exactly its saved keys
+    assert saved.isdisjoint({"headline", "parts", "details"})
+
+
+def keys(store: Store) -> set[str]:
+    """The keys of the Change's first question as its stored record holds them."""
+    with store.db.read() as db:
+        (record,) = db.execute("SELECT record FROM changes WHERE slug = 'c1'").fetchone()
+    return set(json.loads(record)["questions"][0])
 
 
 def test_a_step_the_spotter_stopped_asks_with_its_reason_as_a_part():
