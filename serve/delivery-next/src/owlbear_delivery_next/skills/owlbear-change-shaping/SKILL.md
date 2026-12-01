@@ -130,14 +130,9 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
 ## Read-Back
 
 Read back a free-text or unclear answer at once, before building on it; a chosen option counts as
-confirmed and is not asked again. An open description (the opening idea, or an answer to an open
-shaping question) is read back as plain chat text, your paraphrase of his intent, and he corrects or
-clarifies it in the normal chat box, also where it is ambiguous: ask in plain chat about the gap; offer
-no invented options or readings for it. Where the owner decides between materially different options,
-ask one decision per question,
-paraphrased at the level of the owner's intent, never quoting his words, with the structured question
-tool when there is one; the question shows the decision's record (its statement and origin) and what
-changed since:
+confirmed and is not asked again. Ask one decision per question, paraphrased at the level of the
+owner's intent, never quoting his words, with the structured question tool when there is one; the
+question shows the decision's record (its statement and origin) and what changed since:
 
 - three close variants of the recorded choice (fewer only when fewer really differ in consequence,
   never padded), the matching one at a varying position and never verbatim; a one-line consequence where
@@ -157,11 +152,17 @@ Give the situation today and what goes wrong, with one concrete case; what the d
 what stays untouched; for each option but the two endings its result, its cost and how hard it is
 to undo; your pick,
 the one reason that decides it and the fact that would change it; and what you checked or assume.
-Free text is never recorded as written. Free text the owner gives in answer to such a decision, instead
-of an option, is read back with two to five readings that fill its gaps differently, plus "the owner's
-words as written", "more readings" and "Explain first". An open description is never turned into
-readings, even where it is ambiguous: paraphrase it and clarify it in plain chat. When the direction itself
+Free text is never recorded as written: offer two to five readings that fill its gaps differently,
+plus "the owner's words as written", "more readings" and "Explain first". When the direction itself
 is in doubt, ask the direction first, then its variants, and tell the owner why.
+
+While shaping a Change, two exceptions hold. An open description (the opening idea, or an answer to an
+open shaping question) is read back as plain chat text, your paraphrase of his intent, and he corrects
+or clarifies it in the normal chat box, also where it is ambiguous: ask in plain chat about the gap;
+never turn it into options or readings. Free text he gives instead of an option gets readings only
+where it leaves materially different interpretations to choose between; otherwise paraphrase it in
+plain chat for him to confirm or correct. Choices between materially different options keep the
+selectable format above.
 
 What becomes a lasting decision: only owner intent that code, tests and instructions cannot hold,
 such as direction, priorities and rules that cut across areas. In OwlBear's own project, state the intent
