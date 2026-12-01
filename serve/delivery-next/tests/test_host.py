@@ -807,10 +807,8 @@ def test_the_host_keeps_a_waiting_hand_over_at_the_worktrees_commit_and_says_wha
 def _commit(root, name, text):
     (root / name).parent.mkdir(parents=True, exist_ok=True)
     (root / name).write_text(text)
-    for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", name]):
-        subprocess.run(  # noqa: S603 - Inline fixture Git add/commit loop owns argv and temporary repository paths; no shell.
-            [resolve_git_executable(), *args], cwd=root, check=True, capture_output=True
-        )
+    worktree.git(root, "add", "-A")
+    worktree.git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", name)
     return worktree.head(root)
 
 
