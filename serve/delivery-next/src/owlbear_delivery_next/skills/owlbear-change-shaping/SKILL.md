@@ -20,7 +20,11 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
    adopt it; an adopted one goes into the next `save_brief` like any other change.
 2. Ask the owner one question at a time, with the answer you recommend and why, and only what the
    code cannot answer: the outcome, what must be true when it is done, what is out of scope, and
-   whether something can only be checked by a person (for example by looking at a page). Ask for
+   whether something can only be checked by a person (for example by looking at a page). Ask for the
+   opening idea and each later open question as plain chat text, so that the owner answers in the
+   normal chat box with several paragraphs and a screenshot in one reply; use the structured question
+   tool only for a choice between materially different options, and never invent options to collect an
+   open description. Ask for
    the observable pain, the current workaround, and which statements are evidence and which are
    assumptions. Ask what observed evidence would rule out an assumption the brief depends on. Never
    infer a business constraint from code. Depth follows the size, uncertainty and stakes of the Change,
@@ -118,7 +122,7 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
 
    Settle every finding. Make the smallest change to the sentence that is wrong or unclear. Keep the brief's shape. If the planner may choose either approach, say so instead of choosing one in the brief. Add a criterion, person check or visual state only on the owner's word. Without the owner's choice, leave the text unchanged only if you can show where the brief already answers the point or why the finding's claim is false.
 
-   If a choice is the owner's, ask him one question in this shaping chat. A finding the reply marks `owner: true` is always his: a Route finding against an item he stated himself, a finding on a sentence that already drew a finding in an earlier round, and an answer of yours that Route did not accept. So is a change to a choice he decided, and so is a new finding on a sentence you revised for an earlier finding, also when the reply does not mark it: after a criterion was removed, a later one can carry another number. Give the sentence, the ordinary case and the evidence, in the Read-Back format, and record his choice in the brief with origin `decided`. His choice settles the finding: Route does not report that problem again, and reads what you saved for it like any other change. Keeping the wording as it is is a valid choice. Do not send him to the Changes page to settle a finding. If several findings turn on the same choice, ask once and answer each finding by ID.
+   If a choice is the owner's, ask him one question in this shaping chat. A finding the reply marks `owner: true` is always his: a Route finding against an item he stated himself, a finding on a sentence that already drew a finding in an earlier round, and an answer of yours that Route did not accept. So is a change to a choice he decided, and so is a new finding on a sentence you revised for an earlier finding, also when the reply does not mark it: after a criterion was removed, a later one can carry another number. Give the sentence, the ordinary case and the evidence, in the Read-Back format: as plain chat text where the question is open, with selectable options only where materially different choices exist. Record his choice in the brief with origin `decided`. His choice settles the finding: Route does not report that problem again, and reads what you saved for it like any other change. Keeping the wording as it is is a valid choice. Do not send him to the Changes page to settle a finding. If several findings turn on the same choice, ask once and answer each finding by ID.
 
    Save the necessary changes with `save_brief` or `save_visual_check`. In a chat that did not save this brief, call `show_status` with the handle first and send every field back as saved, changing only what the finding needs. Call `challenge_brief` with the current saved version and one entry in `answers` for each outstanding finding. For `revised`, give the place that changed and how the change settles the finding. For `no_change`, give the evidence for leaving the text unchanged, or say that the owner chose to keep it. If the owner settled the choice, include the exact saved question as `owner_choice`. You can answer without a wording change, but cannot leave a finding unanswered. Route reads the changes, what depends on them and every answer you gave without him. Repeat until a read finds nothing. No round count settles a finding.
 9. When the result says the current version is `approvable`, give the owner that version and its Changes page link exactly as returned. Name each finding you left unchanged without him, with your reason in one line. Say that nothing is built until he approves that version. A later save needs a new read of what changed before he can approve it; do not give approval instructions for an unread version.
@@ -126,9 +130,13 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
 ## Read-Back
 
 Read back a free-text or unclear answer at once, before building on it; a chosen option counts as
-confirmed and is not asked again. Ask one decision per question, paraphrased at the level of the
-owner's intent, never quoting his words, with the structured question tool when there is one; the
-question shows the decision's record (its statement and origin) and what changed since:
+confirmed and is not asked again. An open description (the opening idea, or an answer to an open
+shaping question) is read back as plain chat text, your paraphrase of his intent, and he corrects or
+clarifies it in the normal chat box; offer no invented options or readings for it. Where the owner has
+materially different options or interpretations to choose between, ask one decision per question,
+paraphrased at the level of the owner's intent, never quoting his words, with the structured question
+tool when there is one; the question shows the decision's record (its statement and origin) and what
+changed since:
 
 - three close variants of the recorded choice (fewer only when fewer really differ in consequence,
   never padded), the matching one at a varying position and never verbatim; a one-line consequence where
@@ -148,8 +156,10 @@ Give the situation today and what goes wrong, with one concrete case; what the d
 what stays untouched; for each option but the two endings its result, its cost and how hard it is
 to undo; your pick,
 the one reason that decides it and the fact that would change it; and what you checked or assume.
-Free text is never recorded as written: offer two to five readings that fill its gaps differently,
-plus "the owner's words as written", "more readings" and "Explain first". When the direction itself
+Free text is never recorded as written. Where it admits materially different interpretations, offer
+two to five readings that fill its gaps differently, plus "the owner's words as written", "more
+readings" and "Explain first"; an open description with no such interpretations is read back as plain
+chat text instead. When the direction itself
 is in doubt, ask the direction first, then its variants, and tell the owner why.
 
 What becomes a lasting decision: only owner intent that code, tests and instructions cannot hold,
