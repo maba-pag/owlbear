@@ -48,13 +48,23 @@ function problemRow(p, mine) {
       list(p.items.map((f) => `${f.width ? `${f.width} px: ` : ""}${f.text}`))) : nothing}</div>`;
 }
 
-function verdictLine(v) {
-  const said = v.verdict ?? "no verified verdict";
+// A judge's model diagnostic opens with this marker, last in its reason (decision.MARK). While the open question's
+// Details show it, the verdict lines and doubts leave it out, and a doubt that was only the diagnostic goes.
+const MARK = "model unknown: ";
+
+function undiagnosed(said, q) {
+  const at = said.lastIndexOf(MARK);
+  return at >= 0 && q?.headline && q.details?.includes(said.slice(at))
+    ? said.slice(0, at).replace(/[;:]\s*$/, "") : said;
+}
+
+function verdictLine(v, q) {
+  const said = v.verdict ?? "no verified verdict", reason = undiagnosed(v.reason ?? "", q);
   const first = v.unanchored && v.unanchored !== v.verdict
     ? `, ${v.unanchored} before it saw the detector's findings` : "";
   const label = v.lens === "design" ? "Design (Delivery's derived verdict)" : JUDGE[v.lens];
   return html`<div>${text(`${label}: ${said}${first}`, { weight: "semibold" })}
-    ${v.reason ? text(v.reason) : nothing}</div>`;
+    ${reason ? text(reason) : nothing}</div>`;
 }
 
 // The design judge's blind preferences, mapped back to before and after.
@@ -176,7 +186,7 @@ export function decisionForm(q, r, pictures, d) {
     }
   };
   const shaped = Boolean(q.headline);  // its answer controls, a conflict's included, follow its options
-  const verdicts = r.verdicts.map(verdictLine);
+  const verdicts = r.verdicts.map((v) => verdictLine(v, q));
   const said = shaped && q.parts.some((p) => p.label === "Verdicts");  // its Verdicts part shows them once
   const shown = [pictures,
     said ? nothing : [hd(4, "Verdicts", "sm"), verdicts],
@@ -309,9 +319,11 @@ function referenced(slug, r, name, at, width, gallery) {
 }
 
 // The screenshots of a visual check and what was found: its lines, and the gallery with its count. While a brief
-// amendment is in progress (*amending*, such as a conflict the owner took), the check waits for it, not failed.
-export function visualSection(slug, v, b, existing, deciding, r = null, amending = null) {
+// amendment is in progress (*amending*, such as a conflict the owner took), the check waits for it, not failed. The
+// open question *q* may hold a judge's model diagnostic in its Details: its doubts then leave it out.
+export function visualSection(slug, v, b, existing, deciding, r = null, amending = null, q = null) {
   const open = deciding || v.doubts.length;
+  const doubts = v.doubts.map((d) => undiagnosed(d, q)).filter((d) => d && !Object.hasOwn(JUDGE, d));
   const [said, variant] = v.passed ? ["Passed", "success"] : amending ? ["Waiting for the brief amendment", "info"]
     : open ? ["Undecided", "warning"] : ["Failed", "error"];
   const gallery = [], pairs = v.files.map((name) => {
@@ -331,7 +343,7 @@ export function visualSection(slug, v, b, existing, deciding, r = null, amending
     ${amending && !v.passed ? text(`Brief amendment ${amending.id} is in progress: ${amending.reason}. The visual `
       + "check runs again once it applies.") : nothing}
     ${v.findings.length ? list(v.findings) : nothing}
-    ${v.doubts.length ? html`${text("The judges could not decide:", { size: "xs" })}${list(v.doubts)}` : nothing}
+    ${doubts.length ? html`${text("The judges could not decide:", { size: "xs" })}${list(doubts)}` : nothing}
     ${existing.length ? text(`Errors already there before the Change: ${existing.join("; ")}`, { size: "xs" })
       : nothing}
     ${b && b.findings.length ? text(`Before: ${b.findings.join("; ")}`, { size: "xs", color: "contrast-medium" })

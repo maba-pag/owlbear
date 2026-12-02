@@ -108,7 +108,7 @@ export function detailView(d) {
   const r = d.visual_round, deciding = r && r.outcome === "ask" && d.question?.options.some((o) => o.id === "fail");
   const amending = (d.amendments?.list ?? []).find((a) => a.state === "proposed");
   const pictures = d.visual ? visualSection(d.key, d.visual, d.before, d.visual_existing_errors, deciding, d.reference,
-    amending)
+    amending, d.question)
     : d.before ? beforeSection(d.key, d.before, d.reference) : null;
   const unjudged = roundRefused(r, d.visual);
   const approvingNow = d.step === "shape" && d.brief.approved !== d.brief.version;
