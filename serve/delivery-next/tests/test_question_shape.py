@@ -30,6 +30,7 @@ from owlbear_delivery_next.workflow_steps import worker_questions
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 K = StepKind
 STOCK = ("In stock only", "Pause")  # the labels of a builder's two options
+IN_STOCK = "List only colours with stock today."  # what its first option does
 
 
 def shaped(q: Question, *facts: str) -> None:
@@ -53,13 +54,15 @@ def building() -> Change:
     return Change(slug="c1", brief=brief, plan=plan, step=Step(kind=K.BUILD, task="t1", started_at=NOW))
 
 
-def worker(question: str, why: str, labels: tuple[str, str] = STOCK, decides: str = "") -> Question:
+def worker(
+    question: str, why: str, labels: tuple[str, str] = STOCK, decides: str = "", effect: str = IN_STOCK
+) -> Question:
     """A builder's question as admission records it, its first option the one the builder would take."""
     proposed = tools.AskQuestion(
         question=question,
         why=why,
         options=[
-            {"label": labels[0], "effect": "List only colours with stock today.", "action": "continue"},
+            {"label": labels[0], "effect": effect, "action": "continue"},
             {"label": labels[1], "effect": "Pause the Change until the shop decides.", "action": "pause"},
         ],
         recommended=0,
@@ -142,36 +145,40 @@ DECIDES = "Should the filters list only colours in stock?"
 WORDY = f"Should the filters {'and the sort order ' * 8}list only the colours in stock?"  # 202 characters
 TOO_WORDY = f"Should the filters {'and the sort order ' * 14}list only the colours in stock?"  # past the wait
 YES_NO = "The builder proposes: List only colours with stock today. The work waits."  # what Yes does, not the rows
+YES_OR_NO = ("Yes", "No")
+HELP = "Link to the help centre when search returns no matches. Keep the existing link before a term is entered."
 
 
 @pytest.mark.parametrize(
-    ("question", "labels", "decides", "headline", "parts"),
+    ("question", "offered", "decides", "headline", "parts"),
     [
-        (FILTERS.format("and its neighbouring filter " * 8), STOCK, "", "{question} The work waits.", WHOLE[1:]),
-        (FILTERS.format("and its neighbouring filter " * 9), STOCK, "", CHOICES, WHOLE),
-        (SEVERAL, ("Yes", "No"), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),  # not "choose: Yes or No"
-        (SEVERAL, ("Yes", "No"), DECIDES[:-1], f"{DECIDES[:-1]}. {worker_questions.WAITS}", WHOLE),
-        (SEVERAL, ("Yes", "No"), WORDY, f"{WORDY} {worker_questions.WAITS}", WHOLE),  # fits beside the wait
-        (SEVERAL, ("Yes", "No"), TOO_WORDY, YES_NO, WHOLE),  # admitted, but too long to lead
+        (FILTERS.format("and its neighbouring filter " * 8), (STOCK, IN_STOCK), "", "{question} The work waits.",
+         WHOLE[1:]),
+        (FILTERS.format("and its neighbouring filter " * 9), (STOCK, IN_STOCK), "", CHOICES, WHOLE),
+        (SEVERAL, (YES_OR_NO, IN_STOCK), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),  # not "Yes or No"
+        (SEVERAL, (YES_OR_NO, IN_STOCK), DECIDES[:-1], f"{DECIDES[:-1]}. {worker_questions.WAITS}", WHOLE),
+        (SEVERAL, (YES_OR_NO, IN_STOCK), WORDY, f"{WORDY} {worker_questions.WAITS}", WHOLE),  # fits beside the wait
+        (SEVERAL, (YES_OR_NO, IN_STOCK), TOO_WORDY, YES_NO, WHOLE),  # admitted, but too long to lead
+        (SEVERAL, (YES_OR_NO, HELP), "",  # Yes proposes its first sentence; the option keeps both
+         "The builder proposes: Link to the help centre when search returns no matches. The work waits.", WHOLE),
     ],
-    ids=["shorter-clause", "choices", "decides", "decides-unpunctuated", "decides-long", "decides-too-long"],
-)
+    ids=["shorter-clause", "choices", "decides", "decides-unpunctuated", "decides-long", "decides-too-long",
+         "yes-two-sentences"],
+)  # fmt: skip
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
-    question, labels, decides, headline, parts
+    question, offered, decides, headline, parts
 ):
     assert len(f"{question} {worker_questions.WAITS}") > HEADLINE
 
-    q = worker(question, "That changes what shoppers see.", labels, decides)
+    labels, effect = offered  # the option labels and what the first option does
+    q = worker(question, "That changes what shoppers see.", labels, decides, effect)
 
     shaped(q, question)
     assert q.headline == headline.format(question=question)
     assert [p.label for p in q.parts] == parts
     assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count(question) == 1
     assert "Pause the Change until the shop decides" not in q.headline  # each pick's whole effect is its option's
-    assert [o.effect.split(" Picked")[0] for o in q.options] == [
-        "List only colours with stock today.",
-        "Pause the Change until the shop decides.",
-    ]
+    assert [o.effect.split(" Picked")[0] for o in q.options] == [effect, "Pause the Change until the shop decides."]
 
 
 def test_a_fragment_never_leads_and_an_abbreviation_ends_no_sentence():
@@ -197,6 +204,13 @@ def test_a_fragment_never_leads_and_an_abbreviation_ends_no_sentence():
     shaped(q, lead, request)
     assert q.headline == f"{request} {why}"
     assert [(p.label, p.text) for p in q.parts if p.label != "Waiting"] == [("Context", lead)]
+
+    request = "Should the empty results link to the help centre?"
+    copy = "The brief calls the link \u201cNeed help?\u201d"
+    q = worker(f"{request} {copy}", why, ("Yes", "No"), DECIDES)  # a quoted "?" asks the owner nothing
+    shaped(q, request, copy)
+    assert q.headline == f"{request} {why}"
+    assert [(p.label, p.text) for p in q.parts if p.label != "Waiting"] == [("Context", copy)]
 
 
 def test_a_new_question_without_a_headline_is_refused_and_a_stored_one_answered_keeps_its_keys(tmp_path):

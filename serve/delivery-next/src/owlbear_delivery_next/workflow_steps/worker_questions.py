@@ -516,11 +516,11 @@ _NEGATED = re.compile(r"\b(?:not|never|no)\b|n't\b", re.IGNORECASE)
 def _decision(said: list[str]) -> int | None:
     """The decision's sentence: the last ending in "?"; without one, a lone sentence, else the first that requests.
 
-    A sentence that opens by asking for the choice wins over one that only says "you" choose or opens with a bare
-    "please", and an explicit request over a sentence that only names a choice. None when several sentences and none
-    requests.
+    A "?" inside closing quotes ends quoted copy, not a question to the owner. A sentence that opens by asking for the
+    choice wins over one that only says "you" choose or opens with a bare "please", and an explicit request over a
+    sentence that only names a choice. None when several sentences and none requests.
     """
-    asked = next((i for i in reversed(range(len(said))) if said[i].rstrip(_CLOSING).endswith("?")), None)
+    asked = next((i for i in reversed(range(len(said))) if said[i].rstrip(")]").endswith("?")), None)
     if asked is not None:
         return asked
     if len(said) == 1:
@@ -577,11 +577,15 @@ def _beside(lead: str, *waits: str) -> str:
 
 
 def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
-    """The choice sentences to try, in order: bare Yes and No labels give way to what Yes proposes."""
+    """The choice sentences to try, in order: bare Yes and No labels give way to what Yes proposes.
+
+    Yes proposes its effect's first sentence; the whole effect stays on its option.
+    """
     labels = [" ".join(o.label.split()) for o in options]
     listed = f"The {role} asks you to choose: {', '.join(labels[:-1])} or {labels[-1]}."
     if not all(label.rstrip(".!").lower() in ("yes", "no") for label in labels):
         return [listed]
-    effects = [" ".join(o.effect.split()).rstrip(".") for o in options]
+    effects = [o.effect for o in options]
     yes = next((e for label, e in zip(labels, effects, strict=True) if label.lower().startswith("yes")), effects[0])
-    return [f"The {role} proposes: {yes}.", listed]
+    first = (_sentences(yes) or [""])[0].rstrip(".")
+    return [f"The {role} proposes: {first}.", listed] if _whole(first) else [listed]
