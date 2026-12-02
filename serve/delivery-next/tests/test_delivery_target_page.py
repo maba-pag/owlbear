@@ -23,6 +23,10 @@ ERROR = "git push: remote rejected main -> main (pre-receive hook declined)\nrem
 WRONG = "wrong model: a turn ran on gpt-6-sol, the step needs gpt-6-luna"
 ASKED = "section.panel[data-form*=':question:']"
 RELAYED = ["id", "headline", "parts", "options", "details", "cause", "answer_in"]  # the order a chat relays it in
+FOLLOWING = (  # each element follows the one before it in the page
+    "(els) => els.every((e, i) => !i || Boolean(els[i - 1].compareDocumentPosition(e) "
+    "& Node.DOCUMENT_POSITION_FOLLOWING))"
+)
 
 
 @pytest.mark.browser
@@ -95,6 +99,10 @@ def _questions_read_in_order(page, base: str, store: Store, expect, *, paused: b
     expect(folded).not_to_have_attribute("open", "")
     expect(panel).to_contain_text("Whose problem:")
     shown = _reads_in_order(panel, loop.open_question(defect))  # with Details closed
+    waiting = f"waiting for you: {loop.open_question(defect).headline}"  # the headline only, on the card and status
+    card = page.locator("li.card").filter(has=page.get_by_role("link", name="c2", exact=True))
+    for line in (card.locator("p.says:not(.stage)"), page.locator("#detail .row.status")):
+        assert " ".join(line.inner_text().split()).endswith(" ".join(waiting.split())), line.inner_text()
     assert "size limit exceeded" not in shown  # the multiline error is folded away, its part one line
     folded.locator("summary").click()
     expect(folded.get_by_text("size limit exceeded", exact=False)).to_be_visible()
@@ -130,7 +138,7 @@ def _wrong_model_reads_in_order(page, base: str, store: Store, expect) -> None:
 
 def _reads_in_order(panel, q: Question) -> str:
     """The panel's visible text, which shows *q*'s headline, each labelled part, then each option with its own
-    effect, in that order."""
+    effect, in that order; its folded Details, if any, after the last option and before the answer controls."""
     for o in q.options:  # an option's text is in the DOM before its radio shows, and inner_text skips it until then
         panel.get_by_role("radio", name=f"{o.short} —").wait_for()
     shown = " ".join(panel.inner_text().split())
@@ -138,7 +146,16 @@ def _reads_in_order(panel, q: Question) -> str:
     at = [shown.find(" ".join(s.split())) for s in said]
     assert -1 not in at, (said, shown)
     assert at == sorted(at), (said, shown)
+    if panel.locator("details").count():
+        answer = panel.locator("p-textarea[label='Your answer in words']")
+        assert in_dom_order(panel.locator("p-radio-group-option").last, panel.locator("details > summary"), answer)
     return shown
+
+
+def in_dom_order(*found) -> bool:
+    """Whether each of the *found* elements follows the one before it in the page."""
+    handles = [f.element_handle() for f in found]
+    return found[0].page.evaluate(FOLLOWING, handles)
 
 
 def _relayed(base: str, *, paused: bool) -> None:

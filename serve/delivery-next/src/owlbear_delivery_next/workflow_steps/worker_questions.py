@@ -337,9 +337,9 @@ def message(c: Change, proposed: tools.AskQuestion) -> str:
             "",
             "## Finish",
             (
-                "Call submit_result once with the question's subject, plain, follows and why, and one options verdict "
-                "per zero-based index: executable, why, check_related and recommends. Fix any field error and call "
-                "again."
+                "Call submit_result once with the question's subject, plain, decides, follows and why, and one options "
+                "verdict per zero-based index: executable, why, check_related and recommends. decides says what the "
+                "owner decides, in one plain sentence of at most 200 characters. Fix any field error and call again."
             ),
         ]
     )
@@ -435,7 +435,7 @@ def admitted(
             )
         )
     text, details = proposed.question, [f"Why it is yours: {proposed.why}"]
-    headline, parts = _shaped(c, proposed)
+    headline, parts = _shaped(c, proposed, verdict.decides)
     prev = _followed(c, verdict)
     if prev is not None:  # its second question says which answer did not resolve it, and why (#1064)
         text = f"{asking.failed(prev)} {verdict.why}\n\n{text}"
@@ -503,27 +503,31 @@ def _decision(said: list[str]) -> int | None:
     return next((i for i, s in enumerate(said) if _KEYWORD.search(s) and not _NEGATED.search(s)), None)
 
 
-def _shaped(c: Change, proposed: tools.AskQuestion) -> tuple[str, list[Part]]:
+def _shaped(c: Change, proposed: tools.AskQuestion, decides: str = "") -> tuple[str, list[Part]]:
     """The headline, which leads with the decision, and the parts holding only what it lacks; nothing is clipped.
 
-    A decision that is too long for the headline, or a question with none, gives way to the choices it offers, and the
-    whole question goes to a part.
+    A decision that is too long for the headline, or a question with none, gives way to what admission says the owner
+    *decides* when that is one sentence, else to the choices it offers, and the whole question goes to a part.
     """
     said = _sentences(proposed.question) or [proposed.question.strip()]
     at = _decision(said)
     decision = said[at] if at is not None else ""
     why = " ".join(proposed.why.split())
+    decides = " ".join(decides.split())
     parts: list[Part] = []
     if decision and len(_sentences(why)) == 1 and len(f"{decision} {why}") <= HEADLINE:
         headline = f"{decision} {why}"
     elif decision and (fits := next((w for w in (WAITS, WAITING) if len(f"{decision} {w}") <= HEADLINE), "")):
         headline = f"{decision} {fits}"
     else:
-        role = roles.SESSIONS.get(c.step.kind, "worker")
-        labels = [" ".join(o.label.split()) for o in proposed.options]
-        choose = f"The {role} asks you to choose: {', '.join(labels[:-1])} or {labels[-1]}."
-        alone = len(_sentences(choose)) == 1 and len(f"{choose} {WAITING}") <= HEADLINE
-        headline = f"{choose} {WAITING}" if alone else f"The {role} needs your decision. {WAITS}"
+        if len(_sentences(decides)) == 1:  # at most 200 characters: it fits beside WAITS
+            headline = f"{decides} {WAITS}"
+        else:
+            role = roles.SESSIONS.get(c.step.kind, "worker")
+            labels = [" ".join(o.label.split()) for o in proposed.options]
+            choose = f"The {role} asks you to choose: {', '.join(labels[:-1])} or {labels[-1]}."
+            alone = len(_sentences(choose)) == 1 and len(f"{choose} {WAITING}") <= HEADLINE
+            headline = f"{choose} {WAITING}" if alone else f"The {role} needs your decision. {WAITS}"
         parts.append(Part(label="The question", text=proposed.question.strip()))
     if not parts and at is not None and (context := said[:at] + said[at + 1 :]):
         parts.append(Part(label="Context", text=" ".join(context)))

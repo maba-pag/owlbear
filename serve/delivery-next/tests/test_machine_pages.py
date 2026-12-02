@@ -56,6 +56,7 @@ from owlbear_delivery_next.change_contracts.round_records import RoundLoop, Roun
 from owlbear_delivery_next.change_contracts.visual_records import (
     DetectorFinding,
     DetectorScan,
+    JudgeFinding,
     JudgeVerdict,
     OwnerDecision,
     VisualResult,
@@ -103,6 +104,8 @@ from owlbear_delivery_next.state_store import (
 from owlbear_delivery_next.state_store.store import Store, StoreError
 from owlbear_delivery_next.workflow_steps import captures, decision, design, judges, publish, retry, visual
 from owlbear_delivery_next.workflow_steps.engine import Ctx
+
+from .test_delivery_target_page import in_dom_order
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -3144,6 +3147,46 @@ def updated(store: Store, **update: object) -> None:
         store.write(lock, store.read("c1").model_copy(update=update))
 
 
+OVERLAP = JudgeFinding(
+    id="design-1", state="home", width=1280, text="The greeting overlaps the header", rule="layout", severity="P1",
+    introduced=True,
+)  # fmt: skip
+
+
+def _decided(page: Page, base: str, of: str, store: Store, line: str) -> set[str]:
+    """The texts of the round's question, which reads: headline, parts, the pictures' lines (*line* among them) and
+    the ticked problem, the options with effects, closed Details if any, then Comment and Pass or Fail."""
+    texts = set(shown_texts(page, base, of, "Decide visual round 1"))
+    form, c = page.locator("section", has_text="Decide visual round 1").last, store.read("c1")
+    q, head = loop.open_question(c), c.visual_rounds[-1].head
+    problem = form.locator(f"p-checkbox[label='{OVERLAP.text}']")
+    folded = form.locator("details").filter(has=form.page.get_by_text("Details", exact=True))
+    shown = [
+        form.get_by_text(q.headline),
+        *(
+            form.locator("strong", has_text="Verdicts:")
+            if p.label == "Verdicts"
+            else form.get_by_text(f"{p.label}: {p.text}")
+            for p in q.parts
+        ),
+        form.get_by_text(f"Visual check of {head[:7]}"),
+        form.get_by_text(line),
+        problem,
+        *(form.get_by_text(f"{o.short} — {o.effect}") for o in q.options),
+        *([folded] if q.details else []),  # only a judge's model diagnostic makes them
+        form.locator("p-textarea[label^='Comment']"),
+        form.locator("p-button").filter(has_text=re.compile(r"^\s*Pass\s*$")),
+        form.locator("p-button").filter(has_text=re.compile(r"^\s*Fail\s*$")),
+    ]
+    for s in shown:
+        expect(s).to_be_visible()
+    if q.details:
+        expect(folded).not_to_have_attribute("open", "")
+    assert problem.evaluate("e => e.checked") is True  # a failing judge's introduced problem is ticked for him
+    assert in_dom_order(*shown)
+    return texts
+
+
 @pytest.mark.browser
 @pytest.mark.timeout(90)  # git, the before capture and a real browser over three renders
 def test_a_visual_round_shows_whole_errors(tmp_path: Path, monkeypatch, pds, capsys, whole_error: str) -> None:
@@ -3185,7 +3228,7 @@ def test_a_visual_round_shows_whole_errors(tmp_path: Path, monkeypatch, pds, cap
     head, now = _git(Path(c.names.worktree), "rev-parse", "HEAD"), datetime.now(UTC)
     failing = Run("s", ending="error", detail=whole_error, termination=processes.Termination(confirmed=True))
     correct = judges.correctness([failing], carried.MODELS["reviewer"], now)
-    looked = JudgeVerdict(lens="design", verdict="pass", usage_verified=True)
+    looked = JudgeVerdict(lens="design", verdict="fail", usage_verified=True, findings=[OVERLAP])
     unexplained = DetectorScan(state="home", width=1920, kind="page", scanned=False)
     finding = DetectorFinding(rule="side-tab", category="quality", advisory=False, where=".card")
     clean = DetectorScan(state="home", width=2400, kind="page", scanned=True, findings=[finding])
@@ -3202,7 +3245,7 @@ def test_a_visual_round_shows_whole_errors(tmp_path: Path, monkeypatch, pds, cap
         store.write(lock, loop.apply(c, decision.ask(head, kept), now))
     with browsing(monkeypatch, pds) as (page, url):
         said = errors(page)
-        assert {whole_error, line, f"Before: {note}"} <= set(shown_texts(page, url, of, "Decide visual round 1"))
+        assert {whole_error, line, f"Before: {note}"} <= _decided(page, url, of, store, line)
         assert page.get_by_text("What the design detector found (evidence for the judges)").count() == 1  # both
         updated(store, questions=[], visual_rounds=[kept.model_copy(update={"outcome": "merge"})])
         shown = shown_texts(page, url, of, "Before and after")

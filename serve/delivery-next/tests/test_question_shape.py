@@ -29,6 +29,7 @@ from owlbear_delivery_next.workflow_steps import worker_questions
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 K = StepKind
+STOCK = ("In stock only", "Pause")  # the labels of a builder's two options
 
 
 def shaped(q: Question, *facts: str) -> None:
@@ -51,20 +52,22 @@ def building() -> Change:
     return Change(slug="c1", brief=brief, plan=plan, step=Step(kind=K.BUILD, task="t1", started_at=NOW))
 
 
-def worker(question: str, why: str) -> Question:
+def worker(question: str, why: str, labels: tuple[str, str] = STOCK, decides: str = "") -> Question:
     """A builder's question as admission records it, its first option the one the builder would take."""
     proposed = tools.AskQuestion(
         question=question,
         why=why,
         options=[
-            {"label": "In stock only", "effect": "List only colours with stock today.", "action": "continue"},
-            {"label": "Pause", "effect": "Pause the Change until the shop decides.", "action": "pause"},
+            {"label": labels[0], "effect": "List only colours with stock today.", "action": "continue"},
+            {"label": labels[1], "effect": "Pause the Change until the shop decides.", "action": "pause"},
         ],
         recommended=0,
     )
     judged = [{"index": i, "executable": True, "why": "The step carries it.", "check_related": False,
                "recommends": i == 0} for i in range(2)]  # fmt: skip
-    verdict = pick_tools.QuestionJudgment(subject="product", plain=True, why="It changes the page.", options=judged)
+    verdict = pick_tools.QuestionJudgment(
+        subject="product", plain=True, decides=decides, why="It changes the page.", options=judged
+    )
     return worker_questions.admitted(building(), proposed, verdict, None).question
 
 
@@ -128,22 +131,34 @@ def test_a_long_worker_question_leads_with_its_decision_and_repeats_nothing_of_i
 
 CHOICES = "The builder asks you to choose: In stock only or Pause. The work waits."
 WHOLE = ["The question", "Why it is yours", "Waiting"]
+FILTERS = "Should the colour filter {}list only colours in stock?"
+SEVERAL = (  # 330 characters
+    "Should the colour filter on the main search results page, and its neighbouring size and price filters, "
+    + "and every filter the shop adds later, " * 5
+    + "list only the colours in stock today?"
+)
+DECIDES = "Should the filters list only colours in stock?"
 
 
 @pytest.mark.parametrize(
-    ("repeat", "headline", "labels"),
-    [(8, "{question} The work waits.", ["Why it is yours", "Waiting"]), (9, CHOICES, WHOLE)],
-    ids=["shorter-clause", "choices"],
+    ("question", "labels", "decides", "headline", "parts"),
+    [
+        (FILTERS.format("and its neighbouring filter " * 8), STOCK, "", "{question} The work waits.", WHOLE[1:]),
+        (FILTERS.format("and its neighbouring filter " * 9), STOCK, "", CHOICES, WHOLE),
+        (SEVERAL, ("Yes", "No"), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),  # not "choose: Yes or No"
+    ],
+    ids=["shorter-clause", "choices", "decides"],
 )
-def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(repeat, headline, labels):
-    question = f"Should the colour filter {'and its neighbouring filter ' * repeat}list only colours in stock?"
+def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
+    question, labels, decides, headline, parts
+):
     assert len(f"{question} {worker_questions.WAITS}") > HEADLINE
 
-    q = worker(question, "That changes what shoppers see.")
+    q = worker(question, "That changes what shoppers see.", labels, decides)
 
     shaped(q, question)
     assert q.headline == headline.format(question=question)
-    assert [p.label for p in q.parts] == labels
+    assert [p.label for p in q.parts] == parts
     assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count(question) == 1
 
 

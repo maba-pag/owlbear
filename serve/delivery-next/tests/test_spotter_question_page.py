@@ -25,6 +25,7 @@ from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.state_store.store import Lock, Store
 
 from .test_approval_view import Host
+from .test_delivery_target_page import in_dom_order
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -149,3 +150,27 @@ def test_an_answer_the_fold_did_not_apply_is_shown_on_the_final_reviews_question
         form = page.locator("section.act", has_text="Question q1")
         expect(form).to_contain_text("Plan tasks to rebuild")
         expect(form.locator(".refused")).to_contain_text(f"was not applied: {why}")
+        _reads_in_order(form, c.questions[0])
+
+
+def _reads_in_order(form: Any, q: m.Question) -> None:
+    """The final review's question: its headline, parts, the task ticks, the options with effects, closed Details if
+    any, then Rebuild and Accept."""
+    tick = form.locator("p-checkbox[label='t1: one']")
+    expect(tick).to_be_visible()
+    assert tick.evaluate("e => e.checked") is True  # its open finding ticks it for him
+    folded = form.locator("details").filter(has=form.page.get_by_text("Details", exact=True))
+    said = [
+        form.get_by_text(q.headline),
+        *(form.get_by_text(f"{p.label}: {p.text}") for p in q.parts),
+        form.get_by_role("heading", name="Plan tasks to rebuild"),
+        tick,
+        *(form.get_by_text(f"{o.short} — {o.effect}") for o in q.options),
+        *([folded] if q.details else []),
+        form.locator("p-button", has_text="Rebuild 1 task"),
+    ]
+    for s in said:
+        expect(s).to_be_visible()
+    if q.details:
+        expect(folded).not_to_have_attribute("open", "")
+    assert in_dom_order(*said)
