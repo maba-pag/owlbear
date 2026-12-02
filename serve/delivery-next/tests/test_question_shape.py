@@ -35,7 +35,7 @@ STOCK = ("In stock only", "Pause")  # the labels of a builder's two options
 def shaped(q: Question, *facts: str) -> None:
     """The creation rule holds, no part repeats the headline or another part, and each of *facts* is still shown."""
     assert q.unshaped() == []
-    assert len(re.findall(r"[.?!](?=\s|$)", q.headline)) <= 2, q.headline
+    assert len(re.findall(r"(?<!\be\.g)(?<!\bi\.e)[.?!](?=\s|$)", q.headline)) <= 2, q.headline  # "e.g." ends none
     texts = [p.text for p in q.parts]
     assert len(set(texts)) == len(texts)
     assert not [t for t in texts if t in q.headline]
@@ -139,7 +139,11 @@ SEVERAL = (  # 330 characters
 )
 DECIDES = "Should the filters list only colours in stock?"
 WORDY = f"Should the filters {'and the sort order ' * 8}list only the colours in stock?"  # 202 characters
-YES_NO = "The builder asks you to choose: Yes or No. The work waits."
+TOO_WORDY = f"Should the filters {'and the sort order ' * 14}list only the colours in stock?"  # past the wait
+YES_NO = (  # bare Yes and No say what each does
+    "The builder asks you to choose: Yes (List only colours with stock today) "
+    "or No (Pause the Change until the shop decides). The work waits."
+)
 
 
 @pytest.mark.parametrize(
@@ -149,9 +153,10 @@ YES_NO = "The builder asks you to choose: Yes or No. The work waits."
         (FILTERS.format("and its neighbouring filter " * 9), STOCK, "", CHOICES, WHOLE),
         (SEVERAL, ("Yes", "No"), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),  # not "choose: Yes or No"
         (SEVERAL, ("Yes", "No"), DECIDES[:-1], f"{DECIDES[:-1]}. {worker_questions.WAITS}", WHOLE),
-        (SEVERAL, ("Yes", "No"), WORDY, YES_NO, WHOLE),  # admitted, but too long to lead
+        (SEVERAL, ("Yes", "No"), WORDY, f"{WORDY} {worker_questions.WAITS}", WHOLE),  # fits beside the wait
+        (SEVERAL, ("Yes", "No"), TOO_WORDY, YES_NO, WHOLE),  # admitted, but too long to lead
     ],
-    ids=["shorter-clause", "choices", "decides", "decides-unpunctuated", "decides-too-long"],
+    ids=["shorter-clause", "choices", "decides", "decides-unpunctuated", "decides-long", "decides-too-long"],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
     question, labels, decides, headline, parts
@@ -164,6 +169,20 @@ def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
     assert q.headline == headline.format(question=question)
     assert [p.label for p in q.parts] == parts
     assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count(question) == 1
+
+
+def test_a_fragment_never_leads_and_an_abbreviation_ends_no_sentence():
+    why = "That changes what shoppers see."
+    question = "Should the filter hide sold-out colours (e.g. colours coming back next week)?"
+    q = worker(question, why, ("Yes", "No"), DECIDES)
+    shaped(q, question)
+    assert q.headline == f"{question} {why}"
+
+    question = "Should the filter hide sold-out colours (approx. a third of the catalogue)?"
+    q = worker(question, why, ("Yes", "No"), DECIDES)  # its "?" sentence alone is "a third of the catalogue)?"
+    shaped(q, question)
+    assert q.headline == f"{DECIDES} {worker_questions.WAITS}"
+    assert [p.label for p in q.parts] == WHOLE
 
 
 def test_a_new_question_without_a_headline_is_refused_and_a_stored_one_answered_keeps_its_keys(tmp_path):
