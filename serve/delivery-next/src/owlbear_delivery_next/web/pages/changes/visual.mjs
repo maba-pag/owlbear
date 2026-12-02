@@ -93,8 +93,20 @@ function detectorLines(r) {
 
 // A design rule the brief or one of the owner's criteria rules out: never ticked, never sent to the builder. One with
 // a state or a brief criterion is taken by changing the brief; one with an owner's criterion by withdrawing it. The
-// round names the owner's criteria it was judged by; a state may be named like one.
-function conflictRow(k, q, r, d, key) {
+// round names the owner's criteria it was judged by; a state may be named like one. Without *act* the row is evidence
+// only: a question with a headline shows its action after the options (conflictAction).
+function conflictRow(k, q, r, d, key, act = true) {
+  const said = r.departs?.[k.id] ?? "";
+  return html`<div class="finding">${text(`${named(k)}: ${k.text}`)}
+    ${text(`Departs from ${k.departs}${said ? `: “${said}”` : ""}`, { size: "xs", color: "contrast-medium" })}
+    ${act ? conflictAction(k, q, r, d, key) : nothing}</div>`;
+}
+
+function named(k) {
+  return `${where(k.state, k.width ? [k.width] : [])} · ${k.rule}`;
+}
+
+function conflictAction(k, q, r, d, key) {
   const said = r.departs?.[k.id] ?? "", owner = (r.owner ?? []).includes(k.departs);
   const inForce = (d.owner_criteria ?? []).some((c) => c.id === k.departs);
   const take = async () => {
@@ -112,15 +124,12 @@ function conflictRow(k, q, r, d, key) {
       send("/answers", { question: q.id, option: "amend", text: k.id, ...round, findings: [] }, d, key);
     }
   };
-  const action = owner && !inForce
+  return owner && !inForce
     ? text(`You withdrew ${k.departs}: decide this round with Pass or Fail.`, { size: "xs" })
     : owner ? html`${text("Withdrawing it leaves this round to your Pass or Fail; later rounds no longer check it.",
       { size: "xs" })}${button(`Withdraw ${k.departs}`, withdrawing(k.departs, said, d, key),
       { variant: "secondary", aria: DIALOG })}`
     : button("Change the brief to take this", take, { variant: "secondary", aria: DIALOG, ...starts(d) });
-  return html`<div class="finding">${text(`${where(k.state, k.width ? [k.width] : [])} · ${k.rule}: ${k.text}`)}
-    ${text(`Departs from ${k.departs}${said ? `: “${said}”` : ""}`, { size: "xs", color: "contrast-medium" })}
-    ${action}</div>`;
 }
 
 // The owner's decision on one visual round (TD-79): the screenshots, both verdicts, the problems he sends back,
@@ -166,11 +175,12 @@ export function decisionForm(q, r, pictures, d) {
       send("/answers", { question: q.id, option, text: comment, ...round, findings }, d, key);
     }
   };
+  const shaped = Boolean(q.headline);  // its answer controls, a conflict's included, follow its options
   const shown = [pictures,
     hd(4, "Verdicts", "sm"), r.verdicts.map(verdictLine),
     conflicts.length ? html`${hd(4, "Conflicts with the brief", "sm")}${text("The design judge found rules that the "
       + "brief or your criteria rule out. They are never sent to the builder: Pass keeps the brief.")}${conflicts
-      .map((k) => conflictRow(k, q, r, d, key))}` : nothing,
+      .map((k) => conflictRow(k, q, r, d, key, !shaped))}` : nothing,
     made.length ? html`${hd(4, "Problems this Change introduced", "sm")}${text("Blocking, serious and annoying "
       + "problems and any missed criterion of yours are ticked for you; a Fail sends the ticked ones to the "
       + "builder.")}${made.map((p) => problemRow(p, mine))}` : nothing,
@@ -180,12 +190,18 @@ export function decisionForm(q, r, pictures, d) {
       : nothing,
     evidence.length ? disclosure("What the design detector found (evidence for the judges)", list(evidence))
       : nothing];
-  const controls = [field(key, "text", "Comment: on Fail it becomes a criterion every later round checks until you "
-      + "withdraw it; on Pass it is only a note"),
+  const pause = shaped ? q.options.find((o) => o.id === "pause") : null;
+  const controls = [
+    shaped ? conflicts.map((k) => html`<div class="finding">${text(named(k), { size: "xs", weight: "semibold" })}${
+      conflictAction(k, q, r, d, key)}</div>`) : nothing,
+    field(key, "text", "Comment: on Fail it becomes a criterion every later round checks until you withdraw it; on "
+      + "Pass it is only a note"),
     row(button("Pass", () => decide("pass"), { icon: "check", aria: DIALOG, ...starts(d) }),
-      button("Fail", () => decide("fail"), { variant: "secondary", icon: "close", aria: DIALOG, ...starts(d) }))];
+      button("Fail", () => decide("fail"), { variant: "secondary", icon: "close", aria: DIALOG, ...starts(d) }),
+      pause ? button(pause.short || pause.label, () => send("/answers", { question: q.id, option: pause.id }, d, key),
+        { variant: "secondary", icon: "pause", ...starts(d) }) : nothing)];
   const title = `Decide visual round ${r.number} of ${r.head.slice(0, 7)}`;
-  if (q.headline) return panel(title, key, ...ordered(q, key, { evidence: shown, options: effects(q), controls }));
+  if (shaped) return panel(title, key, ...ordered(q, key, { evidence: shown, options: effects(q), controls }));
   return panel(title, key, droppedLine(q), ...shown, ...controls);
 }
 
