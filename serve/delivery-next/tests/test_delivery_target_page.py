@@ -119,7 +119,6 @@ def _wrong_model_reads_in_order(page, base: str, store: Store, expect) -> None:
     panel = page.locator(ASKED)
     folded = panel.locator("details")
     expect(folded).not_to_have_attribute("open", "")
-    expect(panel).to_contain_text("Pause —")
     shown = _reads_in_order(panel, q := loop.open_question(c))
     assert ([o.id for o in q.options], "gpt-6-sol" in shown) == (["done", "pause"], False), shown
     folded.locator("summary").click()
@@ -132,6 +131,8 @@ def _wrong_model_reads_in_order(page, base: str, store: Store, expect) -> None:
 def _reads_in_order(panel, q: Question) -> str:
     """The panel's visible text, which shows *q*'s headline, each labelled part, then each option with its own
     effect, in that order."""
+    for o in q.options:  # an option's text is in the DOM before its radio shows, and inner_text skips it until then
+        panel.get_by_role("radio", name=f"{o.short} —").wait_for()
     shown = " ".join(panel.inner_text().split())
     said = [q.headline, *(f"{p.label}: {p.text}" for p in q.parts), *(f"{o.short} — {o.effect}" for o in q.options)]
     at = [shown.find(" ".join(s.split())) for s in said]
