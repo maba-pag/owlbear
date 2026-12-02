@@ -22,6 +22,19 @@ if TYPE_CHECKING:
 LISTING = "**/api/next/projects"  # the shared project list every page reads first (web/ui.mjs)
 SPINNER = "**/porsche-design-system.spinner.*.js"  # the spinner's own lazily loaded PDS chunk
 SLOW = "Delivery is slow to answer: no reply within 5 s. Try again in a moment."
+# Records each animation frame from the first one on in which the headline shows while #page's indicator is not drawn.
+BARE = """(() => {
+    window.bare = [];
+    const shows = (e) => e && e.checkVisibility({ visibilityProperty: true });
+    const tick = () => {
+        const h1 = document.querySelector("main > header h1");
+        const s = document.querySelector("#page > p-spinner");
+        const drawn = s && s.classList.contains("hydrated") && shows(s);
+        if (shows(h1) && !drawn) window.bare.push(performance.now());
+        requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+})()"""
 
 
 @contextmanager
@@ -66,9 +79,10 @@ def heading(page: Page) -> Locator:
 def test_each_page_shows_one_indicator_below_its_headline_while_the_project_list_is_read(
     monkeypatch, pds, path: str
 ) -> None:
-    """AC-1, AC-3: while the shared project list is read, #page holds one indicator below the headline; it goes as the
-    page renders."""
+    """AC-1, AC-3: from the first frame while the shared project list is read, the headline never shows without #page's
+    one indicator below it; it goes as the page renders."""
     with opened(monkeypatch, pds) as (page, base):
+        page.add_init_script(BARE)
         held = Held()
         page.route(LISTING, held)
         page.goto(f"{base}{path}#token=t")
@@ -80,6 +94,7 @@ def test_each_page_shows_one_indicator_below_its_headline_while_the_project_list
         top, spinner = heading(page).bounding_box(), page.locator("#page p-spinner").bounding_box()
         assert spinner["y"] >= top["y"] + top["height"]
         until(page, lambda: held.routes)
+        assert page.evaluate("window.bare") == []
         held.release()
         expect(page.locator("#page p-spinner")).to_have_count(0)
 
@@ -88,18 +103,7 @@ def test_each_page_shows_one_indicator_below_its_headline_while_the_project_list
 def test_the_headline_never_shows_bare_while_the_spinner_s_chunk_is_on_its_way(monkeypatch, pds) -> None:
     """AC-1: on a cold start, the headline waits for the indicator and shows in the same frame as it."""
     with opened(monkeypatch, pds) as (page, base):
-        page.add_init_script("""(() => {
-            window.bare = [];
-            const shows = (e) => e && e.checkVisibility({ visibilityProperty: true });
-            const tick = () => {
-                const h1 = document.querySelector("main > header h1");
-                const s = document.querySelector("#page > p-spinner");
-                const drawn = s && s.classList.contains("hydrated") && shows(s);
-                if (shows(h1) && !drawn) window.bare.push(performance.now());
-                requestAnimationFrame(tick);
-            };
-            requestAnimationFrame(tick);
-        })()""")
+        page.add_init_script(BARE)
         listing, chunk = Held(), Held()
         page.route(LISTING, listing)
         page.route(SPINNER, chunk)
