@@ -152,19 +152,36 @@ HELP = "Link to the help centre when search returns no matches. Keep the existin
 @pytest.mark.parametrize(
     ("question", "offered", "decides", "headline", "parts"),
     [
-        (FILTERS.format("and its neighbouring filter " * 8), (STOCK, IN_STOCK), "", "{question} The work waits.",
-         WHOLE[1:]),
+        (
+            FILTERS.format("and its neighbouring filter " * 8),
+            (STOCK, IN_STOCK),
+            "",
+            "{question} The work waits.",
+            WHOLE[1:],
+        ),
         (FILTERS.format("and its neighbouring filter " * 9), (STOCK, IN_STOCK), "", CHOICES, WHOLE),
         (SEVERAL, (YES_OR_NO, IN_STOCK), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),  # not "Yes or No"
         (SEVERAL, (YES_OR_NO, IN_STOCK), DECIDES[:-1], f"{DECIDES[:-1]}. {worker_questions.WAITS}", WHOLE),
         (SEVERAL, (YES_OR_NO, IN_STOCK), WORDY, f"{WORDY} {worker_questions.WAITS}", WHOLE),  # fits beside the wait
         (SEVERAL, (YES_OR_NO, IN_STOCK), TOO_WORDY, YES_NO, WHOLE),  # admitted, but too long to lead
-        (SEVERAL, (YES_OR_NO, HELP), "",  # Yes proposes its first sentence; the option keeps both
-         "The builder proposes: Link to the help centre when search returns no matches. The work waits.", WHOLE),
+        (
+            SEVERAL,
+            (YES_OR_NO, HELP),  # Yes proposes its first sentence; the option keeps both
+            "",
+            "The builder proposes: Link to the help centre when search returns no matches. The work waits.",
+            WHOLE,
+        ),
     ],
-    ids=["shorter-clause", "choices", "decides", "decides-unpunctuated", "decides-long", "decides-too-long",
-         "yes-two-sentences"],
-)  # fmt: skip
+    ids=[
+        "shorter-clause",
+        "choices",
+        "decides",
+        "decides-unpunctuated",
+        "decides-long",
+        "decides-too-long",
+        "yes-two-sentences",
+    ],
+)
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
     question, offered, decides, headline, parts
 ):
