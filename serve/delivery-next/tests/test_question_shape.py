@@ -86,9 +86,9 @@ def test_a_long_worker_question_leads_with_its_decision_and_repeats_nothing_of_i
     assert q.details.startswith("Checked before offering:")
     assert q.text.startswith(question)  # the whole wording stays for the answer console
 
-    lead, request, after = (
-        "The catalogue lists colours.",
-        "Please say if the filter should list sold-out colours.",
+    lead, request, after = (  # the lead names a choice too, but the request is the decision
+        "The brief does not say which colours the catalogue lists.",
+        "Please choose whether the filter should list sold-out colours.",
         "I can make that change in this task.",
     )
     q = worker(f"{lead} {request} {after}", "That changes what shoppers see.")  # no sentence ends in "?"

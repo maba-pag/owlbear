@@ -186,7 +186,7 @@ def _environment(c: Change, r: StepResult, now: datetime) -> None:
             f"A {kind} failure has kept the {c.step.kind} step from running since {b.since:%Y-%m-%d %H:%M}: "
             "continue once it is resolved, or pause?"
         )
-        tries = Part(label="Tries", text=f"{b.attempts} with growing pauses, the last at {now:%Y-%m-%d %H:%M}.")
+        tries = Part(label="Tries", text=f"{b.attempts}, the last at {now:%Y-%m-%d %H:%M}.")
         ask(c, _internal(c, text, cause, headline, (tries, f"Last error: {last}")), now)
         return
     if kind == ErrorKind.CAPACITY and r.wake_at and r.wake_at > now:

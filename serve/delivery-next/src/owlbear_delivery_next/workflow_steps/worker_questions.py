@@ -472,23 +472,28 @@ def _sentences(said: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.?!])\s+", " ".join(said.split())) if s]
 
 
-_REQUESTS = re.compile(
-    r"^please\b|\b(?:choose|decide|pick|select|confirm|approve|say|tell|let me know|whether|which|should)\b",
-    re.IGNORECASE,
-)
+_ASKING = r"(?:choose|decide|pick|select|confirm|approve|say|tell)"
+# A request put to the owner: it starts with "please" or a request verb, or asks "you" to do one.
+_EXPLICIT = re.compile(rf"^(?:please|{_ASKING}|let me know)\b|\byou\b.*\b{_ASKING}\b", re.IGNORECASE)
+# Only where no sentence requests outright: one naming the choice, unless it states what is not so.
+_KEYWORD = re.compile(rf"\b(?:{_ASKING}|let me know|whether|which|should)\b", re.IGNORECASE)
+_NEGATED = re.compile(r"\b(?:not|never|no)\b|n't\b", re.IGNORECASE)
 
 
 def _decision(said: list[str]) -> int | None:
     """The decision's sentence: the last ending in "?"; without one, a lone sentence, else the first that requests.
 
-    None when several sentences and none requests anything.
+    An explicit request wins over a sentence that only names a choice. None when several sentences and none requests.
     """
     asked = next((i for i in reversed(range(len(said))) if said[i].endswith("?")), None)
     if asked is not None:
         return asked
     if len(said) == 1:
         return 0
-    return next((i for i, s in enumerate(said) if _REQUESTS.search(s)), None)
+    explicit = next((i for i, s in enumerate(said) if _EXPLICIT.search(s)), None)
+    if explicit is not None:
+        return explicit
+    return next((i for i, s in enumerate(said) if _KEYWORD.search(s) and not _NEGATED.search(s)), None)
 
 
 def _shaped(c: Change, proposed: tools.AskQuestion) -> tuple[str, list[Part]]:
