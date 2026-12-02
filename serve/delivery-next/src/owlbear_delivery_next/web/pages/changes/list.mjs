@@ -248,6 +248,7 @@ export async function refresh() {
       history.replaceState(null, "", here({ change: "" }));
     }
     page.lastSeen = new Date();
+    page.ready = true;
     state.error = null;
     state.seen = "";
     state.stale = false;
@@ -271,6 +272,7 @@ export async function refresh() {
     }
   } catch (e) {
     if (state.detail) state.detail.old = true;  // not read this time, whatever failed
+    page.ready = true;
     failed(e);
   } finally {
     page.busy = false;

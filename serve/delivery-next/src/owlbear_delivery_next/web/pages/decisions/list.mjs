@@ -43,6 +43,7 @@ export async function refresh() {
     if (turn !== listTurn) return;
     state.error = error.message;
   }
+  state.listed = true;
   show();
   if (state.opened) await open(state.opened, { again: true });
   await openLinked();
@@ -132,7 +133,8 @@ function back() {
 }
 
 export function view() {
-  if (wide === "" && !scopes.drawn()) return loading();  // under All projects nothing else shows before the scopes
+  // Nothing else shows before the list is read, or under All projects before the scopes are drawn.
+  if (wide === "" ? !scopes.drawn() : !state.listed) return loading();
   const loaded = state.loaded, available = loaded?.available && wide !== "";
   const undecided = machineState()?.undecided ?? [];  // what the machine host's start could not do about decisions
   // The total counts every decision the host reads, which for Global's or OwlBear's view holds the other's too.

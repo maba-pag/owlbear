@@ -3,8 +3,10 @@ All projects until that scope's read ends."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -13,10 +15,14 @@ from playwright.sync_api import expect
 from owlbear_delivery_next.machine_host import project
 from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.project_host.pages import PAGES
+from owlbear_delivery_next.state_store import registry, spend_ledger
 
-from .test_machine_pages import page_at, serve, until
+from .test_machine_pages import clone, page_at, serve, until
+from .test_metrics_page import run
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from playwright.sync_api import Locator, Page
 
 LISTING = "**/api/next/projects"  # the shared project list every page reads first (web/ui.mjs)
@@ -64,6 +70,10 @@ class Held:
         while self.routes:
             self.routes.pop().fallback()
 
+    def release_one(self) -> None:
+        """Lets the earliest held request on; later ones are still held."""
+        self.routes.pop(0).fallback()
+
 
 def indicator(scope: Locator) -> Locator:
     """The loading indicator in *scope*, found by its accessible name."""
@@ -72,6 +82,12 @@ def indicator(scope: Locator) -> Locator:
 
 def heading(page: Page) -> Locator:
     return page.locator("main > header h1")
+
+
+def alone(page: Page) -> None:
+    """#page shows the one indicator and nothing else."""
+    expect(indicator(page.locator("#page"))).to_have_count(1)
+    expect(page.locator("#page > *")).to_have_count(1)
 
 
 @pytest.mark.browser
@@ -161,3 +177,89 @@ def test_with_no_project_decisions_reads_its_fixed_scopes_and_maintenance_says_n
         page.goto(f"{base}/maintenance#token=t")
         expect(page.locator("#projects")).to_contain_text("No project is registered yet.")
         expect(page.locator("#page p-spinner")).to_have_count(0)
+
+
+# Per page: where it opens for one registered project, the reads its first render waits for (each held, then let on
+# one at a time in the order they go out), and what it renders once they ended.
+OWN_READS = {
+    "changes": ("/", r"/api/next/(changes|project)$", 2, "#changes li.card"),
+    "backlog": ("/backlog", r"/api/next/backlog$", 1, "#page #status"),
+    "memory": ("/memory", r"/api/next/memory(\?where=global)?$", 2, "#memory-settings"),
+    "decisions": ("/decisions?project={id}", r"/api/next/decisions(/recovery|\?.*)$", 2, "#page #error"),
+}
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("name", OWN_READS)
+def test_the_indicator_stays_alone_in_the_page_until_its_own_reads_end(
+    tmp_path: Path, monkeypatch, pds, name: str
+) -> None:
+    """AC-1, AC-3: with the project list read, #page shows only the indicator while the page's own reads are held, a
+    poll's render included, until the last of them ends; then the content shows, without it."""
+    shop = registry.register(clone(tmp_path / "shop"))
+    path, reads, count, content = OWN_READS[name]
+    with opened(monkeypatch, pds) as (page, base):
+        held = Held()
+        page.route(re.compile(reads), held)
+        page.goto(f"{base}{path.format(id=shop.id)}#token=t")
+        for left in range(count, 0, -1):
+            until(page, lambda: held.routes)
+            page.evaluate("document.dispatchEvent(new Event('owlbear-polled'))")  # the machine's poll renders again
+            alone(page)
+            expect(page.locator(content)).to_have_count(0)
+            if left > 1:
+                held.release_one()
+        held.release()
+        expect(page.locator(content).first).to_be_attached()
+        expect(page.locator("#page p-spinner")).to_have_count(0)
+        if name == "changes":  # its poll, held, brings no indicator back
+            held.open = False
+            until(page, lambda: held.routes)
+            expect(page.locator(content)).to_have_count(1)
+            expect(page.locator("#page p-spinner")).to_have_count(0)
+            held.release()
+
+
+def spent_in_clone() -> None:
+    spent = {"credits": 1.0, "models": {"m1": {"credits": 1.0, "input": 10, "output": 1}}}
+    shop = {"project": "shop", "name": "shop", "clone": "c-shop", "change": "c1", "agent": "builder"}
+    owlbear = {"project": "owlbear", "name": "owlbear", "clone": "c-owl", "change": "c2", "agent": "reviewer"}
+    now = datetime.now(UTC) - timedelta(hours=1)
+    spend_ledger.append([*run("a", now, spent, shop), *run("b", now, spent, owlbear)])
+
+
+def listing_clone(route: Any) -> None:
+    """The bar serves the clone c-shop, so Metrics keeps ?project= and takes the clone's project from its first read."""
+    answer = route.fetch()
+    shop = {"id": "c-shop", "name": "shop", "path": "/clones/shop", "state": "loaded"}
+    route.fulfill(response=answer, json=answer.json() | {"projects": [shop]})
+
+
+@pytest.mark.browser
+def test_metrics_keeps_the_indicator_through_the_read_of_the_clones_project(monkeypatch, pds) -> None:
+    """AC-1, AC-3, AC-2: the first answer only names the bar's clone's project; the indicator stays alone until the
+    totals of that project's read render, with no 'Reading the spend…'."""
+    spent_in_clone()
+    with opened(monkeypatch, pds) as (page, base):
+        page.route("**/api/next/projects", listing_clone)
+        held = Held()
+        page.route(re.compile(r"/api/next/metrics\?.*project=shop"), held)
+        page.goto(f"{base}/metrics?project=c-shop#token=t")
+        until(page, lambda: held.routes)
+        alone(page)
+        expect(page.get_by_text("Reading the spend")).to_have_count(0)
+        held.release()
+        expect(page.locator("#total-credits")).to_contain_text("1.00 credits")
+        expect(page.locator("#page p-spinner")).to_have_count(0)
+
+
+@pytest.mark.browser
+def test_metrics_whose_first_read_fails_shows_its_error_and_filters_without_the_indicator(monkeypatch, pds) -> None:
+    """AC-3: a failed first read renders today's error with the filters, and no indicator."""
+    with opened(monkeypatch, pds) as (page, base):
+        page.route("**/api/next/metrics?*", lambda route: route.fulfill(status=503, json={"detail": "ledger busy"}))
+        page.goto(f"{base}/metrics#token=t")
+        expect(page.locator("#error")).to_have_attribute("description", re.compile("ledger busy"))
+        expect(page.locator("#filters")).to_be_visible()
+        expect(page.locator("#page p-spinner")).to_have_count(0)
+        expect(page.get_by_text("Reading the spend")).to_have_count(0)
