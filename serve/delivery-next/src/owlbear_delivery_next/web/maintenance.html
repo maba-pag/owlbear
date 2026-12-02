@@ -8,6 +8,7 @@
 <title>OwlBear Delivery · Maintenance</title>
 <link rel="stylesheet" href="/assets/pds/<!-- pds -->/index.css">
 <script type="module">
+  import "/assets/page/loading/loading.mjs";
   import { load } from "/assets/pds/<!-- pds -->/load.mjs";
   load();
 </script>
@@ -48,6 +49,7 @@
 import { html, nothing, render } from "/assets/lit-html/3.3.3/lit-html.js";
 import { blockedOf, call, defined, here, project, settingsWait, shown } from "/assets/ui.mjs";
 import { lastSaid, maintained } from "/assets/page/maintenance/overview.mjs";
+import { loading } from "/assets/page/loading/loading.mjs";
 import { curationReason } from "/assets/page/config/unset.mjs";
 import { auditActions } from "/assets/page/maintenance/audits.mjs";
 
@@ -370,6 +372,7 @@ function readError(kind) {
 }
 
 function view() {
+  if (none && !projects.drawn()) return loading();  // nothing else shows before the projects' summaries
   const error = state.error ? sentence(state.error) : "";
   return html`
     <p-inline-notification id="error" state="error" dismiss-button="false" ?hidden=${!error}>${error}

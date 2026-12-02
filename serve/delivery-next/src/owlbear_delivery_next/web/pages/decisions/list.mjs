@@ -1,6 +1,7 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { repeat } from "/assets/lit-html/3.3.3/directives/repeat.js";
 import { call, defined, here, machineState } from "/assets/ui.mjs";
+import { loading } from "/assets/page/loading/loading.mjs";
 import { receipts } from "./actions.mjs";
 import { detail, open } from "./entry.mjs";
 import { scopes, scopesView } from "./overview.mjs";
@@ -131,6 +132,7 @@ function back() {
 }
 
 export function view() {
+  if (wide === "" && !scopes.drawn()) return loading();  // under All projects nothing else shows before the scopes
   const loaded = state.loaded, available = loaded?.available && wide !== "";
   const undecided = machineState()?.undecided ?? [];  // what the machine host's start could not do about decisions
   // The total counts every decision the host reads, which for Global's or OwlBear's view holds the other's too.
