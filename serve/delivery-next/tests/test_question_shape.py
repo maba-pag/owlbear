@@ -35,7 +35,8 @@ STOCK = ("In stock only", "Pause")  # the labels of a builder's two options
 def shaped(q: Question, *facts: str) -> None:
     """The creation rule holds, no part repeats the headline or another part, and each of *facts* is still shown."""
     assert q.unshaped() == []
-    assert len(re.findall(r"(?<!\be\.g)(?<!\bi\.e)[.?!](?=\s|$)", q.headline)) <= 2, q.headline  # "e.g." ends none
+    stops = re.findall(r"(?<!\be\.g)(?<!\bi\.e)(?<!\bInc)[.?!][\"\u201d\u2019)]*(?=\s|$)", q.headline)  # "e.g." none
+    assert len(stops) <= 2, q.headline
     texts = [p.text for p in q.parts]
     assert len(set(texts)) == len(texts)
     assert not [t for t in texts if t in q.headline]
@@ -140,10 +141,7 @@ SEVERAL = (  # 330 characters
 DECIDES = "Should the filters list only colours in stock?"
 WORDY = f"Should the filters {'and the sort order ' * 8}list only the colours in stock?"  # 202 characters
 TOO_WORDY = f"Should the filters {'and the sort order ' * 14}list only the colours in stock?"  # past the wait
-YES_NO = (  # bare Yes and No say what each does
-    "The builder asks you to choose: Yes (List only colours with stock today) "
-    "or No (Pause the Change until the shop decides). The work waits."
-)
+YES_NO = "The builder proposes: List only colours with stock today. The work waits."  # what Yes does, not the rows
 
 
 @pytest.mark.parametrize(
@@ -169,6 +167,11 @@ def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
     assert q.headline == headline.format(question=question)
     assert [p.label for p in q.parts] == parts
     assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count(question) == 1
+    assert "Pause the Change until the shop decides" not in q.headline  # each pick's whole effect is its option's
+    assert [o.effect.split(" Picked")[0] for o in q.options] == [
+        "List only colours with stock today.",
+        "Pause the Change until the shop decides.",
+    ]
 
 
 def test_a_fragment_never_leads_and_an_abbreviation_ends_no_sentence():
@@ -178,11 +181,22 @@ def test_a_fragment_never_leads_and_an_abbreviation_ends_no_sentence():
     shaped(q, question)
     assert q.headline == f"{question} {why}"
 
-    question = "Should the filter hide sold-out colours (approx. a third of the catalogue)?"
-    q = worker(question, why, ("Yes", "No"), DECIDES)  # its "?" sentence alone is "a third of the catalogue)?"
+    question = "Should the footer name Acme Inc. USA as the seller?"
+    q = worker(question, why, ("Yes", "No"), DECIDES)
+    shaped(q, question)
+    assert q.headline == f"{question} {why}"
+
+    question = "Should the footer name Acme Bros. USA as the seller?"  # "USA as the seller?" may be a tail
+    q = worker(question, why, ("Yes", "No"), DECIDES)
     shaped(q, question)
     assert q.headline == f"{DECIDES} {worker_questions.WAITS}"
-    assert [p.label for p in q.parts] == WHOLE
+    assert (q.parts[0].label, q.parts[0].text) == ("The question", question)
+
+    lead, request = "The brief says \u201cShow all colours.\u201d", "Should the filter hide sold-out colours?"
+    q = worker(f"{lead} {request}", why, ("Yes", "No"), DECIDES)  # a closing quote after the stop ends the lead
+    shaped(q, lead, request)
+    assert q.headline == f"{request} {why}"
+    assert [(p.label, p.text) for p in q.parts if p.label != "Waiting"] == [("Context", lead)]
 
 
 def test_a_new_question_without_a_headline_is_refused_and_a_stored_one_answered_keeps_its_keys(tmp_path):

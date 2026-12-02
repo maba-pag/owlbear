@@ -468,19 +468,33 @@ def admitted(
     return loop.StepResult(exit=Exit.ASK, reason=proposed.question, question=question)
 
 
-# a sentence ends at ".", "?" or "!" before a space, except after an abbreviation such as "e.g."
-_END = re.compile(r"(?<=[.?!])(?<!\b[eE]\.[gG]\.)(?<!\b[iI]\.[eE]\.)(?<!\b[vV]s\.)(?<!\b[cC]f\.)\s+")
+_CLOSING = "\"'\u201d\u2019)]"  # marks that may follow a sentence's stop
+_STOP = re.compile(rf"[.?!][{re.escape(_CLOSING)}]*(?=\s)")
+_ABBREVIATIONS = frozenset(  # words whose "." ends no sentence
+    {"e.g.", "i.e.", "vs.", "cf.", "approx.", "inc.", "ltd.", "co.", "corp.", "mr.", "mrs.", "ms.", "dr.", "st."}
+)
+# what ends a sentence only if it is no abbreviation, such as "U.S." or "Bros.": what follows it may be a fragment
+_INITIALS = re.compile(r"(?:\b[A-Z]\.)+$|\b[A-Z][a-z]{0,3}\.$")
 
 
 def _sentences(said: str) -> list[str]:
-    return [s for s in _END.split(" ".join(said.split())) if s]
+    """The sentences of *said*: one ends at ".", "?" or "!" and any closing quote or bracket, unless an abbreviation."""
+    said, out, start = " ".join(said.split()), [], 0
+    for stop in _STOP.finditer(said):
+        if said[: stop.end()].rsplit(" ", 1)[-1].lstrip("\"'\u201c\u2018([").lower() not in _ABBREVIATIONS:
+            out.append(said[start : stop.end()])
+            start = stop.end() + 1
+    return [s for s in [*out, said[start:]] if s]
 
 
-def _whole(sentence: str, *, first: bool = True) -> bool:
-    """A sentence that stands alone: no closing mark opens it, nor a lower-case word after another; brackets close."""
+def _whole(sentence: str, before: str = "") -> bool:
+    """A sentence that stands alone: no closing mark opens it and its brackets close.
+
+    After *before* it opens with neither a lower-case word nor what may follow an abbreviation.
+    """
     return (
         bool(sentence)
-        and (first or not sentence[0].islower())
+        and not (before and (sentence[0].islower() or _INITIALS.search(before)))
         and sentence[0] not in ")]},;:"
         and sentence.count("(") == sentence.count(")")
         and sentence.count("[") == sentence.count("]")
@@ -506,7 +520,7 @@ def _decision(said: list[str]) -> int | None:
     "please", and an explicit request over a sentence that only names a choice. None when several sentences and none
     requests.
     """
-    asked = next((i for i in reversed(range(len(said))) if said[i].endswith("?")), None)
+    asked = next((i for i in reversed(range(len(said))) if said[i].rstrip(_CLOSING).endswith("?")), None)
     if asked is not None:
         return asked
     if len(said) == 1:
@@ -523,14 +537,15 @@ def _shaped(c: Change, proposed: tools.AskQuestion, decides: str = "") -> tuple[
 
     A decision that is too long for the headline or no whole sentence, or a question with none, gives way to what
     admission says the owner *decides* when that is one whole sentence that fits the headline beside a why-now clause,
-    else to the choices it offers, and the whole question goes to a part. Bare Yes and No choices say what each does.
+    else to the choices it offers, and the whole question goes to a part.
     """
     said = _sentences(proposed.question) or [proposed.question.strip()]
     at = _decision(said)
-    decision = said[at] if at is not None and _whole(said[at], first=at == 0) else ""
+    before = said[at - 1] if at else ""
+    decision = said[at] if at is not None and _whole(said[at], before) else ""
     why = " ".join(proposed.why.split())
     decides = " ".join(decides.split())
-    if decides and not decides.endswith((".", "?", "!")):
+    if decides and not decides.rstrip(_CLOSING).endswith((".", "?", "!")):
         decides += "."
     parts: list[Part] = []
     if decision and len(_sentences(why)) == 1 and len(f"{decision} {why}") <= HEADLINE:
@@ -538,14 +553,11 @@ def _shaped(c: Change, proposed: tools.AskQuestion, decides: str = "") -> tuple[
     elif decision and (fits := _beside(decision)):
         headline = fits
     else:
-        if len(_sentences(decides)) == 1 and _whole(decides) and (fits := _beside(decides)):
-            headline = fits
-        else:
-            role = roles.SESSIONS.get(c.step.kind, "worker")
-            headline = next(
-                (h for choose in _choices(role, proposed.options) if (h := _beside(choose, WAITING))),
-                f"The {role} needs your decision. {WAITS}",
-            )
+        role = roles.SESSIONS.get(c.step.kind, "worker")
+        headline = (_beside(decides) if _whole(decides) else "") or next(
+            (h for choose in _choices(role, proposed.options) if (h := _beside(choose, WAITING))),
+            f"The {role} needs your decision. {WAITS}",
+        )
         parts.append(Part(label="The question", text=proposed.question.strip()))
     if not parts and at is not None and (context := said[:at] + said[at + 1 :]):
         parts.append(Part(label="Context", text=" ".join(context)))
@@ -565,16 +577,11 @@ def _beside(lead: str, *waits: str) -> str:
 
 
 def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
-    """The choice sentences to try, in order: bare Yes and No labels give way to what each does."""
+    """The choice sentences to try, in order: bare Yes and No labels give way to what Yes proposes."""
     labels = [" ".join(o.label.split()) for o in options]
-    effects = [" ".join(o.effect.split()).rstrip(".") for o in options]
     listed = f"The {role} asks you to choose: {', '.join(labels[:-1])} or {labels[-1]}."
     if not all(label.rstrip(".!").lower() in ("yes", "no") for label in labels):
         return [listed]
-    said = [f"{label} ({effect})" for label, effect in zip(labels, effects, strict=True)]
+    effects = [" ".join(o.effect.split()).rstrip(".") for o in options]
     yes = next((e for label, e in zip(labels, effects, strict=True) if label.lower().startswith("yes")), effects[0])
-    return [
-        f"The {role} asks you to choose: {', '.join(said[:-1])} or {said[-1]}.",
-        f"The {role} asks you to say Yes or No to: {yes}.",
-        listed,
-    ]
+    return [f"The {role} proposes: {yes}.", listed]
