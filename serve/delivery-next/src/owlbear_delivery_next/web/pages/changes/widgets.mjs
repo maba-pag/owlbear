@@ -48,7 +48,7 @@ export function field(key, name, label, rows = "2") {
 }
 
 // Radio choices bound to the draft field *name* of form *key*; re-rendering never changes the choice, and a choice
-// the data no longer offers is dropped, so nothing unseen is sent. An option with an *effect* says what picking it does.
+// the data no longer offers is dropped, so nothing unseen is sent. An option with an *effect* says what a pick does.
 export function choice(key, name, label, options) {
   const d = draft(key, () => ({})), pick = (v) => { d[name] = v; show(); };
   if (d[name] !== undefined && !options.some((o) => o.id === d[name])) delete d[name];
