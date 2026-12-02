@@ -670,12 +670,13 @@ def test_a_blocked_or_unreadable_changes_card_shows_its_whole_error(
 @pytest.mark.browser
 @pytest.mark.parametrize("kind", ["retrying", "pulled-back", "exhausted", "asked"])
 def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatch, pds, whole_error, kind) -> None:
-    """#971: a retry's reason, a failed pull-back and a question asked once retries ran out are errors too: the card
-    keeps every path and line, unclipped. An ordinary question stays compact."""
+    """#971: a retry's reason and a failed pull-back are errors too: the card keeps every path and line, unclipped.
+    A question, asked once retries ran out or not, shows only its headline: its details hold the error."""
     alpha = registry.register(clone(tmp_path / "alpha", kind))
     now, path = datetime.now(UTC), f"{alpha.path}/.owlbear/changes/{kind}/step-pids.json"
     wake = now + timedelta(hours=1)
     reason = f"OSError: [Errno 13] {whole_error}: '{path}'\na note naming {path}"
+    ready = "a note naming"
     if kind == "retrying":
         retrying = Outcome(exit=Exit.RETRY, cause="environment:network", reason=reason, wake_at=wake, at=now)
         shaping(Path(alpha.path), "Retrying brief", kind, outcome=retrying)
@@ -691,7 +692,7 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
         for _ in range(DEFECT_LIMIT):
             budgets.retry(c, loop.StepResult(exit=Exit.RETRY, cause=cause, reason=reason), now)
         shaping(Path(alpha.path), "Exhausted brief", kind, outcome=c.outcome, questions=c.questions, budgets=c.budgets)
-        line = f"waiting for you: Delivery failed the same way {DEFECT_LIMIT} times ({cause}): {reason}"
+        line = ready = f"waiting for you: {c.questions[-1].headline}"
     else:  # a question with a failure-kind cause key that no budget spent: compact
         c = Change(slug=kind, handle="c1", step=Step(kind=StepKind.SHAPE))
         dispute = cause_key(ErrorKind.REVIEW, StepKind.SHAPE, "dispute-t1")
@@ -699,13 +700,13 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
                          parts=[Part(label="Finding", text=reason)], cause=dispute)  # fmt: skip
         moves.ask(c, asked, now)
         shaping(Path(alpha.path), "Asked brief", kind, outcome=c.outcome, questions=c.questions)
-        line = None
+        line, ready = None, "waiting for you: Keep the finding?"
     with browsing(monkeypatch, pds) as (page, base):
         said = errors(page)
         page.goto(f"{base}/#token=t")
         page.locator("#machine").get_by_role("button", name="Resume").click()  # a paused Delivery says only that
         says = page.locator("li.card", has=page.locator(f'a[data-key$="{kind}"]')).locator("p.says:not(.stage)")
-        expect(says).to_contain_text("a note naming", timeout=15000)
+        expect(says).to_contain_text(ready, timeout=15000)
         if line is None:
             assert path not in says.text_content()
             expect(says).not_to_have_class(re.compile(r"\bwhole\b"))

@@ -149,3 +149,10 @@ def presentation(q: Question) -> dict[str, str]:
         return {}
     text, separator, diff = q.text.partition(approval_tools.DIFF)
     return {"text": text, "diff": diff, "diff_label": "The configuration patch"} if separator else {}
+
+
+def details(q: Question) -> str:
+    """A question's complete details where nothing folds, as a chat reads them: an approval's whole patch last, once."""
+    shown = presentation(q)
+    patch = f"{shown['diff_label']}:\n{shown['diff']}" if shown else ""
+    return "\n\n".join(s for s in (q.details, patch) if s)

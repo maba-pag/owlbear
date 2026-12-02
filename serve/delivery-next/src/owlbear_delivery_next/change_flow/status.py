@@ -321,6 +321,11 @@ def status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | 
     return line
 
 
+def _asked(c: Change, o: Outcome) -> str:
+    """What waits on the owner: the question's headline only, or the reason of one saved before headlines."""
+    return next((q.headline for q in c.questions if q.id == o.question and q.headline), o.reason)
+
+
 def _stopped(c: Change, s: str) -> Status | None:
     if not (c.outcome and c.outcome.exit == Exit.STOP and c.stop):
         return None
@@ -360,7 +365,7 @@ def _status(  # noqa: C901, PLR0911, PLR0912 - D3 rules
     if o and o.exit == Exit.ASK:  # a question its cause's spent retry budget asked carries that failure (#971)
         action = "Approve merge" if o.cause == CONSENT else "Answer"
         return Status(
-            f"{s} · waiting for you: {o.reason}",
+            f"{s} · waiting for you: {_asked(c, o)}",
             action,
             "you",
             error=o.cause in c.budgets.causes or _direct_error(o.cause),

@@ -19,7 +19,7 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import brief_view, release_look
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
 from owlbear_delivery_next.state_store.store import StoreError
-from owlbear_delivery_next.workflow_steps import held
+from owlbear_delivery_next.workflow_steps import approvals, held
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
     from owlbear_quality.inspect import Addition
 
-    from owlbear_delivery_next.change_contracts.models import Change
+    from owlbear_delivery_next.change_contracts.models import Change, Question
     from owlbear_delivery_next.change_flow.status import Activity
     from owlbear_delivery_next.state_store.store import Store
 
@@ -61,16 +61,26 @@ def summary(store: Store, slug: str, act: Activity, now: datetime, *, tools: boo
         out["tool_use"] = tool_use(store, slug)
     out["watcher"] = watch_reports.counts(store.db, slug)  # observed calls writing outside, unresolved ones apart
     if q := loop.open_question(c):
-        options = [o.model_dump(include={"id", "label"}) for o in held.offered(store, c, q)]
-        where = "chat" if loop.ordinary(q) else "changes-page"
-        out["question"] = {
-            "id": f"{c.handle or slug}.{q.id}",
-            "text": q.text,
-            "cause": q.cause,
-            "options": options,
-            "answer_in": where,
-        }
+        out["question"] = _question(store, c, q)
     return out
+
+
+def _question(store: Store, c: Change, q: Question) -> dict[str, Any]:
+    """The open *q* in the order a chat relays it; one saved before headlines keeps its single text."""
+    offered, where = held.offered(store, c, q), "chat" if loop.ordinary(q) else "changes-page"
+    qid = f"{c.handle or c.slug}.{q.id}"
+    if not q.headline:
+        options = [o.model_dump(include={"id", "label"}) for o in offered]
+        return {"id": qid, "text": q.text, "cause": q.cause, "options": options, "answer_in": where}
+    return {
+        "id": qid,
+        "headline": q.headline,
+        "parts": [p.model_dump() for p in q.parts],
+        "options": [{"id": o.id, "label": o.short or o.label, "effect": o.effect} for o in offered],
+        "details": approvals.details(q),
+        "cause": q.cause,
+        "answer_in": where,
+    }
 
 
 def tool_use(store: Store, slug: str) -> dict[str, Any]:

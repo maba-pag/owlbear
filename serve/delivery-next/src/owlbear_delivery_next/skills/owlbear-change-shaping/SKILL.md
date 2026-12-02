@@ -173,7 +173,10 @@ an item he corrects as above, then save.
 - Call `show_status` when the owner asks what is happening. Repeat each line as given. If it
   says Delivery is not running, give its start action; nothing advances until it runs. If
   `readiness` lists a problem, give the owner its fix.
-- A question with `answer_in: chat` is a worker's question: put it to the owner as it stands,
+- Relay a question in the order `show_status` gives it: its headline, its labelled parts, its
+  options each with its effect, then its details last; say nothing twice. A question with only
+  `text` was asked before headlines: put that text as it stands.
+- A question with `answer_in: chat` is a worker's question: put it to the owner as above,
   then classify his answer and call `answer_question` with its id, the chosen option id, his words
   and `kind`: `event` when it only settles how the work goes on, as a bare pick of the option the
   question marks "Autonomous" does: that leaves the choice to the worker; `clarification` when it settles
