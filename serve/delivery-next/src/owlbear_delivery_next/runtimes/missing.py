@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.tools import MissingTool
     from owlbear_delivery_next.runtimes.session_result import Run
 
+WINDOW = "exists only in a VS Code window; Delivery steps run only through the SDK"  # why no step can use such a tool
 PAUSE = Option(id="pause", label="Pause", next="pause", short="Pause", effect="The Change pauses until you resume it.")
 # Setup texts that name the tool itself, so "npm: ENOENT package.json" never reads as "npm is not installed".
 _ABSENT = (
@@ -158,7 +159,7 @@ def _classify(run: Run, p: MissingTool, enclosing: StepKind, now: datetime) -> S
             operational=True,
         )
     if window_only(names(tool)):
-        text = f"{tool} exists only in a VS Code window; Delivery steps run only through the SDK. The step needs {said}"
+        text = f"{tool} {WINDOW}. The step needs {said}"
         why = "which exists only in a VS Code window, while Delivery steps run only through the SDK"
         return _ask(p, enclosing, why, text, cause_key(ErrorKind.PROJECT_ENV, enclosing, subject))
     return _nowhere(p, said, enclosing, subject)

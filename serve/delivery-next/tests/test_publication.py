@@ -1540,6 +1540,9 @@ def test_offline_readiness_is_an_episode_that_asks_only_after_a_day():
         at = c.outcome.wake_at
     c = loop.apply(c, publish.gate(offline, at), at)
     assert c.outcome.exit == Exit.ASK
+    q, reason = loop.open_question(c), "network: timed out · Connect"
+    shaped(q, reason, "network:publish:readiness")
+    assert (q.details.count(reason), [p.text for p in q.parts if reason in p.text]) == (1, [])
 
 
 @pytest.mark.parametrize(
@@ -3179,6 +3182,7 @@ def test_terminal_pr_identity_mismatch_is_not_observed_as_delivery(changed):
 @pytest.mark.parametrize("paused", [False, True])
 def test_observing_a_wrong_target_merge_asks_the_owner_without_scheduling_cleanup(paused):
     c = change()
+    c.names.target = target = "release/" + "x" * 180
     if paused:
         c.intent.paused_at = NOW
     gh = FakeGh(pr(head=A, merged=True, state="closed", merge_commit_sha=A, base_branch="release/other"))
@@ -3188,9 +3192,11 @@ def test_observing_a_wrong_target_merge_asks_the_owner_without_scheduling_cleanu
     q = loop.open_question(held)
     assert q is not None
     assert {o.id for o in q.options} == {"abandon", "pause"}
-    assert "main" in q.text
+    assert target in q.text
     assert "not" in q.text
-    shaped(q, "PR #7 merged, but not as owlbear/c1 into main", "the merge that happened is not undone")
+    shaped(q, f"PR #7 merged, but not as owlbear/c1 into {target}", "the merge that happened is not undone")
+    shown = " ".join([q.headline, *(p.text for p in q.parts), q.details, *(o.effect for o in q.options)])
+    assert ([p.label for p in q.parts], shown.count(target)) == (["What merged"], 1)
 
 
 def test_paused_build_discrepancy_restores_its_owner_gate_after_restart_and_resume_without_a_pr_read(tmp_path):
@@ -3386,9 +3392,18 @@ def test_owner_abandonment_of_a_queued_misdelivery_crosses_the_actual_queue_barr
     assert store.read("c1").questions[-1].answer.option == "abandon"
 
 
-@pytest.mark.parametrize("read", ["direct", "unknown"])
-def test_uncertain_merge_readback_cannot_credit_a_different_terminal_target(tmp_path, read):
-    gh = FakeGh(pr(head=A, merged=True, state="closed", merge_commit_sha=A, base_branch="release/other"))
+@pytest.mark.parametrize(
+    ("read", "head", "parts"),
+    [
+        ("direct", "owlbear/c1", [("What merged", "PR #7 merged into release/other, not main.")]),
+        ("unknown", "owlbear/c1", [("What merged", "PR #7 merged into release/other, not main.")]),
+        ("direct", "owlbear/main-fix", [("What merged", "PR #7 came from owlbear/main-fix, not owlbear/c1."),
+                                        ("Intended target", "main")]),
+    ],
+)  # fmt: skip
+def test_uncertain_merge_readback_cannot_credit_a_different_terminal_target(tmp_path, read, head, parts):
+    gh = FakeGh(pr(head=A, merged=True, state="closed", merge_commit_sha=A, base_branch="release/other",
+                   head_branch=head))  # fmt: skip
     cx, c = ctx(tmp_path, gh), change()
     request = MergeRequest(repository="o/r", number=7, expected_head_sha=A, method=MergeMethod.MERGE)
     if read == "direct":
@@ -3399,6 +3414,8 @@ def test_uncertain_merge_readback_cannot_credit_a_different_terminal_target(tmp_
         result = merge._readback(cx, c, request, MergeResult(status=MergeStatus.UNKNOWN))  # noqa: SLF001
     assert result.exit is Exit.ASK
     assert cx.events("c1", "merged") == []
+    shaped(result.question, *(text for _, text in parts))
+    assert [(p.label, p.text) for p in result.question.parts] == parts
 
 
 @pytest.mark.parametrize("mode", [None, "abandon"])

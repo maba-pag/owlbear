@@ -472,20 +472,39 @@ def _sentences(said: str) -> list[str]:
     return [s for s in re.split(r"(?<=[.?!])\s+", " ".join(said.split())) if s]
 
 
+_REQUESTS = re.compile(
+    r"^please\b|\b(?:choose|decide|pick|select|confirm|approve|say|tell|let me know|whether|which|should)\b",
+    re.IGNORECASE,
+)
+
+
+def _decision(said: list[str]) -> int | None:
+    """The decision's sentence: the last ending in "?"; without one, a lone sentence, else the first that requests.
+
+    None when several sentences and none requests anything.
+    """
+    asked = next((i for i in reversed(range(len(said))) if said[i].endswith("?")), None)
+    if asked is not None:
+        return asked
+    if len(said) == 1:
+        return 0
+    return next((i for i, s in enumerate(said) if _REQUESTS.search(s)), None)
+
+
 def _shaped(c: Change, proposed: tools.AskQuestion) -> tuple[str, list[Part]]:
     """The headline, which leads with the decision, and the parts holding only what it lacks; nothing is clipped.
 
-    The decision is the question's last sentence ending in "?", else its last sentence. One too long for the headline
-    gives way to the choices it offers, and the whole question goes to a part.
+    A decision that is too long for the headline, or a question with none, gives way to the choices it offers, and the
+    whole question goes to a part.
     """
     said = _sentences(proposed.question) or [proposed.question.strip()]
-    at = next((i for i in reversed(range(len(said))) if said[i].endswith("?")), len(said) - 1)
-    decision = said[at]
+    at = _decision(said)
+    decision = said[at] if at is not None else ""
     why = " ".join(proposed.why.split())
     parts: list[Part] = []
-    if len(_sentences(why)) == 1 and len(f"{decision} {why}") <= HEADLINE:
+    if decision and len(_sentences(why)) == 1 and len(f"{decision} {why}") <= HEADLINE:
         headline = f"{decision} {why}"
-    elif fits := next((w for w in (WAITS, WAITING) if len(f"{decision} {w}") <= HEADLINE), ""):
+    elif decision and (fits := next((w for w in (WAITS, WAITING) if len(f"{decision} {w}") <= HEADLINE), "")):
         headline = f"{decision} {fits}"
     else:
         role = roles.SESSIONS.get(c.step.kind, "worker")
@@ -494,7 +513,7 @@ def _shaped(c: Change, proposed: tools.AskQuestion) -> tuple[str, list[Part]]:
         alone = len(_sentences(choose)) == 1 and len(f"{choose} {WAITING}") <= HEADLINE
         headline = f"{choose} {WAITING}" if alone else f"The {role} needs your decision. {WAITS}"
         parts.append(Part(label="The question", text=proposed.question.strip()))
-    if not parts and (context := said[:at] + said[at + 1 :]):
+    if not parts and at is not None and (context := said[:at] + said[at + 1 :]):
         parts.append(Part(label="Context", text=" ".join(context)))
     if why not in headline:
         parts.append(Part(label="Why it is yours", text=why))

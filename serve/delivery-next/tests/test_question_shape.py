@@ -86,6 +86,17 @@ def test_a_long_worker_question_leads_with_its_decision_and_repeats_nothing_of_i
     assert q.details.startswith("Checked before offering:")
     assert q.text.startswith(question)  # the whole wording stays for the answer console
 
+    lead, request, after = (
+        "The catalogue lists colours.",
+        "Please say if the filter should list sold-out colours.",
+        "I can make that change in this task.",
+    )
+    q = worker(f"{lead} {request} {after}", "That changes what shoppers see.")  # no sentence ends in "?"
+    shaped(q, lead, request, after)
+    assert q.headline == f"{request} That changes what shoppers see."
+    assert [(p.label, p.text) for p in q.parts if p.label != "Waiting"] == [("Context", f"{lead} {after}")]
+    assert (q.subject, q.recommended, q.text.split("\n")[0]) == ("product", "autonomous", f"{lead} {request} {after}")
+
 
 CHOICES = "The builder asks you to choose: In stock only or Pause. The work waits."
 WHOLE = ["The question", "Why it is yours", "Waiting"]
@@ -144,11 +155,12 @@ def test_a_delivery_defect_before_approval_asks_with_its_whole_error_and_cause()
     c = building()
     c.brief = Brief(version=1)  # after approval it stops instead (asking.offered)
     c.step = Step(kind=K.PUBLISH, started_at=NOW)  # a counted step stops at the second repeat
-    error = "git push: remote rejected main -> main (pre-receive hook declined)"
+    error = "git push: remote rejected main -> main (pre-receive hook declined)\nremote: size limit exceeded"
     for _ in range(budgets.DEFECT_LIMIT):
         c = loop.apply(c, StepResult(exit=Exit.RETRY, cause="tooling:publish:git", reason=error), NOW)
     q = loop.open_question(c)
     shaped(q, f"{budgets.DEFECT_LIMIT} times", error, "tooling:publish:git")
+    assert (q.details.count(error), [p.text for p in q.parts if "remote" in p.text or "\n" in p.text]) == (1, [])
     assert [o.id for o in q.options] == ["done", "pause"]
 
 

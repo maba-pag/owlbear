@@ -114,7 +114,10 @@ def test_an_unset_package_reports_a_setup_problem() -> None:
 
 
 def test_a_temporary_failure_retries_at_once_then_after_growing_pauses() -> None:
-    error = "npm ERR! network request to https://registry.npmjs.org failed, reason: connect ETIMEDOUT 104.16.1.35:443"
+    error = (
+        "npm ERR! network request to https://registry.npmjs.org failed, reason: connect ETIMEDOUT 104.16.1.35:443\n"
+        "npm ERR! A complete log of this run can be found in: /tmp/npm.log"
+    )
     r = to_result(run(report("npm", error)), K.BUILD, NOW)
     assert (r.exit, r.cause, r.reason, r.detail, r.wake_at) == (
         Exit.RETRY,
@@ -131,6 +134,13 @@ def test_a_temporary_failure_retries_at_once_then_after_growing_pauses() -> None
     c = loop.apply(c, r.model_copy(update={"wake_at": late}), late)
     assert (c.outcome.exit, c.questions, c.outcome.cause) == (Exit.STOP, [], r.cause)
     assert error in c.stop.reason
+    shaping = change()
+    shaping.brief = Brief(version=1)  # not yet approved: the day-long episode asks instead
+    shaping = loop.apply(loop.apply(shaping, r, NOW), r.model_copy(update={"wake_at": late}), late)
+    q = loop.open_question(shaping)
+    shaped(q, error, r.cause)
+    assert q.details.count(error) == 1
+    assert not [p for p in q.parts for line in error.splitlines() if line in p.text or "\n" in p.text]
 
 
 @pytest.mark.parametrize("tool", ["browser", "open_browser_page", "get_task_output"])
@@ -352,6 +362,10 @@ def test_a_conversation_task_stops_on_setup_and_keeps_window_tools_reserved() ->
     other = report("browser", "no browser tool in this session")
     window = conversation.disputed(change(), task, other, to_result(run(other), K.BUILD, NOW))
     assert options(window) == [("decline", K.BUILD), ("pause", "pause")]
+    facts = ("pull-request request needs browser", "decline the request with your reason, or pause")
+    shaped(window.question, *facts, "https://x/pull/7#r1", "run the integration tests", "only in a VS Code window",
+           "only through the SDK", "no browser tool in this session")  # fmt: skip
+    assert window.question.details == "The error: no browser tool in this session"
 
 
 @pytest.fixture

@@ -186,7 +186,8 @@ def _environment(c: Change, r: StepResult, now: datetime) -> None:
             f"A {kind} failure has kept the {c.step.kind} step from running since {b.since:%Y-%m-%d %H:%M}: "
             "continue once it is resolved, or pause?"
         )
-        ask(c, _internal(c, text, cause, headline, Part(label="Last error", text=last)), now)
+        tries = Part(label="Tries", text=f"{b.attempts} with growing pauses, the last at {now:%Y-%m-%d %H:%M}.")
+        ask(c, _internal(c, text, cause, headline, (tries, f"Last error: {last}")), now)
         return
     if kind == ErrorKind.CAPACITY and r.wake_at and r.wake_at > now:
         wake = r.wake_at  # a quota or rate limit resets at its own time
@@ -214,7 +215,8 @@ def _defect(c: Change, r: StepResult, now: datetime) -> None:
             f"Delivery failed the {c.step.kind} step the same way {count} times: continue once it is resolved, "
             "or pause?"
         )
-        ask(c, _internal(c, text, cause, headline, Part(label="The error", text=r.reason)), now)
+        whose = Part(label="Whose problem", text="Delivery itself failed, not this Change's work.")
+        ask(c, _internal(c, text, cause, headline, (whose, f"The error: {r.reason}")), now)
     else:
         c.step.attempt += 1
 
@@ -231,19 +233,23 @@ def _wrong_model(c: Change, r: StepResult, now: datetime) -> None:
             f"The {c.step.kind} step ran on the wrong model again after one rerun: continue once that is resolved, "
             "or pause?"
         )
-        ask(c, _internal(c, text, cause, headline, Part(label="What ran", text=r.reason)), now)
+        ask(c, _internal(c, text, cause, headline, (Part(label="What ran", text=r.reason), "")), now)
     else:
         c.step.attempt += 1
 
 
-def _internal(c: Change, text: str, cause: str, headline: str, part: Part) -> Question:
-    """Delivery's own problem: after approval the gate stops it, never asks (#1062)."""
+def _internal(c: Change, text: str, cause: str, headline: str, said: tuple[Part, str]) -> Question:
+    """Delivery's own problem: after approval the gate stops it, never asks (#1062).
+
+    *said* is its one part and a diagnostic, which goes whole to the details beside the cause.
+    """
+    part, diagnostic = said
     return Question(
         step=c.step.kind,
         text=text,
         headline=f"{headline} {WAITS}",
         parts=[part],
-        details=f"Cause: {cause}",
+        details=f"{diagnostic}\n\nCause: {cause}" if diagnostic else f"Cause: {cause}",
         options=_said(_resolve_or_pause(c)),
         cause=cause,
         subject="internal",
