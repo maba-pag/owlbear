@@ -11,7 +11,7 @@ import pytest
 import uvicorn
 
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Step, StepKind
+from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Question, Step, StepKind
 from owlbear_delivery_next.change_flow import budgets, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.project_host import api
@@ -92,17 +92,30 @@ def _questions_read_in_order(page, base: str, store: Store, expect, *, paused: b
     folded = panel.locator("details")
     expect(folded).to_have_count(1)
     expect(folded).not_to_have_attribute("open", "")
-    expect(panel).to_contain_text(f"{budgets.DEFECT_LIMIT} times")
-    assert "size limit exceeded" not in panel.inner_text()  # the multiline error is folded away, its part one line
+    expect(panel).to_contain_text("Whose problem:")
+    shown = _reads_in_order(panel, loop.open_question(defect))  # with Details closed
+    assert "size limit exceeded" not in shown  # the multiline error is folded away, its part one line
     folded.locator("summary").click()
     expect(folded.get_by_text("size limit exceeded", exact=False)).to_be_visible()
     assert " ".join(folded.inner_text().split()).count(" ".join(ERROR.split())) == 1
     page.goto(f"{base}/?change=c1#token=tok")
     asked = page.locator(ASKED)
     expect(asked).to_contain_text("Pause —")
-    shown = " ".join(asked.inner_text().split())
-    read = [shown.index(s) for s in ("Delivery cannot confirm", "What merged:", "Abandon —", "Pause —")]
-    assert (read == sorted(read), shown.count("release"), asked.locator("details").count()) == (True, 1, 0), shown
+    shown = _reads_in_order(asked, loop.open_question(store.read("c1")))
+    assert (shown.count("release"), asked.locator("details").count()) == (1, 0), shown
+    abandon = shown.find("Abandon — This Change ends here: the merge that happened is not undone")
+    assert -1 < abandon < shown.find("Pause — This Change and its work stay as they are."), shown  # each its own
+
+
+def _reads_in_order(panel, q: Question) -> str:
+    """The panel's visible text, which shows *q*'s headline, each labelled part, then each option with its own
+    effect, in that order."""
+    shown = " ".join(panel.inner_text().split())
+    said = [q.headline, *(f"{p.label}: {p.text}" for p in q.parts), *(f"{o.short} — {o.effect}" for o in q.options)]
+    at = [shown.find(" ".join(s.split())) for s in said]
+    assert -1 not in at, (said, shown)
+    assert at == sorted(at), (said, shown)
+    return shown
 
 
 def _relayed(base: str, *, paused: bool) -> None:
