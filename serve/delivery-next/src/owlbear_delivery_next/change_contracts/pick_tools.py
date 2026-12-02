@@ -83,9 +83,9 @@ class QuestionJudgment(tools.Args):
     )
     decides: str = Field(
         default="",  # a judgment kept before this field loads
-        max_length=200,
-        description="What the owner decides, in one plain sentence; it leads the question where the question's own "
-        "decision is too long to",
+        # no max_length: a longer one is not refused, the question then leads with its choices (worker_questions)
+        description="What the owner decides, in one plain sentence of at most 200 characters; it leads the question "
+        "where the question's own decision is too long to",
         examples=["Should the colour filter list only colours in stock?"],
     )
     why: str = tools.bounded(

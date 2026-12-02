@@ -245,6 +245,10 @@ def _relayed(status: dict, detail: dict) -> None:
     ]
     said = [p["text"] for p in q["parts"]]
     assert (len(set(said)), [s for s in said if s in q["headline"]]) == (len(said), [])
+    saved = detail["details"]  # admission's evidence, whole and only last
+    assert (saved.startswith("Checked before offering: "), q["details"]) == (True, saved)
+    told = [q["headline"], *said, *(s for o in q["options"] for s in (o["label"], o["effect"]))]
+    assert [s for s in told if saved in s] == []
 
 
 def _changes(details: list[str], lists: list[list[dict]], status: dict) -> None:

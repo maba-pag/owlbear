@@ -3156,11 +3156,12 @@ OVERLAP = JudgeFinding(
     severity="P1",
     introduced=True,
 )
+UNREAD = "the design judge's usage could not be read"  # its model diagnostic, waived by the owner, in the Details
 
 
 def _decided(page: Page, base: str, of: str, store: Store, line: str) -> set[str]:
     """The texts of the round's question, which reads: headline, parts, the pictures' lines (*line* among them) and
-    the ticked problem, the options with effects, closed Details if any, then Comment and Pass or Fail."""
+    the ticked problem, the options with effects, the Details closed, then Comment and Pass or Fail."""
     texts = set(shown_texts(page, base, of, "Decide visual round 1"))
     form, c = page.locator("section", has_text="Decide visual round 1").last, store.read("c1")
     q, head = loop.open_question(c), c.visual_rounds[-1].head
@@ -3178,15 +3179,15 @@ def _decided(page: Page, base: str, of: str, store: Store, line: str) -> set[str
         form.get_by_text(line),
         problem,
         *(form.get_by_text(f"{o.short} — {o.effect}") for o in q.options),
-        *([folded] if q.details else []),  # only a judge's model diagnostic makes them
+        folded,
         form.locator("p-textarea[label^='Comment']"),
         form.locator("p-button").filter(has_text=re.compile(r"^\s*Pass\s*$")),
         form.locator("p-button").filter(has_text=re.compile(r"^\s*Fail\s*$")),
     ]
     for s in shown:
         expect(s).to_be_visible()
-    if q.details:
-        expect(folded).not_to_have_attribute("open", "")
+    expect(folded).not_to_have_attribute("open", "")
+    expect(folded).to_contain_text(f"design: {decision.MARK}{UNREAD}")
     assert problem.evaluate("e => e.checked") is True  # a failing judge's introduced problem is ticked for him
     assert in_dom_order(*shown)
     return texts
@@ -3233,13 +3234,13 @@ def test_a_visual_round_shows_whole_errors(tmp_path: Path, monkeypatch, pds, cap
     head, now = _git(Path(c.names.worktree), "rev-parse", "HEAD"), datetime.now(UTC)
     failing = Run("s", ending="error", detail=whole_error, termination=processes.Termination(confirmed=True))
     correct = judges.correctness([failing], carried.MODELS["reviewer"], now)
-    looked = JudgeVerdict(lens="design", verdict="fail", usage_verified=True, findings=[OVERLAP])
+    looked = JudgeVerdict(lens="design", verdict="fail", reason=f"{decision.MARK}{UNREAD}", findings=[OVERLAP])
     unexplained = DetectorScan(state="home", width=1920, kind="page", scanned=False)
     finding = DetectorFinding(rule="side-tab", category="quality", advisory=False, where=".card")
     clean = DetectorScan(state="home", width=2400, kind="page", scanned=True, findings=[finding])
     kept = VisualRound(
         number=1, head=head, tree="t", widths=[1280, 1920, 2400], verdicts=[correct, looked],
-        detector=[after, unexplained, clean], outcome="ask", at=now,
+        detector=[after, unexplained, clean], outcome="ask", model_waived=True, at=now,
     )  # fmt: skip
     items = [f"home at 1280px: {why}", "home at 1920px: no reason given", f"before, changed sources: {sources}"]
     line = f"The design detector could not scan: {'; '.join(items)}"

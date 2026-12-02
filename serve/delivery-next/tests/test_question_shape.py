@@ -138,6 +138,8 @@ SEVERAL = (  # 330 characters
     + "list only the colours in stock today?"
 )
 DECIDES = "Should the filters list only colours in stock?"
+WORDY = f"Should the filters {'and the sort order ' * 8}list only the colours in stock?"  # 202 characters
+YES_NO = "The builder asks you to choose: Yes or No. The work waits."
 
 
 @pytest.mark.parametrize(
@@ -146,8 +148,10 @@ DECIDES = "Should the filters list only colours in stock?"
         (FILTERS.format("and its neighbouring filter " * 8), STOCK, "", "{question} The work waits.", WHOLE[1:]),
         (FILTERS.format("and its neighbouring filter " * 9), STOCK, "", CHOICES, WHOLE),
         (SEVERAL, ("Yes", "No"), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),  # not "choose: Yes or No"
+        (SEVERAL, ("Yes", "No"), DECIDES[:-1], f"{DECIDES[:-1]}. {worker_questions.WAITS}", WHOLE),
+        (SEVERAL, ("Yes", "No"), WORDY, YES_NO, WHOLE),  # admitted, but too long to lead
     ],
-    ids=["shorter-clause", "choices", "decides"],
+    ids=["shorter-clause", "choices", "decides", "decides-unpunctuated", "decides-too-long"],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
     question, labels, decides, headline, parts
