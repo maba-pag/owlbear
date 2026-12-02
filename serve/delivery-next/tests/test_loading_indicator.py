@@ -180,9 +180,11 @@ def test_with_no_project_decisions_reads_its_fixed_scopes_and_maintenance_says_n
 
 
 # Per page: where it opens for one registered project, the reads its first render waits for (each held, then let on
-# one at a time in the order they go out), and what it renders once they ended.
+# one at a time in the order they go out), and what it renders once they ended. A Change's deep link waits for its
+# detail too.
 OWN_READS = {
     "changes": ("/", r"/api/next/(changes|project)$", 2, "#changes li.card"),
+    "change": ("/?project={id}&change=shop-1", r"/api/next/(changes|project|changes/shop-1)$", 3, "#detail .status"),
     "backlog": ("/backlog", r"/api/next/backlog$", 1, "#page #status"),
     "memory": ("/memory", r"/api/next/memory(\?where=global)?$", 2, "#memory-settings"),
     "decisions": ("/decisions?project={id}", r"/api/next/decisions(/recovery|\?.*)$", 2, "#page #error"),
@@ -195,7 +197,8 @@ def test_the_indicator_stays_alone_in_the_page_until_its_own_reads_end(
     tmp_path: Path, monkeypatch, pds, name: str
 ) -> None:
     """AC-1, AC-3: with the project list read, #page shows only the indicator while the page's own reads are held, a
-    poll's render included, until the last of them ends; then the content shows, without it."""
+    poll's or a history step's render included, until the last of them ends; then the content shows, without it.
+    Changes' New Change stays off meanwhile, as #page cannot show its chooser yet."""
     shop = registry.register(clone(tmp_path / "shop"))
     path, reads, count, content = OWN_READS[name]
     with opened(monkeypatch, pds) as (page, base):
@@ -205,13 +208,18 @@ def test_the_indicator_stays_alone_in_the_page_until_its_own_reads_end(
         for left in range(count, 0, -1):
             until(page, lambda: held.routes)
             page.evaluate("document.dispatchEvent(new Event('owlbear-polled'))")  # the machine's poll renders again
+            page.evaluate("dispatchEvent(new PopStateEvent('popstate'))")  # so does Changes' history step
             alone(page)
             expect(page.locator(content)).to_have_count(0)
+            if name in ("changes", "change"):
+                expect(page.get_by_role("button", name="New Change")).to_be_disabled()
             if left > 1:
                 held.release_one()
         held.release()
         expect(page.locator(content).first).to_be_attached()
         expect(page.locator("#page p-spinner")).to_have_count(0)
+        if name in ("changes", "change"):
+            expect(page.get_by_role("button", name="New Change")).to_be_enabled()
         if name == "changes":  # its poll, held, brings no indicator back
             held.open = False
             until(page, lambda: held.routes)

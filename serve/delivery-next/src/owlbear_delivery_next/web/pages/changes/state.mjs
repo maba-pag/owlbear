@@ -30,8 +30,8 @@ changed(() => show());
 export function show() {
   const focused = document.activeElement;
   render(page.ready ? view() : loading(), document.getElementById("page"));
-  const why = unshapeable();
-  render(button("New Change", newChange, { icon: "add", aria: DIALOG, disabled: Boolean(why),
+  const why = unshapeable();  // off, too, until #page can show what it opens (its chooser, its launch's result)
+  render(button("New Change", newChange, { icon: "add", aria: DIALOG, disabled: !page.ready || Boolean(why),
     title: why || undefined }),
     document.getElementById("header-actions"));
   const modal = [...document.querySelectorAll("p-modal")].some((m) => m.open);

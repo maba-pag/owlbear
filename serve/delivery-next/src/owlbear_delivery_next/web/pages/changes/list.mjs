@@ -248,7 +248,6 @@ export async function refresh() {
       history.replaceState(null, "", here({ change: "" }));
     }
     page.lastSeen = new Date();
-    page.ready = true;
     state.error = null;
     state.seen = "";
     state.stale = false;
@@ -265,6 +264,7 @@ export async function refresh() {
       }
       if (key === state.selected) state.detail = d;  // the person may have chosen another Change meanwhile
     }
+    page.ready = true;
     show();
     if (page.arrived && (state.detail || unread)) {  // also what says why an unread Change shows no detail
       page.arrived = false;
