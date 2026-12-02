@@ -656,11 +656,10 @@ def test_the_verdict_matrix_routes_a_design_fail_by_the_setting(flow, correct, s
         [problem] if "home-1280-A.png" in cfg.observe().changed and looks == "fail" else [],
         clash if "home-1280-A.png" in cfg.observe().changed else [],
     )
-    c = checking(flow.store, flow.clone)
     if "owner-1" in conflicts:  # his comment on an earlier round, which this round is judged by
-        c.owner_criteria = [OwnerCriterion(id="owner-1", text="Keep the card airy", round=1, brief_version=1, at=NOW)]
-        flow.store.write(Lock("c1"), c)
-    runner._visual(flow.store, Lock("c1"), c, flow.clone)  # noqa: SLF001
+        mine = OwnerCriterion(id="owner-1", text="Keep the card airy", round=1, brief_version=1, at=NOW)
+        flow.mp.setitem(globals(), "change", functools.partial(change, owner_criteria=[mine]))
+    runner._visual(flow.store, Lock("c1"), checking(flow.store, flow.clone), flow.clone)  # noqa: SLF001
     after = flow.store.read("c1")
     assert (after.step.kind, after.visual_rounds[-1].outcome) == (step, "back" if step == StepKind.BUILD else "ask")
     detail = next((t.detail for t in after.plan.tasks if t.origin == "review"), "")
