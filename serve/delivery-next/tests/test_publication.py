@@ -3397,13 +3397,17 @@ def test_owner_abandonment_of_a_queued_misdelivery_crosses_the_actual_queue_barr
     [
         ("direct", "owlbear/c1", [("What merged", "PR #7 merged into release/other, not main.")]),
         ("unknown", "owlbear/c1", [("What merged", "PR #7 merged into release/other, not main.")]),
-        ("direct", "owlbear/main-fix", [("What merged", "PR #7 came from owlbear/main-fix, not owlbear/c1."),
-                                        ("Intended target", "main")]),
+        (
+            "direct",
+            "owlbear/main-fix",
+            [("What merged", "PR #7 came from owlbear/main-fix, not owlbear/c1."), ("Intended target", "main")],
+        ),
     ],
-)  # fmt: skip
+)
 def test_uncertain_merge_readback_cannot_credit_a_different_terminal_target(tmp_path, read, head, parts):
-    gh = FakeGh(pr(head=A, merged=True, state="closed", merge_commit_sha=A, base_branch="release/other",
-                   head_branch=head))  # fmt: skip
+    gh = FakeGh(
+        pr(head=A, merged=True, state="closed", merge_commit_sha=A, base_branch="release/other", head_branch=head)
+    )
     cx, c = ctx(tmp_path, gh), change()
     request = MergeRequest(repository="o/r", number=7, expected_head_sha=A, method=MergeMethod.MERGE)
     if read == "direct":

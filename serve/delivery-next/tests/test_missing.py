@@ -363,8 +363,15 @@ def test_a_conversation_task_stops_on_setup_and_keeps_window_tools_reserved() ->
     window = conversation.disputed(change(), task, other, to_result(run(other), K.BUILD, NOW))
     assert options(window) == [("decline", K.BUILD), ("pause", "pause")]
     facts = ("pull-request request needs browser", "decline the request with your reason, or pause")
-    shaped(window.question, *facts, "https://x/pull/7#r1", "run the integration tests", "only in a VS Code window",
-           "only through the SDK", "no browser tool in this session")  # fmt: skip
+    shaped(
+        window.question,
+        *facts,
+        "https://x/pull/7#r1",
+        "run the integration tests",
+        "only in a VS Code window",
+        "only through the SDK",
+        "no browser tool in this session",
+    )
     assert window.question.details == "The error: no browser tool in this session"
 
 
