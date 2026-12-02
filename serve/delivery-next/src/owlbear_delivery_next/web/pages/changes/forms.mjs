@@ -43,11 +43,16 @@ function repairPatch(diff, label = "The repair patch") {
 
 // A question saved with a headline reads in this order: the headline, its labelled parts, the evidence the owner
 // decides with, the options with what each pick does, the answer controls, then its details, complete and folded
-// closed, with an approval's whole patch. One saved before headlines reads from its text as before.
-export function ordered(q, key, { evidence = nothing, options = nothing, controls = nothing, cls = "recorded" }) {
+// closed, with an approval's whole patch. One saved before headlines reads from its text as before. A form may show a
+// part richer than its saved text through *part*, which returns nothing to keep the saved text.
+export function ordered(q, key, { evidence = nothing, options = nothing, controls = nothing, cls = "recorded",
+  part = () => nothing }) {
   const details = q.details || q.diff;
   return [text(q.headline, { weight: "semibold", cls }), droppedLine(q),
-    q.parts.map((p) => text(html`<strong>${p.label}:</strong> ${p.text}`, { cls: "recorded" })),
+    q.parts.map((p) => {
+      const rich = part(p);
+      return rich === nothing ? text(html`<strong>${p.label}:</strong> ${p.text}`, { cls: "recorded" }) : rich;
+    }),
     evidence, options, controls,
     details ? toggle(`${key}:details`, "Details", q.details ? text(q.details, { cls: "recorded" }) : nothing,
       repairPatch(q.diff, q.diff_label)) : nothing];

@@ -176,8 +176,10 @@ export function decisionForm(q, r, pictures, d) {
     }
   };
   const shaped = Boolean(q.headline);  // its answer controls, a conflict's included, follow its options
+  const verdicts = r.verdicts.map(verdictLine);
+  const said = shaped && q.parts.some((p) => p.label === "Verdicts");  // its Verdicts part shows them once
   const shown = [pictures,
-    hd(4, "Verdicts", "sm"), r.verdicts.map(verdictLine),
+    said ? nothing : [hd(4, "Verdicts", "sm"), verdicts],
     conflicts.length ? html`${hd(4, "Conflicts with the brief", "sm")}${text("The design judge found rules that the "
       + "brief or your criteria rule out. They are never sent to the builder: Pass keeps the brief.")}${conflicts
       .map((k) => conflictRow(k, q, r, d, key, !shaped))}` : nothing,
@@ -190,18 +192,18 @@ export function decisionForm(q, r, pictures, d) {
       : nothing,
     evidence.length ? disclosure("What the design detector found (evidence for the judges)", list(evidence))
       : nothing];
-  const pause = shaped ? q.options.find((o) => o.id === "pause") : null;
+  // Pausing stays the Change's own Pause intent: answering this question's pause option would close the round.
   const controls = [
     shaped ? conflicts.map((k) => html`<div class="finding">${text(named(k), { size: "xs", weight: "semibold" })}${
       conflictAction(k, q, r, d, key)}</div>`) : nothing,
     field(key, "text", "Comment: on Fail it becomes a criterion every later round checks until you withdraw it; on "
       + "Pass it is only a note"),
     row(button("Pass", () => decide("pass"), { icon: "check", aria: DIALOG, ...starts(d) }),
-      button("Fail", () => decide("fail"), { variant: "secondary", icon: "close", aria: DIALOG, ...starts(d) }),
-      pause ? button(pause.short || pause.label, () => send("/answers", { question: q.id, option: pause.id }, d, key),
-        { variant: "secondary", icon: "pause", ...starts(d) }) : nothing)];
+      button("Fail", () => decide("fail"), { variant: "secondary", icon: "close", aria: DIALOG, ...starts(d) }))];
   const title = `Decide visual round ${r.number} of ${r.head.slice(0, 7)}`;
-  if (shaped) return panel(title, key, ...ordered(q, key, { evidence: shown, options: effects(q), controls }));
+  const part = (p) => (p.label === "Verdicts"
+    ? html`<div>${text(html`<strong>Verdicts:</strong>`, { cls: "recorded" })}${verdicts}</div>` : nothing);
+  if (shaped) return panel(title, key, ...ordered(q, key, { evidence: shown, options: effects(q), controls, part }));
   return panel(title, key, droppedLine(q), ...shown, ...controls);
 }
 
