@@ -62,7 +62,7 @@ def question(c: Change, why: str) -> Question:
         f"{c.names.target} lacks is kept. Pause keeps this Change and its work as they are."
     )
     parts = [Part(label="What merged", text=f"{why}.")]
-    if not _states_target(c, why):
+    if c.names.target and not _states_target(c, why):
         parts.append(Part(label="Intended target", text=c.names.target))
     return Question(
         step=c.step.kind,
