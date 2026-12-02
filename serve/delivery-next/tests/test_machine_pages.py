@@ -3148,9 +3148,14 @@ def updated(store: Store, **update: object) -> None:
 
 
 OVERLAP = JudgeFinding(
-    id="design-1", state="home", width=1280, text="The greeting overlaps the header", rule="layout", severity="P1",
+    id="design-1",
+    state="home",
+    width=1280,
+    text="The greeting overlaps the header",
+    rule="layout",
+    severity="P1",
     introduced=True,
-)  # fmt: skip
+)
 
 
 def _decided(page: Page, base: str, of: str, store: Store, line: str) -> set[str]:
