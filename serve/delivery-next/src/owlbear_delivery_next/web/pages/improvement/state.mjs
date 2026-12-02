@@ -7,9 +7,10 @@ import { view } from "./view.mjs";
 const q = new URLSearchParams(location.search);
 export const filter = { in: q.get("in") ?? "", change: q.get("change") ?? "" };
 // What the page shows: each part as last read, or why it could not be read; the notice of the last action; the
-// button running, so no second one starts; the owner's chosen Change to run Retro on, and each case's chosen stage.
+// button running, so no second one starts; the owner's chosen Change to run Retro on, and each case's chosen stage;
+// whether a read's result was applied yet: until then the page shows only the loading indicator.
 export const state = { data: null, error: "", looks: null, looksError: "", notice: null, busy: "", reading: 0,
-  retroOn: "", stages: new Map() };
+  retroOn: "", stages: new Map(), read: false };
 
 export function show() {
   render(view(), document.getElementById("page"));
@@ -42,6 +43,7 @@ export async function refresh() {
   else state.error = data.reason.message;
   if (looks.status === "fulfilled") [state.looks, state.looksError] = [looks.value, ""];
   else state.looksError = looks.reason.message;
+  state.read = true;
   show();
 }
 

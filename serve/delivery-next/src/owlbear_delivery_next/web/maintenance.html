@@ -60,11 +60,14 @@ const projects = none ? maintained(() => show()) : null;
 const audits = none ? null : auditActions(show);
 
 const RESULTS = { passed: "success", "up-to-date": "success", failed: "error", running: "info" };
+// overviewRead: whether a refresh applied the overview read; until then a project's page shows only the loading
+// indicator.
 const state = {
   actions: [], use: [], error: "", tests: null, skipped: new Set(), starting: false, curation: null,
   curating: "", unread: { tests: "", curation: "", sessions: "" },
   refused: { tests: "", curation: new Map() }, reading: 0,
-  sessions: null, confirmed: new Set(), recovering: "", refusedRecover: new Map() };
+  sessions: null, confirmed: new Set(), recovering: "", refusedRecover: new Map(),
+  overviewRead: false };
 
 // The last run in words, so its state never rests on the tag's colour alone.
 function lastRun(a) {
@@ -373,6 +376,7 @@ function readError(kind) {
 
 function view() {
   if (none && !projects.drawn()) return loading();  // nothing else shows before the projects' summaries
+  if (!none && !state.overviewRead) return loading();  // nor before a project's actions or why they cannot be read
   const error = state.error ? sentence(state.error) : "";
   return html`
     <p-inline-notification id="error" state="error" dismiss-button="false" ?hidden=${!error}>${error}
@@ -420,6 +424,7 @@ async function refresh(all = true) {
   } else {
     state.error = overview.reason.message;
   }
+  state.overviewRead = true;
   if (tests.status === "fulfilled") {
     state.tests = tests.value;
     state.unread.tests = "";

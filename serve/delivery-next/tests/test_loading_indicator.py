@@ -188,6 +188,10 @@ OWN_READS = {
     "backlog": ("/backlog", r"/api/next/backlog$", 1, "#page #status"),
     "memory": ("/memory", r"/api/next/memory(\?where=global)?$", 2, "#memory-settings"),
     "decisions": ("/decisions?project={id}", r"/api/next/decisions(/recovery|\?.*)$", 2, "#page #error"),
+    "improvement": ("/improvement", r"/api/next/improvement(/looks)?$", 2, "#spotter"),
+    "settings": ("/config?project={id}#folder-title", r"/api/next/config$", 1, "#groups"),
+    "maintenance": ("/maintenance?project={id}", r"/api/next/maintenance(/subagents)?$", 2, "#actions"),
+    "update": ("/updates/owlbear", r"/api/next/update$", 1, "#owlbear"),
 }
 
 
@@ -204,7 +208,8 @@ def test_the_indicator_stays_alone_in_the_page_until_its_own_reads_end(
     with opened(monkeypatch, pds) as (page, base):
         held = Held()
         page.route(re.compile(reads), held)
-        page.goto(f"{base}{path.format(id=shop.id)}#token=t")
+        page.add_init_script("sessionStorage.setItem('token', 't')")  # the address's own #section stays
+        page.goto(f"{base}{path.format(id=shop.id)}")
         for left in range(count, 0, -1):
             until(page, lambda: held.routes)
             page.evaluate("document.dispatchEvent(new Event('owlbear-polled'))")  # the machine's poll renders again
@@ -220,12 +225,31 @@ def test_the_indicator_stays_alone_in_the_page_until_its_own_reads_end(
         expect(page.locator("#page p-spinner")).to_have_count(0)
         if name in ("changes", "change"):
             expect(page.get_by_role("button", name="New Change")).to_be_enabled()
+        if name == "settings":  # the row its address names takes the focus on that render
+            expect(page.locator("#folder-title")).to_be_focused()
         if name == "changes":  # its poll, held, brings no indicator back
             held.open = False
             until(page, lambda: held.routes)
             expect(page.locator(content)).to_have_count(1)
             expect(page.locator("#page p-spinner")).to_have_count(0)
             held.release()
+
+
+@pytest.mark.browser
+def test_maintenance_shows_its_actions_without_waiting_for_the_held_sessions(tmp_path: Path, monkeypatch, pds) -> None:
+    """AC-3: a project's Maintenance ends the indicator at its first render after the overview read, here the poll's,
+    while the machine's held sessions are still on their way."""
+    shop = registry.register(clone(tmp_path / "shop"))
+    with opened(monkeypatch, pds) as (page, base):
+        held = Held()
+        page.route("**/api/next/maintenance/sessions", held)
+        page.goto(f"{base}/maintenance?project={shop.id}#token=t")
+        until(page, lambda: held.routes)  # asked once the overview read is applied
+        page.evaluate("document.dispatchEvent(new Event('owlbear-polled'))")
+        expect(page.locator("#actions li.action").first).to_be_attached()
+        expect(page.locator("#page p-spinner")).to_have_count(0)
+        assert held.routes
+        held.release()
 
 
 def spent_in_clone() -> None:
