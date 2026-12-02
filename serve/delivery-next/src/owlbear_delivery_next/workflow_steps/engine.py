@@ -121,9 +121,13 @@ def contains(path: Path, ancestor: str, ref: str = "HEAD") -> bool:
 
 
 def task(c: Change, title: str, origin: Origin, detail: str = "", tid: str | None = None) -> Task:
-    """A fix task over the plan's scope and package checks; appended without a new plan version."""
+    """A fix task over the brief's scope and the plan's package checks; appended without a new plan version.
+
+    After a replan the plan holds only what was left to do, while a failed check, a review of the pull request or a
+    merge of the target can need any path of the Change (#1436).
+    """
     tasks = c.plan.tasks if c.plan else []
-    scope = list(dict.fromkeys(p for t in tasks for p in t.scope))
+    scope = list(c.brief.scope)
     checks = list(dict.fromkeys(check for task in tasks for check in task.checks))
     tid = tid or f"t{len(tasks) + 1}"
     return Task(id=tid, title=title, scope=scope, checks=checks, origin=origin, detail=detail[-4000:])

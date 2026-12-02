@@ -445,7 +445,7 @@ def settle(c: Change, now: datetime, paths: Mapping[str, str]) -> Change:
     fix = Task(
         id=f"t{len(tasks) + 1}",
         title=f"Fix: the check {person.id} failed for the owner",
-        scope=last.scope,
+        scope=list(c.brief.scope),
         checks=last.checks,
         origin="person-check",
         detail=answer.text,

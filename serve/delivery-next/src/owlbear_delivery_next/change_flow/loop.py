@@ -169,6 +169,9 @@ def _rerun(c: Change, item: Recovery) -> None:
         return
     if plan_rounds.last_stop(c):
         plan_rounds.another(c)
+    task = next((t for t in c.plan.tasks if t.id == c.step.task), None) if c.plan else None
+    if c.step.kind == StepKind.BUILD and task and not task.done and task.origin in round_flow.ADDED:
+        task.scope = list(c.brief.scope)  # one made before fixes took the brief's scope kept the last plan's paths
     c.stop = c.outcome = None
 
 
