@@ -17,7 +17,7 @@ from owlbear_delivery_next.change_contracts.decision_records import (
     DecisionBaseline,
     Published,
 )
-from owlbear_delivery_next.change_contracts.env_records import Environment, Recipe
+from owlbear_delivery_next.change_contracts.env_records import Environment, HandOver, Recipe
 from owlbear_delivery_next.change_contracts.held_records import HeldRecord, PendingChild
 from owlbear_delivery_next.change_contracts.merge_records import CiBasis, Episode, Pullback, QueueClaim, ReleaseLook
 from owlbear_delivery_next.change_contracts.option_records import Inputs, OptionAction, OptionProof, PendingQuestion
@@ -190,6 +190,7 @@ class PersonCheck(Record):
     steps: list[str] = Field(default_factory=list)
     expect: str = ""
     visual: bool = False  # the person judges how the UI looks
+    served: bool = True  # False: done in the owner's editor, terminal or desktop app, with no served app
     paths: list[str] = Field(default_factory=list)
     procedure: int = 1
     environment: list[str] = Field(default_factory=list)
@@ -503,6 +504,7 @@ class Change(Record):
     blocked: Stop | None = None  # host-owned: a process survives in the worktree, so no writer starts
     env: Environment | None = None
     recipe: Recipe | None = None
+    handover: HandOver | None = None  # a not-served check's hand-over: the commit the owner checks it at
     visual: VisualResult | None = None
     before: VisualResult | None = None  # the states at the merge-base, captured by each visual check; never gates
     shaped: ShapingCapture | None = None  # the current draft's pages, captured in shaping; approval waits for it

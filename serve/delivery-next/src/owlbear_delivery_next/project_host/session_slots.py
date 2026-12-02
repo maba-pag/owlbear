@@ -29,7 +29,7 @@ from owlbear_delivery_next.pds_runs import job as pds_job
 from owlbear_delivery_next.runtimes import maintained
 from owlbear_delivery_next.state_store import pds_run_record, project_home
 from owlbear_delivery_next.state_store.store import StoreError
-from owlbear_delivery_next.workflow_steps import check
+from owlbear_delivery_next.workflow_steps import check, clarification, handover
 from owlbear_delivery_next.workflow_steps import sessions as step_sessions
 
 if TYPE_CHECKING:
@@ -59,7 +59,8 @@ WHO: dict[Kind, str] = {"pack": "Impeccable", "pds": "PDS", "audit": "the audit"
 def wanted(c: Change, step: Step | None) -> int:
     """The sessions a runner for *step* may run at once: 0 without an agent, all its judges may use, else 1.
 
-    A step that runs round one of a brief's or a plan's challenge gets one for each of its reviewers.
+    A step that runs round one of a brief's or a plan's challenge gets one for each of its reviewers. A not-served
+    check's hand-over runs none, unless a clarification is due: an agent checks it first.
     """
     if step is None:
         return 0
@@ -67,8 +68,8 @@ def wanted(c: Change, step: Step | None) -> int:
         return 1
     if shaping_capture.owed(c):
         return 0  # the draft's capture runs no agent, and its runner does nothing else
-    if step.kind in NO_AGENT:
-        return 0
+    if step.kind in NO_AGENT or (handover.person(c) and clarification.due(c) is None):
+        return 0  # a not-served check is handed over with no agent; a due clarification is checked by one first
     return ALL if check.capturing(c) or step.kind == StepKind.TESTS else challenge_reviewers.at_once(c, step)
 
 

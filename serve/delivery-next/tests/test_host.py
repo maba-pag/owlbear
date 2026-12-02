@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts import brief_review, chat_contract
+from owlbear_delivery_next.change_contracts import brief_review, chat_contract, failures
+from owlbear_delivery_next.change_contracts.amend_tools import CandidateItem, CandidateResult, VerdictResult
 from owlbear_delivery_next.change_contracts.amendment_records import Amending
 from owlbear_delivery_next.change_contracts.evidence import check_inputs, next_check
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, CheckResult, IntentItem
@@ -19,9 +20,11 @@ from owlbear_delivery_next.change_contracts.models import (
     Answer,
     Brief,
     Change,
+    Criterion,
     Environment,
     ErrorKind,
     Exit,
+    HandOver,
     Inputs,
     Names,
     Outcome,
@@ -41,14 +44,15 @@ from owlbear_delivery_next.change_contracts.preparation import BASE, Preparation
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import ShapingCapture, VisualResult
-from owlbear_delivery_next.change_flow import asking as question_gate
 from owlbear_delivery_next.change_flow import (
+    amending,
     brief_rounds,
     brief_starts,
     delivery_target,
     loop,
     worktree,
 )
+from owlbear_delivery_next.change_flow import asking as question_gate
 from owlbear_delivery_next.change_flow.brief_tools import BriefDraft
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity, status
@@ -57,15 +61,16 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import codebase, processes
 from owlbear_delivery_next.local_system.storage_io import open_lock
-from owlbear_delivery_next.project_host import api, brief_routes, host
+from owlbear_delivery_next.project_host import api, brief_routes, host, session_slots
 from owlbear_delivery_next.project_host.host import Host, RunnerRecord
 from owlbear_delivery_next.runtimes import command_marks
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import Layer
 from owlbear_delivery_next.state_store import briefs, machine_settings, step_pids, work_block
+from owlbear_delivery_next.state_store import prepared as prepared_records
 from owlbear_delivery_next.state_store.database import put_record
 from owlbear_delivery_next.state_store.store import ACTIVITY_LIMIT, Store, StoreError
-from owlbear_delivery_next.workflow_steps import check, disposable, engine, prepare, queue
+from owlbear_delivery_next.workflow_steps import check, disposable, engine, prepare, preparer, queue, sessions
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 DRAFT = {
@@ -505,8 +510,8 @@ def test_disposal_is_verified_over_recorded_pids_and_the_whole_group_without_its
     assert found == {901: "", 902: "node"}
 
 
-def prepared(store, check_id: str = "preview") -> None:
-    """The check's declared data-only test copy, restored as the runner leaves it for the host's launch."""
+def declare(store) -> Preparation:
+    """The project's one declared and permitted test preparation: data-only."""
     none = Preparation(id="none", kind="data-only", seed="true", cleanup="true", isolation={"APP_ENV": "test"})
     assert (
         store.save(
@@ -518,6 +523,12 @@ def prepared(store, check_id: str = "preview") -> None:
         )
         == ""
     )
+    return none
+
+
+def prepared(store, check_id: str = "preview") -> None:
+    """The check's declared data-only test copy, restored as the runner leaves it for the host's launch."""
+    none = declare(store)
     prepare._write(store, "c1", prepare.Prepared(check=check_id, option=none, ready=True))  # noqa: SLF001
 
 
@@ -682,6 +693,245 @@ def test_a_check_without_a_test_preparation_never_launches(store, tmp_path, monk
     after = store.read("c1")
     assert (calls["start"], after.env, after.outcome.exit) == ([], None, Exit.RETRY)
     assert after.outcome.reason == "the check has no test preparation; nothing launches without one"
+
+
+def test_a_served_check_whose_url_never_answers_fails_with_its_port_and_output_and_is_not_handed_over(
+    store, tmp_path, monkeypatch
+):
+    fake, ready = Fake(store, tmp_path), check.ready
+    calls = environment(store, fake, monkeypatch)
+    log = store.root / "changes" / "c1" / "env.log"
+    monkeypatch.setattr(check, "free_port", lambda: 43123)
+    monkeypatch.setattr(check, "start", lambda *_a: (log.write_text("listening on 3000\n"), Proc())[1])
+    monkeypatch.setattr(check, "ready", ready)  # the readiness wait as it runs, ended at once: nothing answers
+    monkeypatch.setattr(check, "READY_WITHIN", 0.0)
+    assert fake.host.tick(NOW) == []
+    after = store.read("c1")
+    said = (
+        "the preview did not answer on its assigned port 43123 at http://127.0.0.1:43123/; it may use a fixed port; "
+        "it printed: listening on 3000"
+    )
+    assert (after.outcome.exit, after.outcome.cause, after.outcome.reason) == (Exit.RETRY, ENV_CAUSE, said)
+    assert (after.env, after.recipe, after.handover, calls["dispose"][-1]) == (None, None, None, {900: 2.0})
+
+
+ENV_CAUSE = "project-env:check:environment"
+TERMINAL = PersonCheck(id="preview", steps=["Run `shop greet Ada` in a terminal"], expect="It prints Hello, Ada!")
+
+
+def _no_option(store, tmp_path):
+    c = checking().model_copy(update={"env": None, "checks": [TERMINAL.model_copy(update={"served": False})]})
+    c.names.worktree = str(tmp_path)
+    save(store, c)
+
+
+def _permitted_option(store, tmp_path):
+    declare(store)
+    _no_option(store, tmp_path)
+
+
+def _amended(store, tmp_path):
+    """A served check waiting at its ready preview, with a recipe ``_reused`` would take.
+
+    An amendment marks it not served and the owner approves it.
+    """
+    prepared(store)
+    c = checking(ready_at=NOW, pids={900: 2.0}, pgid=900)
+    greets = Criterion(id="AC-1", text="greet('Ada') prints Hello, Ada!")
+    c.brief = Brief(
+        version=1, approved_version=1, challenged=1, approved_at=NOW, title="Greet", outcome="greets", criteria=[greets]
+    )
+    c.checks = [TERMINAL.model_copy(update={"criteria": ["AC-1"]})]
+    c.brief.approved = [c.brief.model_copy(deep=True, update={"checks": [c.checks[0].model_copy()]})]
+    c.names.worktree = str(tmp_path)
+    c.recipe = RECIPE.model_copy(update={"inputs": worktree.launch_inputs(tmp_path, ".")})
+    c = apply(c, check.pending(c, c.env), NOW)
+    answered(c, NOW, passed=True, inputs=check_inputs(c, c.checks[0], check.fingerprints(c, c.checks[0])))
+    assert prepare.reusable(store, c, store.settings())  # the recipe would be taken again as it last launched
+    amending.start(c, "worker", reason="the owner runs it in his terminal", now=NOW)
+    served = CandidateItem(field="check", key="preview", text=TERMINAL.expect, served=False, why="no served app")
+    amending.prepared(c, CandidateResult(items=[served]), RoundPolicy(), NOW)
+    amending.judged(c, VerdictResult(verdict="weaker", qualifies=False, reasons="it runs in a terminal"), "s", NOW)
+    save(store, c)
+    store.put_inbox("c1", AnswerItem(at=NOW, question=loop.open_question(c).id, option="yes"))
+
+
+@pytest.mark.parametrize("given", [_no_option, _permitted_option, _amended])
+def test_a_not_served_check_is_handed_over_with_no_launch_preparation_or_agent(store, tmp_path, monkeypatch, given):
+    fake = Fake(store, tmp_path)
+    store.write_profile(Profile(version=1))
+    ran = []
+    never = [(check, "start"), (check, "free_port"), (check, "ready"), (runner, "_reused")]
+    never += [(prepare, "launch"), (prepare, "context"), (runner, "_agent"), (preparer, "start")]
+    for owner, name in never:
+        monkeypatch.setattr(owner, name, lambda *_a, _name=name, **_k: ran.append(_name))
+    monkeypatch.setattr(check, "dispose", lambda _e: {})
+    given(store, tmp_path)
+    if given is _no_option:  # the project's last agent slot is taken: the hand-over needs none
+        one = store.save(store.config_path, Layer, lambda x: x.model_copy(update={"sessions": 1}), "", owner=True)
+        assert one == ""
+        assert fake.host.slots.take(session_slots.project(fake.host), "c2", 1, 1) == 1
+
+    def spawn(slug):  # the runner runs its step at once, under its grant, and is gone after
+        monkeypatch.setattr(sessions, "GRANT", fake.host.grants[slug])
+        step(store, tmp_path)
+        fake.pid += 1
+        return RunnerRecord(pid=fake.pid, created=1.0, started_at=NOW)
+
+    fake.host.spawn = spawn
+    assert fake.host.tick(NOW) == ["c1"]
+    assert (fake.host.runner("c1").sessions, fake.host.tick(NOW)) == (0, [])  # it waits: nothing launches again
+
+    after, head = store.read("c1"), worktree.head(tmp_path)
+    waits = (after.outcome.exit, after.outcome.waiting, after.outcome.who, after.env)
+    assert waits == (Exit.PENDING, Waiting.PERSON_CHECK, "you", None)
+    assert after.handover == HandOver(check="preview", commit=head)
+    assert ran == []
+    assert not (prepared_records.folder(store, "c1") / prepare.SESSION).exists()
+    detail = client(store, fake).get("/api/next/changes/c1").json()
+    [shown] = [x for x in detail["checks"] if x["waiting"]]
+    assert (shown["steps"], shown["expect"], shown["url"]) == (TERMINAL.steps, TERMINAL.expect, None)
+    assert f"worktree {tmp_path} · commit {head}" in detail["line"]
+    if given is _amended:
+        chat = client(store, fake, **{chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)})
+        [read] = chat.get("/api/next/chat/brief/c1").json()["person_checks"]
+        assert (read["served"], after.checks[0].procedure, after.checks[0].answer) == (False, 2, None)
+
+
+@pytest.mark.parametrize("pause", [False, True])
+def test_the_host_keeps_a_waiting_hand_over_at_the_worktrees_commit_and_says_what_changed(store, tmp_path, pause):
+    fake = Fake(store, tmp_path)
+    paused(fake, [pause])
+    _no_option(store, tmp_path)
+    step(store, tmp_path)
+    c = store.read("c1")
+    answered(c, NOW, inputs=check_inputs(c, c.checks[0], check.declared(c)))
+    save(store, c)
+    _launch_file(store, tmp_path)  # he commits in the worktree while the check waits
+    assert fake.host.tick(NOW) == []
+    after, head = store.read("c1"), worktree.head(tmp_path)
+    assert (after.handover.commit, after.env) == (head, None)
+    assert after.outcome.reason.endswith(f"worktree {tmp_path} · commit {head} · asked again: changed the worktree")
+
+
+def _commit(root, name, text):
+    (root / name).parent.mkdir(parents=True, exist_ok=True)
+    (root / name).write_text(text)
+    worktree.git(root, "add", "-A")
+    worktree.git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", name)
+    return worktree.head(root)
+
+
+def _handing(store, tmp_path, monkeypatch):
+    """A not-served check covering ``app`` at its first commit, with runners that hand it over or follow the PR.
+
+    A merge runner stays alive until the test ends it; every other runner records its exit at once.
+    """
+    fake = Fake(store, tmp_path)
+    store.write_profile(Profile(version=1))
+    head = _commit(tmp_path, "app/greet.txt", "Hello\n")
+    c = checking().model_copy(update={"env": None, "checks": [TERMINAL.model_copy(update={"served": False})]})
+    c.checks[0].paths, c.names.worktree = ["app"], str(tmp_path)
+    save(store, c)
+
+    def spawn(slug):
+        c, fake.pid = store.read(slug), fake.pid + 1
+        if c.step.kind == StepKind.CHECK:
+            monkeypatch.setattr(sessions, "GRANT", fake.host.grants[slug])
+            step(store, tmp_path)
+        elif c.step.kind == StepKind.FOLLOW:  # CI passed: on to the checks against the current paths
+            save(store, apply(c, StepResult(exit=Exit.DONE, paths=check.declared(c)), NOW))
+        else:
+            fake.live.add(fake.pid)
+        return RunnerRecord(pid=fake.pid, created=1.0, started_at=NOW)
+
+    fake.host.spawn = spawn
+    assert (fake.host.tick(NOW), fake.host.tick(NOW)) == (["c1"], [])  # handed over, then it waits
+    return fake, client(store, fake), head
+
+
+def _token(api_client):
+    [shown] = api_client.get("/api/next/changes/c1").json()["checks"]
+    return shown["inputs"]
+
+
+def _post(api_client, token, *, passed=True, note=""):
+    body = {"check": "preview", "passed": passed, "note": note, "inputs": token}
+    return api_client.post("/api/next/changes/c1/check-results", json=body)
+
+
+def test_a_pass_on_a_not_served_check_moves_on_and_is_asked_again_after_a_covered_commit(store, tmp_path, monkeypatch):
+    fake, api_client, _head = _handing(store, tmp_path, monkeypatch)
+    assert _post(api_client, _token(api_client)).json() == {"accepted": "check-result"}
+    assert fake.host.tick(NOW) == ["c1"]
+    assert (store.read("c1").step.kind, store.read("c1").handover) == (StepKind.MERGE, None)
+
+    again = _commit(tmp_path, "app/greet.txt", "Hallo\n")  # a covered input changes before the merge
+    c = store.read("c1")
+    person = next_check(c, check.declared(c))  # the merge gate's return to the checks
+    cause = failures.cause_key(ErrorKind.GATE, StepKind.MERGE, person.id)
+    reason = f"{person.id} needs your result again"
+    save(store, apply(c, StepResult(exit=Exit.BACK, back_to=StepKind.FOLLOW, cause=cause, reason=reason), NOW))
+    fake.live.clear()
+    assert [fake.host.tick(NOW) for _ in range(3)] == [["c1"], ["c1"], []]  # follow, then the check is handed over
+
+    detail = api_client.get("/api/next/changes/c1").json()
+    assert [x["waiting"] for x in detail["checks"]] == [True]
+    assert detail["line"].endswith(f"commit {again} · asked again: changed app/greet.txt")
+    assert _post(api_client, _token(api_client)).json() == {"accepted": "check-result"}
+    assert fake.host.tick(NOW) == ["c1"]
+    assert store.read("c1").step.kind == StepKind.MERGE
+
+
+def test_a_fail_on_a_not_served_check_goes_back_to_build_with_his_note(store, tmp_path, monkeypatch):
+    fake, api_client, _head = _handing(store, tmp_path, monkeypatch)
+    said = _post(api_client, _token(api_client), passed=False, note="it printed nothing")
+    assert said.json() == {"accepted": "check-result"}
+    assert fake.host.tick(NOW) == ["c1"]
+    after = store.read("c1")
+    fix = after.plan.tasks[-1]
+    assert (after.step.kind, after.step.task, fix.origin, fix.detail) == (
+        StepKind.BUILD,
+        fix.id,
+        "person-check",
+        "it printed nothing",
+    )
+
+
+def test_a_result_for_an_earlier_commit_settles_nothing_and_its_token_is_refused(store, tmp_path, monkeypatch):
+    fake, api_client, _a = _handing(store, tmp_path, monkeypatch)
+    at_a = _token(api_client)
+    assert _post(api_client, at_a).json() == {"accepted": "check-result"}  # folded only by the host's next pass
+    b = _commit(tmp_path, "app/greet.txt", "Hallo\n")
+    assert _token(api_client) is None  # the page still shows A: no result can be given for it
+    reload = (409, "This check changed since you opened it; reload")
+    for sent in (at_a, _token(api_client)):  # A's, or the none the page shows now
+        refused = _post(api_client, sent)
+        assert (refused.status_code, refused.json()["detail"]) == reload
+    assert len(queued(store)) == 1  # only A's earlier result waits to be folded; no null token is queued
+
+    assert fake.host.tick(NOW) == []
+    after = store.read("c1")
+    assert (after.step.kind, after.outcome.waiting, after.handover.commit) == (StepKind.CHECK, Waiting.PERSON_CHECK, b)
+    line = api_client.get("/api/next/changes/c1").json()["line"]
+    assert line.endswith(f"commit {b} · asked again: changed app/greet.txt")
+    assert _post(api_client, at_a).status_code == 409
+
+    at_b = _token(api_client)
+    c = _commit(tmp_path, "README.md", "outside\n")  # HEAD moves, the covered inputs do not
+    assert _token(api_client) is None
+    assert fake.host.tick(NOW) == []
+    assert (store.read("c1").handover.commit, _post(api_client, at_b).status_code) == (c, 409)
+    assert _post(api_client, _token(api_client)).json() == {"accepted": "check-result"}
+    assert fake.host.tick(NOW) == ["c1"]
+    assert store.read("c1").step.kind == StepKind.MERGE
+
+
+def test_a_not_served_check_with_a_due_clarification_keeps_its_grant_for_the_clarifications_check():
+    c = checking().model_copy(update={"env": None, "checks": [TERMINAL.model_copy(update={"served": False})]})
+    assert session_slots.wanted(c, c.step) == 0
+    c.questions = [Question(step=StepKind.BUILD, text="?", answer=Answer(at=NOW, kind="clarification", statement="s"))]
+    assert session_slots.wanted(c, c.step) == 1
 
 
 def launched(store, pid):

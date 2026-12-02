@@ -36,6 +36,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
     VisualState,
     VisualStep,
+    Waiting,
 )
 from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.visual_records import VisualResult
@@ -45,7 +46,7 @@ from owlbear_delivery_next.project_host import chat_routes
 from owlbear_delivery_next.runtimes import amendments, session_result, step_input
 from owlbear_delivery_next.state_store import briefs
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, queue
+from owlbear_delivery_next.workflow_steps import check, handover, queue
 
 from .test_question_shape import shaped
 
@@ -412,14 +413,18 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
     ]
     old = c.brief.approved[0].model_dump()
     a1 = amending.start(c, "worker", reason="the home page greets after a click", now=NOW)
-    swapped = [item("check", "check-1", "it says hi", actions=[]), item("visual", "home", "Hi", visual=True)]
+    swapped = [
+        item("check", "check-1", "it says hi", actions=[]),
+        item("visual", "home", "Hi", visual=True, served=False),
+    ]
     assert amendments.check(CandidateResult(items=swapped), amendments.amendable(c)) == [
-        "items: actions are only for a visual state", "items: visual is only for a check"
+        "items: actions are only for a visual state", "items: visual is only for a check",
+        "items: served is only for a check",
     ]  # fmt: skip
     clicks = [Action(do="type", target="Name", text="Ada"), Action(do="click", target="Greet")]
     candidate = [
         item("visual", "home", "shows Hello Ada", path="/hi", actions=clicks),
-        item("check", "check-1", "it says hi", steps=["open /hi"], visual=True),
+        item("check", "check-1", "it says hi", steps=["open /hi"], visual=True, served=False),
         item("check", "check-2", "", remove=True),
         item("visual", "about", "", remove=True),
         item("criterion", "AC-1", "", remove=True),
@@ -429,6 +434,7 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
     text = loop.open_question(c).text
     assert 'actions: type "Ada" into "Name"; click "Greet"' in text
     assert "(judged by look)" in text
+    assert "(not served: done in the owner's editor, terminal or desktop app)" in text
     answer(c, "yes")
     assert (a1.state, [k.id for k in c.brief.criteria], [p.id for p in c.checks]) == ("applied", ["AC-2"], ["check-1"])
     assert [(s.name, s.path, s.expect, s.steps) for s in c.brief.visual] == [
@@ -439,7 +445,8 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
             [VisualStep(do="type", target="Name", text="Ada"), VisualStep(do="click", target="Greet")],
         )
     ]
-    assert (c.checks[0].criteria, c.checks[0].steps, c.checks[0].visual) == ([], ["open /hi"], True)
+    changed = c.checks[0]
+    assert (changed.criteria, changed.steps, changed.visual, changed.served) == ([], ["open /hi"], True, False)
 
     amending.objected(c, ObjectionItem(amendment=a1.id, at=NOW), NOW)
     answer(c, "revert")
@@ -451,9 +458,9 @@ def test_a_revert_brings_back_what_was_removed_or_changed_as_it_was():
         ("about", "/about", "shows the team", [("click", "Team")]),
         ("home", "/", "shows Hallo", []),
     ]
-    assert [(p.id, p.criteria, p.steps, p.expect, p.visual) for p in c.checks] == [
-        ("check-1", ["AC-1"], ["open /"], "it greets", False),
-        ("check-2", ["AC-2"], ["open /about"], "it shows the team", True),
+    assert [(p.id, p.criteria, p.steps, p.expect, p.visual, p.served) for p in c.checks] == [
+        ("check-1", ["AC-1"], ["open /"], "it greets", False, True),
+        ("check-2", ["AC-2"], ["open /about"], "it shows the team", True, True),
     ]
     assert [(p.id, p.procedure, p.answer) for p in c.checks] == [("check-1", 3, None), ("check-2", 2, None)]
     assert (next_check(c, {}).id, c.brief.approved[0].model_dump()) == ("check-1", old)
@@ -865,12 +872,18 @@ def test_a_check_answer_never_settles_past_his_open_objection():
     c.step = Step(kind=K.CHECK, task="check-1")
     p = c.checks[0]
     p.answer = Answer(at=NOW, passed=True, inputs=evidence.check_inputs(c, p, {}))
+    handed = c.model_copy(deep=True)  # its no-env twin: the same check, done in his terminal
+    handed.checks[0].served = False
+    waits = loop.StepResult(exit=Exit.PENDING, waiting=Waiting.PERSON_CHECK, who="you", reason="check-1")
+    handed = loop.apply(handed, waits, NOW)
     c.env = Environment(check="check-1", command="npm run x", directory=".", ready_url="http://127.0.0.1:{port}/")
-    assert check.action(c, live=True, paths={}) == "settle"
+    assert (check.action(c, live=True, paths={}), handover.answered(handed)) == ("settle", True)
 
-    amending.objected(c, ObjectionItem(amendment="A1", at=NOW), NOW)
+    for each in (c, handed):
+        amending.objected(each, ObjectionItem(amendment="A1", at=NOW), NOW)
 
     assert check.action(c, live=True, paths={}) == "dispose"  # his answer to the objection comes first
+    assert not handover.answered(handed)
 
 
 def test_a_new_check_covers_just_the_criterion_its_candidate_adds():

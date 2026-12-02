@@ -59,7 +59,7 @@ from owlbear_delivery_next.state_store import spend_ledger, watch_reports, work_
 from owlbear_delivery_next.state_store.briefs import save_brief, save_visual
 from owlbear_delivery_next.state_store.database import DIAGNOSTIC_EVENTS
 from owlbear_delivery_next.state_store.store import StoreError
-from owlbear_delivery_next.workflow_steps import approvals, captures, check, decision, held, visual
+from owlbear_delivery_next.workflow_steps import approvals, captures, check, decision, handover, held, visual
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -100,7 +100,7 @@ class CheckBody(Body):
     check: str = Field(max_length=64)
     passed: bool
     note: str = Field(default="", max_length=2000)
-    inputs: str = Field(pattern=r"^[0-9a-f]{64}$")  # the snapshot of the check the page showed
+    inputs: str | None = Field(pattern=r"^[0-9a-f]{64}$")  # the check's snapshot; None: the page showed no token
 
 
 class ConsentBody(Body):
@@ -132,10 +132,22 @@ def fixed_page(html: str) -> Callable[[], HTMLResponse]:
     return page
 
 
-def snapshot(inputs: Inputs, person: PersonCheck) -> str:
-    """Opaque fingerprint of one check's inputs and shown instructions; a relaunch leaves it unchanged."""
-    shown = inputs.model_dump_json() + person.model_dump_json(include={"steps", "expect"})
+def snapshot(inputs: Inputs, person: PersonCheck, commit: str = "") -> str:
+    """Opaque fingerprint of one check's inputs and shown instructions; a relaunch leaves it unchanged.
+
+    A not-served check's hand-over binds the *commit* it shows as well.
+    """
+    shown = inputs.model_dump_json() + person.model_dump_json(include={"steps", "expect"}) + commit
     return hashlib.sha256(shown.encode()).hexdigest()
+
+
+def result_token(c: Change, person: PersonCheck, inputs: Inputs) -> str | None:
+    """The check's result token; a waiting hand-over's binds its shown commit and is None while live HEAD differs."""
+    p = handover.waiting(c)
+    if p is None or p.id != person.id:
+        return snapshot(inputs, person)
+    commit = handover.shown(c)
+    return snapshot(inputs, person, commit) if commit else None
 
 
 def person_check(c: Change, p: PersonCheck, *, inputs: Inputs | None, waiting: bool) -> dict[str, Any]:
@@ -149,7 +161,7 @@ def person_check(c: Change, p: PersonCheck, *, inputs: Inputs | None, waiting: b
         "passed": True if held else (False if a and a.passed is False else None),
         "waiting": waiting,
         "url": check.url(c.env) if c.env and c.env.check == p.id and c.env.ready_at else None,
-        "inputs": snapshot(inputs, p) if inputs is not None else None,
+        "inputs": result_token(c, p, inputs) if inputs is not None else None,
     }
 
 
@@ -426,12 +438,14 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     def check_result(slug: str, body: CheckBody) -> dict[str, str]:
         c = read(slug)
         person = next((p for p in c.checks if p.id == body.check), None)
-        if person is None or not (c.env and c.env.check == body.check and c.env.ready_at):
+        served = person and person.served and c.env and c.env.check == body.check and c.env.ready_at
+        handed = (h := handover.waiting(c)) is not None and h.id == body.check  # no environment to be ready
+        if person is None or not (served or handed):
             raise HTTPException(409, f"check {body.check} is not waiting for a result")
         if not (body.passed or body.note.strip()):
             raise HTTPException(422, "a failed check says what failed: the note becomes the builder's fix task")
         inputs = evidence.check_inputs(c, person, check.fingerprints(c, person))
-        if snapshot(inputs, person) != body.inputs:
+        if body.inputs is None or result_token(c, person, inputs) != body.inputs:
             raise HTTPException(409, "This check changed since you opened it; reload")
         item = CheckResult(at=datetime.now(UTC), check=person.id, passed=body.passed, note=body.note, inputs=inputs)
         return put(slug, item)

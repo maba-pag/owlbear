@@ -37,7 +37,17 @@ from owlbear_delivery_next.runtimes import readiness
 from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.state_store import github_writer
 from owlbear_delivery_next.state_store.store import LockHeldError, Store, StoreError
-from owlbear_delivery_next.workflow_steps import before, check, disposable, engine, merge, prepare, pullback, queue
+from owlbear_delivery_next.workflow_steps import (
+    before,
+    check,
+    disposable,
+    engine,
+    handover,
+    merge,
+    prepare,
+    pullback,
+    queue,
+)
 from owlbear_delivery_next.workflow_steps.ci_basis import settle as settle_ci_basis
 from owlbear_delivery_next.workflow_steps.project_checks import settle as settle_checks
 
@@ -306,6 +316,7 @@ class Host:
             if c.step.kind == StepKind.MERGE:
                 merge.settle_method(c, self.store.settings().prefs.merge_method)
             settle_ci_basis(self.store, lock, c, now)
+            c = handover.settled(c, now)  # his result on a not-served check, which has no environment to settle
             act = self.env_action(c)
             if c.env and act in {"dispose", "settle"}:
                 if left := self.clear(c, c.env):
@@ -322,6 +333,7 @@ class Host:
                 c = environment.launch(self, lock, c, now)
                 runs = check.capturing(c) or before.due(c) or prepare.due(self.store, c)
                 step = loop.next_step(c, now) if runs else None
+            c = handover.current(c, now)  # a not-served check's hand-over shows the commit he checks now
             self.store.write(lock, c)
             self.wants[slug] = session_slots.wanted(c, step)
             return step is not None or bool(not c.stop and prepare.cleanup_records(self.store, c, now))
@@ -358,6 +370,7 @@ class Host:
                 return self._blocked(lock, c, left, now)
             c.env = c.env.model_copy(update={"pids": {}, "pgid": None, "ready_at": None, "launched_at": None})
             self.say(f"{c.slug}: check environment stopped before OwlBear stops")
+        c = handover.current(c, now)  # it starts nothing: the waiting hand-over still shows the commit he checks now
         self.store.write(lock, c)
         return False
 

@@ -176,7 +176,7 @@ def opened(c: Change, a: Amendment, policy: RoundPolicy) -> None:
 def _exact(c: Change, items: Iterable[CandidateItem]) -> list[AmendedItem]:
     return [
         amend_apply.exact(c, i.field, i.key, i.text, remove=i.remove, why=i.why, path=i.path, steps=i.steps,
-                          question=i.question, covers=i.covers, visual=i.visual,
+                          question=i.question, covers=i.covers, visual=i.visual, served=i.served,
                           actions=None if i.actions is None else [x.model_dump() for x in i.actions])
         for i in items
     ]  # fmt: skip

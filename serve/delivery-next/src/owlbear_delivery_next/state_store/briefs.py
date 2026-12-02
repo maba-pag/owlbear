@@ -79,9 +79,10 @@ def drafted(old: Change | None, d: brief_tools.BriefDraft, slug: str, handle: st
     for p in d.person_checks:
         prev = shown.get(p.name)
         covers = [placed.get(k, k) for k in p.covers] or ids  # an amendment redoes only the checks it changes
-        same = prev and (prev.steps, prev.expect, prev.visual, prev.criteria) == (p.steps, p.expect, p.visual, covers)
-        procedure = prev.procedure + (not same) if prev else 1
         fields = {"id": p.name, "criteria": covers, "steps": p.steps, "expect": p.expect, "visual": p.visual}
+        fields["served"] = p.served
+        same = prev and all(getattr(prev, k) == v for k, v in fields.items())
+        procedure = prev.procedure + (not same) if prev else 1
         c.checks.append(PersonCheck(**fields, paths=paths, procedure=procedure))
     c.outcome = Outcome(
         exit=Exit.PENDING, waiting=Waiting.CHAT, who="you", reason=f"challenge brief v{v}, then approve it",

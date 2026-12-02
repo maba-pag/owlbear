@@ -281,9 +281,9 @@ def test_what_the_owner_stated_himself_is_recorded_and_survives_a_visual_save_an
     assert read_back["specified"] == ["AC-2"]
     assert read_back["states"] == [states[0], states[1] | {"owner": False}]
     assert read_back["person_checks"] == [
-        checks[0] | {"covers": ["AC-1", "AC-2"], "visual": False},
-        checks[1] | {"owner": False, "visual": False},
-    ]  # fmt: skip
+        checks[0] | {"covers": ["AC-1", "AC-2"], "visual": False, "served": True},
+        checks[1] | {"owner": False, "visual": False, "served": True},
+    ]
     assert [p.procedure for p in store.read(slug).checks] == [1, 1]  # the visual check's resave kept what they cover
     unknown = c.post("/api/next/briefs", json={**body, "specified": ["AC-3"]}).json()["errors"]
     assert unknown == ["specified[0]: AC-3 names no criterion of this brief - use one of AC-1, AC-2"]

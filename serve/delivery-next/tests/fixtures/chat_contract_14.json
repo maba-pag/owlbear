@@ -1,7 +1,7 @@
 {
   "replies": {
     "GET /changes": ["[].handle", "[].slug", "[].step", "[].line", "[].action", "[].actor"],
-    "GET /chat/brief/{slug}": ["challenge.version", "challenge.round", "problem"],
+    "GET /chat/brief/{slug}": ["challenge.version", "challenge.round", "problem", "person_checks[].served"],
     "GET /chat/capture/{slug}": ["running", "version"],
     "GET /chat/challenge/{slug}": ["running", "version", "round", "findings", "approvable", "next"],
     "GET /chat/contract": ["supported"],
@@ -343,6 +343,10 @@
                 },
                 "owner": {
                   "default": false,
+                  "type": "boolean"
+                },
+                "served": {
+                  "default": true,
                   "type": "boolean"
                 },
                 "steps": {
@@ -1781,6 +1785,10 @@
               },
               "owner": {
                 "default": false,
+                "type": "boolean"
+              },
+              "served": {
+                "default": true,
                 "type": "boolean"
               },
               "steps": {
