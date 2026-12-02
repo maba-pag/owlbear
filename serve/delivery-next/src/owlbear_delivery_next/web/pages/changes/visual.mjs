@@ -321,15 +321,28 @@ function referenced(slug, r, name, at, width, gallery) {
     side: "reference", state: at, width, commit }, gallery));
 }
 
+// Whether *verdicts* (decision._verdicts: "lens verdict (reason)" joined by "; ", a reason's doubts joined by "; ")
+// shows *said* whole as one entry of a reason: after "(" or "; " and before ")" or "; ". Part of another screenshot's
+// doubt, or a doubt the reason's cap cut, is no such entry.
+function entry(verdicts, said) {
+  for (let at = said ? verdicts.indexOf(said) : -1; at >= 0; at = verdicts.indexOf(said, at + 1)) {
+    const before = verdicts.slice(0, at), after = verdicts.slice(at + said.length);
+    if ((before.endsWith("(") || before.endsWith("; ")) && (after.startsWith(")") || after.startsWith("; "))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // The screenshots of a visual check and what was found: its lines, and the gallery with its count. While a brief
 // amendment is in progress (*amending*, such as a conflict the owner took), the check waits for it, not failed. The
 // open question *q* may hold a judge's model diagnostic in its Details: its doubts then leave it out. A doubt its
-// Verdicts part already shows, with or without the judge's lens before it, shows there only.
+// Verdicts part already shows whole as one entry, with or without the judge's lens before it, shows there only.
 export function visualSection(slug, v, b, existing, deciding, r = null, amending = null, q = null) {
   const open = deciding || v.doubts.length;
   const verdicts = (q?.headline && q.parts?.find((p) => p.label === "Verdicts")?.text) || "";
   const told = (d) => verdicts && [d, d.replace(/^(\w+): /, (m, lens) => (Object.hasOwn(JUDGE, lens) ? "" : m))]
-    .some((said) => verdicts.includes(said));
+    .some((said) => entry(verdicts, said));
   const doubts = v.doubts.map((d) => undiagnosed(d, q)).filter((d) => d && !Object.hasOwn(JUDGE, d) && !told(d));
   const [said, variant] = v.passed ? ["Passed", "success"] : amending ? ["Waiting for the brief amendment", "info"]
     : open ? ["Undecided", "warning"] : ["Failed", "error"];
