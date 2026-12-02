@@ -195,7 +195,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     assert [str(p) for p, b in stored.items() if TRAP.encode() in b] == []
     shown = [*answers, *configs, *metrics.values(), *backlogs, *links, *details, "".join(said)]
     assert [a for a in shown if TRAP in a] == []
-    assert [json.loads(d)["slug"] for d in details] == [s for _, s in demo_changes.CHANGES]
+    _changes(details, [json.loads(a) for a in answers[2::3]])  # each project's /changes
     after = _files(home, data, copilot)
     assert [str(p) for p in sorted(before.keys() | after.keys()) if before.get(p) != after.get(p)] == []
     assert any(p.name == "lock" and p.parent.name == f"{TRAP}-change" for p in before), "the writer lock is compared"
@@ -208,6 +208,14 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     assert (refused.status_code, refused.json()["detail"]) == (403, demo.REFUSED)
     assert answers[0].index("sessionStorage.setItem") < answers[0].index('type="module"')
     _scenarios({by: json.loads(m) for by, m in metrics.items()}, projects, json.loads(backlogs[0]), links, token)
+
+
+def _changes(details: list[str], lists: list[list[dict]]) -> None:
+    """Each example Change's detail, and the waiting one's row with its question in the order a chat relays it."""
+    assert [json.loads(d)["slug"] for d in details] == [s for _, s in demo_changes.CHANGES]
+    asked = next(r for rows in lists for r in rows if r["slug"] == "example-shop-search-filters")
+    assert list(asked["question"]) == ["id", "headline", "parts", "options", "details", "cause", "answer_in"]
+    assert asked["line"].endswith(f"waiting for you: {asked['question']['headline']}"), asked["line"]
 
 
 def _scenarios(found: dict[str, dict], projects: list[dict], backlog: dict, links: list[str], token: str) -> None:
