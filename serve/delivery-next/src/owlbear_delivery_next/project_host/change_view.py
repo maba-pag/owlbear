@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import subprocess
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +19,7 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import brief_view, release_look
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
 from owlbear_delivery_next.state_store.store import StoreError
-from owlbear_delivery_next.workflow_steps import held
+from owlbear_delivery_next.workflow_steps import handover, held
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,6 +36,7 @@ def row(store: Store, c: Change, act: Activity, now: datetime) -> dict[str, Any]
     """The status row of a loaded Change, as the list and its detail both show it; *act* holds its events."""
     slug, tool = c.slug, store.now(c.slug)
     s = status(c, act, now, tool)
+    s = replace(s, line=handover.kept(c, s.line))
     out = {"slug": slug, "handle": c.handle, "step": c.step.kind, **asdict(s)}
     out["title"] = c.brief.title
     out |= card(c, act, act.events, now, tool, pending=store.shared.pending if store.shared else None)

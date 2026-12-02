@@ -163,6 +163,8 @@ def repair(change: Change, task: Task | None, found: list[str]) -> list[Task]:
     whole = looped(change, task) is not None
     task = task or (change.plan.tasks[-1] if change.plan and change.plan.tasks else None)
     scope, checks = (task.scope, task.checks) if task else ([], [])
+    if not change.step.task:  # the final review reads the whole Change, so its repair may change any path of it
+        scope = list(change.brief.scope)
     of = f"task {change.step.task}" if change.step.task else "the final review"
     title = f"Fix {len(found)} review finding(s) of {of}"
     item = task.item if task and change.step.task else None  # a conversation task's repair answers the same item

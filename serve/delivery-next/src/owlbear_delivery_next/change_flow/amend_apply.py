@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Brief, Change
 
 STALE = 0  # a visual state version no brief has: its recorded result no longer holds
+NOT_SERVED = "; not served: done in the owner's editor, terminal or desktop app"
 
 
 def kept(c: Change) -> None:
@@ -67,7 +68,7 @@ def lines(b: Brief, checks: list[PersonCheck]) -> list[str]:
     out += [f"visual:{s.name} ({s.path}{f'; actions: {_actions(s.steps)}' if s.steps else ''}): {s.expect}"
             for s in b.visual]  # fmt: skip
     out += [f"check:{p.id}: {p.expect} (steps: {'; '.join(p.steps)}; covers {', '.join(p.criteria)}"
-            f"{'; judged by look' if p.visual else ''})" for p in checks]  # fmt: skip
+            f"{'; judged by look' if p.visual else ''}{'' if p.served else NOT_SERVED})" for p in checks]  # fmt: skip
     out += [f"decision:{d.id} [{d.scope}]: {d.question} -> {d.answer}" for d in b.decisions]
     out += [f"problem: {b.problem}"] if b.problem else []  # read, never amended: what the candidate must still solve
     out += [f"outcome: {b.outcome}", *(f"non-goal: {n}" for n in b.non_goals)]
@@ -93,6 +94,7 @@ def shape(i: AmendedItem) -> str:
         f"steps: {'; '.join(i.steps)}" if i.steps else "",
         f"covers {', '.join(i.covers)}" if i.covers else "",
         "" if i.visual is None else "judged by look" if i.visual else "not judged by look",
+        "" if i.served is None else "served app" if i.served else NOT_SERVED[2:],
         f"question: {i.question}" if i.question else "",
     ]
     return "".join(f" ({p})" for p in parts if p)
@@ -161,7 +163,7 @@ def _shape(before: Brief, i: AmendedItem) -> dict[str, object]:
             return {"path": s.path, "actions": [x.model_dump() for x in s.steps]} if s else {}
         case "check":
             p = next((p for p in before.checks if p.id == i.key), None)
-            return {"steps": p.steps, "covers": p.criteria, "visual": p.visual} if p else {}
+            return {"steps": p.steps, "covers": p.criteria, "visual": p.visual, "served": p.served} if p else {}
     return {}
 
 
@@ -256,18 +258,19 @@ def _check(c: Change, i: AmendedItem) -> None:
         if p.id == i.key:
             p.expect, p.steps, p.criteria = i.new, i.steps or p.steps, covers or p.criteria
             p.visual = p.visual if i.visual is None else i.visual
+            p.served = p.served if i.served is None else i.served
             p.procedure, p.answer = p.procedure + 1, None
             return
     if was := [p for x in c.brief.approved for p in x.checks if p.id == i.key]:  # back as it was, a new procedure
         p = was[-1]
         c.checks.append(p.model_copy(deep=True, update={
             "criteria": covers or [k for k in p.criteria if k in ids], "steps": i.steps or p.steps, "expect": i.new,
-            "visual": p.visual if i.visual is None else i.visual, "paths": coverage(c), "procedure": p.procedure + 1,
-            "answer": None}))  # fmt: skip
+            "visual": p.visual if i.visual is None else i.visual, "served": p.served if i.served is None else i.served,
+            "paths": coverage(c), "procedure": p.procedure + 1, "answer": None}))  # fmt: skip
         return
     i.key = i.key or _free("check-", [p.id for p in (*c.checks, *(p for x in c.brief.approved for p in x.checks))])
     c.checks.append(PersonCheck(id=i.key, criteria=covers or ids, steps=i.steps, expect=i.new, visual=bool(i.visual),
-                                paths=coverage(c)))  # fmt: skip
+                                served=i.served is not False, paths=coverage(c)))  # fmt: skip
 
 
 def _covered(c: Change, key: str) -> None:

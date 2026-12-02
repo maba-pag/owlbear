@@ -287,7 +287,7 @@ class PlanTask(Args):
     """One ordered task of the plan."""
 
     title: str = _f(200, "What the task delivers", "Add farewell(name)")
-    goal: str = _f(3000, "The criteria it meets and how the Builder knows it is done", "AC-1: farewell('Ada')")
+    goal: str = _f(6000, "The criteria it meets and how the Builder knows it is done", "AC-1: farewell('Ada')")
     scope: list[str] = _f(20, "Repository-relative paths or directories it may change", ["packages/app"])
     checks: list[str] = _f(100, "Package checks with literal test targets of the confirmed runner", [EXAMPLE_CHECK], 0)
 
