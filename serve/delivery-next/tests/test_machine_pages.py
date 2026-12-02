@@ -3239,9 +3239,16 @@ def test_a_visual_round_shows_whole_errors(tmp_path: Path, monkeypatch, pds, cap
     finding = DetectorFinding(rule="side-tab", category="quality", advisory=False, where=".card")
     clean = DetectorScan(state="home", width=2400, kind="page", scanned=True, findings=[finding])
     kept = VisualRound(
-        number=1, head=head, tree="t", widths=[1280, 1920, 2400], verdicts=[correct, looked],
-        detector=[after, unexplained, clean], outcome="ask", model_waived=True, at=now,
-    )  # fmt: skip
+        number=1,
+        head=head,
+        tree="t",
+        widths=[1280, 1920, 2400],
+        verdicts=[correct, looked],
+        detector=[after, unexplained, clean],
+        outcome="ask",
+        model_waived=True,
+        at=now,
+    )
     items = [f"home at 1280px: {why}", "home at 1920px: no reason given", f"before, changed sources: {sources}"]
     line = f"The design detector could not scan: {'; '.join(items)}"
     with store.lock("c1") as lock:
