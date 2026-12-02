@@ -16,9 +16,15 @@ def plan(length: int) -> dict:
     return {"tasks": [{"title": "t", "goal": goal(length), "scope": ["packages/app"], "checks": ["npm test"]}]}
 
 
-# The six oversized fields Delivery refused in the sandbox projects, recovered from their sessions' calls: each was
-# tasks[0].goal of a plan; the goal's limit was 1000 until it became 3000.
+# Oversized goals of a plan's first task that Delivery refused, in the sandbox projects and in OwlBear's own,
+# recovered from their sessions' calls. The limit was 1000, then 3000: a planner writes up to the limit, and a
+# challenge round that asks for one more sentence takes the goal over it. The four refused in a row stopped a
+# Change (#1436).
 RECORDED = [
+    ("show-one-loading-indicator-where-a-page-plan-all-09483780", 3011, 3000),
+    ("show-one-loading-indicator-where-a-page-plan-all-25be377d", 3141, 3000),
+    ("show-one-loading-indicator-where-a-page-plan-all-f859037e", 3023, 3000),
+    ("show-one-loading-indicator-where-a-page-plan-all-937ad083", 3217, 3000),
     ("add-a-flip-direction-button-with-a-plan-all-d19de6d0", 4444, 3000),
     ("add-a-flip-direction-button-with-a-plan-all-d19de6d0", 3137, 3000),
     ("add-a-flip-direction-button-with-a-plan-all-a15be2d0", 3813, 3000),
@@ -28,18 +34,13 @@ RECORDED = [
 ]
 
 
-@pytest.mark.parametrize(("session", "length", "then"), RECORDED, ids=[f"{s[-8:]}-{n}" for s, n, _ in RECORDED])
-def test_each_recorded_oversized_goal_now_passes_or_says_what_to_cut(session, length, then):
-    assert session.endswith(("d19de6d0", "a15be2d0", "2b9aa2d6", "417d3068", "22106d75"))
+@pytest.mark.parametrize(
+    ("length", "then"), [(n, was) for _, n, was in RECORDED], ids=[f"{s[-8:]}-{n}" for s, n, _ in RECORDED]
+)
+def test_each_recorded_oversized_goal_now_passes(length, then):
+    assert length > then  # refused under the limit of its time
     result, errors = tool_schema.parse(tools.PlanResult, plan(length))
-    if length <= 3000:
-        assert (errors, len(result.tasks[0].goal)) == ([], length)
-        assert then == 1000
-    else:
-        assert result is None
-        assert errors == [
-            f"tasks[0].goal: {length} characters, at most 3000 - cut at least {length - 3000 + 300}: {GOAL}"
-        ]
+    assert (errors, len(result.tasks[0].goal)) == ([], length)
 
 
 @pytest.mark.parametrize(
@@ -67,6 +68,11 @@ def test_each_recorded_oversized_goal_now_passes_or_says_what_to_cut(session, le
             tools.BuildResult,
             {"summary": "s", "checks": [], "response": {"how": "answered", "text": "y" * 3001}},
             "response.text: 3001 characters, at most 3000 - cut at least 301: shorten it",
+        ),
+        (
+            tools.PlanResult,
+            plan(6001),
+            f"tasks[0].goal: 6001 characters, at most 6000 - cut at least 601: {GOAL}",
         ),
         (
             tools.PlanResult,
