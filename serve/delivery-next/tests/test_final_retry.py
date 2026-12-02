@@ -520,9 +520,11 @@ def test_unresolved_findings_select_plan_tasks(state, ticked):
     tasks = [Task(id="t1", title="one"), Task(id="t2", title="two")]
     c = Change(slug="c1", brief=Brief(version=1), plan=Plan(tasks=tasks))
     c.loops = {
-        FINAL: RoundLoop(
+        FINAL: RoundLoop(  # asked after round 1, which raised its finding
             subject=FINAL,
             policy=RoundPolicy(),
+            round=1,
+            found=1,
             findings=[RoundFinding(id="F1", text="x", raised=1, tasks=["t1"], state=state)],
         ),
         "t2": RoundLoop(
