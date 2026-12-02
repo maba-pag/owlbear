@@ -938,16 +938,20 @@ def test_a_capture_is_judged_from_png_blob_attachments_and_passes(flow):
     )
 
 
-def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flow, whole_error):
+@pytest.mark.parametrize("said", ["pass", "unsure"])
+def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flow, whole_error, said):
     """D-01M6Q4B6VV4Z05WFQ1BD4X95HJ: the environment created again keeps the round's "before" only for the waiver.
 
-    The judge's doubts show in the Verdicts part; its model diagnostic, past any cap, whole and once in the details.
+    Accepted, a passing round merges without being judged again; an unsure one goes to the owner. The judge's doubts
+    show in the Verdicts part; its model diagnostic, past any cap, whole and once in the details.
     """
     c = checking(flow.store, flow.clone)
     c.before = VisualResult(head="base", tree="t", at=NOW)  # the round's "before", without pictures
     flow.store.write(Lock("c1"), c)
-    plain, flow.review.verdict = flow.review.__call__, "unsure"
-    diagnostic, doubt = f"model unknown: {whole_error}", "home-1280.png: Is the greeting meant to wrap at 1280px?"
+    plain, flow.review.verdict = flow.review.__call__, said
+    diagnostic = f"model unknown: {whole_error}"
+    doubt = "home-1280.png: Is the greeting meant to wrap at 1280px?" if said == "unsure" else ""
+    reason = "; ".join(filter(None, [doubt, diagnostic]))
 
     async def unread(cfg):
         run = await plain(cfg)
@@ -958,7 +962,8 @@ def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flo
     def apart(q):  # the diagnostic in the details alone; the doubts in the Verdicts part
         assert q.details == f"correctness: {diagnostic}"
         assert [whole_error in x for x in (q.headline, *(p.text for p in q.parts))] == [False] * (1 + len(q.parts))
-        assert {p.label: p.text for p in q.parts}["Verdicts"] == f"correctness unsure ({doubt}); design pass"
+        judged = f"correctness unsure ({doubt})" if doubt else "correctness pass"
+        assert {p.label: p.text for p in q.parts}["Verdicts"] == f"{judged}; design pass"
 
     flow.mp.setattr(runner.sdk_adapter, "run", unread)
     runner._step(flow.store, Lock("c1"), c, c.step, flow.clone)  # noqa: SLF001
@@ -968,13 +973,13 @@ def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flo
         Exit.ASK,
         ["accept", "retry"],
         "model",
-        "ask",
+        "ask" if doubt else "merge",
     )
-    assert kept.verdicts[0].reason == f"{doubt}; {diagnostic}"  # the 800 cap holds the doubts alone
+    assert kept.verdicts[0].reason == reason  # the 800 cap holds the doubts alone
     assert whole_error in q.text
     shaped(q, "Its Pass or Fail results still decide what happens next.")
     apart(q)
-    assert (asked.visual.passed, asked.visual.doubts) == (False, [f"correctness: {doubt}; {diagnostic}"])
+    assert (asked.visual.passed, asked.visual.doubts) == (False, [f"correctness: {reason}"])
     assert check.action(asked, live=True, paths={}) == "dispose"  # no capture resumes before the owner answers
     assert [o.id for o in held.offered(flow.store, asked, q)] == ["accept", "retry"]
     accepted, _ = loop.schedule(asked, [AnswerItem(at=NOW, question=q.id, option="accept")], NOW)
@@ -986,7 +991,10 @@ def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flo
     flow.store.write(Lock("c1"), accepted)
     runner._visual(flow.store, Lock("c1"), accepted, flow.clone)  # noqa: SLF001
     done = flow.store.read("c1")
-    assert (len(flow.review.calls), done.visual.passed, done.visual_rounds[-1].outcome) == (1, False, "ask")
+    ends = "ask" if doubt else "merge"
+    assert (len(flow.review.calls), done.visual.passed, done.visual_rounds[-1].outcome) == (1, not doubt, ends)
+    if not doubt:
+        return
     q = loop.open_question(done)
     assert ([o.id for o in q.options], q.cause) == (["pass", "fail", "pause"], decision.CAUSE)
     shaped(q, "did not end in a clear pass")

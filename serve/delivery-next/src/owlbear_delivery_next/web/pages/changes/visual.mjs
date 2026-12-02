@@ -190,7 +190,7 @@ export function decisionForm(q, r, pictures, d) {
   const said = shaped && q.parts.some((p) => p.label === "Verdicts");  // its Verdicts part shows them once
   const shown = [pictures,
     said ? nothing : [hd(4, "Verdicts", "sm"), verdicts],
-    conflicts.length ? html`${hd(4, "Conflicts with the brief", "sm")}${text("The design judge found rules that the "
+    conflicts.length ? html`${hd(4, shaped ? "Design conflicts" : "Conflicts with the brief", "sm")}${text("The design judge found rules that the "
       + "brief or your criteria rule out. They are never sent to the builder: Pass keeps the brief.")}${conflicts
       .map((k) => conflictRow(k, q, r, d, key, !shaped))}` : nothing,
     made.length ? html`${hd(4, "Problems this Change introduced", "sm")}${text("Blocking, serious and annoying "
