@@ -233,7 +233,8 @@ def _wrong_model(c: Change, r: StepResult, now: datetime) -> None:
             f"The {c.step.kind} step ran on the wrong model again after one rerun: continue once that is resolved, "
             "or pause?"
         )
-        ask(c, _internal(c, text, cause, headline, (Part(label="What ran", text=r.reason), "")), now)
+        fact = "A turn ran on another model than the step needs, so its result was set aside."
+        ask(c, _internal(c, text, cause, headline, (Part(label="What ran", text=fact), r.reason)), now)
     else:
         c.step.attempt += 1
 

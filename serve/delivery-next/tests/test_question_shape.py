@@ -81,7 +81,8 @@ def test_a_long_worker_question_leads_with_its_decision_and_repeats_nothing_of_i
     shaped(q, lead.strip(), after, why.strip(), "The build step of task t1 (The filter panel) waits on your answer.")
     assert q.headline == f"{decision} {worker_questions.WAITS}"
     assert [p.label for p in q.parts] == ["Context", "Why it is yours", "Waiting"]
-    assert q.options[0].short == "In stock only"
+    assert q.options[0].short == "Autonomous (In stock only)"
+    assert q.options[1].short == "Pause"
     assert q.options[0].effect == f"List only colours with stock today. {worker_questions.BARE}"
     assert q.details.startswith("Checked before offering:")
     assert q.text.startswith(question)  # the whole wording stays for the answer console
@@ -96,6 +97,15 @@ def test_a_long_worker_question_leads_with_its_decision_and_repeats_nothing_of_i
     assert q.headline == f"{request} That changes what shoppers see."
     assert [(p.label, p.text) for p in q.parts if p.label != "Waiting"] == [("Context", f"{lead} {after}")]
     assert (q.subject, q.recommended, q.text.split("\n")[0]) == ("product", "autonomous", f"{lead} {request} {after}")
+
+    lead, request = (  # the lead says "you" choose, but the sentence that opens with a request is the decision
+        "The brief lets you choose the filter defaults.",
+        "Let me know if you want sold-out colours shown too.",
+    )
+    q = worker(f"{lead} {request}", "That changes what shoppers see.")
+    shaped(q, lead, request)
+    assert q.headline == f"{request} That changes what shoppers see."
+    assert [(p.label, p.text) for p in q.parts if p.label != "Waiting"] == [("Context", lead)]
 
 
 CHOICES = "The builder asks you to choose: In stock only or Pause. The work waits."
@@ -162,6 +172,21 @@ def test_a_delivery_defect_before_approval_asks_with_its_whole_error_and_cause()
     shaped(q, f"{budgets.DEFECT_LIMIT} times", error, "tooling:publish:git")
     assert (q.details.count(error), [p.text for p in q.parts if "remote" in p.text or "\n" in p.text]) == (1, [])
     assert [o.id for o in q.options] == ["done", "pause"]
+
+    c = building()
+    c.brief = Brief(version=1)
+    wrong = "wrong model: a turn ran on gpt-6-sol, the step needs gpt-6-luna; " + "the call log: ... " * 20
+    run = session_result.Run("s", detail=wrong, model_check="mismatch", termination=Termination(confirmed=True))
+    for _ in range(budgets.WRONG_MODEL_LIMIT):
+        c = loop.apply(c, session_result.to_result(run, K.BUILD, NOW), NOW)
+    q = loop.open_question(c)
+    shaped(q, wrong, "tooling:build:wrong-model")
+    assert ([p.label for p in q.parts], [p.text for p in q.parts if "gpt-6" in p.text]) == (["What ran"], [])
+    assert (q.details.count(wrong), q.details.index(wrong) < q.details.index("Cause:")) == (1, True)
+    assert ([o.id for o in q.options], q.text) == (
+        ["done", "pause"],
+        f"The step ran on the wrong model again after one rerun: {wrong}",
+    )
 
 
 def test_a_step_that_could_not_finish_after_several_tries_keeps_its_evidence_in_the_details():

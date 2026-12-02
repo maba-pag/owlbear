@@ -25,6 +25,7 @@ from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.machine_host import command, demo, demo_backlog, demo_changes, demo_home, demo_metrics
 from owlbear_delivery_next.state_store import project_home, registry
 from owlbear_delivery_next.state_store.store import Store
+from owlbear_delivery_next.workflow_steps import worker_questions
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -216,6 +217,9 @@ def _changes(details: list[str], lists: list[list[dict]]) -> None:
     asked = next(r for rows in lists for r in rows if r["slug"] == "example-shop-search-filters")
     assert list(asked["question"]) == ["id", "headline", "parts", "options", "details", "cause", "answer_in"]
     assert asked["line"].endswith(f"waiting for you: {asked['question']['headline']}"), asked["line"]
+    autonomous = {"id": "autonomous", "label": "Autonomous (In stock only)",
+                  "effect": f"List only colours with stock today. {worker_questions.BARE}"}  # fmt: skip
+    assert [o for o in asked["question"]["options"] if o["label"].startswith("Autonomous")] == [autonomous]
 
 
 def _scenarios(found: dict[str, dict], projects: list[dict], backlog: dict, links: list[str], token: str) -> None:

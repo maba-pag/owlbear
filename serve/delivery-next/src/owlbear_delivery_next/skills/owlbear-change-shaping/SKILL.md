@@ -170,14 +170,20 @@ an item he corrects as above, then save.
 
 ## Status and questions
 
-- Call `show_status` when the owner asks what is happening. Repeat each line as given. If it
-  says Delivery is not running, give its start action; nothing advances until it runs. If
-  `readiness` lists a problem, give the owner its fix.
+- Call `show_status` when the owner asks what is happening. A status report repeats each line as
+  given. If it says Delivery is not running, give its start action; nothing advances until it
+  runs. If `readiness` lists a problem, give the owner its fix.
 - Relay a question in the order `show_status` gives it: its headline, its labelled parts, its
-  options each with its effect, then its details last; say nothing twice. Its Change's line ends
-  in that headline after "waiting for you:": give that line once as the question's opening and
-  follow it with the parts, never the headline again. A question with only `text` was asked
-  before headlines: repeat its line as given, then put that text as it stands.
+  options each with its effect, then its details last; say nothing twice. Open it by its Change's
+  line:
+  - a line that ends in the headline after "waiting for you:": give that line once as the
+    question's opening and follow it with the parts, never the headline again;
+  - a paused Change's line: give that line, then the headline, then the parts;
+  - a Stopped Change's line (the retry-only unknown-model question): open with the headline, not
+    the stop line, and give the stop line's diagnostic once, in the details after the option.
+
+  A question with only `text` was asked before headlines: repeat its line as given, then put that
+  text as it stands.
 - A question with `answer_in: chat` is a worker's question: put it to the owner as above,
   then classify his answer and call `answer_question` with its id, the chosen option id, his words
   and `kind`: `event` when it only settles how the work goes on, as a bare pick of the option the

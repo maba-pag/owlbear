@@ -20,6 +20,7 @@ from owlbear_delivery_next.state_store.store import Lock, Store
 
 NOW = datetime(2026, 10, 24, tzinfo=UTC)
 ERROR = "git push: remote rejected main -> main (pre-receive hook declined)\nremote: size limit exceeded"
+WRONG = "wrong model: a turn ran on gpt-6-sol, the step needs gpt-6-luna"
 ASKED = "section.panel[data-form*=':question:']"
 RELAYED = ["id", "headline", "parts", "options", "details", "cause", "answer_in"]  # the order a chat relays it in
 
@@ -98,6 +99,7 @@ def _questions_read_in_order(page, base: str, store: Store, expect, *, paused: b
     folded.locator("summary").click()
     expect(folded.get_by_text("size limit exceeded", exact=False)).to_be_visible()
     assert " ".join(folded.inner_text().split()).count(" ".join(ERROR.split())) == 1
+    _wrong_model_reads_in_order(page, base, store, expect)
     page.goto(f"{base}/?change=c1#token=tok")
     asked = page.locator(ASKED)
     expect(asked).to_contain_text("Pause —")
@@ -105,6 +107,26 @@ def _questions_read_in_order(page, base: str, store: Store, expect, *, paused: b
     assert (shown.count("release"), asked.locator("details").count()) == (1, 0), shown
     abandon = shown.find("Abandon — This Change ends here: the merge that happened is not undone")
     assert -1 < abandon < shown.find("Pause — This Change and its work stay as they are."), shown  # each its own
+
+
+def _wrong_model_reads_in_order(page, base: str, store: Store, expect) -> None:
+    """An unapproved Change's second wrong model in a row: a short fact and both options, its diagnostic folded."""
+    c = Change(slug="c3", brief=Brief(version=1), step=Step(kind=StepKind.PUBLISH, started_at=NOW))
+    for _ in range(budgets.WRONG_MODEL_LIMIT):
+        c = loop.apply(c, StepResult(exit=Exit.RETRY, cause="tooling:publish:wrong-model", reason=WRONG), NOW)
+    store.write(Lock("c3"), c)
+    page.goto(f"{base}/?change=c3#token=tok")
+    panel = page.locator(ASKED)
+    folded = panel.locator("details")
+    expect(folded).not_to_have_attribute("open", "")
+    expect(panel).to_contain_text("Pause —")
+    shown = _reads_in_order(panel, q := loop.open_question(c))
+    assert ([o.id for o in q.options], "gpt-6-sol" in shown) == (["done", "pause"], False), shown
+    folded.locator("summary").click()
+    expect(folded.get_by_text(WRONG, exact=False)).to_be_visible()
+    opened = " ".join(folded.inner_text().split())
+    assert opened.count(WRONG) == 1
+    assert opened.index(WRONG) < opened.index("Cause: tooling:publish:wrong-model"), opened
 
 
 def _reads_in_order(panel, q: Question) -> str:

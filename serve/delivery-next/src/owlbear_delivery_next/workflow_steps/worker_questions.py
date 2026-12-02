@@ -427,7 +427,7 @@ def admitted(
                 # the option the worker would take itself has its own id: questions asked before keep their meaning
                 id=AUTONOMOUS if i == proposed.recommended else f"o{i + 1}",
                 label=f"{o.label}: {o.effect}",
-                short=o.label,
+                short=f"Autonomous ({o.label})" if i == proposed.recommended else o.label,
                 effect=f"{o.effect} {BARE}" if i == proposed.recommended else o.effect,
                 action=o.action,
                 next=None if o.action == "continue" else o.action,
@@ -473,8 +473,11 @@ def _sentences(said: str) -> list[str]:
 
 
 _ASKING = r"(?:choose|decide|pick|select|confirm|approve|say|tell)"
-# A request put to the owner: it starts with "please" or a request verb, or asks "you" to do one.
-_EXPLICIT = re.compile(rf"^(?:please|{_ASKING}|let me know)\b|\byou\b.*\b{_ASKING}\b", re.IGNORECASE)
+# A request put to the owner: one that starts with "please" or a request verb, else one that asks "you" to do one.
+_EXPLICIT = (
+    re.compile(rf"^(?:please|{_ASKING}|let me know)\b", re.IGNORECASE),
+    re.compile(rf"\byou\b.*\b{_ASKING}\b", re.IGNORECASE),
+)
 # Only where no sentence requests outright: one naming the choice, unless it states what is not so.
 _KEYWORD = re.compile(rf"\b(?:{_ASKING}|let me know|whether|which|should)\b", re.IGNORECASE)
 _NEGATED = re.compile(r"\b(?:not|never|no)\b|n't\b", re.IGNORECASE)
@@ -483,16 +486,18 @@ _NEGATED = re.compile(r"\b(?:not|never|no)\b|n't\b", re.IGNORECASE)
 def _decision(said: list[str]) -> int | None:
     """The decision's sentence: the last ending in "?"; without one, a lone sentence, else the first that requests.
 
-    An explicit request wins over a sentence that only names a choice. None when several sentences and none requests.
+    A sentence that opens with a request wins over one that only says "you" choose, and an explicit request over a
+    sentence that only names a choice. None when several sentences and none requests.
     """
     asked = next((i for i in reversed(range(len(said))) if said[i].endswith("?")), None)
     if asked is not None:
         return asked
     if len(said) == 1:
         return 0
-    explicit = next((i for i, s in enumerate(said) if _EXPLICIT.search(s)), None)
-    if explicit is not None:
-        return explicit
+    for request in _EXPLICIT:
+        explicit = next((i for i, s in enumerate(said) if request.search(s)), None)
+        if explicit is not None:
+            return explicit
     return next((i for i, s in enumerate(said) if _KEYWORD.search(s) and not _NEGATED.search(s)), None)
 
 
