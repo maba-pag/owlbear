@@ -20,7 +20,8 @@ from owlbear_delivery_next.change_contracts.models import (
     StepKind,
     Task,
 )
-from owlbear_delivery_next.change_flow import answer_kinds, budgets, loop, moves
+from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_flow import answer_kinds, budgets, loop, moves, round_flow
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.runtimes import session_result
@@ -313,6 +314,18 @@ def test_a_repair_task_whose_findings_remain_after_the_round_limit_asks_fix_or_a
     q = loop.open_question(c)
     assert [o.id for o in q.options] == ["fix", "accept"]
     shaped(q, "task f1", "drops tabs", "F1 still open", "The work ships with them open.")
+
+
+def test_findings_an_earlier_round_left_unresolved_keep_their_place_and_fix_in_the_details():
+    c = building()
+    lp = RoundLoop(subject="t1", policy=RoundPolicy(max_rounds=2), round=2, found=1)
+    lp.findings = [
+        RoundFinding(id=f"F{n}", text=f"a.txt:{n}: problem {n} - fix: fix {n}", raised=1) for n in range(1, 6)
+    ]
+    lp.findings.append(RoundFinding(id="F6", text="b.txt:6: problem 6 - fix: fix 6", raised=2))
+    q = round_flow.question(c, lp, c.plan.tasks[0])
+    assert q.parts[0].text.endswith("and 3 more.")  # the parts name three; the details hold every one
+    shaped(q, "F1 open: a.txt:1 - fix: fix 1", "F4 open: a.txt:4: problem 4 - fix: fix 4", "F5 open: a.txt:5")
 
 
 def test_an_unreadable_read_only_inspection_names_the_session_and_reruns_the_step_it_ran_for():

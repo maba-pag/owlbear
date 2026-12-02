@@ -182,7 +182,8 @@ def question(c: Change, lp: RoundLoop, task: Task) -> Question:
             "the work once more? The task's work waits on your answer."
         )
     parts, shown = _left(c, lp)
-    details = "; ".join(_evidence(f) if f.id in shown else _said(f) for f in lp.findings if f.raised == lp.round)
+    told = [f for f in lp.findings if f.raised == lp.round or kind(lp, f) != "settled"]  # earlier unresolved ones too
+    details = "; ".join(_evidence(f) if f.id in shown else _said(f) for f in told)
     if not parts:  # every finding settled: the round's findings are the facts
         parts, details = [Part(label="This round's findings", text=said)], ""
     return Question(
