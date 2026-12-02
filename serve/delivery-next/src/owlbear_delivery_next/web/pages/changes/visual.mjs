@@ -104,10 +104,10 @@ function detectorLines(r) {
 // A design rule the brief or one of the owner's criteria rules out: never ticked, never sent to the builder. One with
 // a state or a brief criterion is taken by changing the brief; one with an owner's criterion by withdrawing it. The
 // round names the owner's criteria it was judged by; a state may be named like one. Without *act* the row is evidence
-// only: a question with a headline shows its action after the options (conflictAction).
-function conflictRow(k, q, r, d, key, act = true) {
+// only: a question with a headline shows its action after the options (conflictAction), and *ref* ties the two.
+function conflictRow(k, q, r, d, key, act = true, ref = "") {
   const said = r.departs?.[k.id] ?? "";
-  return html`<div class="finding">${text(`${named(k)}: ${k.text}`)}
+  return html`<div class="finding">${text(`${ref ? `${ref}: ` : ""}${named(k)}: ${k.text}`)}
     ${text(`Departs from ${k.departs}${said ? `: “${said}”` : ""}`, { size: "xs", color: "contrast-medium" })}
     ${act ? conflictAction(k, q, r, d, key) : nothing}</div>`;
 }
@@ -116,12 +116,13 @@ function named(k) {
   return `${where(k.state, k.width ? [k.width] : [])} · ${k.rule}`;
 }
 
-function conflictAction(k, q, r, d, key) {
+function conflictAction(k, q, r, d, key, ref = "") {
   const said = r.departs?.[k.id] ?? "", owner = (r.owner ?? []).includes(k.departs);
   const inForce = (d.owner_criteria ?? []).some((c) => c.id === k.departs);
   const take = async () => {
     const ok = await ask({
-      title: `Change the brief to take ${k.id}?`, yes: "Change the brief", no: "Keep reviewing",
+      title: `Change the brief to take ${ref ? ref.toLowerCase() : k.id}?`, yes: "Change the brief",
+      no: "Keep reviewing",
       now: `The shaper drafts a brief amendment so that ${k.departs} allows what the design rule "${k.rule}" asks. `
         + `The judge said: ${k.text}`,
       then: "A challenger judges the amendment; once it applies, the visual check runs again on the new brief. This "
@@ -139,7 +140,8 @@ function conflictAction(k, q, r, d, key) {
     : owner ? html`${text("Withdrawing it leaves this round to your Pass or Fail; later rounds no longer check it.",
       { size: "xs" })}${button(`Withdraw ${k.departs}`, withdrawing(k.departs, said, d, key),
       { variant: "secondary", aria: DIALOG })}`
-    : button("Change the brief to take this", take, { variant: "secondary", aria: DIALOG, ...starts(d) });
+    : button(`Change the brief to take ${ref ? ref.toLowerCase() : "this"}`, take,
+      { variant: "secondary", aria: DIALOG, ...starts(d) });
 }
 
 // The owner's decision on one visual round (TD-79): the screenshots, both verdicts, the problems he sends back,
@@ -186,13 +188,14 @@ export function decisionForm(q, r, pictures, d) {
     }
   };
   const shaped = Boolean(q.headline);  // its answer controls, a conflict's included, follow its options
+  const ref = (k) => (shaped ? `Conflict ${conflicts.indexOf(k) + 1}` : "");
   const verdicts = r.verdicts.map((v) => verdictLine(v, q));
   const said = shaped && q.parts.some((p) => p.label === "Verdicts");  // its Verdicts part shows them once
   const shown = [pictures,
     said ? nothing : [hd(4, "Verdicts", "sm"), verdicts],
     conflicts.length ? html`${hd(4, shaped ? "Design conflicts" : "Conflicts with the brief", "sm")}${text(
       "The design judge found rules that the brief or your criteria rule out. They are never sent to the builder: "
-      + "Pass keeps the brief.")}${conflicts.map((k) => conflictRow(k, q, r, d, key, !shaped))}` : nothing,
+      + "Pass keeps the brief.")}${conflicts.map((k) => conflictRow(k, q, r, d, key, !shaped, ref(k)))}` : nothing,
     made.length ? html`${hd(4, "Problems this Change introduced", "sm")}${text("Blocking, serious and annoying "
       + "problems and any missed criterion of yours are ticked for you; a Fail sends the ticked ones to the "
       + "builder.")}${made.map((p) => problemRow(p, mine))}` : nothing,
@@ -204,8 +207,8 @@ export function decisionForm(q, r, pictures, d) {
       : nothing];
   // Pausing stays the Change's own Pause intent: answering this question's pause option would close the round.
   const controls = [
-    shaped ? conflicts.map((k) => html`<div class="finding">${text(named(k), { size: "xs", weight: "semibold" })}${
-      conflictAction(k, q, r, d, key)}</div>`) : nothing,
+    shaped ? conflicts.map((k) => html`<div class="finding">${text(`${ref(k)}: ${named(k)}`,
+      { size: "xs", weight: "semibold" })}${conflictAction(k, q, r, d, key, ref(k))}</div>`) : nothing,
     field(key, "text", "Comment: on Fail it becomes a criterion every later round checks until you withdraw it; on "
       + "Pass it is only a note"),
     row(button("Pass", () => decide("pass"), { icon: "check", aria: DIALOG, ...starts(d) }),
@@ -320,10 +323,14 @@ function referenced(slug, r, name, at, width, gallery) {
 
 // The screenshots of a visual check and what was found: its lines, and the gallery with its count. While a brief
 // amendment is in progress (*amending*, such as a conflict the owner took), the check waits for it, not failed. The
-// open question *q* may hold a judge's model diagnostic in its Details: its doubts then leave it out.
+// open question *q* may hold a judge's model diagnostic in its Details: its doubts then leave it out. A doubt its
+// Verdicts part already shows, with or without the judge's lens before it, shows there only.
 export function visualSection(slug, v, b, existing, deciding, r = null, amending = null, q = null) {
   const open = deciding || v.doubts.length;
-  const doubts = v.doubts.map((d) => undiagnosed(d, q)).filter((d) => d && !Object.hasOwn(JUDGE, d));
+  const verdicts = (q?.headline && q.parts?.find((p) => p.label === "Verdicts")?.text) || "";
+  const told = (d) => verdicts && [d, d.replace(/^(\w+): /, (m, lens) => (Object.hasOwn(JUDGE, lens) ? "" : m))]
+    .some((said) => verdicts.includes(said));
+  const doubts = v.doubts.map((d) => undiagnosed(d, q)).filter((d) => d && !Object.hasOwn(JUDGE, d) && !told(d));
   const [said, variant] = v.passed ? ["Passed", "success"] : amending ? ["Waiting for the brief amendment", "info"]
     : open ? ["Undecided", "warning"] : ["Failed", "error"];
   const gallery = [], pairs = v.files.map((name) => {
