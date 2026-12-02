@@ -738,4 +738,7 @@ def test_a_failed_lookup_answers_and_logs_whole(picking, monkeypatch, caplog, wh
     assert said == chatted == {"failed": failed}
     (event,) = [e for e in picking.store.events(picking.slug) if e.get("event") == "lookup-failed"]
     assert event["reason"] == failed
-    assert [r.getMessage() for r in caplog.records] == [f"decision lookup failed: {failed}"]
+    # Its own logger only: a test that ran earlier in this process can leave the root logger at INFO, and then
+    # httpx's request lines are captured too.
+    logged = [r.getMessage() for r in caplog.records if r.name == lookup.__name__]
+    assert logged == [f"decision lookup failed: {failed}"]
