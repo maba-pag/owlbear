@@ -205,8 +205,8 @@ def renew(ctx: Ctx, c: Change, rules: Rules) -> StepResult | None:
         short="Yes: record them and go on",
         effect="Delivery records this consent for the project, and the step goes on.",
     )
-    headline = (
-        f"The checks GitHub requires on {c.names.target} changed since your project-wide consent: merge this "
+    headline = (  # the branch, whatever its length, is named in a part
+        "The checks GitHub requires on this target branch changed since your project-wide consent: merge this "
         "project's Changes on them plus every check that starts on the pull request? The step waits on your answer."
     )
     covers = (

@@ -329,11 +329,11 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
     options = [yes, PAUSE]
     required_shown = any(d.startswith(f"{profile.REQUIRED}:") for d in diffs)
     basis = CiBasis(required=tuple(sorted(rules.required_checks))) if required_shown else None
-    headline = (
-        f"Go on under the merge rules of {target} as they are now on GitHub? They differ from what Delivery recorded "
-        f"for this project, and the {kind} step waits on your answer."
+    headline = (  # the branch, whatever its length, is named in a part
+        "Go on under the target branch's merge rules as they are now on GitHub? They differ from what Delivery "
+        f"recorded for this project, and the {kind} step waits on your answer."
     )
-    parts = [Part(label="What changed", text="; ".join(lines))]
+    parts = [Part(label="Target branch", text=target), Part(label="What changed", text="; ".join(lines))]
     result = ask(kind, Wording(text, headline, parts, ""), cause, options, subject="reserved")
     cast("Question", result.question).ci_basis = basis
     return result, rules

@@ -226,7 +226,8 @@ def _read_back(prof: Profile, missing: list[str], first: Question, cause: str) -
     ]
     save = [
         Option(id="save", label="Save these commands", next="retry", short="Save these commands",
-               effect="Delivery saves them to the project profile, and the Change is planned with them.")
+               effect="Delivery saves them to the project profile, then asks for any package still without a "
+               "command before planning starts.")
     ] if parsed and not unparsed else []  # fmt: skip
     again = Option(id="again", label="Type them again", next="retry", short="Type them again",
                    effect="You type the commands again and see them once more before anything is saved.")  # fmt: skip

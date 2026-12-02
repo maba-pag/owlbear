@@ -64,6 +64,12 @@ ASK_AGAIN = Option(
     effect="Delivery asks GitHub once more to put the pull request in the merge queue.",
 )
 PAUSE = engine.PAUSE
+PAUSE_UNSEEN = PAUSE.model_copy(  # an earlier request may still land in the queue
+    update={
+        "effect": "The Change pauses; if the pull request has appeared in the merge queue by then, Delivery tries to "
+        "take it out first."
+    }
+)
 
 
 def _seen(c: Change, q: QueueState) -> None:
@@ -272,7 +278,7 @@ def _untraced(ctx: Ctx, c: Change, pr: PullRequest) -> StepResult:
             )
             headline = (
                 "Ask GitHub again to put this Change's pull request in the merge queue? GitHub does not show it "
-                "there, and nothing merges until you answer."
+                "there, so Delivery sends no second request until you answer."
             )
             parts = [
                 Part(
@@ -286,7 +292,7 @@ def _untraced(ctx: Ctx, c: Change, pr: PullRequest) -> StepResult:
                 ),
             ]
             return engine.ask(
-                M, engine.Wording(text, headline, parts, ""), UNSEEN, [ASK_AGAIN, PAUSE], subject="reserved"
+                M, engine.Wording(text, headline, parts, ""), UNSEEN, [ASK_AGAIN, PAUSE_UNSEEN], subject="reserved"
             )
     return engine.pending(Waiting.GITHUB, f"waiting for GitHub to show PR #{pr.number} queued", _wake(ctx))
 
