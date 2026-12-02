@@ -474,10 +474,10 @@ def _sentences(said: str) -> list[str]:
 
 _ASKING = r"(?:choose|decide|pick|select|confirm|approve|say|tell)"
 # A request put to the owner: one that opens by asking for the choice, else one that asks "you" to do one or opens
-# with "please".
+# with "please", unless it only asks him to note something.
 _EXPLICIT = (
-    re.compile(rf"^(?:(?:please\s+)?{_ASKING}|let me know)\b", re.IGNORECASE),
-    re.compile(rf"^please\b|\byou\b.*\b{_ASKING}\b", re.IGNORECASE),
+    re.compile(rf"^(?:please\s+)?(?:{_ASKING}|let me know)\b", re.IGNORECASE),
+    re.compile(rf"^please\b(?!\s+note\b)|\byou\b.*\b{_ASKING}\b", re.IGNORECASE),
 )
 # Only where no sentence requests outright: one naming the choice, unless it states what is not so.
 _KEYWORD = re.compile(rf"\b(?:{_ASKING}|let me know|whether|which|should)\b", re.IGNORECASE)
