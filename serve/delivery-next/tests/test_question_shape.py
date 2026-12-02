@@ -107,6 +107,15 @@ def test_a_long_worker_question_leads_with_its_decision_and_repeats_nothing_of_i
     assert q.headline == f"{request} That changes what shoppers see."
     assert [(p.label, p.text) for p in q.parts if p.label != "Waiting"] == [("Context", lead)]
 
+    request, note = (  # a bare "Please" opens no request: the choice asked of "you" stays the decision
+        "I need you to choose whether the colour filter should include sold-out colours.",
+        "Please note that showing them will also include them in the count.",
+    )
+    q = worker(f"{request} {note}", "That changes what shoppers see.")
+    shaped(q, request, note)
+    assert q.headline == f"{request} That changes what shoppers see."
+    assert [(p.label, p.text) for p in q.parts if p.label != "Waiting"] == [("Context", note)]
+
 
 CHOICES = "The builder asks you to choose: In stock only or Pause. The work waits."
 WHOLE = ["The question", "Why it is yours", "Waiting"]

@@ -473,10 +473,11 @@ def _sentences(said: str) -> list[str]:
 
 
 _ASKING = r"(?:choose|decide|pick|select|confirm|approve|say|tell)"
-# A request put to the owner: one that starts with "please" or a request verb, else one that asks "you" to do one.
+# A request put to the owner: one that opens by asking for the choice, else one that asks "you" to do one or opens
+# with "please".
 _EXPLICIT = (
-    re.compile(rf"^(?:please|{_ASKING}|let me know)\b", re.IGNORECASE),
-    re.compile(rf"\byou\b.*\b{_ASKING}\b", re.IGNORECASE),
+    re.compile(rf"^(?:(?:please\s+)?{_ASKING}|let me know)\b", re.IGNORECASE),
+    re.compile(rf"^please\b|\byou\b.*\b{_ASKING}\b", re.IGNORECASE),
 )
 # Only where no sentence requests outright: one naming the choice, unless it states what is not so.
 _KEYWORD = re.compile(rf"\b(?:{_ASKING}|let me know|whether|which|should)\b", re.IGNORECASE)
@@ -486,8 +487,9 @@ _NEGATED = re.compile(r"\b(?:not|never|no)\b|n't\b", re.IGNORECASE)
 def _decision(said: list[str]) -> int | None:
     """The decision's sentence: the last ending in "?"; without one, a lone sentence, else the first that requests.
 
-    A sentence that opens with a request wins over one that only says "you" choose, and an explicit request over a
-    sentence that only names a choice. None when several sentences and none requests.
+    A sentence that opens by asking for the choice wins over one that only says "you" choose or opens with a bare
+    "please", and an explicit request over a sentence that only names a choice. None when several sentences and none
+    requests.
     """
     asked = next((i for i in reversed(range(len(said))) if said[i].endswith("?")), None)
     if asked is not None:
