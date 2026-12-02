@@ -98,7 +98,7 @@ def test_allowing_what_the_spotter_stopped_starts_an_amendment_instead_of_asking
     store, base = page_url
     with opened(base, pds, details=True) as page:  # its amendment shows with the details
         first = page.locator("section.act", has_text="Question q1")
-        first.get_by_label("Allow it", exact=False).check()
+        first.get_by_role("radio", name="Allow it").check()
         assert answer(page, first).status == 200
         store.fold(Lock(SLUG), SLUG, NOW)
         listed = page.locator(".brief .amendment", has_text="A1, proposed at the plan step")

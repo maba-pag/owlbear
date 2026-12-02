@@ -23,7 +23,9 @@ function groupOf(label) {
 }
 
 function card([c, label, variant]) {
-  const line = statusLine(c), whole = c.error || line !== c.line;
+  // a question's headline shows whole after "waiting for you:", unclamped like an error
+  const line = statusLine(c), asked = c.question?.headline;
+  const whole = c.error || line !== c.line || Boolean(asked && c.line.endsWith(` \u00b7 waiting for you: ${asked}`));
   // a clamped card starts each paragraph on a new line: a blank line would cost one of its three (#1220)
   const current = c.key === state.selected, [stage, rest] = split(whole ? line : short(line).replace(/\n{2,}/g, "\n"));
   const step = c.progress?.line;

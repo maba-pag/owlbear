@@ -202,28 +202,33 @@ def test_the_question_on_a_tightening_says_what_it_sets_off_and_its_one_primary_
         expect(first).to_contain_text("Object: not now, an amendment runs now; object after it ends.")
         expect(page.locator(".brief .amendment", has_text="A3, proposed")).to_contain_text("in progress")
 
-        form = page.locator("section.act", has_text="Change the approved brief like this?")
-        for said in ["criterion AC-2: 'Says Hallo' -> 'Says Hallo in bold'", "the design asks for bold",
-                     "Details: brief v4, amendment A3, from a worker.",
-                     "Challenger: equivalent - AC-3 covers it",
-                     "Tightening, its scope and cost: AC-2 now also checks the weight: one more visual state",
-                     "Redone after it: the final review."]:  # fmt: skip
+        form = page.locator("section.act", has_text="Change the approved brief as amendment A3 proposes?")
+        for said in [
+            "criterion AC-2: 'Says Hallo' -> 'Says Hallo in bold'",
+            "the design asks for bold",
+            "Tightening, its scope and cost: AC-2 now also checks the weight: one more visual state",
+        ]:
             expect(form).to_contain_text(said)
+        details = form.locator("details", has_text="Brief v4, amendment A3, from a worker.")
+        details.locator("summary").click()
+        for said in ["Challenger: equivalent - AC-3 covers it", "Redone after it: the final review."]:
+            expect(details).to_contain_text(said)
         labels = form.locator("p-radio-group-option")
         expect(labels).to_have_count(4)
-        assert [labels.nth(i).get_attribute("label") for i in range(4)] == [
+        assert [labels.nth(i).locator("strong").text_content() for i in range(4)] == [
             "Yes: apply it",
-            "No: work on within the approved brief (your reason goes to the work)",
-            "Reshape the brief with the shaper",
+            "No: work on within the approved brief",
+            "Reshape the brief",
             "Stop the Change",
         ]
+        expect(labels.nth(1)).to_contain_text("your reason goes to the work")
         actions = form.locator("p-button")
         expect(actions).to_have_count(1)  # one primary action, and it is never Stop
         expect(actions).to_have_text("Answer")
         go = form.get_by_role("button", name="Answer")
         big_enough(go)
 
-        form.get_by_label("Yes: apply it").check()
+        form.get_by_role("radio", name="Yes: apply it").check()
         go.click()
         dialog = page.locator("p-modal.ask")
         expect(dialog.get_by_role("heading", name="Yes: apply it?")).to_be_visible()

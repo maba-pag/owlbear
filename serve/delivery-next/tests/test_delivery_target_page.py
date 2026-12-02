@@ -49,7 +49,7 @@ def test_the_owner_can_abandon_a_wrong_delivery_without_approving_it(tmp_path, p
                 page.goto(f"{base}/?change=c1#token=tok")
                 said = page.get_by_text("Delivery cannot confirm that this Change was delivered", exact=False)
                 expect(said.first).to_be_visible()
-                page.get_by_label("Abandon without delivery credit", exact=True).check()
+                page.get_by_role("radio", name="Abandon —").check()
                 page.get_by_role("button", name="Answer", exact=True).click()
                 modal = pds.modal(page)
                 expect(modal).to_contain_text("marked abandoned")

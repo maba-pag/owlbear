@@ -211,7 +211,7 @@ def test_an_accepted_answer_shows_its_checkmark_for_a_second_before_the_form_cha
         mark = button.locator(".sent-mark")
 
         form.get_by_label("Your answer in words").fill("taken")
-        form.get_by_label("Allow it", exact=False).check()
+        form.get_by_role("radio", name="Allow it").check()
         page.evaluate(WATCH)
         wire.plan = ["taken"]
         form.get_by_role("button", name="Answer").click()  # the host takes it at once; the question stays open
@@ -228,7 +228,7 @@ def test_an_accepted_answer_shows_its_checkmark_for_a_second_before_the_form_cha
         assert len(wire.posts) == 1
 
         page.emulate_media(reduced_motion="reduce")
-        form.get_by_label("Allow it", exact=False).check()
+        form.get_by_role("radio", name="Allow it").check()
         page.evaluate(WATCH)
         wire.plan = ["hold"]
         form.get_by_role("button", name="Answer").click()

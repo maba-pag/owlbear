@@ -709,7 +709,7 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
         expect(says).to_contain_text(ready, timeout=15000)
         if line is None:
             assert path not in says.text_content()
-            expect(says).not_to_have_class(re.compile(r"\bwhole\b"))
+            expect(says).to_have_class(re.compile(r"\bwhole\b"))  # its headline, never clamped
         else:
             assert says.text_content() == line
             expect(says).to_be_visible()
@@ -2965,8 +2965,8 @@ def test_a_long_undo_failure_is_asked_whole(tmp_path: Path, monkeypatch, pds, wh
         assert retry.undone(store, lock, c, work)
     why = f"CalledProcessError: Command 'git revert' returned non-zero exit status 1.\n{whole_error}"
     asked = (
-        "Delivery could not undo the work you rejected (attempt 1 of task t1), so it cannot build it afresh; nothing "
-        f"was undone. Have the kept work reviewed once more instead?\n\nDetails: {why}"
+        "Delivery could not undo the work you rejected (attempt 1 of task t1), so it cannot build it afresh: have the "
+        "kept work reviewed once more instead? The work waits on your answer."
     )
     assert [e.get("error") for e in store.events("c1") if e["event"] == "undo"] == [why]
     q = store.read("c1").questions[-1]
@@ -2976,6 +2976,8 @@ def test_a_long_undo_failure_is_asked_whole(tmp_path: Path, monkeypatch, pds, wh
         form = page.locator("section.act", has_text=f"Question {q.id}")
         expect(form).to_be_visible()
         assert form.locator("p-text").first.text_content() == asked
+        form.locator("details > summary", has_text="Details").click()
+        assert form.locator("details p-text").first.text_content() == why
         assert said == []
 
 

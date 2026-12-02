@@ -2,7 +2,7 @@ import { html, nothing, render } from "/assets/lit-html/3.3.3/lit-html.js";
 import { api, token } from "/assets/ui.mjs";
 import { DIALOG, REVERT, show, parts, draft, notify, send, starts } from "./state.mjs";
 import { disclosure, button, field, tick, hd, text, list, row, panel } from "./widgets.mjs";
-import { merging, finale, mergeSetting, droppedLine, withdrawing } from "./forms.mjs";
+import { merging, finale, mergeSetting, droppedLine, withdrawing, ordered, effects } from "./forms.mjs";
 
 const JUDGE = { design: "Design judge", correctness: "Correctness judge" };
 const SEVERITY = { P0: ["Blocks the task", "error"], P1: ["Serious", "error"], P2: ["Annoying", "warning"],
@@ -166,7 +166,7 @@ export function decisionForm(q, r, pictures, d) {
       send("/answers", { question: q.id, option, text: comment, ...round, findings }, d, key);
     }
   };
-  return panel(`Decide visual round ${r.number} of ${r.head.slice(0, 7)}`, key, droppedLine(q), pictures,
+  const shown = [pictures,
     hd(4, "Verdicts", "sm"), r.verdicts.map(verdictLine),
     conflicts.length ? html`${hd(4, "Conflicts with the brief", "sm")}${text("The design judge found rules that the "
       + "brief or your criteria rule out. They are never sent to the builder: Pass keeps the brief.")}${conflicts
@@ -179,11 +179,14 @@ export function decisionForm(q, r, pictures, d) {
     preferred.length ? html`${text("Without knowing which was which, the design judge found:")}${list(preferred)}`
       : nothing,
     evidence.length ? disclosure("What the design detector found (evidence for the judges)", list(evidence))
-      : nothing,
-    field(key, "text", "Comment: on Fail it becomes a criterion every later round checks until you withdraw it; on "
-      + "Pass it is only a note"),
+      : nothing];
+  const controls = [field(key, "text", "Comment: on Fail it becomes a criterion every later round checks until you "
+      + "withdraw it; on Pass it is only a note"),
     row(button("Pass", () => decide("pass"), { icon: "check", aria: DIALOG, ...starts(d) }),
-      button("Fail", () => decide("fail"), { variant: "secondary", icon: "close", aria: DIALOG, ...starts(d) })));
+      button("Fail", () => decide("fail"), { variant: "secondary", icon: "close", aria: DIALOG, ...starts(d) }))];
+  const title = `Decide visual round ${r.number} of ${r.head.slice(0, 7)}`;
+  if (q.headline) return panel(title, key, ...ordered(q, key, { evidence: shown, options: effects(q), controls }));
+  return panel(title, key, droppedLine(q), ...shown, ...controls);
 }
 
 // Screenshots load with the token once each; a loaded one renders from its object URL.
