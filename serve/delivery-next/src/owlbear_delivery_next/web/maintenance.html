@@ -411,12 +411,6 @@ async function refresh(all = true) {
       call("/maintenance", { timeout: 15000 }), call("/maintenance/subagents", { timeout: 15000 }),
     ]),
   ]);
-  const [tests] = await Promise.allSettled([
-    none ? Promise.resolve(null) : call("/maintenance/test-review", { timeout: 30000 }),
-  ]);
-  const [curation] = await Promise.allSettled([
-    call("/curation", { machine: true, timeout: 15000 }),
-  ]);
   if (generation !== state.reading) return;
   if (overview.status === "fulfilled") {
     [state.actions, state.use] = overview.value;
@@ -426,6 +420,14 @@ async function refresh(all = true) {
   }
   const first = !state.overviewRead;
   state.overviewRead = true;
+  if (first) show();  // the first actions or their error end the indicator without waiting for the other sections
+  const [tests] = await Promise.allSettled([
+    none ? Promise.resolve(null) : call("/maintenance/test-review", { timeout: 30000 }),
+  ]);
+  const [curation] = await Promise.allSettled([
+    call("/curation", { machine: true, timeout: 15000 }),
+  ]);
+  if (generation !== state.reading) return;
   if (tests.status === "fulfilled") {
     state.tests = tests.value;
     state.unread.tests = "";
@@ -439,7 +441,7 @@ async function refresh(all = true) {
     // Only a missing route before any successful read is expected clone-host capability absence.
     state.unread.curation = curation.reason.status === 404 && !state.curation ? "" : curation.reason.message;
   }
-  if (first) show();  // the first actions or their error end the indicator without waiting for the machine's sessions
+  if (first) show();  // the first tests and curation show without waiting for the machine's sessions
   const [sessions] = await Promise.allSettled([
     call("/maintenance/sessions", { machine: true, timeout: 15000 }),
   ]);
