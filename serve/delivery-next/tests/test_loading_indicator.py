@@ -237,16 +237,18 @@ def test_the_indicator_stays_alone_in_the_page_until_its_own_reads_end(
 
 @pytest.mark.browser
 def test_maintenance_shows_its_actions_without_waiting_for_the_held_sessions(tmp_path: Path, monkeypatch, pds) -> None:
-    """AC-3: a project's Maintenance ends the indicator at its first render after the overview read, here the poll's,
+    """AC-3: a project's Maintenance renders its actions and ends the indicator once the overview read is applied,
     while the machine's held sessions are still on their way."""
     shop = registry.register(clone(tmp_path / "shop"))
     with opened(monkeypatch, pds) as (page, base):
         held = Held()
         page.route("**/api/next/maintenance/sessions", held)
+        # no poll of the machine redraws the page meanwhile: only the overview read's own render may end it
+        page.add_init_script("addEventListener('owlbear-polled', (e) => e.stopImmediatePropagation(), true)")
         page.goto(f"{base}/maintenance?project={shop.id}#token=t")
         until(page, lambda: held.routes)  # asked once the overview read is applied
-        page.evaluate("document.dispatchEvent(new Event('owlbear-polled'))")
-        expect(page.locator("#actions li.action").first).to_be_attached()
+        # well before the sessions read's own 15 s timeout would end the wait
+        expect(page.locator("#actions li.action").first).to_be_attached(timeout=10_000)
         expect(page.locator("#page p-spinner")).to_have_count(0)
         assert held.routes
         held.release()

@@ -424,6 +424,7 @@ async function refresh(all = true) {
   } else {
     state.error = overview.reason.message;
   }
+  const first = !state.overviewRead;
   state.overviewRead = true;
   if (tests.status === "fulfilled") {
     state.tests = tests.value;
@@ -438,6 +439,7 @@ async function refresh(all = true) {
     // Only a missing route before any successful read is expected clone-host capability absence.
     state.unread.curation = curation.reason.status === 404 && !state.curation ? "" : curation.reason.message;
   }
+  if (first) show();  // the first actions or their error end the indicator without waiting for the machine's sessions
   const [sessions] = await Promise.allSettled([
     call("/maintenance/sessions", { machine: true, timeout: 15000 }),
   ]);
