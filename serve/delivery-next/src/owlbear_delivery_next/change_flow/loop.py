@@ -160,6 +160,7 @@ def usage_gated(c: Change) -> bool:
 
 
 DECISIONS = frozenset({"retry", "accept", "repair", "reconsider", "another", "rebuild"})
+SETUP_STOP = "Delivery could not set up this step"  # how a stop for a setup problem starts
 
 
 def _rerun(c: Change, item: Recovery) -> None:
@@ -172,6 +173,8 @@ def _rerun(c: Change, item: Recovery) -> None:
     task = next((t for t in c.plan.tasks if t.id == c.step.task), None) if c.plan else None
     if c.step.kind == StepKind.BUILD and task and not task.done and task.origin in round_flow.ADDED:
         task.scope = list(c.brief.scope)  # one made before fixes took the brief's scope kept the last plan's paths
+    if c.stop.reason.startswith(SETUP_STOP):
+        c.step.session = None  # a new session reads the setup as it is now; the stopped one gets only its answer
     c.stop = c.outcome = None
 
 
@@ -401,7 +404,7 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
                         challenged=result.challenged, at=now)  # fmt: skip
     budgets.streaks(c, result)
     if result.setup:
-        asking.stop(c, result.cause or "", "Delivery could not set up this step", result.evidence(), now)
+        asking.stop(c, result.cause or "", SETUP_STOP, result.evidence(), now)
         curation_flow.fixed(c, change.step, now)
         return c
     match result.exit:
