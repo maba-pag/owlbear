@@ -612,7 +612,7 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
 # A clause that keeps something as it is rather than proposing a change ("Keep prices", "checkout unchanged",
 # "as they work now").
 _KEPT = re.compile(
-    r"^(?:keep|leave|retain|preserve)\b(?!\s+only\b)"
+    r"^(?:keep(?:ing)?|leav(?:e|ing)|retain(?:ing)?|preserv(?:e|ing))\b(?!\s+only\b)"
     r"|\b(?:unchanged|as (?:it|they) (?:is|are|\w+ (?:now|today))|as (?:now|today|before))\b",
     re.IGNORECASE,
 )
@@ -620,9 +620,10 @@ _KEPT = re.compile(
 # object of the same verb ("Keep product pages and checkout"), and so does a comma and "and" that closes a list
 # ("Keep express delivery, international delivery, and item prices"). A contrast or sequence ("but", "then")
 # never closes a list, so it starts a clause after an earlier comma too ("Keep prices, including sale prices, but
-# stop charging for delivery"). A "while" clause qualifies the clause before it and stays in it ("Keep prices,
-# while the promotion runs").
-_CLAUSE = re.compile(r";\s+|,\s+(and|but|then)\s+")
+# stop charging for delivery"). A "while" with its own subject qualifies the clause before it and stays in it
+# ("Keep prices, while the promotion runs"); "while" and a participle is an action of its own ("Keep prices, while
+# making delivery free").
+_CLAUSE = re.compile(r";\s+|,\s+(and|but|then)\s+|,?\s+while\s+(?=(?!\w*thing\b)\w+ing\b)")
 
 
 def _clauses(sentence: str) -> list[tuple[int, str]]:
