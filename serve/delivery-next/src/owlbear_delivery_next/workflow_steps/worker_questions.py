@@ -582,7 +582,8 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
 
     Yes proposes its whole effect, one sentence or two, in the longest framing that fits; past the bound it names
     the change it proposes, never as the whole: the rest of its first sentence from the first clause that keeps
-    nothing as it is, cut at a word with "…" where even that is too long. The Yes option
+    nothing as it is, with the next sentence that changes something where a "while" may only say when, cut at a
+    word with "…" where even the first sentence is too long. The Yes option
     keeps the whole effect. Every framing says the work waits; bare Yes and No never stand as the decision. A stop
     that may end an abbreviation ("in Help.") still counts as one: the effect is then one sentence or two either way.
     """
@@ -594,8 +595,10 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
     yes = next((e for label, e in zip(labels, effects, strict=True) if label.lower().startswith("yes")), effects[0])
     said = [s if s.rstrip(_CLOSING).endswith((".", "?", "!")) else f"{s}." for s in _sentences(yes)] or [yes]
     whole = " ".join(said) if len(said) <= SENTENCES else ""
-    change, first = _proposal(said)
+    change, first, then = _proposal(said)
     lead = f"The work waits on your yes to what the {role} proposes, which {'begins' if first else 'includes'}: "
+    if then and len(f"{lead}{change} {then}") <= HEADLINE:
+        change = f"{change} {then}"
     room = HEADLINE - len(lead)
     cut = change[: room - 1].rsplit(" ", 1)[0].rstrip(",;:-") if len(change) > room else ""
     framed = [  # the wait leads where the effect takes two sentences
@@ -624,7 +627,8 @@ _KEPT = re.compile(
 # runs").
 _CLAUSE = re.compile(r";\s+|,\s+(and|but|then)\s+")
 # "While" and a participle may be an action ("while making delivery free") or a time ("while waiting for the new
-# rates"); the words cannot tell which, so such a clause is never named alone: the clause it qualifies comes with it.
+# rates"); the words cannot tell which, so such a clause is never named alone: the clause it qualifies comes with it,
+# and so does the next sentence that changes something, where both fit.
 _WHILE = re.compile(r"\bwhile\s+((?!\w*thing\b)\w+ing\b.*)", re.IGNORECASE)
 
 
@@ -637,17 +641,26 @@ def _clauses(sentence: str) -> list[tuple[int, str]]:
     return [(at, sentence[at:end]) for at, end in zip(starts, [*starts[1:], len(sentence)], strict=True)]
 
 
-def _proposal(said: list[str]) -> tuple[str, bool]:
-    """What Yes changes, and whether that begins the effect.
+def _proposal(said: list[str]) -> tuple[str, bool, str]:
+    """What Yes changes, whether that begins the effect, and the next sentence that may have to come with it.
 
     The rest of the first sentence from its first clause that keeps nothing as it is, even where the sentence also
     keeps something, or that keeps something "while" doing something else; else the first sentence. A later sentence
-    never outranks an earlier change.
+    never outranks an earlier change. Where that "while" may only say when ("while waiting for the new rates") and
+    the rest of its sentence changes nothing else, the next sentence that does is returned too, to be named with it
+    where both fit.
     """
     for i, sentence in enumerate(said):
         for at, clause in _clauses(sentence):
             tail = _WHILE.search(clause)
             if not _KEPT.search(clause) or (tail and not _KEPT.search(tail.group(1))):
                 rest = sentence[at:]
-                return rest[0].upper() + rest[1:], i == 0 and at == 0
-    return said[0], True
+                unsure = _KEPT.search(clause) and not _changes(rest[len(clause) :])
+                then = said[i + 1] if unsure and i + 1 < len(said) and _changes(said[i + 1]) else ""
+                return rest[0].upper() + rest[1:], i == 0 and at == 0, then
+    return said[0], True, ""
+
+
+def _changes(text: str) -> bool:
+    """Whether *text* has a clause that keeps nothing as it is."""
+    return any(not _KEPT.search(clause) for _, clause in _clauses(text) if clause.strip())

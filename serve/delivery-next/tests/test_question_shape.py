@@ -198,11 +198,11 @@ KEPT_WHILE = (  # "while the promotion runs" says how long the prices stay, so i
     "Keep current prices, including sale prices, while the promotion runs. Stop charging for standard delivery. "
     "Update the checkout copy to match."
 )
-WHILE_CHANGING = (  # "while making" may be the change: its sentence is named whole, not the later follow-up
+WHILE_CHANGING = (  # "while making" may be the change: its sentence is named whole, the follow-up after it
     "Keep current prices, while making standard delivery free. Update the checkout copy to match. "
     "Keep the existing delivery windows."
 )
-WHILE_WAITING = (  # "while waiting" says when: it stays with the fee it qualifies, never named alone
+WHILE_WAITING = (  # "while waiting" may say when: the change after it is named with it
     "Keep the current delivery fee while waiting for the new carrier rates. Stop charging for standard delivery "
     "once the new carrier takes over. Update the checkout copy to match."
 )
@@ -255,14 +255,20 @@ CUT = (  # cut at a word, never inside one
             SEVERAL,
             (YES_OR_NO, WHILE_CHANGING),
             "",
-            f"{BEGINS_WITH}Keep current prices, while making standard delivery free.",
+            (
+                f"{BEGINS_WITH}Keep current prices, while making standard delivery free. "
+                "Update the checkout copy to match."
+            ),
             WHOLE,
         ),
         (
             SEVERAL,
             (YES_OR_NO, WHILE_WAITING),
             "",
-            f"{BEGINS_WITH}Keep the current delivery fee while waiting for the new carrier rates.",
+            (
+                f"{BEGINS_WITH}Keep the current delivery fee while waiting for the new carrier rates. "
+                "Stop charging for standard delivery once the new carrier takes over."
+            ),
             WHOLE,
         ),
         (SEVERAL, (YES_OR_NO, WHILE_WAITING), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),
