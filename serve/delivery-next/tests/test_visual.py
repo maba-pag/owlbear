@@ -41,6 +41,7 @@ from owlbear_delivery_next.change_contracts.visual_records import (
     JudgeConflict,
     JudgeFinding,
     JudgeVerdict,
+    OwnerCriterion,
     PageError,
     VisualResult,
     VisualRound,
@@ -57,6 +58,8 @@ from owlbear_delivery_next.settings import carried, config
 from owlbear_delivery_next.state_store import briefs
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import before, check, decision, held, judges, merge, sessions, visual
+
+from .test_question_shape import shaped
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -163,6 +166,7 @@ def test_a_ui_diff_without_a_visual_check_asks_once_and_not_ui_is_a_decided_deci
     assert result.exit == Exit.ASK
     assert result.question.subject == "product"
     assert result.question.text.endswith("Does this Change alter what a person sees?\n\nDetails: web/app.css")
+    shaped(result.question, "web/app.css", "Delivery cannot tell from the files whether a person sees a difference")
     assert [o.id for o in result.question.options] == ["brief", visual.NOT_UI, "pause"]
     c = loop.apply(c, result, NOW)
     reshaped, _ = loop.schedule(
@@ -299,6 +303,7 @@ def test_doubt_is_only_offered_when_nothing_is_definitely_wrong():
     c, result = visual.judged(c, head, "t", good, verdict=unsure(), now=NOW, kept=rounded(c, head))
     assert (result.exit, c.visual.passed, result.question.options[0].next) == (Exit.ASK, False, "accept")
     assert (result.question.cause, c.visual_rounds[-1].outcome) == (decision.CAUSE, "ask")
+    shaped(result.question, "round 1 at aaaaaaa did not end in a clear pass", "correctness pass; design pass")
     seen = tools.Finding(place="home-1280.png", problem="maybe wraps", fix="decide")
     c = change()
     doubtful = unsure().model_copy(update={"findings": [seen]})
@@ -615,16 +620,20 @@ def test_a_judge_without_a_verdict_is_run_again_with_its_whole_reason(lens, whol
 @pytest.mark.parametrize(
     ("correct", "setting", "conflicts", "ends"),
     [
-        ("pass", "back", 0, (StepKind.BUILD, ["design"])),  # back by the setting, with the design findings
-        ("pass", "ask", 0, (StepKind.CHECK, [])),  # the owner decides
-        ("fix", "back", 0, (StepKind.BUILD, ["correctness", "design"])),
-        ("fix", "ask", 0, (StepKind.BUILD, ["correctness"])),  # the design fail waits for the next round
-        ("pass", "back", 2, (StepKind.CHECK, [])),  # a conflict with the brief is the owner's, never the builder's
-        ("fix", "back", 2, (StepKind.CHECK, [])),  # whatever the verdicts
+        ("pass", "back", (), (StepKind.BUILD, ["design"])),  # back by the setting, with the design findings
+        ("pass", "ask", (), (StepKind.CHECK, [])),  # the owner decides
+        ("fix", "back", (), (StepKind.BUILD, ["correctness", "design"])),
+        ("fix", "ask", (), (StepKind.BUILD, ["correctness"])),  # the design fail waits for the next round
+        ("pass", "back", ("home", "home"), (StepKind.CHECK, [])),  # a conflict is the owner's, never the builder's
+        ("fix", "back", ("home", "home"), (StepKind.CHECK, [])),  # whatever the verdicts
+        ("pass", "pass", ("home", "home"), (StepKind.CHECK, [])),  # both verdicts pass: the conflicts alone ask
+        ("pass", "pass", ("owner-1",), (StepKind.CHECK, [])),  # his own criterion is withdrawn, never amended
     ],
 )
 def test_the_verdict_matrix_routes_a_design_fail_by_the_setting(flow, correct, setting, conflicts, ends):
+    """*setting* "pass" keeps the setting "back" and lets the design judge pass."""
     step, sent = ends
+    looks, setting = ("pass", "back") if setting == "pass" else ("fail", setting)
     assert (
         flow.store.save(
             flow.store.config_path,
@@ -637,21 +646,41 @@ def test_the_verdict_matrix_routes_a_design_fail_by_the_setting(flow, correct, s
     )
     flow.review.verdict = correct
     problem = {"image": "home-1280-A.png", "problem": "cramped card", "rule": "Layout & Space", "severity": "P1"}
-    clash = [{"image": "home-1280-A.png", "rule": "Color", "departs": "home", "problem": f"clash {n}"} for n in (1, 2)]
+    clash = [
+        {"image": "home-1280-A.png", "rule": "Color", "departs": d, "problem": f"clash {n}"}
+        for n, d in enumerate(conflicts, 1)
+    ]
     flow.review.design = lambda cfg: designed(
         cfg,
-        "fail",
-        [problem] if "home-1280-A.png" in cfg.observe().changed else [],
-        clash[:conflicts] if "home-1280-A.png" in cfg.observe().changed else [],
+        looks,
+        [problem] if "home-1280-A.png" in cfg.observe().changed and looks == "fail" else [],
+        clash if "home-1280-A.png" in cfg.observe().changed else [],
     )
+    if "owner-1" in conflicts:  # his comment on an earlier round, which this round is judged by
+        mine = OwnerCriterion(id="owner-1", text="Keep the card airy", round=1, brief_version=1, at=NOW)
+        flow.mp.setitem(globals(), "change", functools.partial(change, owner_criteria=[mine]))
     runner._visual(flow.store, Lock("c1"), checking(flow.store, flow.clone), flow.clone)  # noqa: SLF001
     after = flow.store.read("c1")
     assert (after.step.kind, after.visual_rounds[-1].outcome) == (step, "back" if step == StepKind.BUILD else "ask")
     detail = next((t.detail for t in after.plan.tasks if t.origin == "review"), "")
     has = {"correctness": "did not accept the screenshots" in detail, "design": "cramped card" in detail}
     assert [lens for lens, seen in has.items() if seen] == sent
-    if conflicts:  # the owner takes one of the two: its amendment cites that one alone
-        q, kept = loop.open_question(after), after.visual_rounds[-1]
+    q, kept = loop.open_question(after), after.visual_rounds[-1]
+    head = f"Do these pages look right? Delivery's visual review of round 1 at {kept.head[:7]} "
+    if conflicts == ("owner-1",):  # no brief change takes it
+        assert [o.id for o in q.options] == ["pass", "fail", "pause"]
+        asked = "found a conflict with a criterion you set, so the merge waits on your Pass or Fail."
+        assert q.headline == f"{head}{asked}"
+        assert q.parts[-1].model_dump() == {"label": "Conflicts", "text": "1 with a criterion you set"}
+        shaped(q, "correctness pass; design pass")
+    if conflicts == ("home", "home"):  # the owner takes one of the two: its amendment cites that one alone
+        asked = "found conflicts with the brief, so the merge waits on your Pass, Fail or a brief change."
+        assert (q.headline, q.parts[-1].text) == (f"{head}{asked}", "2 with the brief")
+        assert q.options[2].effect == (
+            "The shaper drafts a brief amendment for the one conflict you pick, and a challenger judges it; once it "
+            "applies, the visual check runs again. The pages are not sent back to be fixed."
+        )
+        shaped(q)
         assert [o.id for o in q.options] == ["pass", "fail", "amend", "pause"]
         took = AnswerItem(at=NOW, question=q.id, option="amend", text="conflict-2", round=kept.number)
         moved = after.model_copy(deep=True)  # a reshape since: the Change no longer waits on the round's question
@@ -909,18 +938,32 @@ def test_a_capture_is_judged_from_png_blob_attachments_and_passes(flow):
     )
 
 
-def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flow):
-    """D-01M6Q4B6VV4Z05WFQ1BD4X95HJ: the environment created again keeps the round's "before" only for the waiver."""
+@pytest.mark.parametrize("said", ["pass", "unsure"])
+def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flow, whole_error, said):
+    """D-01M6Q4B6VV4Z05WFQ1BD4X95HJ: the environment created again keeps the round's "before" only for the waiver.
+
+    Accepted, a passing round merges without being judged again; an unsure one goes to the owner. The judge's doubts
+    show in the Verdicts part; its model diagnostic, past any cap, whole and once in the details.
+    """
     c = checking(flow.store, flow.clone)
     c.before = VisualResult(head="base", tree="t", at=NOW)  # the round's "before", without pictures
     flow.store.write(Lock("c1"), c)
-    plain = flow.review.__call__
+    plain, flow.review.verdict = flow.review.__call__, said
+    diagnostic = f"model unknown: {whole_error}"
+    doubt = "home-1280.png: Is the greeting meant to wrap at 1280px?" if said == "unsure" else ""
+    reason = "; ".join(filter(None, [doubt, diagnostic]))
 
     async def unread(cfg):
         run = await plain(cfg)
         if cfg.role != "design-judge":  # only the correctness judge's model stays unproven
-            run.usage_unread = "the usage at the step's end could not be read (RuntimeError)"
+            run.usage_unread = whole_error
         return run
+
+    def apart(q):  # the diagnostic in the details alone; the doubts in the Verdicts part
+        assert q.details == f"correctness: {diagnostic}"
+        assert [whole_error in x for x in (q.headline, *(p.text for p in q.parts))] == [False] * (1 + len(q.parts))
+        judged = f"correctness unsure ({doubt})" if doubt else "correctness pass"
+        assert {p.label: p.text for p in q.parts}["Verdicts"] == f"{judged}; design pass"
 
     flow.mp.setattr(runner.sdk_adapter, "run", unread)
     runner._step(flow.store, Lock("c1"), c, c.step, flow.clone)  # noqa: SLF001
@@ -930,10 +973,13 @@ def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flo
         Exit.ASK,
         ["accept", "retry"],
         "model",
-        "merge",
+        "ask" if doubt else "merge",
     )
-    assert "could not be read (RuntimeError)" in q.text
-    assert (asked.visual.passed, asked.visual.doubts[0].startswith("correctness: model unknown")) == (False, True)
+    assert kept.verdicts[0].reason == reason  # the 800 cap holds the doubts alone
+    assert whole_error in q.text
+    shaped(q, "Its Pass or Fail results still decide what happens next.")
+    apart(q)
+    assert (asked.visual.passed, asked.visual.doubts) == (False, [f"correctness: {reason}"])
     assert check.action(asked, live=True, paths={}) == "dispose"  # no capture resumes before the owner answers
     assert [o.id for o in held.offered(flow.store, asked, q)] == ["accept", "retry"]
     accepted, _ = loop.schedule(asked, [AnswerItem(at=NOW, question=q.id, option="accept")], NOW)
@@ -945,7 +991,14 @@ def test_a_round_whose_judge_model_is_unknown_is_accepted_whole_or_run_again(flo
     flow.store.write(Lock("c1"), accepted)
     runner._visual(flow.store, Lock("c1"), accepted, flow.clone)  # noqa: SLF001
     done = flow.store.read("c1")
-    assert (len(flow.review.calls), done.visual.passed, done.visual_rounds[-1].outcome) == (1, True, "merge")
+    ends = "ask" if doubt else "merge"
+    assert (len(flow.review.calls), done.visual.passed, done.visual_rounds[-1].outcome) == (1, not doubt, ends)
+    if not doubt:
+        return
+    q = loop.open_question(done)
+    assert ([o.id for o in q.options], q.cause) == (["pass", "fail", "pause"], decision.CAUSE)
+    shaped(q, "did not end in a clear pass")
+    apart(q)
 
 
 def test_a_visual_accept_without_the_model_check_is_withdrawn_once_the_capture_moves(flow):

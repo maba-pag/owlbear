@@ -15,7 +15,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import failures, owner_look
-from owlbear_delivery_next.change_contracts.models import Episode, ErrorKind, Exit, Option, StepKind, Stop, Waiting
+from owlbear_delivery_next.change_contracts.models import (
+    Episode,
+    ErrorKind,
+    Exit,
+    Option,
+    Part,
+    StepKind,
+    Stop,
+    Waiting,
+)
 from owlbear_delivery_next.change_flow import budgets, delivery_target, worktree
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.git.remote_git import run_remote_git
@@ -360,11 +369,27 @@ def _retire_branch(ctx: Ctx, c: Change, pr: PullRequest | None) -> StepResult | 
         f"(now at {retired.head[:12]}, merged at {pr.head_sha[:12]}). Delivery kept the branch rather than delete "
         "what it has not seen. Finish this Change and leave the branch there?"
     )
+    keep = Option(
+        id="keep",
+        label="Yes: leave the branch and finish",
+        next="retry",
+        short="Yes: leave the branch and finish",
+        effect=f"The Change finishes and the branch {branch} stays on GitHub as it is now.",
+    )
+    headline = (
+        "Finish this Change and leave its branch on GitHub? The branch changed after its pull request was merged, "
+        "so Delivery kept it rather than delete what it has not seen."
+    )
+    parts = [
+        Part(label="Branch now at", text=retired.head[:12]),
+        Part(label="Merged at", text=pr.head_sha[:12]),
+    ]
+    details = f"Branch {branch} on GitHub is at {retired.head}; pull request #{pr.number} merged {pr.head_sha}."
     return engine.ask(
         StepKind.CLEANUP,
-        text,
+        engine.Wording(text, headline, parts, details),
         cause,
-        [Option(id="keep", label="Yes: leave the branch and finish", next="retry"), engine.PAUSE],
+        [keep, engine.PAUSE],
         subject="reserved",
     )
 

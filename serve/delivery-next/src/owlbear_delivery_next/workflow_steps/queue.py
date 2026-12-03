@@ -17,6 +17,7 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Option,
+    Part,
     QueueClaim,
     Score,
     StepKind,
@@ -48,9 +49,27 @@ QUIET = 3  # passes without evidence of an enqueue before the owner is asked
 UNSEEN = QUEUE_UNSEEN
 TIMED_OUT = cause_key(ErrorKind.GATE, M, "queue-timed-out")
 REMOVED = cause_key(ErrorKind.GATE, M, "queue-removed")
-AGAIN = Option(id="again", label="Yes: put it back in the queue", next=M)
-ASK_AGAIN = Option(id="again", label="Yes: ask GitHub again", next=M)
+AGAIN = Option(
+    id="again",
+    label="Yes: put it back in the queue",
+    next=M,
+    short="Yes: put it back in the queue",
+    effect="Delivery puts the pull request back in the merge queue and follows it until it merges.",
+)
+ASK_AGAIN = Option(
+    id="again",
+    label="Yes: ask GitHub again",
+    next=M,
+    short="Yes: ask GitHub again",
+    effect="Delivery asks GitHub once more to put the pull request in the merge queue.",
+)
 PAUSE = engine.PAUSE
+PAUSE_UNSEEN = PAUSE.model_copy(  # an earlier request may still land in the queue
+    update={
+        "effect": "The Change pauses; if the pull request has appeared in the merge queue by then, Delivery tries to "
+        "take it out first."
+    }
+)
 
 
 def _seen(c: Change, q: QueueState) -> None:
@@ -115,7 +134,18 @@ def _removed(ctx: Ctx, c: Change, pr: PullRequest, r: QueueEvent) -> StepResult:
             f"This Change's pull request was taken out of the merge queue{who}{why}. "
             "Put it back in the queue so it merges?"
         )
-        result = engine.ask(M, text, REMOVED, [AGAIN, PAUSE], subject="reserved")
+        headline = (
+            "Put this Change's pull request back in the merge queue so it merges? It was taken out of the queue, "
+            "and nothing merges until you answer."
+        )
+        removed = f"Pull request #{pr.number} was taken out of the merge queue{who}{why}."
+        result = engine.ask(
+            M,
+            engine.Wording(text, headline, [Part(label="Taken out", text=removed)], ""),
+            REMOVED,
+            [AGAIN, PAUSE],
+            subject="reserved",
+        )
     c.queue, c.queue_seen = None, r.id
     return result
 
@@ -246,7 +276,24 @@ def _untraced(ctx: Ctx, c: Change, pr: PullRequest) -> StepResult:
                 "show it there. Ask GitHub again? If the first request arrived after all, GitHub refuses the second, "
                 "so nothing merges twice."
             )
-            return engine.ask(M, text, UNSEEN, [ASK_AGAIN, PAUSE], subject="reserved")
+            headline = (
+                "Ask GitHub again to put this Change's pull request in the merge queue? GitHub does not show it "
+                "there, so Delivery sends no second request until you answer."
+            )
+            parts = [
+                Part(
+                    label="What Delivery saw",
+                    text=f"Delivery asked GitHub to queue pull request #{pr.number}, but GitHub still does not show "
+                    f"it in the merge queue after {claim.quiet} looks.",
+                ),
+                Part(
+                    label="Why asking again is safe",
+                    text="If the first request arrived after all, GitHub refuses the second, so nothing merges twice.",
+                ),
+            ]
+            return engine.ask(
+                M, engine.Wording(text, headline, parts, ""), UNSEEN, [ASK_AGAIN, PAUSE_UNSEEN], subject="reserved"
+            )
     return engine.pending(Waiting.GITHUB, f"waiting for GitHub to show PR #{pr.number} queued", _wake(ctx))
 
 

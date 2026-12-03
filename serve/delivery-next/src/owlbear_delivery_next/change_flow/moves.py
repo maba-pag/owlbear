@@ -91,7 +91,13 @@ def open_task(c: Change) -> Task | None:
 
 
 def ask(c: Change, question: Question, now: datetime) -> Question | None:
-    """Record *question* from the current step and wait for the owner; None when the gate sent it elsewhere (#1062)."""
+    """Record *question* from the current step and wait for the owner; None when the gate sent it elsewhere (#1062).
+
+    A new question needs its headline and labelled parts: one without them raises ``ValueError`` naming the field.
+    """
+    if errors := question.unshaped():
+        msg = f"a question about a Change cannot be recorded without its shape: {'; '.join(errors)}"
+        raise ValueError(msg)
     q = asking.offered(c, question.model_copy(update={"id": f"q{len(c.questions) + 1}", "step": c.step.kind}), now)
     if q is None:
         return None

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 
 from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.failures import VISUAL_MODEL, cause_key
-from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, Option, StepKind
+from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, Option, Part, StepKind
 from owlbear_delivery_next.change_contracts.visual_records import OwnerCriterion
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.impeccable import pack_files
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from owlbear_delivery_next.change_contracts.models import Change
-    from owlbear_delivery_next.change_contracts.visual_records import JudgeVerdict, VisualRound
+    from owlbear_delivery_next.change_contracts.visual_records import JudgeConflict, JudgeVerdict, VisualRound
 
 CAUSE = cause_key(ErrorKind.REVIEW, StepKind.CHECK, "visual-decision")
 AGAIN = cause_key(ErrorKind.REVIEW, StepKind.CHECK, "visual-judge")
@@ -31,6 +31,7 @@ REVIEW_OF = {"pass": "pass", "fail": "fix", "unsure": "unsure"}  # a recorded co
 FIX = frozenset({"P0", "P1", "P2"})  # severities worth a fix; P3 is polish
 OWNER = "owner-"  # an owner criterion's id, which a finding cites as its rule
 AMEND = "amend"  # the owner takes one conflict with the brief: its answer's text is the conflict's id
+MARK = "model unknown: "  # opens the diagnostic a judge's reason ends with when its model is unknown
 type Route = Literal["merge", "back", "ask", "again", "model"]
 
 
@@ -100,6 +101,25 @@ def departs(c: Change, kept: VisualRound) -> dict[str, str]:
     return {k.id: texts.get(k.departs, "") for v in kept.verdicts for k in v.conflicts}
 
 
+def diagnosed(v: JudgeVerdict) -> tuple[str, str]:
+    """An unverified judge's reason without its model diagnostic, and the diagnostic, split at the last marker.
+
+    A round saved with the marker cut or missing keeps its reason as stored, with no diagnostic.
+    """
+    at = -1 if v.usage_verified else v.reason.rfind(MARK)
+    return (v.reason, "") if at < 0 else (v.reason[:at].removesuffix("; "), v.reason[at:])
+
+
+def _verdicts(kept: VisualRound) -> tuple[list[str], str]:
+    """Each judge's lens, verdict and doubts for a part, and every model diagnostic, whole, for the details."""
+    said, diagnostics = [], []
+    for v in kept.verdicts:
+        reason, diagnostic = diagnosed(v)
+        said.append(f"{v.lens} {v.verdict}" + (f" ({reason})" if reason else ""))
+        diagnostics += [f"{v.lens}: {diagnostic}"] if diagnostic else []
+    return said, "\n".join(diagnostics)
+
+
 def lines(verdicts: Sequence[JudgeVerdict | None], ticked: Sequence[str]) -> list[str]:
     """The ticked findings as fix-task lines, each with its judge, place and rule."""
     return [
@@ -126,36 +146,82 @@ def ask(head: str, kept: VisualRound) -> StepResult:
 
     A conflict with a state or a brief criterion can also be taken: that answer changes the brief (TD-185).
     """
-    said = [f"{v.lens} {v.verdict}" + (f" ({v.reason})" if v.reason else "") for v in kept.verdicts]
+    whole = [f"{v.lens} {v.verdict}" + (f" ({v.reason})" if v.reason else "") for v in kept.verdicts]
+    verdicts, details = _verdicts(kept)
     every = [k for v in kept.verdicts for k in v.conflicts]
     taken = [k for k in every if k.departs not in kept.owner]  # an owner's criterion is withdrawn instead
-    said += [f"{len(every)} conflicts with the brief"] if every else []
+    owned = [k for k in every if k.departs in kept.owner]
+    conflicts = [f"{len(every)} conflicts with the brief"] if every else []
     text = (
         "Do these pages look right? Delivery's visual review did not end in a clear pass "
-        f"(round {kept.number}, at {head[:7]}): {'; '.join(said)}"
+        f"(round {kept.number}, at {head[:7]}): {'; '.join(whole + conflicts)}"
     )
     options = [
-        Option(id="pass", label="Pass: the pages are right", next="accept"),
-        Option(id="fail", label="Fail: send them back to be fixed", next="repair"),
-        *([Option(id=AMEND, label="Change the brief to take this", next="amend")] if taken else []),
-        Option(id="pause", label="Pause this Change", next="pause"),
+        Option(id="pass", label="Pass: the pages are right", next="accept", short="Pass: the pages are right",
+               effect="This round passes for its capture, and the Change goes on towards merge."),
+        Option(id="fail", label="Fail: send them back to be fixed", next="repair", short="Fail: send them back",
+               effect="The findings you tick go back to the build to be fixed; your comment becomes a criterion "
+               "every later review checks."),
+        *([Option(id=AMEND, label="Change the brief to take this", next="amend", short="Change the brief",
+                  effect="The shaper drafts a brief amendment for the one conflict you pick, and a challenger "
+                  "judges it; once it applies, the visual check runs again. The pages are not sent back to be fixed.")]
+          if taken else []),
+        Option(id="pause", label="Pause this Change", next="pause", short="Pause this Change",
+               effect="The Change pauses until you resume it."),
+    ]  # fmt: skip
+    why = (
+        _conflicting(taken, owned) if every else "did not end in a clear pass, so the merge waits on your Pass or Fail."
+    )
+    headline = f"Do these pages look right? Delivery's visual review of round {kept.number} at {head[:7]} {why}"
+    counted = [
+        *([f"{len(taken)} with the brief"] if taken else []),
+        *([f"{len(owned)} with {_yours(owned)}"] if owned else []),
     ]
-    return engine.ask(StepKind.CHECK, text, CAUSE, options, subject="product")
+    parts = [
+        Part(label="Verdicts", text="; ".join(verdicts)),
+        *([Part(label="Conflicts", text="; ".join(counted))] if every else []),
+    ]
+    said = engine.Wording(text, headline, parts, details)
+    return engine.ask(StepKind.CHECK, said, CAUSE, options, subject="product")
+
+
+def _yours(owned: Sequence[JudgeConflict]) -> str:
+    return f"{'a criterion' if len({k.departs for k in owned}) == 1 else 'criteria'} you set"
+
+
+def _conflicting(taken: Sequence[JudgeConflict], owned: Sequence[JudgeConflict]) -> str:
+    """Why the owner is asked: what the conflicts depart from; a brief change only where one can take them."""
+    sides = [*(["the brief"] if taken else []), *([_yours(owned)] if owned else [])]
+    picks = "Pass, Fail or a brief change" if taken else "Pass or Fail"
+    noun = "a conflict" if len(taken) + len(owned) == 1 else "conflicts"
+    return f"found {noun} with {' and with '.join(sides)}, so the merge waits on your {picks}."
 
 
 def unknown(head: str, kept: VisualRound) -> StepResult:
     """A judge's model is unknown: the owner accepts the whole round without the model check, or runs it again."""
-    said = [f"{v.lens} {v.verdict}" + (f" ({v.reason})" if v.reason else "") for v in kept.verdicts]
+    whole = [f"{v.lens} {v.verdict}" + (f" ({v.reason})" if v.reason else "") for v in kept.verdicts]
+    verdicts, details = _verdicts(kept)
     text = (
         "Delivery could not verify which AI models reviewed these pages "
-        f"(round {kept.number}, at {head[:7]}: {'; '.join(said)}). Use this review anyway? "
+        f"(round {kept.number}, at {head[:7]}: {'; '.join(whole)}). Use this review anyway? "
         "Its Pass or Fail results still decide what happens next."
     )
     options = [
-        Option(id="accept", label="Yes: use the review without the model check", next="accept"),
-        Option(id="retry", label="No: run the review again", next="retry"),
+        Option(id="accept", label="Yes: use the review without the model check", next="accept",
+               short="Yes: use the review", effect="Delivery uses this review without the model check."),
+        Option(id="retry", label="No: run the review again", next="retry", short="No: run it again",
+               effect="The visual review runs again; this round's results are not used."),
+    ]  # fmt: skip
+    headline = (
+        f"Delivery could not verify which AI models reviewed these pages in round {kept.number} at {head[:7]}: use "
+        "this review anyway, or run it again?"
+    )
+    parts = [
+        Part(label="Verdicts", text="; ".join(verdicts)),
+        Part(label="If you use it", text="Its Pass or Fail results still decide what happens next."),
     ]
-    return engine.ask(StepKind.CHECK, text, MODEL, options, subject="reserved")
+    said = engine.Wording(text, headline, parts, details)
+    return engine.ask(StepKind.CHECK, said, MODEL, options, subject="reserved")
 
 
 def matches(c: Change, kept: VisualRound, head: str | None, widths: Sequence[int]) -> bool:

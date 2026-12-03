@@ -12,7 +12,17 @@ from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.amendment_records import Amending
 from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Request
 from owlbear_delivery_next.change_contracts.inbox import IntentItem
-from owlbear_delivery_next.change_contracts.models import Change, Exit, Names, Plan, Question, Step, StepKind, Task
+from owlbear_delivery_next.change_contracts.models import (
+    Change,
+    Exit,
+    Names,
+    Part,
+    Plan,
+    Question,
+    Step,
+    StepKind,
+    Task,
+)
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.round_records import PLAN, RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
@@ -79,7 +89,10 @@ class Fake:
 
     def asks(self, slug):
         """Its runner ends with a question: it waits for the owner, and its slot is free once it is gone."""
-        asked = StepResult(exit=Exit.ASK, question=Question(step=StepKind.BUILD, text="?"))
+        asked = StepResult(
+            exit=Exit.ASK,
+            question=Question(step=StepKind.BUILD, text="?", headline="?", parts=[Part(label="Context", text="x")]),
+        )
         c = apply(self.store.read(slug), asked, NOW)
         with self.store.lock(slug) as lock:
             self.store.write(lock, c)

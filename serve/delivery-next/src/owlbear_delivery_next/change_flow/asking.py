@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.failures import cause_key, kind_of
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Outcome, StepKind, Stop
+from owlbear_delivery_next.change_contracts.models import PARTS, ErrorKind, Exit, Outcome, Part, StepKind, Stop
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -98,7 +98,13 @@ def offered(c: Change, q: Question, now: datetime) -> Question | None:
                 f" The workflow evidence changed from {(previous.cause or '').removeprefix(DECLARED)} "
                 f"to {q.cause.removeprefix(DECLARED)}; the merge-check basis needs approval again."
             )
-        return q.model_copy(update={"text": f"{_led(previous)}{changed}\n\n{q.text}"})
+        said = f"{_led(previous)}{changed}"
+        update: dict[str, object] = {"text": f"{said}\n\n{q.text}"}
+        if q.headline and len(q.parts) < PARTS:
+            update["parts"] = [*q.parts, Part(label="Your earlier answer", text=said)]
+        elif q.headline:
+            update["details"] = f"{said}\n\n{q.details}".strip()
+        return q.model_copy(update=update)
     return q
 
 

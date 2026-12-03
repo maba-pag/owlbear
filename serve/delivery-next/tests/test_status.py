@@ -9,8 +9,10 @@ from owlbear_delivery_next.change_contracts.models import (
     Intent,
     Names,
     Outcome,
+    Part,
     Plan,
     Pullback,
+    Question,
     Step,
     StepKind,
     Stop,
@@ -35,7 +37,19 @@ WORKING = ({"at": (NOW - timedelta(minutes=50)).isoformat(timespec="seconds"), "
             "event": "session", "id": "b1", "resumed": False},)  # fmt: skip
 
 
-ASKING = build(outcome=Outcome(exit=Exit.ASK, reason="which key?", who="you", at=NOW))
+ASKING = build(outcome=Outcome(exit=Exit.ASK, reason="which key?", who="you", at=NOW))  # saved before headlines
+SHAPED = build(
+    questions=[
+        Question(
+            id="q1",
+            step=StepKind.BUILD,
+            text="The builder asks which key to sign with. Details: two keys",
+            headline="Which key signs the release?",
+            parts=[Part(label="Keys", text="two")],
+        )
+    ],
+    outcome=Outcome(exit=Exit.ASK, question="q1", reason="The builder asks which key to sign with", who="you", at=NOW),
+)
 CI = Outcome(
     exit=Exit.PENDING, waiting=Waiting.CI, who="github", reason="2 of 5 running", at=NOW - timedelta(minutes=1)
 )
@@ -76,6 +90,11 @@ def test_a_done_change_whose_pull_back_left_the_target_behind_says_so_and_offers
     ("change", "activity", "expected"),
     [
         (ASKING, Activity(host_up=True), Status("Build 2/2 · waiting for you: which key?", "Answer", "you")),
+        (
+            SHAPED,
+            Activity(host_up=True),
+            Status("Build 2/2 · waiting for you: Which key signs the release?", "Answer", "you"),
+        ),
         (
             STOPPED,
             Activity(host_up=True),

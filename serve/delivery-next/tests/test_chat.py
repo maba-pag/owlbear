@@ -22,6 +22,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Intent,
     Option,
     Outcome,
+    Part,
     Question,
     Step,
     StepKind,
@@ -367,13 +368,21 @@ def hosted(store: Store, replied=lambda *_a: None) -> Chat:
 
 def test_chat_refuses_recovery_decisions(repo, chat_replied):
     store = Store.open(repo)
-    closed = [Option(id="abandon", label="Abandon", next="abandon"), Option(id="reopen", label="Reopen")]
+    closed = [
+        Option(id="abandon", label="Abandon: close it", next="abandon", short="Abandon", effect="The Change ends."),
+        Option(id="reopen", label="Reopen", short="Reopen", effect="Delivery reopens the PR."),
+    ]
+    was = Part(label="Pull request", text="#7, closed on GitHub")
+    headline = "The PR was closed: end the Change or reopen it?"
+    shaped = {"headline": headline, "parts": [was], "details": "Closed by you."}
     change = Change(
         slug="greet",
         handle="c1",
         questions=[
             Question(id="q1", step=StepKind.BUILD, text="Which language?", options=[Option(id="o1", label="German")]),
-            Question(id="q2", step=StepKind.MERGE, text="The PR was closed", cause=loop.PR_CLOSED, options=closed),
+            Question(
+                id="q2", step=StepKind.MERGE, text="The PR was closed", cause=loop.PR_CLOSED, options=closed, **shaped
+            ),
         ],
         outcome=Outcome(exit=Exit.ASK, question="q2", reason="The PR was closed", who="you", at=NOW),
     )
@@ -389,7 +398,16 @@ def test_chat_refuses_recovery_decisions(repo, chat_replied):
     with store.db.read() as db:
         assert db.execute("SELECT count(*) FROM inbox").fetchone() == (0,)
     status = chat.show_status("c1")
-    assert (status["running"], status["changes"][0]["question"]["answer_in"]) == (True, "changes-page")
+    assert status["running"]
+    assert status["changes"][0]["line"].endswith("waiting for you: The PR was closed: end the Change or reopen it?")
+    asked = status["changes"][0]["question"]
+    assert list(asked) == ["id", "headline", "parts", "options", "details", "cause", "answer_in"]
+    assert (asked["parts"], asked["details"]) == ([was.model_dump()], "Closed by you.")
+    assert (asked["cause"], asked["answer_in"]) == (loop.PR_CLOSED, "changes-page")
+    assert asked["options"] == [
+        {"id": "abandon", "label": "Abandon", "effect": "The Change ends."},
+        {"id": "reopen", "label": "Reopen", "effect": "Delivery reopens the PR."},
+    ]
     assert {"progress", "spend", "tool_use"} <= set(status["changes"][0])
     [listed] = chat.show_status()["changes"]  # every Change: the page's details stay out
     assert (listed["question"]["id"], {"progress", "spend", "tool_use", "pullback"} & set(listed)) == ("c1.q2", set())

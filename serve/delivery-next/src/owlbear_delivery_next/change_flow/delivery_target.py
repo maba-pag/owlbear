@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Question, StepKind, Stop
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Part, Question, StepKind, Stop
 from owlbear_delivery_next.change_flow.moves import ask, go
 
 if TYPE_CHECKING:
@@ -16,6 +17,11 @@ if TYPE_CHECKING:
 
 ACTION = "Resolve the PR delivery discrepancy"
 PREFIX = "delivery-mismatch:"
+# The two discrepancies that name the intended target themselves, as mismatch and route write them; a restored halt
+# keeps only this string. Branch names hold no blanks.
+ROUTED = "PR #{pr} merged, but not as {branch} into {target}"
+REBASED = "PR #{pr} merged into {base}, not {target}"
+_STATED = (r"PR #\d+ merged, but not as \S+ into {target}", r"PR #\d+ merged into \S+, not {target}")
 
 
 def mismatch(c: Change, pr: PullRequest, repository: str) -> str:
@@ -27,7 +33,7 @@ def mismatch(c: Change, pr: PullRequest, repository: str) -> str:
     if pr.head_branch != c.names.branch:
         return f"PR #{pr.number} came from {pr.head_branch}, not {c.names.branch}"
     if pr.base_branch != c.names.target:
-        return f"PR #{pr.number} merged into {pr.base_branch}, not {c.names.target}"
+        return REBASED.format(pr=pr.number, base=pr.base_branch, target=c.names.target)
     return ""
 
 
@@ -42,6 +48,12 @@ def stop(c: Change, why: str, now: datetime) -> Stop:
                 resume=f"The owner decides how this undelivered Change ends for {c.names.target}", at=now)  # fmt: skip
 
 
+def _states_target(c: Change, why: str) -> bool:
+    """Whether *why* is one of the two discrepancies that name the intended target, never a substring match."""
+    target = re.escape(c.names.target)
+    return any(re.fullmatch(form.format(target=target), why) for form in _STATED)
+
+
 def question(c: Change, why: str) -> Question:
     """Offer supported abandonment or a pause, never acceptance as the intended delivery."""
     text = (
@@ -49,14 +61,35 @@ def question(c: Change, why: str) -> Question:
         "pull request. Abandon ends this Change here: the merge that happened is not undone, and work "
         f"{c.names.target} lacks is kept. Pause keeps this Change and its work as they are."
     )
+    parts = [Part(label="What merged", text=f"{why}.")]
+    if c.names.target and not _states_target(c, why):
+        parts.append(Part(label="Intended target", text=c.names.target))
     return Question(
         step=c.step.kind,
         text=text,
+        headline=(
+            "Delivery cannot confirm that this Change was delivered to its intended target through its recorded pull "
+            "request: abandon it without delivery credit, or pause?"
+        ),
+        parts=parts,
         cause=f"{PREFIX}{c.names.pr}:{c.names.target}:{c.names.branch}",
         subject="reserved",
         options=[
-            Option(id="abandon", label="Abandon without delivery credit", next="abandon"),
-            Option(id="pause", label="Pause and keep the Change", next="pause"),
+            Option(
+                id="abandon",
+                label="Abandon without delivery credit",
+                next="abandon",
+                short="Abandon",
+                effect="This Change ends here: the merge that happened is not undone, and work the intended target "
+                "lacks is kept.",
+            ),
+            Option(
+                id="pause",
+                label="Pause and keep the Change",
+                next="pause",
+                short="Pause",
+                effect="This Change and its work stay as they are.",
+            ),
         ],
     )
 
@@ -108,7 +141,7 @@ def route(c: Change, observed: PrState | None, now: datetime) -> bool:
     if observed != "misdelivered" and not held(c):
         return False
     if not held(c):
-        halt(c, f"PR #{c.names.pr} merged, but not as {c.names.branch} into {c.names.target}", now)
+        halt(c, ROUTED.format(pr=c.names.pr, branch=c.names.branch, target=c.names.target), now)
     elif c.intent.paused_at is None and not waiting(c) and c.stop is not None:
         halt(c, c.stop.reason, now)
     return True

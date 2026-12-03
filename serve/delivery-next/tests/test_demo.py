@@ -19,17 +19,21 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
+from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.models import Change
+from owlbear_delivery_next.commands.chat_client import Chat
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.machine_host import command, demo, demo_backlog, demo_changes, demo_home, demo_metrics
 from owlbear_delivery_next.state_store import project_home, registry
 from owlbear_delivery_next.state_store.store import Store
+from owlbear_delivery_next.workflow_steps import worker_questions
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 TRAP = "sentinel"
+ASKED = "example-shop-search-filters"  # the example Change waiting on a worker's question
 CHILD = """import sys, types
 from owlbear_delivery_next.machine_host import command
 command.sys = types.SimpleNamespace(**{**vars(sys), "platform": "darwin"})  # CI runs on Linux
@@ -175,7 +179,10 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
                 _get(f"{base}/p/{p['id']}/api/next/{r}", token) for r in ("changes", "config/read", "config/models")
             ]
         ids = {p["name"]: p["id"] for p in projects}
-        details = [_get(f"{base}/p/{ids[p]}/api/next/changes/{s}", token) for p, s in demo_changes.CHANGES]
+        details, status = (
+            [_get(f"{base}/p/{ids[p]}/api/next/changes/{s}", token) for p, s in demo_changes.CHANGES],
+            _show_status(base, ids[demo_changes.SHOP], token, tmp_path / "chat-home"),
+        )
         spend = _files(ran / ".owlbear" / "spend")
         metrics = {by: _get(f"{base}/api/next/metrics?by={by}", token) for by in ("agent", "model", "step", "day")}
         backlogs = [_get(f"{base}/p/{p['id']}/api/next/backlog", token) for p in projects]
@@ -195,7 +202,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     assert [str(p) for p, b in stored.items() if TRAP.encode() in b] == []
     shown = [*answers, *configs, *metrics.values(), *backlogs, *links, *details, "".join(said)]
     assert [a for a in shown if TRAP in a] == []
-    assert [json.loads(d)["slug"] for d in details] == [s for _, s in demo_changes.CHANGES]
+    _changes(details, [json.loads(a) for a in answers[2::3]], status)  # each project's /changes
     after = _files(home, data, copilot)
     assert [str(p) for p in sorted(before.keys() | after.keys()) if before.get(p) != after.get(p)] == []
     assert any(p.name == "lock" and p.parent.name == f"{TRAP}-change" for p in before), "the writer lock is compared"
@@ -208,6 +215,56 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     assert (refused.status_code, refused.json()["detail"]) == (403, demo.REFUSED)
     assert answers[0].index("sessionStorage.setItem") < answers[0].index('type="module"')
     _scenarios({by: json.loads(m) for by, m in metrics.items()}, projects, json.loads(backlogs[0]), links, token)
+
+
+def _show_status(base: str, project: str, token: str, home: Path) -> dict:
+    """``show_status`` of the waiting example Change, as a chat on the example shop calls the running demo."""
+    chat = Chat(Path(), home)  # a home with no host record: never the owner's
+
+    def call(method: str, path: str, body: object = None, timeout: float = 15.0, headers: object = None) -> tuple:
+        del headers
+        sent = {"authorization": f"Bearer {token}", chat_contract.HEADER: str(chat_contract.CHAT)}
+        r = httpx.request(method, f"{base}/p/{project}/api/next{path}", json=body, headers=sent, timeout=timeout)
+        return r.status_code, r.json()
+
+    chat.call = call
+    _, rows = call("GET", "/changes")
+    return chat.show_status(next(r["handle"] for r in rows if r["slug"] == ASKED))
+
+
+def _relayed(status: dict, detail: dict) -> None:
+    """The waiting Change's status line shows only the headline; its question reads in a chat's order, once each."""
+    assert ("error" in status, "brief" in status) == (False, True), status.get("error")
+    [row] = status["changes"]
+    q = row["question"]
+    assert row["line"].endswith(f"waiting for you: {q['headline']}"), row["line"]
+    assert list(q) == ["id", "headline", "parts", "options", "details", "cause", "answer_in"]
+    assert (q["id"], q["cause"], q["answer_in"]) == (f"{row['handle']}.{detail['id']}", None, "chat")
+    assert q["options"] == [
+        {"id": o["id"], "label": o["short"] or o["label"], "effect": o["effect"]} for o in detail["options"]
+    ]
+    said = [p["text"] for p in q["parts"]]
+    assert (len(set(said)), [s for s in said if s in q["headline"]]) == (len(said), [])
+    saved = detail["details"]  # admission's evidence, whole and only last
+    assert (saved.startswith("Checked before offering: "), q["details"]) == (True, saved)
+    told = [q["headline"], *said, *(s for o in q["options"] for s in (o["label"], o["effect"]))]
+    assert [s for s in told if saved in s] == []
+
+
+def _changes(details: list[str], lists: list[list[dict]], status: dict) -> None:
+    """Each example Change's detail, and the waiting one's row and ``show_status`` with its question in the order a chat
+    relays it."""
+    _relayed(status, json.loads(details[[s for _, s in demo_changes.CHANGES].index(ASKED)])["question"])
+    assert [json.loads(d)["slug"] for d in details] == [s for _, s in demo_changes.CHANGES]
+    asked = next(r for rows in lists for r in rows if r["slug"] == "example-shop-search-filters")
+    assert list(asked["question"]) == ["id", "headline", "parts", "options", "details", "cause", "answer_in"]
+    assert asked["line"].endswith(f"waiting for you: {asked['question']['headline']}"), asked["line"]
+    autonomous = {
+        "id": "autonomous",
+        "label": "Autonomous (In stock only)",
+        "effect": f"List only colours with stock today. {worker_questions.BARE}",
+    }
+    assert [o for o in asked["question"]["options"] if o["label"].startswith("Autonomous")] == [autonomous]
 
 
 def _scenarios(found: dict[str, dict], projects: list[dict], backlog: dict, links: list[str], token: str) -> None:

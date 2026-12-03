@@ -40,6 +40,8 @@ from owlbear_delivery_next.settings.profile import confirm
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import held, publish, retry, review
 
+from .test_question_shape import shaped
+
 NOW = datetime(2026, 10, 17, 3, tzinfo=UTC)
 K = StepKind
 
@@ -413,6 +415,7 @@ def test_unsplittable_final_repair_asks_before_any_git_mutation(tmp_path, clone)
     c = step(store, clone)
     q = loop.open_question(c)
     assert "final repair t5 fixed findings of both rebuilt and kept work" in q.text
+    shaped(q, "final review attempt", "final repair t5 fixed findings of both rebuilt and kept work")
     assert ([o.id for o in q.options], q.cause) == (["another", "pause"], f"{round_flow.PREFIX}{FINAL} t5")
     assert (git(clone, "rev-parse", "HEAD"), git(clone, "for-each-ref", "refs/heads/owlbear/archive")) == (head, "")
     c = answered(store, "another")
@@ -517,9 +520,11 @@ def test_unresolved_findings_select_plan_tasks(state, ticked):
     tasks = [Task(id="t1", title="one"), Task(id="t2", title="two")]
     c = Change(slug="c1", brief=Brief(version=1), plan=Plan(tasks=tasks))
     c.loops = {
-        FINAL: RoundLoop(
+        FINAL: RoundLoop(  # asked after round 1, which raised its finding
             subject=FINAL,
             policy=RoundPolicy(),
+            round=1,
+            found=1,
             findings=[RoundFinding(id="F1", text="x", raised=1, tasks=["t1"], state=state)],
         ),
         "t2": RoundLoop(

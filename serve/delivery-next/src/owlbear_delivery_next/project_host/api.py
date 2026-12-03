@@ -361,7 +361,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         q = loop.open_question(c) if not merge else None
         q = q.model_copy(update={"options": held.offered(store, c, q)}) if q else None
         shown = q and (
-            q.model_dump(mode="json", include={"id", "text", "cause", "options"})
+            q.model_dump(mode="json", include={"id", "text", "headline", "parts", "details", "cause", "options"})
             | answers.shown(q, events)
             | approvals.presentation(q)
         )

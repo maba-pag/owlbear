@@ -18,6 +18,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Inputs,
     MergeConsent,
     Names,
+    Part,
     Plan,
     Question,
     Review,
@@ -39,6 +40,8 @@ from owlbear_delivery_next.runtimes.results import ACCEPTED, Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import publish, review
+
+from .test_question_shape import shaped
 
 NOW = datetime(2026, 10, 17, 3, tzinfo=UTC)
 DONE = Termination(confirmed=True)
@@ -299,6 +302,9 @@ def test_the_owner_is_asked_after_the_last_final_round_and_may_accept_it_as_done
     assert q.text.startswith("Reported fixed or rejected by the builder, and not reviewed again: problem 1; ")
     assert "Final review round 1 found 8 new findings, and it was the last allowed round. Rebuild undoes" in q.text
     assert "\n\nDetails: F1 fixed" in q.text
+    shaped(q, "F1: problem 1; ", "found 8 new findings in round 1", "F1 fixed: a.txt:1 - fix: fix 1", "(F8 is wrong)")
+    assert "problem 1" not in q.details  # the part names it; the details keep only its evidence
+    assert "Untick every task to pick it" in next(o.effect for o in q.options if o.id == "accept")
     c = answer(store, "another")
     assert (c.loops[FINAL].extra, c.loops[FINAL].completion, at(c)) == (1, None, FINAL_STEP)
     reviewed(store, clone, monkeypatch, range(9, 17))
@@ -346,7 +352,13 @@ def test_the_restart_runs_only_at_or_after_the_final_review_and_starts_a_new_att
         step=Step(kind=K.MERGE),
         loops={FINAL: lp},
     )
-    ask(c, Question(step=K.MERGE, text="merge?", cause=loop.CONSENT), NOW)
+    ask(
+        c,
+        Question(
+            step=K.MERGE, text="merge?", headline="merge?", parts=[Part(label="Head", text="abc")], cause=loop.CONSENT
+        ),
+        NOW,
+    )
     store = Store(tmp_path / "store")
     store.write(Lock("c1"), c)
     host = Host(runs=True)

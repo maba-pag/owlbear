@@ -21,7 +21,9 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Inputs,
+    Names,
     Outcome,
+    Part,
     PersonCheck,
     Plan,
     Question,
@@ -37,6 +39,8 @@ from owlbear_delivery_next.change_flow import budgets, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.runtimes import session_result
 from owlbear_delivery_next.runtimes.session_result import Run
+
+from .test_question_shape import shaped
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 LATER = NOW + timedelta(hours=1)
@@ -56,7 +60,11 @@ def change(kind=K.BUILD, task="t1", mode=None, **fields) -> Change:
 def result(kind: StepKind, exit_: Exit, **fields) -> StepResult:
     extra = {
         Exit.RETRY: {"cause": failures.cause_key(ErrorKind.CHECKS, kind, "test")},
-        Exit.ASK: {"question": Question(step=kind, text="which key?")},
+        Exit.ASK: {
+            "question": Question(
+                step=kind, text="which key?", headline="which key?", parts=[Part(label="Context", text="k")]
+            )
+        },
         Exit.BACK: {
             "back_to": min(loop.BACK.get(kind, {K.PLAN})),
             "cause": failures.cause_key(ErrorKind.SCOPE, kind, "x"),
@@ -263,6 +271,8 @@ def test_unread_usage_blocks_until_the_owner_runs_the_same_step_again_fresh():
     q = loop.open_question(c)
     assert (c.outcome.exit, loop.ordinary(q), [o.next for o in q.options]) == (Exit.ASK, False, ["retry"])
     assert "could not be read (RuntimeError)" in q.text
+    shaped(q, "review step", run.usage_unread)
+    assert q.details == f"Usage: {run.usage_unread}"  # the whole diagnostic once, folded
     assert loop.next_step(c, LATER) is None
     for item in (AnswerItem(at=LATER, question=q.id, option="retry"), AnswerItem(at=LATER, question=q.id, text="go")):
         after, step = loop.schedule(c, [item], LATER)
@@ -302,7 +312,16 @@ def _check_pending(c):
 
 
 def _consent_asked(c):
-    asked = StepResult(exit=Exit.ASK, question=Question(step=K.MERGE, text="approve abc", cause=loop.CONSENT))
+    asked = StepResult(
+        exit=Exit.ASK,
+        question=Question(
+            step=K.MERGE,
+            text="approve abc",
+            headline="approve abc?",
+            parts=[Part(label="Head", text="abc")],
+            cause=loop.CONSENT,
+        ),
+    )
     return loop.apply(c.model_copy(update={"step": Step(kind=K.MERGE)}), asked, NOW), ConsentItem(at=NOW, head="abc")
 
 
@@ -337,7 +356,8 @@ def test_merged_pr_reaches_cleanup_while_paused_and_waiting():
 
 
 def test_closed_pr_reopen_holds_until_the_pr_is_seen_open_again():
-    c, _ = loop.schedule(change(), [], NOW, "closed")
+    c, _ = loop.schedule(change(names=Names(pr=7, branch="owlbear/c1", target="main")), [], NOW, "closed")
+    shaped(loop.open_question(c), "closed on GitHub without being merged", "#7 from owlbear/c1 into main")
     c, step = loop.schedule(c, [], NOW, "closed")
     assert (step, c.step.kind, len(c.questions)) == (None, K.MERGE, 1)
     c, step = loop.schedule(c, [AnswerItem(at=NOW, question="q1", option="reopen")], NOW, "closed")

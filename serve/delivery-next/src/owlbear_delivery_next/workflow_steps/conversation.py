@@ -15,6 +15,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Handling,
     ItemRef,
     Option,
+    Part,
     Response,
     StepKind,
 )
@@ -204,7 +205,13 @@ def respond(task: Task | None, payload: object, head: str | None, exit_: Exit) -
         task.response = Response(how=r.how, text=r.text, commit=head)
 
 
-DECLINE = Option(id="decline", label="Do not implement it; reply with my reason (type it)", next=StepKind.BUILD)
+DECLINE = Option(
+    id="decline",
+    label="Do not implement it; reply with my reason (type it)",
+    next=StepKind.BUILD,
+    short="Decline with your reason",
+    effect="Nothing is implemented for the request; the builder replies on the pull request with the reason you type.",
+)
 
 
 def disputed(c: Change, task: Task | None, payload: object, result: StepResult) -> StepResult:
@@ -220,8 +227,20 @@ def disputed(c: Change, task: Task | None, payload: object, result: StepResult) 
         return result
     if isinstance(p, tools.MissingTool) and result.exit == Exit.ASK and (q := result.question):
         options = [DECLINE if o.next == StepKind.PLAN else o for o in q.options]
-        subject = "reserved" if DECLINE in options else q.subject
-        return result.model_copy(update={"question": q.model_copy(update={"options": options, "subject": subject})})
+        if DECLINE not in options:
+            return result.model_copy(update={"question": q.model_copy(update={"options": options})})
+        tool = p.tool.strip()
+        shape = {
+            "headline": f"A pull-request request needs {tool}, which no Delivery step can use: decline the request "
+            "with your reason, or pause?",
+            "parts": [
+                Part(label="The request", text=task.item.url or task.item.id),
+                Part(label="Needed for", text=p.need),
+                Part(label="Why it is unavailable", text=f"{tool} {missing.WINDOW}."),
+            ],
+        }
+        update = {"options": options, "subject": "reserved", **shape}
+        return result.model_copy(update={"question": q.model_copy(update=update)})
     if result.exit != Exit.BACK or not isinstance(p, tools.WrongPremise) or p.stage not in {"brief", "plan"}:
         return result
     where = task.item.url or task.item.id

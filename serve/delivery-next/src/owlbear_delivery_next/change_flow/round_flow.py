@@ -11,11 +11,20 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts.evidence import criteria
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.merge_records import QUEUE_UNSEEN
-from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Outcome, Question, StepKind
+from owlbear_delivery_next.change_contracts.models import (
+    Answer,
+    ErrorKind,
+    Exit,
+    Option,
+    Outcome,
+    Part,
+    Question,
+    StepKind,
+)
 from owlbear_delivery_next.change_contracts.round_records import FINAL, PLAN, RECHECK, Completion, RoundLoop
 from owlbear_delivery_next.change_flow.disputes import DISPUTED
 from owlbear_delivery_next.change_flow.moves import ask, go, loop_of, open_task, resolved, subject_of
-from owlbear_delivery_next.change_flow.round_marks import risk, unmet
+from owlbear_delivery_next.change_flow.round_marks import SHOWN, kind, problem, risk, some, unmet
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -28,16 +37,28 @@ PREFIX = cause_key(ErrorKind.REVIEW, StepKind.REVIEW, "round ")
 RETRY = "rebuild"  # a build step's mode while its rejected attempt is undone before a fresh build (TD-210)
 CLEAN = "clean"  # the final review step's mode while the Change's work is undone for a plan from a clean state
 OPTIONS = [
-    Option(id="another", label="Yes: review the work once more", next="another"),
-    Option(id="retry", label="No: rebuild this task from its plan; the rejected work stays on a branch", next=RETRY),
-]
+    Option(id="another", label="Yes: review the work once more", next="another", short="Yes: review it once more",
+           effect="Delivery reviews the task's work once more."),
+    Option(id="retry", label="No: rebuild this task from its plan; the rejected work stays on a branch", next=RETRY,
+           short="No: rebuild this task",
+           effect="Delivery undoes the task's work and builds it again from its plan; the rejected work stays on a "
+           "branch."),
+]  # fmt: skip
 FINAL_OPTIONS = [  # TD-217: every retry of the final review is a rebuild of tasks or a new plan (TD-210)
-    Option(id="rebuild", label="Rebuild the ticked tasks", next=RETRY),
-    Option(id="accept", label="Accept as done", next="accept"),
-    Option(id="another", label="Another round", next="another"),
-    Option(id="replan", label="Plan again from the brief on the existing code", next=RETRY),
-    Option(id=CLEAN, label="Plan again from the brief from a clean state", next=RETRY),
-]
+    Option(id="rebuild", label="Rebuild the ticked tasks", next=RETRY, short="Rebuild the ticked tasks",
+           effect="Undoes the ticked plan tasks' work and has fresh builders build them again; the rejected work is "
+           "archived on a branch."),
+    Option(id="accept", label="Accept as done", next="accept", short="Accept as done",
+           effect="Untick every task to pick it: publishes the Change as it is, with these findings recorded as "
+           "accepted by you."),
+    Option(id="another", label="Another round", next="another", short="Another round",
+           effect="Reviews the whole Change again."),
+    Option(id="replan", label="Plan again from the brief on the existing code", next=RETRY,
+           short="Plan again on the existing code", effect="Makes a new plan from the brief on the existing code."),
+    Option(id=CLEAN, label="Plan again from the brief from a clean state", next=RETRY,
+           short="Plan again from a clean state",
+           effect="Undoes the Change's work, archived on a branch, and makes a new plan from the brief."),
+]  # fmt: skip
 HOW = {
     "fixed": "fixed, not re-reviewed",
     "standing": "rejected; the reviewer accepted that",
@@ -150,14 +171,54 @@ def question(c: Change, lp: RoundLoop, task: Task) -> Question:
     limit = f"{what} found {lp.found} new findings, and it was the last allowed round."
     text = f"{wrong}{' ' if wrong else ''}{limit} {then}\n\nDetails: {said}"
     cause = f"{PREFIX}{lp.subject} {task.id}"  # the answer's task; the loop's subject counts it (#1064)
+    if lp.subject == FINAL:
+        headline = (
+            f"The final review found {lp.found} new findings in round {lp.round}, the last allowed: rebuild tasks, "
+            "accept the work as done, review it again or plan again? The Change goes on only once you choose."
+        )
+    else:
+        headline = (
+            f"Review round {lp.round} of task {lp.subject}, the last allowed, found {lp.found} new findings: review "
+            "the work once more? The task's work waits on your answer."
+        )
+    parts, shown = _left(c, lp)
+    told = [f for f in lp.findings if f.raised == lp.round or kind(lp, f) != "settled"]  # earlier unresolved ones too
+    details = "; ".join(_evidence(f) if f.id in shown else _said(f) for f in told)
+    if not parts:  # every finding settled: the round's findings are the facts
+        parts, details = [Part(label="This round's findings", text=said)], ""
     return Question(
         step=StepKind.REVIEW,
         text=text,
+        headline=headline,
+        parts=parts,
+        details=details,
         options=options,
         cause=cause,
         follows=f"{PREFIX}{lp.subject}",
         subject="product",
     )
+
+
+def _left(c: Change, lp: RoundLoop) -> tuple[list[Part], set[str]]:
+    """What may still be wrong, as ``risk`` says it with each finding named by its ID; the IDs the parts name."""
+    parts, shown = [], set()
+    for label, k in (("Still wrong", "open"), ("Reported fixed or rejected, and not reviewed again", "unverified")):
+        if mine := [f for f in lp.findings if kind(lp, f) == k]:
+            shown |= {f.id for f in mine[:SHOWN]}
+            parts.append(Part(label=label, text=f"{some([f'{f.id}: {problem(f.text)}' for f in mine])}."))
+    if named := unmet(c, lp):
+        criteria_named = f"{some([f'{k.id} ({k.text})' for k in named])}."
+        parts.append(Part(label="Acceptance criteria the open findings name", text=criteria_named))
+    return parts, shown
+
+
+def _evidence(f: RoundFinding) -> str:
+    """A finding a part names by its ID and problem: only what that leaves out, its state, reason, place and fix."""
+    head, _, fix = " ".join(f.text.removeprefix("- ").split()).partition(" - fix:")
+    place = head.partition(": ")[0] if ": " in head else ""
+    state = "fixed" if f.state == "fixed" else HOW.get(f.state, f.state)
+    why = f" ({' '.join(f.reason.split())})" if f.state in {"rejected", "standing"} else ""
+    return f"{f.id} {state}{why}" + (f": {place}" if place else "") + (f" - fix: {fix.strip()}" if fix.strip() else "")
 
 
 def _said(f: RoundFinding) -> str:

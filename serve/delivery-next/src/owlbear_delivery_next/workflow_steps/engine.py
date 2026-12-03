@@ -6,7 +6,7 @@ import hashlib
 import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, NamedTuple, cast
 
 from owlbear_delivery_next.change_contracts import failures
 from owlbear_delivery_next.change_contracts.merge_records import CiBasis
@@ -14,6 +14,7 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Option,
+    Part,
     Question,
     StepKind,
     Stop,
@@ -193,17 +194,39 @@ def pending(waiting: Waiting, reason: str, wake: datetime | None, who: Actor = "
     return StepResult(exit=Exit.PENDING, waiting=waiting, reason=reason, who=who, wake_at=wake)
 
 
+class Wording(NamedTuple):
+    """How a question reads, every field required.
+
+    *text* is its whole wording, which the answer console prints; the owner reads its *headline* (what is to be
+    decided and why now), labelled *parts* with the facts needed, and complete *details*.
+    """
+
+    text: str
+    headline: str
+    parts: list[Part]
+    details: str
+
+
 def ask(
     step: StepKind,
-    text: str,
+    said: Wording,
     cause: str | None,
     options: list[Option] | None = None,
     *,
     subject: Literal["product", "reserved"] | None = None,
 ) -> StepResult:
     """Ask the owner; the answer's option names the step that follows. After approval *subject* says why it is his."""
-    question = Question(step=step, text=text, cause=cause, options=options or [], subject=subject)
-    return StepResult(exit=Exit.ASK, reason=text, cause=cause, question=question)
+    question = Question(
+        step=step,
+        text=said.text,
+        headline=said.headline,
+        parts=said.parts,
+        details=said.details,
+        cause=cause,
+        options=options or [],
+        subject=subject,
+    )
+    return StepResult(exit=Exit.ASK, reason=said.text, cause=cause, question=question)
 
 
 def blocked(cause: str, said: str, detail: str, now: datetime | None = None) -> StepResult:
@@ -218,7 +241,13 @@ def blocked(cause: str, said: str, detail: str, now: datetime | None = None) -> 
     return StepResult(exit=Exit.STOP, cause=cause, reason=reason, stop=stop)
 
 
-PAUSE = Option(id="pause", label="No: pause this Change", next="pause")
+PAUSE = Option(
+    id="pause",
+    label="No: pause this Change",
+    next="pause",
+    short="No: pause this Change",
+    effect="The Change pauses until you resume it.",
+)
 _RULES = {  # the profile's rule entries in the owner's words
     profile.RULES: "kinds of rules on the branch",
     profile.REQUIRED: "checks GitHub requires before merging",
@@ -294,10 +323,22 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
         f"The merge rules of {target} on GitHub differ from what Delivery recorded for this project: "
         f"{'; '.join(lines)}. Go on under the rules as they are now?"
     )
-    options = [Option(id="yes", label="Yes: record them and go on", next=kind), PAUSE]
+    yes = Option(
+        id="yes",
+        label="Yes: record them and go on",
+        next=kind,
+        short="Yes: record them and go on",
+        effect="Delivery records the rules as they are now for this project, and the step goes on.",
+    )
+    options = [yes, PAUSE]
     required_shown = any(d.startswith(f"{profile.REQUIRED}:") for d in diffs)
     basis = CiBasis(required=tuple(sorted(rules.required_checks))) if required_shown else None
-    result = ask(kind, text, cause, options, subject="reserved")
+    headline = (  # the branch, whatever its length, is named in a part
+        "Go on under the target branch's merge rules as they are now on GitHub? They differ from what Delivery "
+        f"recorded for this project, and the {kind} step waits on your answer."
+    )
+    parts = [Part(label="Target branch", text=target), Part(label="What changed", text="; ".join(lines))]
+    result = ask(kind, Wording(text, headline, parts, ""), cause, options, subject="reserved")
     cast("Question", result.question).ci_basis = basis
     return result, rules
 

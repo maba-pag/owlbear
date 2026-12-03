@@ -26,7 +26,7 @@ from owlbear_delivery_next.change_contracts.visual_records import (
 from owlbear_delivery_next.impeccable import design_tools, pack_files
 from owlbear_delivery_next.runtimes import step_input
 from owlbear_delivery_next.settings import roles
-from owlbear_delivery_next.workflow_steps import visual
+from owlbear_delivery_next.workflow_steps import decision, visual
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -280,8 +280,8 @@ def verified(run: Run | None) -> bool:
 
 
 def _unknown(runs: Sequence[Run]) -> str:
-    """Why a judge's model is unknown, for the round's reason; empty when every batch proved it."""
-    return next((f"model unknown: {r.usage_unread}" for r in runs if r.usage_unread), "")
+    """Why a judge's model is unknown, last in the round's reason and never cut; empty when every batch proved it."""
+    return next((f"{decision.MARK}{r.usage_unread}" for r in runs if r.usage_unread), "")
 
 
 def _why(run: Run | None) -> str:
@@ -317,12 +317,12 @@ def correctness(runs: Sequence[Run], role: RoleModel, now: datetime) -> JudgeVer
         for n, f in enumerate(p.findings, 1)
         for state, width in [_place(f.place)]
     ]
-    doubts = "; ".join([*(f"{d.place}: {d.question}" for d in p.doubts), *filter(None, [_unknown(runs)])])
+    doubts = "; ".join(f"{d.place}: {d.question}" for d in p.doubts)[:800]
     return JudgeVerdict(
         lens="correctness",
         verdict=VERDICT[p.verdict],
         findings=found,
-        reason=doubts[:800],
+        reason="; ".join(filter(None, [doubts, _unknown(runs)])),
         usage_verified=all(verified(r) for r in runs),
         **who,
     )

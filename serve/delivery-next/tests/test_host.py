@@ -28,6 +28,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Inputs,
     Names,
     Outcome,
+    Part,
     PersonCheck,
     Plan,
     Question,
@@ -121,7 +122,16 @@ def save(store, change):
 def asking(fake):
     plan = Plan(tasks=[Task(id="t1", title="greet", checks=["npm test"])])
     c = Change(slug="c1", plan=plan, step=Step(kind=StepKind.BUILD, task="t1"), names=Names(worktree=fake.worktree))
-    return apply(c, StepResult(exit=Exit.ASK, question=Question(step=StepKind.BUILD, text="language?")), NOW)
+    return apply(
+        c,
+        StepResult(
+            exit=Exit.ASK,
+            question=Question(
+                step=StepKind.BUILD, text="language?", headline="language?", parts=[Part(label="Context", text="greet")]
+            ),
+        ),
+        NOW,
+    )
 
 
 def test_the_inbox_is_folded_before_a_waiting_change_is_skipped_and_one_runner_starts(store, tmp_path):

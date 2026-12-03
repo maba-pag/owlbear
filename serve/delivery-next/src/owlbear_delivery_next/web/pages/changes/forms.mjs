@@ -3,7 +3,7 @@ import { settingsWait } from "/assets/ui.mjs";
 import { questionText } from "/assets/page/config/unset.mjs";
 import { DIALOG, REVERT, state, show, draft, notify, send, starts } from "./state.mjs";
 import {
-  button, external, field, choice, tick, hd, text, list, row, panel, info, refusal,
+  button, external, field, choice, effected, tick, toggle, hd, text, list, row, panel, info, refusal,
 } from "./widgets.mjs";
 import { taskRounds } from "./progress.mjs";
 
@@ -41,7 +41,36 @@ function repairPatch(diff, label = "The repair patch") {
   return diff ? html`<pre class="repair-diff" tabindex="0" aria-label=${label}>${diff}</pre>` : nothing;
 }
 
-export function questionForm(q, d) {
+// A question saved with a headline reads in this order: the headline, its labelled parts, the evidence the owner
+// decides with, the options with what each pick does, its details, complete and folded closed, with an approval's
+// whole patch, then the answer controls. One saved before headlines reads from its text as before. A form may show a
+// part richer than its saved text through *part*, which returns nothing to keep the saved text.
+export function ordered(q, key, { evidence = nothing, options = nothing, controls = nothing, cls = "recorded",
+  part = () => nothing }) {
+  const details = q.details || q.diff;
+  return [text(q.headline, { weight: "semibold", cls }), droppedLine(q),
+    q.parts.map((p) => {
+      const rich = part(p);
+      return rich === nothing ? text(html`<strong>${p.label}:</strong> ${p.text}`, { cls: "recorded" }) : rich;
+    }),
+    evidence, options,
+    details ? toggle(`${key}:details`, "Details", q.details ? text(q.details, { cls: "recorded" }) : nothing,
+      repairPatch(q.diff, q.diff_label)) : nothing,
+    controls];
+}
+
+// The options by their short names, each with what picking it does; one saved without them keeps its whole label.
+export function picks(q) {
+  return q.options.map((o) => (o.short ? { id: o.id, label: o.short, effect: o.effect } : o));
+}
+
+// The options of a form whose own controls answer: each with what a pick does, read before the controls.
+export function effects(q) {
+  return q.options.length ? list(picks(q).map((o) => (o.effect ? effected(o) : o.label))) : nothing;
+}
+
+// *evidence* is what the owner decides with, such as a visual round's pictures; it shows only with a headline.
+export function questionForm(q, d, evidence = nothing) {
   const key = `${d.key}:question:${q.id}`, mine = draft(key, () => ({}));
   if (mine.option !== undefined && !q.options.some((o) => o.id === mine.option)) delete mine.option;  // withdrawn
   const answer = async () => {
@@ -54,16 +83,21 @@ export function questionForm(q, d) {
   };
   const clarifying = q.ordinary && mine.kind === "clarification";
   const confirm = (on) => { mine.confirmed = on; show(); };
-  return panel(`Question ${q.id}`, key, text(questionText(q), { weight: "semibold",
-    cls: q.diff_label ? "recorded configuration-question" : "recorded" }), droppedLine(q),
-    repairPatch(q.diff, q.diff_label),
-    q.options.length ? choice(key, "option", "Choose an option", q.options) : nothing,
-    field(key, "text", "Your answer in words"),
+  const cls = q.diff_label ? "recorded configuration-question" : "recorded";
+  const controls = [field(key, "text", "Your answer in words"),
     q.ordinary ? choice(key, "kind", "How your answer bears on the brief", CLASSES) : nothing,
     clarifying ? field(key, "statement", "Your intent, as this Change's decision records it (at most two lines)")
       : nothing,
     clarifying ? tick("This statement is my intent", mine.confirmed === true, confirm) : nothing,
-    button("Answer", answer, starts(d)));
+    button("Answer", answer, starts(d))];
+  if (q.headline) {
+    const options = q.options.length ? choice(key, "option", "Choose an option", picks(q)) : nothing;
+    return panel(`Question ${q.id}`, key, ...ordered(q, key, { evidence, options, controls, cls }));
+  }
+  return panel(`Question ${q.id}`, key, text(questionText(q), { weight: "semibold", cls }), droppedLine(q),
+    repairPatch(q.diff, q.diff_label),
+    q.options.length ? choice(key, "option", "Choose an option", q.options) : nothing,
+    ...controls);
 }
 
 // The owner's choice after the final review's last round (TD-217): the plan tasks to rebuild, those with an open
@@ -125,13 +159,12 @@ export function retryForm(q, r, d) {
       instead: "The question stays open.",
     })) send("/answers", { question: q.id, option }, d, key);
   };
-  return panel(`Question ${q.id}`, key, text(q.text, { weight: "semibold", cls: "recorded" }), droppedLine(q),
-    hd(4, "Plan tasks to rebuild", "sm"),
+  const evidence = [hd(4, "Plan tasks to rebuild", "sm"),
     r.tasks.map((t) => html`${tick(`${t.id}: ${t.title}`, mine.ticked.includes(t.id), flip(t.id))}
       ${taskRounds(t.id, d, " (rebuild list)")}
       ${text(said.find((s) => s.startsWith(`${t.id} `)) ?? "", { size: "xs" })}`),
-    html`<div>${said.map((s) => text(s, { size: "xs", weight: "semibold" }))}</div>`,
-    row(button(n ? `Rebuild ${n} task${n > 1 ? "s" : ""}` : "Accept as done", decide,
+    html`<div>${said.map((s) => text(s, { size: "xs", weight: "semibold" }))}</div>`];
+  const controls = [row(button(n ? `Rebuild ${n} task${n > 1 ? "s" : ""}` : "Accept as done", decide,
       { icon: "check", aria: DIALOG, ...starts(d) }),
       button("Another round", () => send("/answers", { question: q.id, option: "another" }, d, key),
         { variant: "secondary", ...starts(d) })),
@@ -139,7 +172,12 @@ export function retryForm(q, r, d) {
       { id: "replan", label: "the existing code" },
       { id: "clean", label: "a clean state: the Change's work undone" },
     ]),
-    button("Plan again from the brief", replan, { variant: "secondary", aria: DIALOG, ...starts(d) }));
+    button("Plan again from the brief", replan, { variant: "secondary", aria: DIALOG, ...starts(d) })];
+  if (q.headline) {
+    return panel(`Question ${q.id}`, key, ...ordered(q, key, { evidence, options: effects(q), controls }));
+  }
+  return panel(`Question ${q.id}`, key, text(q.text, { weight: "semibold", cls: "recorded" }), droppedLine(q),
+    ...evidence, ...controls);
 }
 
 // TD-185: what an answer to a brief amendment's question sets off; reshaping and stopping say it as below.

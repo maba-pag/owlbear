@@ -22,6 +22,7 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Option,
+    Part,
     PersonCheck,
     Plan,
     Question,
@@ -78,7 +79,13 @@ class Asking:
         c = picking.approved()
         c.plan = Plan(tasks=[Task(id="t1", title="Add farewell", scope=["packages/app"], checks=["cd . && true"])])
         c.step = Step(kind=StepKind.BUILD, task="t1", session=session or None)
-        asked = Question(step=StepKind.BUILD, text=ASKED, options=list(options))
+        asked = Question(
+            step=StepKind.BUILD,
+            text=ASKED,
+            headline=ASKED,
+            parts=[Part(label="Context", text="greet()")],
+            options=list(options),
+        )
         c = loop.apply(c, loop.StepResult(exit=Exit.ASK, question=asked), AT)
         picking.store.write(Lock(picking.slug), c)
         self.qid = c.outcome.question

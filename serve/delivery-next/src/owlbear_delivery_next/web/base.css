@@ -27,6 +27,8 @@ p-inline-notification { overflow-wrap: anywhere; }
   display: grid; gap: var(--p-spacing-static-md); padding: var(--p-spacing-fluid-sm);
   background: var(--p-color-surface); border-radius: var(--p-radius-lg);
 }
+/* A fold in a panel stays its width: a long line inside, such as a patch's, scrolls in its own box. */
+.panel > details { min-inline-size: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--p-spacing-static-sm); }
 /* A long status line, such as a whole error, keeps its tag beside its first line. */
 .row.status { align-items: flex-start; }

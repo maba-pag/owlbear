@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
-from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Question, StepKind
+from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Part, Question, StepKind
 from owlbear_delivery_next.change_flow import amending
 
 if TYPE_CHECKING:
@@ -27,10 +27,13 @@ if TYPE_CHECKING:
 
 SPOTTER, ALLOW = "spotter-ask", "allow"
 SPOTTER_OPTIONS = [
-    Option(id=ALLOW, label="Allow it: the brief is amended first, then the step goes on"),
-    Option(id="again", label="Run it again with the Spotter's reason", next="retry"),
-    Option(id="replan", label="Replan with the whole plan in view", next=StepKind.PLAN),
-]
+    Option(id=ALLOW, label="Allow it: the brief is amended first, then the step goes on", short="Allow it",
+           effect="The brief is amended to allow it first, then the step goes on."),
+    Option(id="again", label="Run it again with the Spotter's reason", next="retry", short="Run it again",
+           effect="The step runs again with the Spotter's reason."),
+    Option(id="replan", label="Replan with the whole plan in view", next=StepKind.PLAN, short="Replan",
+           effect="The planner plans again with the whole plan in view."),
+]  # fmt: skip
 
 
 def answer_text(question: Question) -> str:
@@ -107,8 +110,17 @@ def first_unchecked(c: Change) -> Question | None:
 
 def spotter(kind: StepKind, text: str) -> Question:
     """The owner's question of a *kind* step the Spotter stopped to ask, *text* saying why."""
-    return Question(step=kind, text=text, options=[o.model_copy() for o in SPOTTER_OPTIONS],
-                    cause=cause_key(ErrorKind.GATE, kind, SPOTTER))  # fmt: skip
+    return Question(
+        step=kind,
+        text=text,
+        headline=(
+            f"The Spotter stopped the {kind} step: allow what it stopped, run the step again with its reason, or "
+            "replan? The step waits on your answer."
+        ),
+        parts=[Part(label="What the Spotter said", text=text)],
+        options=[o.model_copy() for o in SPOTTER_OPTIONS],
+        cause=cause_key(ErrorKind.GATE, kind, SPOTTER),
+    )
 
 
 def held(c: Change, item: AnswerItem, now: datetime) -> bool:

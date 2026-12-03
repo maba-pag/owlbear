@@ -81,6 +81,13 @@ class QuestionJudgment(tools.Args):
         description="The id of an answered question whose problem this one asks about again; empty for none",
         examples=["q4"],
     )
+    decides: str = Field(
+        default="",  # a judgment kept before this field loads
+        # no max_length: a longer one is not refused, the question then leads with its choices (worker_questions)
+        description="What the owner decides, in one plain sentence of at most 200 characters; it leads the question "
+        "where the question's own decision is too long to",
+        examples=["Should the colour filter list only colours in stock?"],
+    )
     why: str = tools.bounded(
         600,
         "The reservation it falls under, what is not plain, and for follows why that answer did not resolve it",

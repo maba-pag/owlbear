@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import approval_tools
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Question
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Option, Part, Question
 from owlbear_delivery_next.change_flow import exception_gate, loop, quality, worktree
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.state_store.store import StoreError
@@ -68,15 +68,49 @@ class Requests:
             + (f"{approval_tools.DIFF}{diff}" if diff else "")
         )
         c.step.question_errors = []
+        asked = " and ".join(
+            [
+                *(["lint, format, CI or hook configuration change"] if configuration else []),
+                *(["refused suppressions"] if items else []),
+            ]
+        )
+        parts = [
+            *([Part(label="Changed files", text=", ".join(paths))] if paths else []),
+            Part(label="Why the worker needs it", text=run.payload.why),
+            *([Part(label="Refused suppressions", text=_refused_count(items))] if items else []),
+            Part(label="What approving covers", text="This exact change only: a later change to it asks again."),
+        ]
         question = Question(
             step=c.step.kind,
             subject="reserved",
             text=text,
+            headline=(
+                f"Quality exceptions need your approval: approve this Change's {asked} so the {c.step.kind} step can "
+                "go on?"
+            ),
+            parts=parts,
+            details="\n\n".join(s for s in (f"Refused suppressions:\n{shown}" if shown else "", advice.strip()) if s),
             cause=quality.cause(configuration.digest if configuration else "", exception_gate.digest(items)),
             options=[
-                Option(id="approve", label="Approve: resume the step with this change"),
-                Option(id="decline", label="Decline: resume the step and take this change back"),
-                Option(id="pause", label="Pause", next="pause"),
+                Option(
+                    id="approve",
+                    label="Approve: resume the step with this change",
+                    short="Approve",
+                    effect="The step resumes with this change.",
+                ),
+                Option(
+                    id="decline",
+                    label="Decline: resume the step and take this change back",
+                    short="Decline",
+                    effect="The step resumes and takes this change back.",
+                ),
+                Option(
+                    id="pause",
+                    label="Pause",
+                    next="pause",
+                    short="Pause",
+                    effect="The Change pauses until you resume it.",
+                ),
             ],
         )
         return loop.StepResult(exit=Exit.ASK, reason="quality exceptions need your approval", question=question)
@@ -87,6 +121,11 @@ class Requests:
         except (OSError, ValueError, RuntimeError, StoreError) as exc:
             said = f"\n\nThe quality judge failed: {failure(exc)}"
         return said
+
+
+def _refused_count(items: list[dict]) -> str:
+    n = len(items)
+    return f"{n} suppression{'s' if n != 1 else ''} the quality judge refused; each is in the details."
 
 
 def _unaskable(c: Change, items: list[dict]) -> str:
@@ -110,3 +149,10 @@ def presentation(q: Question) -> dict[str, str]:
         return {}
     text, separator, diff = q.text.partition(approval_tools.DIFF)
     return {"text": text, "diff": diff, "diff_label": "The configuration patch"} if separator else {}
+
+
+def details(q: Question) -> str:
+    """A question's complete details where nothing folds, as a chat reads them: an approval's whole patch last, once."""
+    shown = presentation(q)
+    patch = f"{shown['diff_label']}:\n{shown['diff']}" if shown else ""
+    return "\n\n".join(s for s in (q.details, patch) if s)

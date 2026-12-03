@@ -108,14 +108,18 @@ export function detailView(d) {
   const r = d.visual_round, deciding = r && r.outcome === "ask" && d.question?.options.some((o) => o.id === "fail");
   const amending = (d.amendments?.list ?? []).find((a) => a.state === "proposed");
   const pictures = d.visual ? visualSection(d.key, d.visual, d.before, d.visual_existing_errors, deciding, d.reference,
-    amending)
+    amending, d.question)
     : d.before ? beforeSection(d.key, d.before, d.reference) : null;
+  // A judge's model is unknown: the shaped question to use the round anyway shows its pictures before its options.
+  const waiving = Boolean(pictures && r?.outcome === "model" && d.question?.headline
+    && d.question.cause?.endsWith(":visual-model"));
   const unjudged = roundRefused(r, d.visual);
   const approvingNow = d.step === "shape" && d.brief.approved !== d.brief.version;
   let question = nothing;
   if (d.question) {
     question = deciding ? decisionForm(d.question, r, html`${pictures.lines}${pictures.shots}`, d)
-      : d.retry ? retryForm(d.question, d.retry, d) : questionForm(d.question, d);
+      : d.retry ? retryForm(d.question, d.retry, d)
+      : questionForm(d.question, d, waiving ? html`${pictures.lines}${pictures.shots}` : nothing);
   }
   return html`${detailHead(d)}
     <div class="row status"><p-tag variant=${variant} compact="true">${label}</p-tag>${
@@ -134,7 +138,7 @@ export function detailView(d) {
     ${approvingNow ? approval(d) : nothing}
     ${d.diagnostics?.length ? html`<ul class="diagnostics">${d.diagnostics.map((e) => html`
       <li>Recorded ${new Date(e.at).toLocaleString()}: ${e.reason}</li>`)}</ul>` : nothing}
-    ${pictures && !deciding ? info("Before and after", pictures.lines, unjudged,
+    ${pictures && !deciding && !waiving ? info("Before and after", pictures.lines, unjudged,
       toggle("screenshots", `Screenshots (${pictures.count})`, pictures.shots))
       : unjudged !== nothing ? info("Before and after", unjudged) : nothing}
     ${d.owner_criteria.length ? criteriaPanel(d) : nothing}

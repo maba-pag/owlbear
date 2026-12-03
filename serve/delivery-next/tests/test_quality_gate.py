@@ -29,6 +29,7 @@ from owlbear_delivery_next.workflow_steps import approvals, exception_workers, e
 
 from .test_approval_view import big
 from .test_change_page_view import opened
+from .test_question_shape import shaped
 
 NOW = datetime(2026, 11, 17, 21, tzinfo=UTC)
 MANIFEST = '[project]\nname = "fixture"\nversion = "1"\ndependencies = []\n\n[tool.ruff]\nline-length = 100\n'
@@ -112,6 +113,8 @@ def test_dependency_only_is_accepted_but_configuration_needs_the_exact_approval(
     assert "-line-length = 100" in q.text
     assert "+line-length = 110" in q.text
     assert WHY in q.text
+    shaped(q, "Quality exceptions need your approval", WHY, "pyproject.toml")
+    assert "line-length" not in q.details  # the patch stays after DIFF in the text, shown once from there
     c = loop.fold(c, [AnswerItem(question=q.id, option="approve", at=NOW)], NOW)
     assert answer_kinds.delivered_next(c).id == q.id
     store = Store(tmp_path / "store")
@@ -193,11 +196,16 @@ def test_configuration_question_shows_the_patch_and_resumes_after_the_answer(c1,
         form = page.locator("section.act", has_text="Question q1")
         expect(form).to_contain_text(WHY)
         patch = form.get_by_label("The configuration patch")
+        expect(patch).to_be_hidden()
+        fold = form.locator("details", has=page.get_by_label("The configuration patch"))
+        expect(fold).not_to_have_attribute("open", "")
+        fold.locator("summary").click()
+        expect(patch).to_be_visible()
         expect(patch).to_contain_text("-line-length = 100")
         expect(patch).to_contain_text("+line-length = 110")
         pds.settled(page)
-        for name in ("Approve:", "Decline:", "Pause"):
-            control = form.get_by_label(name, exact=False)
+        for name in ("Approve", "Decline", "Pause"):
+            control = form.get_by_role("radio", name=name)
             expect(control).to_be_visible()
             big(control)
         primary = form.locator('p-button:not([variant="secondary"])')
@@ -210,7 +218,7 @@ def test_configuration_question_shows_the_patch_and_resumes_after_the_answer(c1,
             context.font = getComputedStyle(e).font;
             return e.getBoundingClientRect().width <= context.measureText('0'.repeat(75)).width + 1;
         }""")
-        form.get_by_label("Approve:", exact=False).check()
+        form.get_by_role("radio", name="Approve").check()
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.split("?")[0].endswith("/answers")):
             form.get_by_role("button", name="Answer").click()
         store.fold(Lock("c1-fixture"), "c1-fixture", NOW)
@@ -319,6 +327,8 @@ def test_a_refused_suppression_needs_the_owners_approve(project, picking, script
     q = c.questions[-1]
     assert "generated_name" in q.text
     assert "Evidence: this boundary is generated." in q.text
+    shaped(q, "refused suppressions", "edge.txt:1", "generated_name", "Evidence: this boundary is generated.")
+    assert " ".join([q.headline, *(p.text for p in q.parts), q.details]).count("edge.txt:1") == 1
     assert ":suppressions-" in q.cause
     picking.store.write(Lock(c.slug), c)
     picking.store.put_inbox(c.slug, AnswerItem(question=q.id, option="approve", at=NOW))

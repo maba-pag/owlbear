@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts.evidence import criteria
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import VISUAL, Decision, ErrorKind, Exit, Option, StepKind
+from owlbear_delivery_next.change_contracts.models import VISUAL, Decision, ErrorKind, Exit, Option, Part, StepKind
 from owlbear_delivery_next.change_contracts.visual_records import PageError, VisualResult
 from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.change_flow.loop import StepResult
@@ -261,16 +261,34 @@ def held(c: Change, head: str, ui: Sequence[str]) -> StepResult:
     shown = ", ".join(ui[:_SHOWN]) or "the brief marks it as UI"
     options = [
         Option(id="brief", label="Yes, or I am not sure: go back to the brief to add a look at the pages",
-               next=StepKind.SHAPE),
-        Option(id=NOT_UI, label="No, nothing a person sees changes: merge without a look", next=StepKind.MERGE),
-        Option(id="pause", label="Pause this Change", next="pause"),
+               next=StepKind.SHAPE, short="Yes, or not sure: back to the brief",
+               effect="The Change goes back to its brief to add a look at the pages before merging."),
+        Option(id=NOT_UI, label="No, nothing a person sees changes: merge without a look", next=StepKind.MERGE,
+               short="No: merge without a look",
+               effect="Delivery records that this brief version is no UI change for these files and merges."),
+        Option(id="pause", label="Pause this Change", next="pause", short="Pause this Change",
+               effect="The Change pauses until you resume it."),
     ]  # fmt: skip
     text = (
         "This Change alters files that draw pages, but its brief asks for no look at the pages before merging, and "
         "Delivery cannot tell from the files whether a person sees a difference. Does this Change alter what a "
         f"person sees?\n\nDetails: {shown}"
     )
-    return engine.ask(StepKind.MERGE, text, _cause(c, ui), options, subject="product")
+    headline = (
+        "Does this Change alter what a person sees? It changes files that draw pages, and the merge waits on your "
+        "answer."
+    )
+    parts = [
+        Part(
+            label="Why Delivery asks",
+            text="The brief asks for no look at the pages before merging, and Delivery cannot tell from the files "
+            "whether a person sees a difference.",
+        ),
+        Part(label="Files that draw pages", text=shown),
+    ]
+    return engine.ask(
+        StepKind.MERGE, engine.Wording(text, headline, parts, ""), _cause(c, ui), options, subject="product"
+    )
 
 
 def missing_browser(reason: str) -> StepResult:

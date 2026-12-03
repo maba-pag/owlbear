@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import evidence, owner_look
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Waiting
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Part, StepKind, Waiting
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.github import merge_offer
@@ -89,12 +89,37 @@ def offer(ctx: Ctx, c: Change, pr: PullRequest, state: CiState) -> StepResult:
     """Ask for consent to merge the PR's exact head; a consent for another head is void and the delta is shown."""
     old = c.consent.head if c.consent else None
     delta = ctx.gh.compare(ctx.repository, old, pr.head_sha) if old else ""
-    method = pref(ctx.store.settings(), "merge_method")
+    settings = ctx.store.settings()
+    method = pref(settings, "merge_method")
     fields = {"pr": pr.number, "url": pr.url, "head": pr.head_sha, "checks": checks(state), "method": method}
     ctx.log(c.slug, "merge-offer", **fields, void=old, delta=delta)
+    target, head = c.names.target, pr.head_sha[:7]
     text = f"Merge pull request #{pr.number} into {c.names.target}?"
     text += f" It changed since you approved it: {delta}." if old else ""
-    return engine.ask(M, text, loop.CONSENT, subject="reserved")
+    headline = (  # the target, whatever its length, is named in the parts
+        f"Merge pull request #{pr.number} at {head}? The merge waits on your approval of this exact head."
+    )
+    retires = (  # as cleanup retires it: a branch that moved after the merge is kept
+        "deletes the branch on GitHub unless it moved after the merge, " if settings.prefs.delete_remote_branch else ""
+    )
+    parts = [  # what approving does, as the Merge panel's confirmation says it
+        Part(
+            label="What approving does",
+            text=f"Delivery merges exactly {head} into {target} ({method}). If the pull request gets a new head "
+            "first, this approval no longer counts.",
+        ),
+        Part(
+            label="Then",
+            text=f"It checks the gates once more, merges, {retires}removes the worktree after saving work only it "
+            f"holds, and updates your local {target} if that is safe.",
+        ),
+        Part(
+            label="After the merge", text=f"The change is on {target}; reversing it needs a revert you make yourself."
+        ),
+        *([Part(label="Changed since you approved it", text=f"{old[:7]} to {head}: {delta}")] if old else []),
+    ]
+    details = f"Pull request: {pr.url}\nHead: {pr.head_sha}"
+    return engine.ask(M, engine.Wording(text, headline, parts, details), loop.CONSENT, subject="reserved")
 
 
 def _review(ctx: Ctx, pr: PullRequest) -> StepResult | None:

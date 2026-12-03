@@ -2,7 +2,7 @@ import { html, nothing, render } from "/assets/lit-html/3.3.3/lit-html.js";
 import { api, token } from "/assets/ui.mjs";
 import { DIALOG, REVERT, show, parts, draft, notify, send, starts } from "./state.mjs";
 import { disclosure, button, field, tick, hd, text, list, row, panel } from "./widgets.mjs";
-import { merging, finale, mergeSetting, droppedLine, withdrawing } from "./forms.mjs";
+import { merging, finale, mergeSetting, droppedLine, withdrawing, ordered, effects } from "./forms.mjs";
 
 const JUDGE = { design: "Design judge", correctness: "Correctness judge" };
 const SEVERITY = { P0: ["Blocks the task", "error"], P1: ["Serious", "error"], P2: ["Annoying", "warning"],
@@ -48,13 +48,23 @@ function problemRow(p, mine) {
       list(p.items.map((f) => `${f.width ? `${f.width} px: ` : ""}${f.text}`))) : nothing}</div>`;
 }
 
-function verdictLine(v) {
-  const said = v.verdict ?? "no verified verdict";
+// A judge's model diagnostic opens with this marker, last in its reason (decision.MARK). While the open question's
+// Details show it, the verdict lines and doubts leave it out, and a doubt that was only the diagnostic goes.
+const MARK = "model unknown: ";
+
+function undiagnosed(said, q) {
+  const at = said.lastIndexOf(MARK);
+  return at >= 0 && q?.headline && q.details?.includes(said.slice(at))
+    ? said.slice(0, at).replace(/[;:]\s*$/, "") : said;
+}
+
+function verdictLine(v, q) {
+  const said = v.verdict ?? "no verified verdict", reason = undiagnosed(v.reason ?? "", q);
   const first = v.unanchored && v.unanchored !== v.verdict
     ? `, ${v.unanchored} before it saw the detector's findings` : "";
   const label = v.lens === "design" ? "Design (Delivery's derived verdict)" : JUDGE[v.lens];
   return html`<div>${text(`${label}: ${said}${first}`, { weight: "semibold" })}
-    ${v.reason ? text(v.reason) : nothing}</div>`;
+    ${reason ? text(reason) : nothing}</div>`;
 }
 
 // The design judge's blind preferences, mapped back to before and after.
@@ -93,13 +103,26 @@ function detectorLines(r) {
 
 // A design rule the brief or one of the owner's criteria rules out: never ticked, never sent to the builder. One with
 // a state or a brief criterion is taken by changing the brief; one with an owner's criterion by withdrawing it. The
-// round names the owner's criteria it was judged by; a state may be named like one.
-function conflictRow(k, q, r, d, key) {
+// round names the owner's criteria it was judged by; a state may be named like one. Without *act* the row is evidence
+// only: a question with a headline shows its action after the options (conflictAction), and *ref* ties the two.
+function conflictRow(k, q, r, d, key, act = true, ref = "") {
+  const said = r.departs?.[k.id] ?? "";
+  return html`<div class="finding">${text(`${ref ? `${ref}: ` : ""}${named(k)}: ${k.text}`)}
+    ${text(`Departs from ${k.departs}${said ? `: “${said}”` : ""}`, { size: "xs", color: "contrast-medium" })}
+    ${act ? conflictAction(k, q, r, d, key) : nothing}</div>`;
+}
+
+function named(k) {
+  return `${where(k.state, k.width ? [k.width] : [])} · ${k.rule}`;
+}
+
+function conflictAction(k, q, r, d, key, ref = "") {
   const said = r.departs?.[k.id] ?? "", owner = (r.owner ?? []).includes(k.departs);
   const inForce = (d.owner_criteria ?? []).some((c) => c.id === k.departs);
   const take = async () => {
     const ok = await ask({
-      title: `Change the brief to take ${k.id}?`, yes: "Change the brief", no: "Keep reviewing",
+      title: `Change the brief to take ${ref ? ref.toLowerCase() : k.id}?`, yes: "Change the brief",
+      no: "Keep reviewing",
       now: `The shaper drafts a brief amendment so that ${k.departs} allows what the design rule "${k.rule}" asks. `
         + `The judge said: ${k.text}`,
       then: "A challenger judges the amendment; once it applies, the visual check runs again on the new brief. This "
@@ -112,15 +135,13 @@ function conflictRow(k, q, r, d, key) {
       send("/answers", { question: q.id, option: "amend", text: k.id, ...round, findings: [] }, d, key);
     }
   };
-  const action = owner && !inForce
+  return owner && !inForce
     ? text(`You withdrew ${k.departs}: decide this round with Pass or Fail.`, { size: "xs" })
     : owner ? html`${text("Withdrawing it leaves this round to your Pass or Fail; later rounds no longer check it.",
       { size: "xs" })}${button(`Withdraw ${k.departs}`, withdrawing(k.departs, said, d, key),
       { variant: "secondary", aria: DIALOG })}`
-    : button("Change the brief to take this", take, { variant: "secondary", aria: DIALOG, ...starts(d) });
-  return html`<div class="finding">${text(`${where(k.state, k.width ? [k.width] : [])} · ${k.rule}: ${k.text}`)}
-    ${text(`Departs from ${k.departs}${said ? `: “${said}”` : ""}`, { size: "xs", color: "contrast-medium" })}
-    ${action}</div>`;
+    : button(`Change the brief to take ${ref ? ref.toLowerCase() : "this"}`, take,
+      { variant: "secondary", aria: DIALOG, ...starts(d) });
 }
 
 // The owner's decision on one visual round (TD-79): the screenshots, both verdicts, the problems he sends back,
@@ -166,11 +187,15 @@ export function decisionForm(q, r, pictures, d) {
       send("/answers", { question: q.id, option, text: comment, ...round, findings }, d, key);
     }
   };
-  return panel(`Decide visual round ${r.number} of ${r.head.slice(0, 7)}`, key, droppedLine(q), pictures,
-    hd(4, "Verdicts", "sm"), r.verdicts.map(verdictLine),
-    conflicts.length ? html`${hd(4, "Conflicts with the brief", "sm")}${text("The design judge found rules that the "
-      + "brief or your criteria rule out. They are never sent to the builder: Pass keeps the brief.")}${conflicts
-      .map((k) => conflictRow(k, q, r, d, key))}` : nothing,
+  const shaped = Boolean(q.headline);  // its answer controls, a conflict's included, follow its options
+  const ref = (k) => (shaped ? `Conflict ${conflicts.indexOf(k) + 1}` : "");
+  const verdicts = r.verdicts.map((v) => verdictLine(v, q));
+  const said = shaped && q.parts.some((p) => p.label === "Verdicts");  // its Verdicts part shows them once
+  const shown = [pictures,
+    said ? nothing : [hd(4, "Verdicts", "sm"), verdicts],
+    conflicts.length ? html`${hd(4, shaped ? "Design conflicts" : "Conflicts with the brief", "sm")}${text(
+      "The design judge found rules that the brief or your criteria rule out. They are never sent to the builder: "
+      + "Pass keeps the brief.")}${conflicts.map((k) => conflictRow(k, q, r, d, key, !shaped, ref(k)))}` : nothing,
     made.length ? html`${hd(4, "Problems this Change introduced", "sm")}${text("Blocking, serious and annoying "
       + "problems and any missed criterion of yours are ticked for you; a Fail sends the ticked ones to the "
       + "builder.")}${made.map((p) => problemRow(p, mine))}` : nothing,
@@ -179,11 +204,20 @@ export function decisionForm(q, r, pictures, d) {
     preferred.length ? html`${text("Without knowing which was which, the design judge found:")}${list(preferred)}`
       : nothing,
     evidence.length ? disclosure("What the design detector found (evidence for the judges)", list(evidence))
-      : nothing,
+      : nothing];
+  // Pausing stays the Change's own Pause intent: answering this question's pause option would close the round.
+  const controls = [
+    shaped ? conflicts.map((k) => html`<div class="finding">${text(`${ref(k)}: ${named(k)}`,
+      { size: "xs", weight: "semibold" })}${conflictAction(k, q, r, d, key, ref(k))}</div>`) : nothing,
     field(key, "text", "Comment: on Fail it becomes a criterion every later round checks until you withdraw it; on "
       + "Pass it is only a note"),
     row(button("Pass", () => decide("pass"), { icon: "check", aria: DIALOG, ...starts(d) }),
-      button("Fail", () => decide("fail"), { variant: "secondary", icon: "close", aria: DIALOG, ...starts(d) })));
+      button("Fail", () => decide("fail"), { variant: "secondary", icon: "close", aria: DIALOG, ...starts(d) }))];
+  const title = `Decide visual round ${r.number} of ${r.head.slice(0, 7)}`;
+  const part = (p) => (p.label === "Verdicts"
+    ? html`<div>${text(html`<strong>Verdicts:</strong>`, { cls: "recorded" })}${verdicts}</div>` : nothing);
+  if (shaped) return panel(title, key, ...ordered(q, key, { evidence: shown, options: effects(q), controls, part }));
+  return panel(title, key, droppedLine(q), ...shown, ...controls);
 }
 
 // Screenshots load with the token once each; a loaded one renders from its object URL.
@@ -287,10 +321,29 @@ function referenced(slug, r, name, at, width, gallery) {
     side: "reference", state: at, width, commit }, gallery));
 }
 
+// Whether *verdicts* (decision._verdicts: "lens verdict (reason)" joined by "; ", a reason's doubts joined by "; ")
+// shows *said* whole as one entry of a reason: after "(" or "; " and before ")" or "; ". Part of another screenshot's
+// doubt, or a doubt the reason's cap cut, is no such entry.
+function entry(verdicts, said) {
+  for (let at = said ? verdicts.indexOf(said) : -1; at >= 0; at = verdicts.indexOf(said, at + 1)) {
+    const before = verdicts.slice(0, at), after = verdicts.slice(at + said.length);
+    if ((before.endsWith("(") || before.endsWith("; ")) && (after.startsWith(")") || after.startsWith("; "))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // The screenshots of a visual check and what was found: its lines, and the gallery with its count. While a brief
-// amendment is in progress (*amending*, such as a conflict the owner took), the check waits for it, not failed.
-export function visualSection(slug, v, b, existing, deciding, r = null, amending = null) {
+// amendment is in progress (*amending*, such as a conflict the owner took), the check waits for it, not failed. The
+// open question *q* may hold a judge's model diagnostic in its Details: its doubts then leave it out. A doubt its
+// Verdicts part already shows whole as one entry, with or without the judge's lens before it, shows there only.
+export function visualSection(slug, v, b, existing, deciding, r = null, amending = null, q = null) {
   const open = deciding || v.doubts.length;
+  const verdicts = (q?.headline && q.parts?.find((p) => p.label === "Verdicts")?.text) || "";
+  const told = (d) => verdicts && [d, d.replace(/^(\w+): /, (m, lens) => (Object.hasOwn(JUDGE, lens) ? "" : m))]
+    .some((said) => entry(verdicts, said));
+  const doubts = v.doubts.map((d) => undiagnosed(d, q)).filter((d) => d && !Object.hasOwn(JUDGE, d) && !told(d));
   const [said, variant] = v.passed ? ["Passed", "success"] : amending ? ["Waiting for the brief amendment", "info"]
     : open ? ["Undecided", "warning"] : ["Failed", "error"];
   const gallery = [], pairs = v.files.map((name) => {
@@ -310,7 +363,7 @@ export function visualSection(slug, v, b, existing, deciding, r = null, amending
     ${amending && !v.passed ? text(`Brief amendment ${amending.id} is in progress: ${amending.reason}. The visual `
       + "check runs again once it applies.") : nothing}
     ${v.findings.length ? list(v.findings) : nothing}
-    ${v.doubts.length ? html`${text("The judges could not decide:", { size: "xs" })}${list(v.doubts)}` : nothing}
+    ${doubts.length ? html`${text("The judges could not decide:", { size: "xs" })}${list(doubts)}` : nothing}
     ${existing.length ? text(`Errors already there before the Change: ${existing.join("; ")}`, { size: "xs" })
       : nothing}
     ${b && b.findings.length ? text(`Before: ${b.findings.join("; ")}`, { size: "xs", color: "contrast-medium" })

@@ -13,6 +13,7 @@ from owlbear_delivery_next.change_contracts.models import (
     ErrorKind,
     Exit,
     Option,
+    Part,
     Response,
     Score,
     StepKind,
@@ -117,7 +118,15 @@ def declared(ctx: Ctx, c: Change, pr: PullRequest, step: StepKind) -> tuple[tupl
     if value:
         chosen = ci_consent.parse_names(value)
         return tuple(dict.fromkeys((*extra, *chosen))), None
-    options = [Option(id="yes", label="Yes: merge once those pass", next=step), engine.PAUSE]
+    yes = Option(
+        id="yes",
+        label="Yes: merge once those pass",
+        next=step,
+        short="Yes: merge once those pass",
+        effect="Delivery merges once the checks GitHub requires, every check that starts on the pull request and "
+        "those it read have passed.",
+    )
+    options = [yes, engine.PAUSE]
     changed = " (the CI check-detection evidence changed)" if digest != bound else ""
     detection = (
         "Delivery read the names of the checks this project's CI runs before a merge"
@@ -131,15 +140,26 @@ def declared(ctx: Ctx, c: Change, pr: PullRequest, step: StepKind) -> tuple[tupl
         else "The required check names are unreadable, so this yes does not establish project-wide consent. "
         "Delivery must read GitHub's requirements before merging."
     )
+    required = ", ".join(basis.required) or "none" if basis.required is not None else "unreadable checks"
+    could = read if read != "none" else "none it could read"
     text = (
-        f"GitHub requires {', '.join(basis.required) or 'none' if basis.required is not None else 'unreadable checks'} "
-        f"on {ctx.repository}/{c.names.target}. "
+        f"GitHub requires {required} on {ctx.repository}/{c.names.target}. "
         f"{scope} No pauses or named checks are waived.\n\n"
         f"{delta + ' ' if delta else ''}{detection}{changed}. "
         "It waits for the checks GitHub requires, for every check that starts on the pull request, and for those it "
-        f"could read: {read if read != 'none' else 'none it could read'}. Merge on that basis?"
+        f"could read: {could}. Merge on that basis?"
     )
-    result = engine.ask(step, text, cause, options, subject="reserved")
+    headline = (
+        "Merge on the checks GitHub requires, every check that starts on the pull request and those Delivery read? "
+        "The merge waits on your consent to that basis."
+    )
+    parts = [
+        Part(label="GitHub requires", text=f"{required} on {ctx.repository}/{c.names.target}"),
+        Part(label="What this yes covers", text=f"{scope} No pauses or named checks are waived."),
+        Part(label="Checks Delivery read", text=f"{detection}{changed}: {could}."),
+        *([Part(label="What changed", text=delta)] if delta else []),
+    ]
+    result = engine.ask(step, engine.Wording(text, headline, parts, ""), cause, options, subject="reserved")
     cast("Question", result.question).ci_basis = basis
     return (), result
 
