@@ -581,8 +581,8 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
     """The headlines to try, in order, each with its why-now: bare Yes and No labels give way to what Yes proposes.
 
     Yes proposes its whole effect, one sentence or two, in the longest framing that fits; past the bound it names
-    the change it proposes, never as the whole: its first sentence that keeps nothing as it is, else the rest of a
-    sentence from its first clause that does, cut at a word with "…" where even that is too long. The Yes option
+    the change it proposes, never as the whole: the rest of its first sentence from the first clause that keeps
+    nothing as it is, cut at a word with "…" where even that is too long. The Yes option
     keeps the whole effect. Every framing says the work waits; bare Yes and No never stand as the decision. A stop
     that may end an abbreviation ("in Help.") still counts as one: the effect is then one sentence or two either way.
     """
@@ -630,12 +630,9 @@ def _clauses(sentence: str) -> list[tuple[int, str]]:
 def _proposal(said: list[str]) -> tuple[str, bool]:
     """What Yes changes, and whether that begins the effect.
 
-    The first whole sentence that keeps nothing as it is; else, in a sentence that also keeps something, the rest
-    from its first clause that keeps nothing; else the first sentence.
+    The rest of the first sentence from its first clause that keeps nothing as it is, even where the sentence also
+    keeps something; else the first sentence. A later sentence never outranks an earlier change.
     """
-    for i, sentence in enumerate(said):
-        if not any(_KEPT.search(clause) for _, clause in _clauses(sentence)):
-            return sentence, i == 0
     for i, sentence in enumerate(said):
         for at, clause in _clauses(sentence):
             if not _KEPT.search(clause):

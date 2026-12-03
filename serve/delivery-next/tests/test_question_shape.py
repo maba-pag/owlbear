@@ -178,6 +178,10 @@ KEPT_OBJECTS = (  # "and checkout" is a second thing kept, not an action
     "Keep product pages and checkout as they work now. Hide sold-out colours in search filters. "
     "Apply this to category searches as well."
 )
+FREE_DELIVERY = (  # the change shares its sentence with what stays; a later follow-up has a sentence of its own
+    "Stop charging for standard delivery; keep the existing item prices. Update the checkout copy to match. "
+    "Keep express and international delivery fees as they are."
+)
 INCLUDES = "The work waits on your yes to what the builder proposes, which includes: "
 CUT = (  # cut at a word, never inside one
     f"{INCLUDES}{HIDE}, " + "the category pages, " * 7 + "and the\u2026"
@@ -218,6 +222,14 @@ CUT = (  # cut at a word, never inside one
         (SEVERAL, (YES_OR_NO, KEPT_FIRST), "", f"{INCLUDES}{CHANGE}", WHOLE),  # the change, not what stays
         (SEVERAL, (YES_OR_NO, ONE_LONG), "", CUT, WHOLE),  # never "in its Yes option"
         (SEVERAL, (YES_OR_NO, KEPT_OBJECTS), "", f"{INCLUDES}Hide sold-out colours in search filters.", WHOLE),
+        (
+            SEVERAL,
+            (YES_OR_NO, FREE_DELIVERY),
+            "",
+            "The work waits on your yes to what the builder proposes, which begins: "
+            "Stop charging for standard delivery; keep the existing item prices.",
+            WHOLE,
+        ),
     ],
     ids=[
         "shorter-clause",
@@ -233,6 +245,7 @@ CUT = (  # cut at a word, never inside one
         "yes-keeps-before-it-changes",
         "yes-one-long-sentence",
         "yes-keeps-two-objects",
+        "yes-changes-and-keeps-in-its-first-sentence",
     ],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
