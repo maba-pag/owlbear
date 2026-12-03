@@ -581,9 +581,10 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
     """The headlines to try, in order, each with its why-now: bare Yes and No labels give way to what Yes proposes.
 
     Yes proposes its whole effect, one sentence or two, in the longest framing that fits; past the bound it names
-    the sentence the effect begins with, never as the whole, and else points to the Yes option, which keeps the whole
-    effect. Every framing says the work waits; bare Yes and No never stand as the decision. A stop that may end an
-    abbreviation ("in Help.") still counts as one: the effect is then one sentence or two either way.
+    the change it proposes, never as the whole: from the first clause that keeps nothing as it is, to the end of that
+    sentence, cut at a word with "…" where even that is too long. The Yes option keeps the whole effect. Every framing
+    says the work waits; bare Yes and No never stand as the decision. A stop that may end an abbreviation ("in Help.")
+    still counts as one: the effect is then one sentence or two either way.
     """
     labels = [" ".join(o.label.split()) for o in options]
     listed = f"The {role} asks you to choose: {', '.join(labels[:-1])} or {labels[-1]}."
@@ -593,11 +594,38 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
     yes = next((e for label, e in zip(labels, effects, strict=True) if label.lower().startswith("yes")), effects[0])
     said = [s if s.rstrip(_CLOSING).endswith((".", "?", "!")) else f"{s}." for s in _sentences(yes)] or [yes]
     whole = " ".join(said) if len(said) <= SENTENCES else ""
+    change, first = _proposal(said)
+    lead = f"The work waits on your yes to what the {role} proposes, which {'begins' if first else 'includes'}: "
+    room = HEADLINE - len(lead)
+    cut = change[: room - 1].rsplit(" ", 1)[0].rstrip(",;:-") if len(change) > room else ""
     framed = [  # the wait leads where the effect takes two sentences
         f"The {role} proposes: {whole} {WAITING}" if len(said) == 1 else "",
         f"The work waits on what the {role} proposes: {whole}" if whole else "",
         f"The work waits on your yes: {whole}" if whole else "",
-        f"The work waits on your yes to what the {role} proposes, which begins: {said[0]}" if len(said) > 1 else "",
+        f"{lead}{change}" if change != " ".join(said) else "",
+        f"{lead}{cut}\u2026" if cut else "",
         f"The work waits on your yes or no to what the {role} proposes in its Yes option.",
     ]
     return [next((h for h in framed if h and len(h) <= HEADLINE), "")]
+
+
+# A clause that keeps something as it is rather than proposing a change ("Keep prices", "checkout unchanged").
+_KEPT = re.compile(
+    r"^(?:keep|leave|retain|preserve)\b(?!\s+only\b)|\b(?:unchanged|as (?:it|they) (?:is|are)|as today)\b",
+    re.IGNORECASE,
+)
+_CLAUSE = re.compile(r";\s+|,?\s+(?:and|but|then|while)\s+")
+
+
+def _proposal(said: list[str]) -> tuple[str, bool]:
+    """What Yes changes: its sentence from the first clause that keeps nothing as it is; whether that begins it.
+
+    An effect that only keeps things as they are gives its first sentence.
+    """
+    for i, sentence in enumerate(said):
+        starts = [0, *(m.end() for m in _CLAUSE.finditer(sentence))]
+        for at, end in zip(starts, [*starts[1:], len(sentence)], strict=True):
+            if not _KEPT.search(sentence[at:end]):
+                rest = sentence[at:]
+                return rest[0].upper() + rest[1:], i == 0 and at == 0
+    return said[0], True

@@ -163,6 +163,21 @@ WIDE = (  # 284 characters: past the bound behind every wait, so its first sente
     + "product, category and offer pages, " * 6
     + "and on the basket."
 )
+HIDE = "Hide sold-out colours from the colour filter on the search results page"
+CHANGE = f"{HIDE}, the category pages, the offer pages and the brand pages."
+KEPT_FIRST = (  # 278 characters: what stays as it is comes first and last, the change between
+    f"Keep current prices and checkout unchanged. {CHANGE} "
+    "Keep the size and price filters, their order and their defaults exactly as they are on every page today."
+)
+ONE_LONG = (  # 281 characters, one sentence: its change, after what it keeps, is cut at a word
+    f"Keep current prices and checkout unchanged, and {HIDE[0].lower()}{HIDE[1:]}, "
+    + "the category pages, " * 7
+    + "and the brand pages."
+)
+INCLUDES = "The work waits on your yes to what the builder proposes, which includes: "
+CUT = (  # cut at a word, never inside one
+    f"{INCLUDES}{HIDE}, " + "the category pages, " * 7 + "and the\u2026"
+)
 
 
 @pytest.mark.parametrize(
@@ -196,6 +211,8 @@ WIDE = (  # 284 characters: past the bound behind every wait, so its first sente
             BEGINS,
             WHOLE,
         ),
+        (SEVERAL, (YES_OR_NO, KEPT_FIRST), "", f"{INCLUDES}{CHANGE}", WHOLE),  # the change, not what stays
+        (SEVERAL, (YES_OR_NO, ONE_LONG), "", CUT, WHOLE),  # never "in its Yes option"
     ],
     ids=[
         "shorter-clause",
@@ -208,6 +225,8 @@ WIDE = (  # 284 characters: past the bound behind every wait, so its first sente
         "yes-after-a-possible-abbreviation",
         "yes-behind-the-shortest-wait",
         "yes-too-long-behind-the-wait",
+        "yes-keeps-before-it-changes",
+        "yes-one-long-sentence",
     ],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
