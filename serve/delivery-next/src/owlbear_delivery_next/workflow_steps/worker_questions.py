@@ -555,7 +555,7 @@ def _shaped(c: Change, proposed: tools.AskQuestion, decides: str = "") -> tuple[
     else:
         role = roles.SESSIONS.get(c.step.kind, "worker")
         headline = (_beside(decides) if _whole(decides) else "") or next(
-            (h for choose in _choices(role, proposed.options) if (h := _beside(choose, WAITING))),
+            (h for h in _choices(role, proposed.options) if h),
             f"The {role} needs your decision. {WAITS}",
         )
         parts.append(Part(label="The question", text=proposed.question.strip()))
@@ -577,15 +577,21 @@ def _beside(lead: str, *waits: str) -> str:
 
 
 def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
-    """The choice sentences to try, in order: bare Yes and No labels give way to what Yes proposes.
+    """The headlines to try, in order, each with its why-now: bare Yes and No labels give way to what Yes proposes.
 
-    Yes proposes its effect's first sentence; the whole effect stays on its option.
+    Yes proposes its whole effect, one sentence or two, never a part of it; empty where it does not fit.
     """
     labels = [" ".join(o.label.split()) for o in options]
     listed = f"The {role} asks you to choose: {', '.join(labels[:-1])} or {labels[-1]}."
     if not all(label.rstrip(".!").lower() in ("yes", "no") for label in labels):
-        return [listed]
+        return [_beside(listed, WAITING)]
     effects = [o.effect for o in options]
     yes = next((e for label, e in zip(labels, effects, strict=True) if label.lower().startswith("yes")), effects[0])
-    first = (_sentences(yes) or [""])[0].rstrip(".")
-    return [f"The {role} proposes: {first}.", listed] if _whole(first) else [listed]
+    said = [s if s.rstrip(_CLOSING).endswith((".", "?", "!")) else f"{s}." for s in _sentences(yes)]
+    proposed = ""
+    match said:
+        case [one] if _whole(one):
+            proposed = _beside(f"The {role} proposes: {one}", WAITING)
+        case [first, second] if _whole(first) and _whole(second, first):  # the wait leads: two sentences at most
+            proposed = f"The work waits on what the {role} proposes: {first} {second}"
+    return [proposed if len(proposed) <= HEADLINE else "", _beside(listed, WAITING)]

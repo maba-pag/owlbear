@@ -147,7 +147,7 @@ WORDY = f"Should the filters {'and the sort order ' * 8}list only the colours in
 TOO_WORDY = f"Should the filters {'and the sort order ' * 14}list only the colours in stock?"  # past the wait
 YES_NO = "The builder proposes: List only colours with stock today. The work waits."  # what Yes does, not the rows
 YES_OR_NO = ("Yes", "No")
-HELP = "Link to the help centre when search returns no matches. Keep the existing link before a term is entered."
+UNCHANGED = "Keep all colours visible on product pages. List only colours in stock in the search filters."
 
 
 @pytest.mark.parametrize(
@@ -167,9 +167,9 @@ HELP = "Link to the help centre when search returns no matches. Keep the existin
         (SEVERAL, (YES_OR_NO, IN_STOCK), TOO_WORDY, YES_NO, WHOLE),  # admitted, but too long to lead
         (
             SEVERAL,
-            (YES_OR_NO, HELP),  # Yes proposes its first sentence; the option keeps both
+            (YES_OR_NO, UNCHANGED),  # what stays unchanged leads, the change follows: Yes proposes both
             "",
-            "The builder proposes: Link to the help centre when search returns no matches. The work waits.",
+            f"The work waits on what the builder proposes: {UNCHANGED}",
             WHOLE,
         ),
     ],
