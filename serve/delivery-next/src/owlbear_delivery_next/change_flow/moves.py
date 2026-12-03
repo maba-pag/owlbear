@@ -90,16 +90,21 @@ def open_task(c: Change) -> Task | None:
     return task
 
 
-def ask(c: Change, question: Question, now: datetime, *, evidence_apart: bool = False) -> Question | None:
+def ask(
+    c: Change, question: Question, now: datetime, *, evidence_apart: bool = False, said: str = ""
+) -> Question | None:
     """Record *question* from the current step and wait for the owner; None when the gate sent it elsewhere (#1062).
 
     A new question needs its headline and labelled parts: one without them raises ``ValueError`` naming the field.
-    *evidence_apart* marks the outcome of a usage gate whose question holds its evidence in its details.
+    *evidence_apart* marks the outcome of a usage gate whose question holds its evidence in its details; *said*
+    states an internal question's problem plainly, for the stop that takes its place (`asking.offered`).
     """
     if errors := question.unshaped():
         msg = f"a question about a Change cannot be recorded without its shape: {'; '.join(errors)}"
         raise ValueError(msg)
-    q = asking.offered(c, question.model_copy(update={"id": f"q{len(c.questions) + 1}", "step": c.step.kind}), now)
+    q = asking.offered(
+        c, question.model_copy(update={"id": f"q{len(c.questions) + 1}", "step": c.step.kind}), now, said
+    )
     if q is None:
         return None
     c.questions.append(q)

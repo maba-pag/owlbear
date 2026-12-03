@@ -182,12 +182,10 @@ def _environment(c: Change, r: StepResult, now: datetime) -> None:
     if not quota and now - (b.since or now) >= EPISODE_ASK:
         last = r.detail or r.reason
         text = f"{kind} keeps failing for {c.step.kind} since {b.since:%Y-%m-%d %H:%M}; last error: {last}"
-        headline = (
-            f"A {kind} failure has kept the {c.step.kind} step from running since {b.since:%Y-%m-%d %H:%M}: "
-            "continue once it is resolved, or pause?"
-        )
+        what = f"A {kind} failure has kept the {c.step.kind} step from running since {b.since:%Y-%m-%d %H:%M}"
+        headline = f"{what}: continue once it is resolved, or pause?"
         tries = Part(label="Tries", text=f"{b.attempts}, the last at {now:%Y-%m-%d %H:%M}.")
-        ask(c, _internal(c, text, cause, headline, (tries, f"Last error: {last}")), now)
+        ask(c, _internal(c, text, cause, headline, (tries, f"Last error: {last}")), now, said=f"{what}.")
         return
     if kind == ErrorKind.CAPACITY and r.wake_at and r.wake_at > now:
         wake = r.wake_at  # a quota or rate limit resets at its own time
@@ -211,12 +209,10 @@ def _defect(c: Change, r: StepResult, now: datetime) -> None:
         return
     if count >= DEFECT_LIMIT:
         text = f"Delivery failed the same way {count} times ({cause}): {r.reason}"
-        headline = (
-            f"Delivery failed the {c.step.kind} step the same way {count} times: continue once it is resolved, "
-            "or pause?"
-        )
+        what = f"Delivery failed the {c.step.kind} step the same way {count} times"
+        headline = f"{what}: continue once it is resolved, or pause?"
         whose = Part(label="Whose problem", text="Delivery itself failed, not this Change's work.")
-        ask(c, _internal(c, text, cause, headline, (whose, f"The error: {r.reason}")), now)
+        ask(c, _internal(c, text, cause, headline, (whose, f"The error: {r.reason}")), now, said=f"{what}.")
     else:
         c.step.attempt += 1
 
@@ -229,12 +225,10 @@ def _wrong_model(c: Change, r: StepResult, now: datetime) -> None:
     c.budgets.causes[cause] = Budget(count=count, task=c.step.task, at=now)
     if count >= WRONG_MODEL_LIMIT:
         text = f"The step ran on the wrong model again after one rerun: {r.reason}"
-        headline = (
-            f"The {c.step.kind} step ran on the wrong model again after one rerun: continue once that is resolved, "
-            "or pause?"
-        )
+        what = f"The {c.step.kind} step ran on the wrong model again after one rerun"
+        headline = f"{what}: continue once that is resolved, or pause?"
         fact = "Delivery won't use this run's result because it failed the model check."
-        ask(c, _internal(c, text, cause, headline, (Part(label="What ran", text=fact), r.reason)), now)
+        ask(c, _internal(c, text, cause, headline, (Part(label="What ran", text=fact), r.reason)), now, said=f"{what}.")
     else:
         c.step.attempt += 1
 

@@ -123,6 +123,7 @@ class StepResult(Record):
     ungated: bool = False  # a task loop or the owner's Fix it governs the repair: no round gate (TD-193, TD-208)
     setup: bool = False  # a setup problem stops the step without retrying or going back
     evidence_apart: bool = False  # a usage gate's question holds its evidence apart, in its details
+    told: tuple[str, str] | None = None  # why it stops the step and the evidence, apart; its reason holds both
     root: str = ""  # the identity of the check or task that reported a missing tool
 
     def evidence(self) -> str:
@@ -430,7 +431,9 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
                         challenged=result.challenged, at=now)  # fmt: skip
     budgets.streaks(c, result)
     if result.setup:
-        asking.stop_naming(c, result.cause or "", SETUP_STOP, result.evidence(), now)
+        evidence = result.evidence()
+        told = result.told or asking.naming(SETUP_STOP, evidence)
+        asking.stopped(c, result.cause or "", asking.details(SETUP_STOP, evidence), told, now)
         curation_flow.fixed(c, change.step, now)
         return c
     match result.exit:
@@ -445,7 +448,8 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
                 raise ValueError(msg)
             budgets.back(c, result, now)
         case Exit.ASK if result.question:
-            ask(c, result.question, now, evidence_apart=result.evidence_apart)
+            said = result.told[0] if result.told else ""
+            ask(c, result.question, now, evidence_apart=result.evidence_apart, said=said)
         case Exit.STOP if result.stop:
             c.stop = result.stop
             c.outcome.who = result.stop.actor

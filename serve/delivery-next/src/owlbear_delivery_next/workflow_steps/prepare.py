@@ -182,13 +182,15 @@ def unsafe(settings: Settings, live: Mapping[str, str] | None = None) -> loop.St
     if not settings.preparations:
         cause = cause_key(ErrorKind.PROJECT_ENV, StepKind.CHECK, "preparation-missing")
         said = f"{lead}. No test preparation option is declared. Declare one before running the step again"
-        return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True)
+        told = (f"{said}.", "")
+        return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True, told=told)
     if preparation.safe(settings.preparations, settings.data, live):
         return None
     why = "; ".join(f"{o.id}: {', '.join(preparation.refusals(o, settings.data, live))}" for o in settings.preparations)
     cause = cause_key(ErrorKind.PROJECT_ENV, StepKind.CHECK, "preparation-unsafe")
     said = f"{lead}. No declared test preparation is permitted ({why}). Set up a permitted option before rerunning"
-    return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True)
+    told = (f"{lead}. No declared test preparation is permitted. Set up a permitted option before rerunning.", why)
+    return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True, told=told)
 
 
 def refused(store: Store, lock: Lock, c: Change) -> bool:

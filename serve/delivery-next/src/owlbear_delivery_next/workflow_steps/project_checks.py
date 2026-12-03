@@ -165,15 +165,13 @@ def _first(prof: Profile, missing: list[str], cause: str) -> loop.StepResult:
     if not (proposed := _proposed(prof, missing)):
         named = ", ".join(f"`{h}`" for h in missing if not _detected(prof, h))
         text = f"No check command was detected for {named}. Set one in the project profile before rerunning."
-        headline = (
-            "Delivery found no check command for packages this Change touches: set one in the project profile, then "
-            "rerun the plan step."
-        )
+        what = "Delivery found no check command for packages this Change touches"
+        headline = f"{what}: set one in the project profile, then rerun the plan step."
         parts = [Part(label="Packages without a check", text=named)]
         result = engine.ask(StepKind.PLAN, engine.Wording(text, headline, parts, ""), cause)
         if result.question is not None:
             result.question.subject = "internal"
-        return result
+        return result.model_copy(update={"told": (f"{what}.", "")})
     said = {ROOT: "which covers every package"}
     named = "; ".join(f"`{c}`, {said.get(h, f'for `{h}`')}" for h, c in proposed.items())
     text = (

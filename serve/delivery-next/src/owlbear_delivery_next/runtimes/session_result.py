@@ -41,7 +41,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
     Waiting,
 )
-from owlbear_delivery_next.change_flow import answer_kinds
+from owlbear_delivery_next.change_flow import answer_kinds, asking
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.impeccable import design_tools
 from owlbear_delivery_next.local_system.processes import Termination
@@ -353,7 +353,8 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         case "premise" if isinstance(p, tools.WrongPremise) and (p.stage == "setup" or (kind, p.stage) == PLAN_TARGET):
             said = " ".join(f"{p.reason} ({'; '.join(p.evidence)})".split())
             subject = f"{SETUP}-{signature(SETUP, str(kind), p.reason)[:8]}"  # one obstruction, not every premise
-            return missing.setup(cause_key(ErrorKind.PROJECT_ENV, kind, subject), said)
+            told = (asking.sentence(" ".join(p.reason.split())), "\n".join(p.evidence))
+            return missing.setup(cause_key(ErrorKind.PROJECT_ENV, kind, subject), said, told)
         case "result" if isinstance(p, pick_tools.QuestionJudgment):
             return StepResult(exit=Exit.DONE, reason="option judgment returned")
         case "premise" | "missing-tool" if kind == StepKind.TESTS:  # a share retries; its plan is fixed (TD-390)

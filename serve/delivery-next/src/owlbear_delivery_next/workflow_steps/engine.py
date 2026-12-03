@@ -229,10 +229,11 @@ def ask(
     return StepResult(exit=Exit.ASK, reason=said.text, cause=cause, question=question)
 
 
-def blocked(cause: str, said: str, detail: str, now: datetime | None = None) -> StepResult:
+def blocked(cause: str, said: str, detail: str, now: datetime | None = None, why: str = "") -> StepResult:
     """Delivery's own problem that only an action outside the Change ends: never a question (#1168).
 
     The step stops with the plain reason first and the whole evidence after it; "Run the step again" clears it.
+    *why* explains it where *said* repeats what *detail* holds.
     """
     reason = f"{said}.\n\nDetails: {detail}" if detail else said
     kind = ErrorKind(failures.kind_of(cause))
@@ -240,13 +241,19 @@ def blocked(cause: str, said: str, detail: str, now: datetime | None = None) -> 
     stop = Stop(
         kind=kind,
         reason=reason,
-        explanation=asking.sentence(said),
+        explanation=why or asking.sentence(said),
         evidence=detail,
         action=asking.RERUN,
         resume="the step runs again",
         at=at,
     )
     return StepResult(exit=Exit.STOP, cause=cause, reason=reason, stop=stop)
+
+
+def profile_failed(exc: Exception, now: datetime) -> StepResult:
+    """The shared profile could not be synced, or changed after the owner confirmed: nothing was saved."""
+    why = "Delivery could not save this project's shared profile, so it saved nothing."
+    return blocked("state:follow:profile", str(exc), failure(exc), now, why)
 
 
 PAUSE = Option(
@@ -297,7 +304,7 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
         ctx.profile = ci_basis.acquire(ctx.store, ctx.lock, c, ctx.profile)
         renewed = project_ci.renew(ctx, c, rules)
     except (SharedSyncError, TargetChangedError) as exc:
-        renewed = blocked("state:follow:profile", str(exc), failure(exc), ctx.now)
+        renewed = profile_failed(exc, ctx.now)
     if renewed:
         return renewed, rules
     diffs = profile.differences(ctx.profile, rules)

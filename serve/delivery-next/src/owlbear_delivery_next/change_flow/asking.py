@@ -77,12 +77,16 @@ def _counted(c: Change, key: str) -> list[Question]:
     return [q for q in c.questions if root(q) == key and READ_BACK not in (q.cause or "")]
 
 
-def offered(c: Change, q: Question, now: datetime) -> Question | None:
-    """The question to record, with its preface on a cause's second question; None when it went elsewhere."""
+def offered(c: Change, q: Question, now: datetime, said: str = "") -> Question | None:
+    """The question to record, with its preface on a cause's second question; None when it went elsewhere.
+
+    *said* states the problem of an internal question plainly, for the stop that takes its place.
+    """
     if c.brief.approved_version is None or READ_BACK in (q.cause or "") or _terminal(q):
         return q
     if q.subject == "internal":
-        _stop(c, q.cause or "", f"{UNRESOLVED}.\n\nDetails: {q.text}", _blocker(q), now)
+        why = said or f"{UNRESOLVED}, so it stopped this step instead of asking you."
+        stopped(c, q.cause or "", details(UNRESOLVED, q.text), (why, _facts(q)), now)
         return None
     key = root(q)
     earlier = _counted(c, key)
@@ -90,9 +94,8 @@ def offered(c: Change, q: Question, now: datetime) -> Question | None:
         twice = ", ".join(x.id for x in earlier)
         said = f"{q.text}\n\nIt reached you twice already ({twice}). Delivery stops this step."
         cause = q.cause or cause_key(ErrorKind.PROJECT_ENV, c.step.kind, f"question-{key}")
-        _stop(
-            c, cause, f"{UNRESOLVED}.\n\nDetails: {said}", _blocker(q, f"It reached you twice already ({twice})."), now
-        )
+        why = f"This problem reached you twice already ({twice}) and is not resolved, so Delivery stopped this step."
+        stopped(c, cause, details(UNRESOLVED, said), (why, _facts(q)), now)
         return None
     if earlier and q.cause:  # a worker's re-ask says itself why (worker_questions.admitted)
         previous = earlier[-1]
@@ -143,11 +146,22 @@ def sentence(text: str) -> str:
     return f"{text[:1].upper()}{text[1:]}{'' if text.endswith(('.', '!', '?')) else '.'}" if text else ""
 
 
-def _blocker(q: Question, twice: str = "") -> tuple[str, str]:
-    """A stop in *q*'s place: its headline, else its text, explains it; its labelled parts and details are the rest."""
-    rest = [*(f"{p.label}: {p.text}" for p in q.parts), q.details] if q.headline else []
-    said = " ".join(filter(None, [sentence(q.headline or q.text), twice]))
-    return said, "\n\n".join(filter(None, (r.strip() for r in rest)))
+def _facts(q: Question) -> str:
+    """The facts of *q*, which a stop takes the place of: its labelled parts and details, never its request."""
+    if not q.headline:
+        return q.text
+    return "\n\n".join(filter(None, [*(f"{p.label}: {p.text}" for p in q.parts), q.details.strip()]))
+
+
+def details(lead: str, detail: str) -> str:
+    """A stop's whole reason: the plain *lead* first and the whole evidence after it."""
+    return f"{lead}.\n\nDetails: {detail}"
+
+
+def naming(lead: str, detail: str) -> tuple[str, str]:
+    """Where *lead* is generic: the explanation adds *detail*'s first line, the actual blocker; the rest is evidence."""
+    first, _, rest = detail.strip().partition("\n")
+    return sentence(f"{lead}: {first}" if first else lead), rest.strip()
 
 
 def stop(c: Change, cause: str, reason: str, detail: str, now: datetime) -> None:
@@ -155,18 +169,16 @@ def stop(c: Change, cause: str, reason: str, detail: str, now: datetime) -> None
 
     *reason* is the stop's explanation and *detail* its evidence.
     """
-    _stop(c, cause, f"{reason}.\n\nDetails: {detail}", (sentence(reason), detail), now)
+    stopped(c, cause, details(reason, detail), (sentence(reason), detail), now)
 
 
 def stop_naming(c: Change, cause: str, lead: str, detail: str, now: datetime) -> None:
-    """Stop as `stop` does where *lead* is generic: the explanation adds *detail*'s first line, the actual blocker."""
-    first, _, rest = detail.strip().partition("\n")
-    _stop(
-        c, cause, f"{lead}.\n\nDetails: {detail}", (sentence(f"{lead}: {first}" if first else lead), rest.strip()), now
-    )
+    """Stop as `stop` does where *lead* is generic, its explanation naming the blocker (`naming`)."""
+    stopped(c, cause, details(lead, detail), naming(lead, detail), now)
 
 
-def _stop(c: Change, cause: str, said: str, told: tuple[str, str], now: datetime) -> None:
+def stopped(c: Change, cause: str, said: str, told: tuple[str, str], now: datetime) -> None:
+    """Stop the step for the owner's rerun: its whole reason is *said*, *told* its explanation and evidence apart."""
     """Record the stop whose whole reason is *said*, with *told*'s explanation and evidence apart."""
     kind = kind_of(cause)
     error = ErrorKind(kind) if kind in {e.value for e in ErrorKind} else ErrorKind.STATE
