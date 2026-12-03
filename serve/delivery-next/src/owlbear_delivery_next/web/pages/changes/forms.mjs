@@ -69,7 +69,8 @@ export function effects(q) {
   return q.options.length ? list(picks(q).map((o) => (o.effect ? effected(o) : o.label))) : nothing;
 }
 
-export function questionForm(q, d) {
+// *evidence* is what the owner decides with, such as a visual round's pictures; it shows only with a headline.
+export function questionForm(q, d, evidence = nothing) {
   const key = `${d.key}:question:${q.id}`, mine = draft(key, () => ({}));
   if (mine.option !== undefined && !q.options.some((o) => o.id === mine.option)) delete mine.option;  // withdrawn
   const answer = async () => {
@@ -91,7 +92,7 @@ export function questionForm(q, d) {
     button("Answer", answer, starts(d))];
   if (q.headline) {
     const options = q.options.length ? choice(key, "option", "Choose an option", picks(q)) : nothing;
-    return panel(`Question ${q.id}`, key, ...ordered(q, key, { options, controls, cls }));
+    return panel(`Question ${q.id}`, key, ...ordered(q, key, { evidence, options, controls, cls }));
   }
   return panel(`Question ${q.id}`, key, text(questionText(q), { weight: "semibold", cls }), droppedLine(q),
     repairPatch(q.diff, q.diff_label),
