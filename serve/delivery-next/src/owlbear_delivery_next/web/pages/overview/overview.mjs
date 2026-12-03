@@ -4,16 +4,18 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { repeat } from "/assets/lit-html/3.3.3/directives/repeat.js";
 import { OWN_TAG, call, displayName, here, isOwn, machineState, ownFirst } from "/assets/ui.mjs";
+import { loading } from "/assets/page/loading/loading.mjs";
 
 // *fixed* scopes ({ key, name, href, path, own }) come first, then every registered project, loaded or not, OwlBear's
 // own first, read at its own API's *path*; a fixed scope marked *own* is OwlBear's, so its project gets no second row.
 // *said* turns what was read into [tags, text]; *unread* says why an answer holds nothing, which then fails the read as
 // an error would; *show* renders the page again. While *live()* says the overview shows, *again()* reads the page again
-// when a project is added, removed, or loaded or stopped.
+// when a project is added, removed, or loaded or stopped. *drawn()* says whether its rows were drawn yet: until then a
+// page shows only its loading indicator.
 export function overview({ fixed = [], path, said, unread = () => "", show, live = () => true, again: reread,
   timeout = 15000 }) {
   const rows = new Map();
-  let turn = 0, known = "";
+  let turn = 0, known = "", drawn = false;
   const projects = () => machineState()?.projects ?? [];
   const states = () => JSON.stringify(projects().map((p) => [p.id, p.state, p.reason, p.name, p.path, p.kind]));
 
@@ -42,6 +44,7 @@ export function overview({ fixed = [], path, said, unread = () => "", show, live
     const before = new Map(rows);
     rows.clear();
     for (const w of wanted) rows.set(w.key, { ...before.get(w.key), ...w, state: w.down ? "down" : "reading" });
+    drawn = true;
     show();
     await Promise.all([...rows.values()].filter((r) => !r.down).map((r) => readOne(r, n)));
   }
@@ -59,7 +62,7 @@ export function overview({ fixed = [], path, said, unread = () => "", show, live
 
   const follow = () => { if (live() && states() !== known) (reread ?? refresh)(); };
   for (const kind of ["owlbear-machine", "owlbear-polled"]) document.addEventListener(kind, follow);
-  return { refresh, view };
+  return { refresh, view, drawn: () => drawn };
 }
 
 // A registered project as a scope: its own view, or why it cannot be read while it is not loaded.
@@ -80,7 +83,7 @@ function item(r, said, again) {
       ${r.own ? html`<p-tag compact="true">${OWN_TAG}</p-tag>` : nothing}
       ${r.down ? html`<p-tag compact="true" variant="error">${r.tag}</p-tag>` : nothing}
       ${r.state === "failed" ? html`<p-tag compact="true" variant="error">cannot be read</p-tag>` : tags}</div>
-    ${r.state === "reading" ? html`<p-text size="sm" color="contrast-medium">Reading…</p-text>` : nothing}
+    ${r.state === "reading" ? html`<div>${loading()}</div>` : nothing}
     ${r.state === "read" ? text : nothing}
     ${r.down ? html`<p-text size="sm" class="why">${r.down} <a href=${here({}, "/projects")}>Open Projects</a>
       </p-text>` : nothing}

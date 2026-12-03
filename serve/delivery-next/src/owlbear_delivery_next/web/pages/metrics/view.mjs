@@ -1,6 +1,7 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { live } from "/assets/lit-html/3.3.3/directives/live.js";
 import { call } from "/assets/ui.mjs";
+import { loading } from "/assets/page/loading/loading.mjs";
 import { PERIODS, SPLITS, filter, state, show, kept, query, preselect } from "./state.mjs";
 import { credits, count, head, runs } from "./runs.mjs";
 import { toolUse, toolsChart } from "./tools.mjs";
@@ -224,7 +225,8 @@ export function drawn() {
 export function view() {
   const error = state.error ? html`<p-inline-notification id="error" state="error" heading="Not shown"
     description=${state.error} dismiss-button="false"></p-inline-notification>` : nothing;
-  if (!state.data) return html`${error}${filters()}<p-text id="loading">Reading the spend…</p-text>`;
+  if (!state.data && !state.error) return loading();  // until the first read with data or an error
+  if (!state.data) return html`${error}${filters()}`;
   return html`${error}${filters()}${totals()}${split()}${compaction(state.data.compaction)}
     ${contextAtStart(state.data.context)}${toolUse(state.data.tool_use)}${runs()}${coverage()}`;
 }

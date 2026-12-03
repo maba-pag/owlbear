@@ -308,10 +308,12 @@ export async function reload() {
     const says = answers.says(n);
     if (!answers.take(n)) return false;
     state.loaded = loaded;
+    state.layered = true;
     if (says) state.layerNotice = standingNotice(loaded);
     return true;
   } catch (e) {
     if (answers.says(n)) {
+      state.layered = true;
       state.layerNotice = e.message.charAt(0).toUpperCase() + e.message.slice(1);
       show();
     }

@@ -2576,7 +2576,8 @@ def test_decisions_under_all_projects_sum_up_each_scope_and_open_its_view_even_w
         }
         expect(row[a.id]).to_contain_text("1 in force · 1 draft")  # read while beta's read is held
         expect(row[b.id]).to_have_attribute("aria-busy", "true")
-        expect(row[b.id]).to_contain_text("Reading…")
+        expect(row[b.id].get_by_role("alert", name="Loading", exact=True)).to_have_count(1)
+        expect(row[gone.id].locator("p-spinner")).to_have_count(0)
         expect(row["global"]).to_contain_text("2 in force · 0 drafts")
         expect(row["global"]).to_contain_text("1 read-back waiting")
         expect(row["owlbear"]).to_contain_text("1 in force · 0 drafts")
@@ -2587,6 +2588,7 @@ def test_decisions_under_all_projects_sum_up_each_scope_and_open_its_view_even_w
         held.pop().fulfill(status=503, json={"detail": "beta's host is busy"})
         expect(row[b.id]).to_contain_text("Could not read it: beta's host is busy")
         expect(row[b.id]).to_have_attribute("aria-busy", "false")
+        expect(row[b.id].locator("p-spinner")).to_have_count(0)
         row[b.id].get_by_role("button", name="Read beta again").click()
         until(page, lambda: held)
         held.pop().fulfill(json={"available": False, "reason": "beta's data is behind", "decisions": []})
@@ -2829,10 +2831,26 @@ def test_maintenance_under_all_projects_sums_up_each_project_and_opens_it_even_w
     a, b = (registry.register(clone(tmp_path / n)) for n in ("alpha", "beta"))
     own = registry.register(clone(tmp_path / "mine", origin=OWLBEAR_ORIGIN))
     with browsing(monkeypatch, pds) as (page, base):
-        page.route(f"**/p/{b.id}/api/next/maintenance", lambda route: route.abort())
+        held: list = []
+
+        def hold(route) -> None:  # a builtin's bound method cannot be a Playwright handler
+            held.append(route)
+
+        page.route(f"**/p/{b.id}/api/next/maintenance", hold)
         page.goto(f"{base}/maintenance#token=t")
         row = {p.id: page.locator(f'#projects .scope[data-key="{p.id}"]') for p in (a, b, own)}
         expect(page.locator("#projects h3")).to_have_text(["OwlBear", "alpha", "beta"])
+        expect(page.locator("#page > p-spinner")).to_have_count(0)  # the page's own went with the first rows
+        expect(row[a.id]).to_contain_text("Memory curation: never run")  # read while beta's read is held
+        expect(page.locator('#projects .scope[aria-busy="true"]')).to_have_count(1)
+        expect(row[b.id]).to_have_attribute("aria-busy", "true")
+        expect(row[b.id].get_by_role("alert", name="Loading", exact=True)).to_have_count(1)
+        until(page, lambda: held)
+        held.pop().abort()
+        expect(row[b.id]).to_have_attribute("aria-busy", "false")
+        expect(row[b.id].locator("p-spinner")).to_have_count(0)
+        page.unroute(f"**/p/{b.id}/api/next/maintenance")
+        page.route(f"**/p/{b.id}/api/next/maintenance", lambda route: route.abort())
         expect(row[own.id].locator("p-tag", has_text="OwlBear's own")).to_have_count(1)
         expect(page.locator("#projects p-tag", has_text="OwlBear's own")).to_have_count(1)
         expect(row[a.id]).to_contain_text("Memory curation: never run")

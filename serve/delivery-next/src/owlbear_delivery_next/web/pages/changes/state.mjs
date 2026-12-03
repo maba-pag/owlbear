@@ -1,6 +1,7 @@
 import { html, render } from "/assets/lit-html/3.3.3/lit-html.js";
 import { begin, changed } from "/assets/page/sending/feedback.mjs";
 import { blockedOf, call as host, HostDown, project, Restarted, Slow, shown, token } from "/assets/ui.mjs";
+import { loading } from "/assets/page/loading/loading.mjs";
 import { button } from "./widgets.mjs";
 import { youCount, view, refresh } from "./list.mjs";
 import { newChange, unshapeable } from "./shaping.mjs";
@@ -20,16 +21,17 @@ export const state = {
   stale: false, refused: null, drafts: new Map(), opened: new Set(), doneOpen: false, choosing: false,
   unread: new Map(), onCards: new Map(),
 };
-// The page's other mutable values, in an object since a module cannot reassign another's binding.
-export const page = { busy: false, again: false, lastSeen: null, arrived: false, skipped: false };
+// The page's other mutable values, in an object since a module cannot reassign another's binding. ready: whether a
+// refresh has applied its result yet; until then #page shows only the loading indicator.
+export const page = { busy: false, again: false, lastSeen: null, arrived: false, skipped: false, ready: false };
 
 changed(() => show());
 
 export function show() {
   const focused = document.activeElement;
-  render(view(), document.getElementById("page"));
-  const why = unshapeable();
-  render(button("New Change", newChange, { icon: "add", aria: DIALOG, disabled: Boolean(why),
+  render(page.ready ? view() : loading(), document.getElementById("page"));
+  const why = unshapeable();  // off, too, until #page can show what it opens (its chooser, its launch's result)
+  render(button("New Change", newChange, { icon: "add", aria: DIALOG, disabled: !page.ready || Boolean(why),
     title: why || undefined }),
     document.getElementById("header-actions"));
   const modal = [...document.querySelectorAll("p-modal")].some((m) => m.open);

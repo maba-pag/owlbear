@@ -1,6 +1,7 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { live } from "/assets/lit-html/3.3.3/directives/live.js";
 import { displayName, here, moved, loaded as clones, project as current } from "/assets/ui.mjs";
+import { loading } from "/assets/page/loading/loading.mjs";
 import { SOURCES, state, drafts, page, show, notify, shown } from "./state.mjs";
 import { cell, row, table, button, more } from "./cells.mjs";
 import { pendingLine, save, rename, reviewPrefs, hasEdits, anyEdits, pendingIn, useRecommended } from "./layers.mjs";
@@ -268,6 +269,7 @@ export function route(initial = false) {
 }
 
 export function view() {
+  if (!state.layered) return loading();
   const loaded = state.loaded;
   const error = [state.error, state.layerNotice].filter(Boolean).join("\n\n");
   if (loaded && !loaded.global_location && state.layer === "global") state.layer = "project";

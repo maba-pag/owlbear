@@ -1,5 +1,8 @@
 /* Shared by every host page; pages.py puts it in place of the base marker, before the page's own styles. */
 :not(:defined) { visibility: hidden; }
+/* The headline and its lead wait for the page's loading indicator (pages/loading/loading.mjs) to show, and show
+   with it, or with the page's first render, which replaces it. */
+main:has(> #page[data-loading]) > :has(~ #page):not(#top, #machine) { visibility: hidden; }
 [hidden] { display: none !important; }
 #page { display: contents; }  /* the part a page renders with lit-html sits in main's grid (TD-264) */
 body {
