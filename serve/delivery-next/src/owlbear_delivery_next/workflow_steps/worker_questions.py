@@ -618,10 +618,11 @@ _KEPT = re.compile(
 )
 # Where a separate action may begin: after a semicolon, or a comma and a conjunction. A bare "and" joins another
 # object of the same verb ("Keep product pages and checkout"), and so does a comma and "and" that closes a list
-# ("Keep express delivery, international delivery, and item prices"). A contrast or sequence ("but", "then",
-# "while") never closes a list, so it starts a clause after an earlier comma too ("Keep prices, including sale
-# prices, but stop charging for delivery").
-_CLAUSE = re.compile(r";\s+|,\s+(and|but|then|while)\s+")
+# ("Keep express delivery, international delivery, and item prices"). A contrast or sequence ("but", "then")
+# never closes a list, so it starts a clause after an earlier comma too ("Keep prices, including sale prices, but
+# stop charging for delivery"). A "while" clause qualifies the clause before it and stays in it ("Keep prices,
+# while the promotion runs").
+_CLAUSE = re.compile(r";\s+|,\s+(and|but|then)\s+")
 
 
 def _clauses(sentence: str) -> list[tuple[int, str]]:

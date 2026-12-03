@@ -194,6 +194,10 @@ KEPT_BUT = (  # a comma before ", but" makes no list of it: the contrast is the 
     "Keep current prices, including sale prices, but stop charging for standard delivery. "
     "Update the checkout copy to match. Keep the existing delivery windows."
 )
+KEPT_WHILE = (  # "while the promotion runs" says how long the prices stay, so it is no change of its own
+    "Keep current prices, including sale prices, while the promotion runs. Stop charging for standard delivery. "
+    "Update the checkout copy to match."
+)
 INCLUDES = "The work waits on your yes to what the builder proposes, which includes: "
 CUT = (  # cut at a word, never inside one
     f"{INCLUDES}{HIDE}, " + "the category pages, " * 7 + "and the\u2026"
@@ -237,6 +241,7 @@ CUT = (  # cut at a word, never inside one
         (SEVERAL, (YES_OR_NO, FREE_DELIVERY), "", FREE_FIRST, WHOLE),
         (SEVERAL, (YES_OR_NO, KEPT_LIST), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
         (SEVERAL, (YES_OR_NO, KEPT_BUT), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
+        (SEVERAL, (YES_OR_NO, KEPT_WHILE), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
     ],
     ids=[
         "shorter-clause",
@@ -255,6 +260,7 @@ CUT = (  # cut at a word, never inside one
         "yes-changes-and-keeps-in-its-first-sentence",
         "yes-keeps-a-list",
         "yes-keeps-then-contrasts",
+        "yes-keeps-for-a-while",
     ],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
