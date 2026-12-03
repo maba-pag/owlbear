@@ -620,10 +620,12 @@ _KEPT = re.compile(
 # object of the same verb ("Keep product pages and checkout"), and so does a comma and "and" that closes a list
 # ("Keep express delivery, international delivery, and item prices"). A contrast or sequence ("but", "then")
 # never closes a list, so it starts a clause after an earlier comma too ("Keep prices, including sale prices, but
-# stop charging for delivery"). A "while" with its own subject qualifies the clause before it and stays in it
-# ("Keep prices, while the promotion runs"); "while" and a participle is an action of its own ("Keep prices, while
-# making delivery free").
-_CLAUSE = re.compile(r";\s+|,\s+(and|but|then)\s+|,?\s+while\s+(?=(?!\w*thing\b)\w+ing\b)")
+# stop charging for delivery"). A "while" clause stays with what it qualifies ("Keep prices, while the promotion
+# runs").
+_CLAUSE = re.compile(r";\s+|,\s+(and|but|then)\s+")
+# "While" and a participle may be an action ("while making delivery free") or a time ("while waiting for the new
+# rates"); the words cannot tell which, so such a clause is never named alone: the clause it qualifies comes with it.
+_WHILE = re.compile(r"\bwhile\s+((?!\w*thing\b)\w+ing\b.*)", re.IGNORECASE)
 
 
 def _clauses(sentence: str) -> list[tuple[int, str]]:
@@ -639,11 +641,13 @@ def _proposal(said: list[str]) -> tuple[str, bool]:
     """What Yes changes, and whether that begins the effect.
 
     The rest of the first sentence from its first clause that keeps nothing as it is, even where the sentence also
-    keeps something; else the first sentence. A later sentence never outranks an earlier change.
+    keeps something, or that keeps something "while" doing something else; else the first sentence. A later sentence
+    never outranks an earlier change.
     """
     for i, sentence in enumerate(said):
         for at, clause in _clauses(sentence):
-            if not _KEPT.search(clause):
+            tail = _WHILE.search(clause)
+            if not _KEPT.search(clause) or (tail and not _KEPT.search(tail.group(1))):
                 rest = sentence[at:]
                 return rest[0].upper() + rest[1:], i == 0 and at == 0
     return said[0], True

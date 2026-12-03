@@ -198,10 +198,15 @@ KEPT_WHILE = (  # "while the promotion runs" says how long the prices stay, so i
     "Keep current prices, including sale prices, while the promotion runs. Stop charging for standard delivery. "
     "Update the checkout copy to match."
 )
-WHILE_CHANGING = (  # "while making" is a change of its own, not how long the prices stay
+WHILE_CHANGING = (  # "while making" may be the change: its sentence is named whole, not the later follow-up
     "Keep current prices, while making standard delivery free. Update the checkout copy to match. "
     "Keep the existing delivery windows."
 )
+WHILE_WAITING = (  # "while waiting" says when: it stays with the fee it qualifies, never named alone
+    "Keep the current delivery fee while waiting for the new carrier rates. Stop charging for standard delivery "
+    "once the new carrier takes over. Update the checkout copy to match."
+)
+BEGINS_WITH = "The work waits on your yes to what the builder proposes, which begins: "
 INCLUDES = "The work waits on your yes to what the builder proposes, which includes: "
 CUT = (  # cut at a word, never inside one
     f"{INCLUDES}{HIDE}, " + "the category pages, " * 7 + "and the\u2026"
@@ -246,7 +251,9 @@ CUT = (  # cut at a word, never inside one
         (SEVERAL, (YES_OR_NO, KEPT_LIST), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
         (SEVERAL, (YES_OR_NO, KEPT_BUT), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
         (SEVERAL, (YES_OR_NO, KEPT_WHILE), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
-        (SEVERAL, (YES_OR_NO, WHILE_CHANGING), "", f"{INCLUDES}Making standard delivery free.", WHOLE),
+        (SEVERAL, (YES_OR_NO, WHILE_CHANGING), "", f"{BEGINS_WITH}{WHILE_CHANGING.split('. ')[0]}.", WHOLE),
+        (SEVERAL, (YES_OR_NO, WHILE_WAITING), "", f"{BEGINS_WITH}{WHILE_WAITING.split('. ')[0]}.", WHOLE),
+        (SEVERAL, (YES_OR_NO, WHILE_WAITING), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),
     ],
     ids=[
         "shorter-clause",
@@ -267,6 +274,8 @@ CUT = (  # cut at a word, never inside one
         "yes-keeps-then-contrasts",
         "yes-keeps-for-a-while",
         "yes-keeps-while-it-changes",
+        "yes-keeps-while-it-waits",
+        "yes-keeps-while-it-waits-decides",
     ],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
