@@ -251,8 +251,20 @@ CUT = (  # cut at a word, never inside one
         (SEVERAL, (YES_OR_NO, KEPT_LIST), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
         (SEVERAL, (YES_OR_NO, KEPT_BUT), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
         (SEVERAL, (YES_OR_NO, KEPT_WHILE), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
-        (SEVERAL, (YES_OR_NO, WHILE_CHANGING), "", f"{BEGINS_WITH}{WHILE_CHANGING.split('. ')[0]}.", WHOLE),
-        (SEVERAL, (YES_OR_NO, WHILE_WAITING), "", f"{BEGINS_WITH}{WHILE_WAITING.split('. ')[0]}.", WHOLE),
+        (
+            SEVERAL,
+            (YES_OR_NO, WHILE_CHANGING),
+            "",
+            f"{BEGINS_WITH}Keep current prices, while making standard delivery free.",
+            WHOLE,
+        ),
+        (
+            SEVERAL,
+            (YES_OR_NO, WHILE_WAITING),
+            "",
+            f"{BEGINS_WITH}Keep the current delivery fee while waiting for the new carrier rates.",
+            WHOLE,
+        ),
         (SEVERAL, (YES_OR_NO, WHILE_WAITING), DECIDES, f"{DECIDES} {worker_questions.WAITS}", WHOLE),
     ],
     ids=[
