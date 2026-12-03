@@ -617,13 +617,17 @@ _KEPT = re.compile(
     re.IGNORECASE,
 )
 # Where a separate action may begin: after a semicolon, or a comma and a conjunction. A bare "and" joins another
-# object of the same verb ("Keep product pages and checkout").
+# object of the same verb ("Keep product pages and checkout"), and so does a comma and "and" that closes a list
+# ("Keep express delivery, international delivery, and item prices").
 _CLAUSE = re.compile(r";\s+|,\s+(?:and|but|then|while)\s+")
 
 
 def _clauses(sentence: str) -> list[tuple[int, str]]:
-    """Each clause of *sentence* with where it starts."""
-    starts = [0, *(m.end() for m in _CLAUSE.finditer(sentence))]
+    """Each clause of *sentence* with where it starts; a list's last item stays in its clause."""
+    starts = [0]
+    for m in _CLAUSE.finditer(sentence):
+        if m.group().startswith(";") or "," not in sentence[starts[-1] : m.start()]:
+            starts.append(m.end())
     return [(at, sentence[at:end]) for at, end in zip(starts, [*starts[1:], len(sentence)], strict=True)]
 
 

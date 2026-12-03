@@ -186,6 +186,10 @@ FREE_FIRST = (  # the change it begins with, not the later follow-up
     "The work waits on your yes to what the builder proposes, which begins: "
     "Stop charging for standard delivery; keep the existing item prices."
 )
+KEPT_LIST = (  # ", and" closes the list of what stays, so its last item is no action
+    "Keep express delivery, international delivery, and existing item prices. Stop charging for standard delivery. "
+    "Update the checkout copy to match."
+)
 INCLUDES = "The work waits on your yes to what the builder proposes, which includes: "
 CUT = (  # cut at a word, never inside one
     f"{INCLUDES}{HIDE}, " + "the category pages, " * 7 + "and the\u2026"
@@ -227,6 +231,7 @@ CUT = (  # cut at a word, never inside one
         (SEVERAL, (YES_OR_NO, ONE_LONG), "", CUT, WHOLE),  # never "in its Yes option"
         (SEVERAL, (YES_OR_NO, KEPT_OBJECTS), "", f"{INCLUDES}Hide sold-out colours in search filters.", WHOLE),
         (SEVERAL, (YES_OR_NO, FREE_DELIVERY), "", FREE_FIRST, WHOLE),
+        (SEVERAL, (YES_OR_NO, KEPT_LIST), "", f"{INCLUDES}Stop charging for standard delivery.", WHOLE),
     ],
     ids=[
         "shorter-clause",
@@ -243,6 +248,7 @@ CUT = (  # cut at a word, never inside one
         "yes-one-long-sentence",
         "yes-keeps-two-objects",
         "yes-changes-and-keeps-in-its-first-sentence",
+        "yes-keeps-a-list",
     ],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
