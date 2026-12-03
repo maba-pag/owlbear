@@ -182,6 +182,10 @@ FREE_DELIVERY = (  # the change shares its sentence with what stays; a later fol
     "Stop charging for standard delivery; keep the existing item prices. Update the checkout copy to match. "
     "Keep express and international delivery fees as they are."
 )
+FREE_FIRST = (  # the change it begins with, not the later follow-up
+    "The work waits on your yes to what the builder proposes, which begins: "
+    "Stop charging for standard delivery; keep the existing item prices."
+)
 INCLUDES = "The work waits on your yes to what the builder proposes, which includes: "
 CUT = (  # cut at a word, never inside one
     f"{INCLUDES}{HIDE}, " + "the category pages, " * 7 + "and the\u2026"
@@ -222,14 +226,7 @@ CUT = (  # cut at a word, never inside one
         (SEVERAL, (YES_OR_NO, KEPT_FIRST), "", f"{INCLUDES}{CHANGE}", WHOLE),  # the change, not what stays
         (SEVERAL, (YES_OR_NO, ONE_LONG), "", CUT, WHOLE),  # never "in its Yes option"
         (SEVERAL, (YES_OR_NO, KEPT_OBJECTS), "", f"{INCLUDES}Hide sold-out colours in search filters.", WHOLE),
-        (
-            SEVERAL,
-            (YES_OR_NO, FREE_DELIVERY),
-            "",
-            "The work waits on your yes to what the builder proposes, which begins: "
-            "Stop charging for standard delivery; keep the existing item prices.",
-            WHOLE,
-        ),
+        (SEVERAL, (YES_OR_NO, FREE_DELIVERY), "", FREE_FIRST, WHOLE),
     ],
     ids=[
         "shorter-clause",
