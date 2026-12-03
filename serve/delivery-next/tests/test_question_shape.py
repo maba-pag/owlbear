@@ -174,6 +174,10 @@ ONE_LONG = (  # 281 characters, one sentence: its change, after what it keeps, i
     + "the category pages, " * 7
     + "and the brand pages."
 )
+KEPT_OBJECTS = (  # "and checkout" is a second thing kept, not an action
+    "Keep product pages and checkout as they work now. Hide sold-out colours in search filters. "
+    "Apply this to category searches as well."
+)
 INCLUDES = "The work waits on your yes to what the builder proposes, which includes: "
 CUT = (  # cut at a word, never inside one
     f"{INCLUDES}{HIDE}, " + "the category pages, " * 7 + "and the\u2026"
@@ -213,6 +217,7 @@ CUT = (  # cut at a word, never inside one
         ),
         (SEVERAL, (YES_OR_NO, KEPT_FIRST), "", f"{INCLUDES}{CHANGE}", WHOLE),  # the change, not what stays
         (SEVERAL, (YES_OR_NO, ONE_LONG), "", CUT, WHOLE),  # never "in its Yes option"
+        (SEVERAL, (YES_OR_NO, KEPT_OBJECTS), "", f"{INCLUDES}Hide sold-out colours in search filters.", WHOLE),
     ],
     ids=[
         "shorter-clause",
@@ -227,6 +232,7 @@ CUT = (  # cut at a word, never inside one
         "yes-too-long-behind-the-wait",
         "yes-keeps-before-it-changes",
         "yes-one-long-sentence",
+        "yes-keeps-two-objects",
     ],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(

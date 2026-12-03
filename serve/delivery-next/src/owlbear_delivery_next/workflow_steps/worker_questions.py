@@ -581,10 +581,10 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
     """The headlines to try, in order, each with its why-now: bare Yes and No labels give way to what Yes proposes.
 
     Yes proposes its whole effect, one sentence or two, in the longest framing that fits; past the bound it names
-    the change it proposes, never as the whole: from the first clause that keeps nothing as it is, to the end of that
-    sentence, cut at a word with "…" where even that is too long. The Yes option keeps the whole effect. Every framing
-    says the work waits; bare Yes and No never stand as the decision. A stop that may end an abbreviation ("in Help.")
-    still counts as one: the effect is then one sentence or two either way.
+    the change it proposes, never as the whole: its first sentence that keeps nothing as it is, else the rest of a
+    sentence from its first clause that does, cut at a word with "…" where even that is too long. The Yes option
+    keeps the whole effect. Every framing says the work waits; bare Yes and No never stand as the decision. A stop
+    that may end an abbreviation ("in Help.") still counts as one: the effect is then one sentence or two either way.
     """
     labels = [" ".join(o.label.split()) for o in options]
     listed = f"The {role} asks you to choose: {', '.join(labels[:-1])} or {labels[-1]}."
@@ -609,23 +609,36 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
     return [next((h for h in framed if h and len(h) <= HEADLINE), "")]
 
 
-# A clause that keeps something as it is rather than proposing a change ("Keep prices", "checkout unchanged").
+# A clause that keeps something as it is rather than proposing a change ("Keep prices", "checkout unchanged",
+# "as they work now").
 _KEPT = re.compile(
-    r"^(?:keep|leave|retain|preserve)\b(?!\s+only\b)|\b(?:unchanged|as (?:it|they) (?:is|are)|as today)\b",
+    r"^(?:keep|leave|retain|preserve)\b(?!\s+only\b)"
+    r"|\b(?:unchanged|as (?:it|they) (?:is|are|\w+ (?:now|today))|as (?:now|today|before))\b",
     re.IGNORECASE,
 )
-_CLAUSE = re.compile(r";\s+|,?\s+(?:and|but|then|while)\s+")
+# Where a separate action may begin: after a semicolon, or a comma and a conjunction. A bare "and" joins another
+# object of the same verb ("Keep product pages and checkout").
+_CLAUSE = re.compile(r";\s+|,\s+(?:and|but|then|while)\s+")
+
+
+def _clauses(sentence: str) -> list[tuple[int, str]]:
+    """Each clause of *sentence* with where it starts."""
+    starts = [0, *(m.end() for m in _CLAUSE.finditer(sentence))]
+    return [(at, sentence[at:end]) for at, end in zip(starts, [*starts[1:], len(sentence)], strict=True)]
 
 
 def _proposal(said: list[str]) -> tuple[str, bool]:
-    """What Yes changes: its sentence from the first clause that keeps nothing as it is; whether that begins it.
+    """What Yes changes, and whether that begins the effect.
 
-    An effect that only keeps things as they are gives its first sentence.
+    The first whole sentence that keeps nothing as it is; else, in a sentence that also keeps something, the rest
+    from its first clause that keeps nothing; else the first sentence.
     """
     for i, sentence in enumerate(said):
-        starts = [0, *(m.end() for m in _CLAUSE.finditer(sentence))]
-        for at, end in zip(starts, [*starts[1:], len(sentence)], strict=True):
-            if not _KEPT.search(sentence[at:end]):
+        if not any(_KEPT.search(clause) for _, clause in _clauses(sentence)):
+            return sentence, i == 0
+    for i, sentence in enumerate(said):
+        for at, clause in _clauses(sentence):
+            if not _KEPT.search(clause):
                 rest = sentence[at:]
                 return rest[0].upper() + rest[1:], i == 0 and at == 0
     return said[0], True
