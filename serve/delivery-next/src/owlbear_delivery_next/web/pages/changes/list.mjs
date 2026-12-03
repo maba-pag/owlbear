@@ -264,6 +264,7 @@ export async function refresh() {
       }
       if (key === state.selected) state.detail = d;  // the person may have chosen another Change meanwhile
     }
+    page.ready = true;
     show();
     if (page.arrived && (state.detail || unread)) {  // also what says why an unread Change shows no detail
       page.arrived = false;
@@ -271,6 +272,7 @@ export async function refresh() {
     }
   } catch (e) {
     if (state.detail) state.detail.old = true;  // not read this time, whatever failed
+    page.ready = true;
     failed(e);
   } finally {
     page.busy = false;

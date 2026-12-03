@@ -23,6 +23,7 @@ export const linked = new URLSearchParams(location.search).get("decision") ?? ""
 // Everything the page shows comes from here, so a re-render never loses what the owner typed or opened.
 export const state = {
   loaded: null, error: "", receipts: [], notice: "",
+  listed: false,  // whether a read of the list has ended; until then a scope's view shows only the loading indicator
   opened: null,  // the id of the decision shown in full
   from: "list",  // where it is shown: under its read-back in the queue, or in the list
   address: null,

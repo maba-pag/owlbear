@@ -3,13 +3,15 @@
 // its state, times and line, over a folded log.
 import { html, nothing, render } from "/assets/lit-html/3.3.3/lit-html.js";
 import { Slow, call, defined, machineState } from "/assets/ui.mjs";
+import { loading } from "/assets/page/loading/loading.mjs";
 import { frame, framed, sentence, settingsLink, when } from "./frame.mjs";
 
 const RUNNING = 2000;  // how often it reads the steps while an update runs
 const ENDED = ["idle", "current", "failed", "refused"];
 const STEPS = { pending: ["not started", "secondary"], running: ["running", "info"], done: ["done", "success"],
   failed: ["failed", "error"], stopped: ["stopped", "warning"] };
-const own = { report: null, unread: "", error: "", busy: false, polling: null, reading: 0 };
+// read: whether a read's result was applied yet; until then the machine host's page shows only the loading indicator.
+const own = { report: null, unread: "", error: "", busy: false, polling: null, reading: 0, read: false };
 
 function running(r) {
   return Boolean(r?.phase) && !ENDED.includes(r.phase);
@@ -26,6 +28,7 @@ async function readReport() {
     if (n !== own.reading) return;
     own.unread = e.message;  // a host handing over to the new version does not answer for a moment
   }
+  own.read = true;
   show();
   clearTimeout(own.polling);
   if (running(own.report)) own.polling = setTimeout(readReport, RUNNING);
@@ -98,9 +101,8 @@ function progress(r) {
 function updatePart() {
   const r = own.report;
   if (!r) {
-    return own.unread ? html`<p-inline-notification id="owlbear-unread" state="error" dismiss-button="false">Could not
-      read the update: ${own.unread}.</p-inline-notification>`
-      : html`<p-text id="owlbear-reading" size="sm">Reading the update…</p-text>`;
+    return html`<p-inline-notification id="owlbear-unread" state="error" dismiss-button="false">Could not read the
+      update: ${own.unread}.</p-inline-notification>`;
   }
   const refused = !r.startable && !own.busy;
   return html`<section id="owlbear" class="panel" aria-labelledby="owlbear-title">
@@ -126,7 +128,8 @@ function updatePart() {
 }
 
 function show() {
-  render(html`${frame("owlbear")}${machineState() ? updatePart() : nothing}`, document.getElementById("page"));
+  const shown = !machineState() ? frame("owlbear") : own.read ? html`${frame("owlbear")}${updatePart()}` : loading();
+  render(shown, document.getElementById("page"));
 }
 
 await defined(["p-heading", "p-text", "p-button", "p-tag", "p-inline-notification"]);

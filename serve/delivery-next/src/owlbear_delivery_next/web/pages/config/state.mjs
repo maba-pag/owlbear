@@ -62,6 +62,7 @@ export const state = {
   // Owner edited or cleared a project Merge and cleanup preference; kept until a save publishes.
   prefsReview: false,
   reads: null, readsSeen: "", reading: false, readsError: "",  // the outside reads as last shown (#810)
+  layered: false,  // whether a read of the layers has ended; until then the page shows only the loading indicator
 };
 export const drafts = { project: {}, machine: {}, global: {} };
 // The way back a Metrics compaction row's link gave: kept only when it is this host's own Metrics page
