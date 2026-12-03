@@ -148,6 +148,12 @@ TOO_WORDY = f"Should the filters {'and the sort order ' * 14}list only the colou
 YES_NO = "The builder proposes: List only colours with stock today. The work waits."  # what Yes does, not the rows
 YES_OR_NO = ("Yes", "No")
 UNCHANGED = "Keep all colours visible on product pages. List only colours in stock in the search filters."
+HELP = "Hide the search assistant in Help. Keep it on product pages."  # "Help." may end an abbreviation
+WIDE = (  # 284 characters: whole, but past the bound behind the wait
+    "Hide the search assistant on the help pages. Keep it on "
+    + "product, category and offer pages, " * 6
+    + "and on the basket."
+)
 
 
 @pytest.mark.parametrize(
@@ -172,6 +178,8 @@ UNCHANGED = "Keep all colours visible on product pages. List only colours in sto
             f"The work waits on what the builder proposes: {UNCHANGED}",
             WHOLE,
         ),
+        (SEVERAL, (YES_OR_NO, HELP), "", f"The work waits on what the builder proposes: {HELP}", WHOLE),
+        (SEVERAL, (YES_OR_NO, WIDE), "", f"Yes or no: {WIDE}", WHOLE),  # never the bare labels
     ],
     ids=[
         "shorter-clause",
@@ -181,6 +189,8 @@ UNCHANGED = "Keep all colours visible on product pages. List only colours in sto
         "decides-long",
         "decides-too-long",
         "yes-two-sentences",
+        "yes-after-a-possible-abbreviation",
+        "yes-too-long-behind-the-wait",
     ],
 )
 def test_a_decision_too_long_for_the_headline_is_never_clipped_and_shown_once(
