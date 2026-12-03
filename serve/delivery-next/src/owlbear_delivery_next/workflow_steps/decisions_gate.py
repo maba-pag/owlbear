@@ -20,7 +20,7 @@ from owlbear_delivery_next.change_contracts.chat_contract import DECISIONS_UNREA
 from owlbear_delivery_next.change_contracts.decision_records import DecisionBaseline, Said
 from owlbear_delivery_next.change_contracts.decision_wording import problem
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Stop
-from owlbear_delivery_next.change_flow import loop
+from owlbear_delivery_next.change_flow import asking, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.runtimes import step_decisions
@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 _log = logging.getLogger(__name__)
 UNGATED = frozenset({StepKind.SHAPE, StepKind.CLEANUP})  # shaping waits for chat; an ending Change always cleans up
 IRREVERSIBLE = frozenset({StepKind.PUBLISH, StepKind.MERGE})  # never on decisions another checkout may have changed
+UNREAD = DECISIONS_UNREADABLE.removesuffix(": ")  # a stop's explanation; its whole reason has the error after it
 FAULTY = "Resolve the decision's conflict or finding in the shared data repository"
 STALE = (
     "Let the shared data repository's checkout catch up with its remote (reach the network, commit or discard its "
@@ -151,16 +152,27 @@ def _faulty(seen: Snapshot, c: Change, keys: Iterable[str]) -> list[str]:
     return bad
 
 
-def _stopped(kind: ErrorKind, reason: str, action: str, resume: str, now: datetime) -> StepResult:
-    stop = Stop(kind=kind, reason=reason, action=action, resume=resume, at=now)
+def _stopped(kind: ErrorKind, told: tuple[str, str], action: str, resume: str, now: datetime) -> StepResult:
+    """The stop *told*'s first part explains, its evidence apart; its whole reason joins them with a colon."""
+    said, evidence = told
+    reason = f"{said}: {evidence}" if evidence else said
+    stop = Stop(
+        kind=kind,
+        reason=reason,
+        explanation=asking.sentence(said),
+        evidence=evidence,
+        action=action,
+        resume=resume,
+        at=now,
+    )
     return StepResult(exit=Exit.STOP, reason=stop.reason, stop=stop)
 
 
 def _faults(seen: Snapshot, c: Change, keys: Iterable[str], now: datetime) -> Gate | None:
     if not (bad := _faulty(seen, c, keys)):
         return None
-    reason = f"decisions this Change follows are conflicted or invalid: {', '.join(bad)}"
-    return Gate(c, _stopped(ErrorKind.STATE, reason, FAULTY, "The decisions it follows are valid", now))
+    told = ("decisions this Change follows are conflicted or invalid", ", ".join(bad))
+    return Gate(c, _stopped(ErrorKind.STATE, told, FAULTY, "The decisions it follows are valid", now))
 
 
 def waiting(store: Store, view: DataView, c: Change) -> list[Queued]:
@@ -181,9 +193,12 @@ def shaping(store: Store, c: Change, now: datetime) -> list[str] | StepResult:
         view = decision_store.load(store.shared, store.name)
     except decision_store.DecisionsUnavailable as exc:
         reason = DECISIONS_UNREADABLE + failure(exc)
-        return StepResult(exit=Exit.STOP, reason=reason, stop=exc.stop(now).model_copy(update={"reason": reason}))
-    if why := unreadable(in_force(view.snapshot, c)):
-        return _stopped(ErrorKind.STATE, why, FAULTY, "The full decision wording is resolved", now)
+        told = {"reason": reason, "explanation": asking.sentence(UNREAD), "evidence": failure(exc)}
+        return StepResult(exit=Exit.STOP, reason=reason, stop=exc.stop(now).model_copy(update=told))
+    if faults := _faulty_wording(in_force(view.snapshot, c)):  # its reason is `unreadable`'s whole diagnostic
+        return _stopped(
+            ErrorKind.STATE, (UNREAD, "; ".join(faults)), FAULTY, "The full decision wording is resolved", now
+        )
     return context(view.snapshot, c)
 
 
@@ -195,10 +210,10 @@ def check_step(store: Store, c: Change, now: datetime) -> Gate:
         return Gate(c, lines=[step_decisions.HEAD, step_decisions.NONE])
     stale = _refresh(store) if store.shared is not None else ""
     if stale and c.step.kind in IRREVERSIBLE:
-        reason = f"the decisions were not refreshed before {c.step.kind}, which cannot be undone: {stale}"
+        said = f"the decisions were not refreshed before {c.step.kind}, which cannot be undone"
         return Gate(
             c,
-            _stopped(ErrorKind.STATE, reason, STALE, "The decisions refresh from the remote", now),
+            _stopped(ErrorKind.STATE, (said, stale), STALE, "The decisions refresh from the remote", now),
             refresh_error=stale,
         )
     try:
@@ -230,8 +245,11 @@ def unreadable(found: Iterable[Decision]) -> str:
 def _wording_faults(view: DataView, c: Change, now: datetime) -> Gate | None:
     """Unrecoverable full wording blocks before baseline construction."""
     if faults := _faulty_wording(in_force(view.snapshot, c)):
-        stopped = _stopped(ErrorKind.STATE, "; ".join(faults), FAULTY, "The full decision wording is resolved", now)
-        return Gate(c, stopped)
+        found = "; ".join(faults)
+        told = ("the full wording of decisions this Change follows cannot be read", found)
+        r = _stopped(ErrorKind.STATE, told, FAULTY, "The full decision wording is resolved", now)
+        whole = r.stop.model_copy(update={"reason": found}) if r.stop else None  # its reason holds the faults alone
+        return Gate(c, r.model_copy(update={"reason": found, "stop": whole}))
     return None
 
 

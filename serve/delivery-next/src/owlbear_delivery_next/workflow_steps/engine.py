@@ -237,7 +237,15 @@ def blocked(cause: str, said: str, detail: str, now: datetime | None = None) -> 
     reason = f"{said}.\n\nDetails: {detail}" if detail else said
     kind = ErrorKind(failures.kind_of(cause))
     at = now or datetime.now(UTC)
-    stop = Stop(kind=kind, reason=reason, action=asking.RERUN, resume="the step runs again", at=at)
+    stop = Stop(
+        kind=kind,
+        reason=reason,
+        explanation=asking.sentence(said),
+        evidence=detail,
+        action=asking.RERUN,
+        resume="the step runs again",
+        at=at,
+    )
     return StepResult(exit=Exit.STOP, cause=cause, reason=reason, stop=stop)
 
 
@@ -358,7 +366,16 @@ def failed(c: Change, exc: Exception, now: datetime) -> StepResult:
         return blocked(failures.cause_key(ErrorKind.AUTH, kind, "gh"), said, failure(exc), now)
     if isinstance(exc, ProviderError) and exc.code == FailureCode.CONFLICT and not exc.retry_safe:
         reason = failure(exc)
-        stop = Stop(kind=ErrorKind.GATE, reason=reason, action="Resolve it in GitHub", resume="GitHub agrees", at=now)
+        said = "GitHub refused Delivery's change with a conflict that trying again cannot resolve."
+        stop = Stop(
+            kind=ErrorKind.GATE,
+            reason=reason,
+            explanation=said,
+            evidence=reason,
+            action="Resolve it in GitHub",
+            resume="GitHub agrees",
+            at=now,
+        )
         return StepResult(exit=Exit.STOP, reason=reason, stop=stop)
     cause = failures.cause_key(classify(exc), kind, "github" if isinstance(exc, ProviderError) else "git")
     reason = failure(exc)  # the classification above reads str(exc): the notes and streams never change it

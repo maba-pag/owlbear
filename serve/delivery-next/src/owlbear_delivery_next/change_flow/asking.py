@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 READ_BACK = "-typed-"  # the cause infix of a project-check read-back (``project_checks``): never a question of its own
 LIMIT = 2  # questions one cause may put to the owner
 RERUN = "Run the step again"
+TWICE = "The same problem stopped this step twice"  # a repeated failure's lead (``budgets``)
+UNRESOLVED = "Delivery could not resolve this by itself"  # the lead of a stop that takes a question's place
 PAUSE_OR_ABANDON = "Pause or abandon the Change"
 TERMINAL = frozenset({"pause", "abandon"})
 DECLARED = "gate:follow:declared-"
@@ -80,7 +82,7 @@ def offered(c: Change, q: Question, now: datetime) -> Question | None:
     if c.brief.approved_version is None or READ_BACK in (q.cause or "") or _terminal(q):
         return q
     if q.subject == "internal":
-        stop(c, q.cause or "", "Delivery could not resolve this by itself", q.text, now)
+        _stop(c, q.cause or "", f"{UNRESOLVED}.\n\nDetails: {q.text}", _blocker(q), now)
         return None
     key = root(q)
     earlier = _counted(c, key)
@@ -88,7 +90,9 @@ def offered(c: Change, q: Question, now: datetime) -> Question | None:
         twice = ", ".join(x.id for x in earlier)
         said = f"{q.text}\n\nIt reached you twice already ({twice}). Delivery stops this step."
         cause = q.cause or cause_key(ErrorKind.PROJECT_ENV, c.step.kind, f"question-{key}")
-        stop(c, cause, "Delivery could not resolve this by itself", said, now)
+        _stop(
+            c, cause, f"{UNRESOLVED}.\n\nDetails: {said}", _blocker(q, f"It reached you twice already ({twice})."), now
+        )
         return None
     if earlier and q.cause:  # a worker's re-ask says itself why (worker_questions.admitted)
         previous = earlier[-1]
@@ -133,14 +137,44 @@ def _led(prev: Question) -> str:
     return f'You answered {prev.id} with "{said}", but the same problem stopped the work again.'
 
 
+def sentence(text: str) -> str:
+    """*text* as one sentence: capitalised, with its closing stop."""
+    text = text.strip()
+    return f"{text[:1].upper()}{text[1:]}{'' if text.endswith(('.', '!', '?')) else '.'}" if text else ""
+
+
+def _blocker(q: Question, twice: str = "") -> tuple[str, str]:
+    """A stop in *q*'s place: its headline, else its text, explains it; its labelled parts and details are the rest."""
+    rest = [*(f"{p.label}: {p.text}" for p in q.parts), q.details] if q.headline else []
+    said = " ".join(filter(None, [sentence(q.headline or q.text), twice]))
+    return said, "\n\n".join(filter(None, (r.strip() for r in rest)))
+
+
 def stop(c: Change, cause: str, reason: str, detail: str, now: datetime) -> None:
-    """Stop the step for the owner's rerun, the plain reason first and the whole evidence after it."""
+    """Stop the step for the owner's rerun, the plain reason first and the whole evidence after it.
+
+    *reason* is the stop's explanation and *detail* its evidence.
+    """
+    _stop(c, cause, f"{reason}.\n\nDetails: {detail}", (sentence(reason), detail), now)
+
+
+def stop_naming(c: Change, cause: str, lead: str, detail: str, now: datetime) -> None:
+    """Stop as `stop` does where *lead* is generic: the explanation adds *detail*'s first line, the actual blocker."""
+    first, _, rest = detail.strip().partition("\n")
+    _stop(
+        c, cause, f"{lead}.\n\nDetails: {detail}", (sentence(f"{lead}: {first}" if first else lead), rest.strip()), now
+    )
+
+
+def _stop(c: Change, cause: str, said: str, told: tuple[str, str], now: datetime) -> None:
+    """Record the stop whose whole reason is *said*, with *told*'s explanation and evidence apart."""
     kind = kind_of(cause)
-    said = f"{reason}.\n\nDetails: {detail}"
     error = ErrorKind(kind) if kind in {e.value for e in ErrorKind} else ErrorKind.STATE
     c.stop = Stop(
         kind=error,
         reason=said,
+        explanation=told[0],
+        evidence=told[1],
         action=RERUN,
         resume="the step runs again",
         at=now,

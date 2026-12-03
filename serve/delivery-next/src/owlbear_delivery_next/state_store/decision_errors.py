@@ -33,6 +33,7 @@ IN_PROGRESS = "a decision save is in progress, so the decisions are not settled;
 class DecisionsUnavailable(StoreError):  # noqa: N818 - the design's name for it
     """The decisions cannot be read, so no work may run as if there were none."""
 
+    said = "The decisions in force could not be read."
     action = REPAIR
     resume = "The decisions load"
 

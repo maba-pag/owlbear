@@ -99,5 +99,8 @@ def failed(verdict: StepResult, reviewer: str) -> StepResult:
     reason = f"{reviewer}: {verdict.reason}"
     update: dict[str, object] = {"reason": reason}
     if verdict.stop is not None:
-        update["stop"] = verdict.stop.model_copy(update={"reason": f"{reviewer}: {verdict.stop.reason}"})
+        named = {"reason": f"{reviewer}: {verdict.stop.reason}"}
+        if verdict.stop.explanation:  # a stop recorded before keeps no explanation to name the reviewer in
+            named["explanation"] = f"{reviewer}: {verdict.stop.explanation}"
+        update["stop"] = verdict.stop.model_copy(update=named)
     return verdict.model_copy(update=update)

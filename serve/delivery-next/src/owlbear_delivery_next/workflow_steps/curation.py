@@ -239,8 +239,10 @@ def _exit(shares: int, runs: list[session_result.Run]) -> loop.StepResult:
 
 def _moved(commit: str, head: str) -> loop.StepResult:
     reason = f"the test review's worktree is at {head[:12]}, not at the commit it reviews, {commit[:12]}"
+    said = "The test review's worktree is no longer at the commit it reviews."
     stop = Stop(
-        kind=ErrorKind.STATE, reason=reason, action="Abandon the test review and start another",
+        kind=ErrorKind.STATE, reason=reason, explanation=said, evidence=f"at {head[:12]}, reviewing {commit[:12]}",
+        action="Abandon the test review and start another",
         resume="The worktree is back at the reviewed commit", at=datetime.now(UTC),
     )  # fmt: skip
     return loop.StepResult(exit=Exit.STOP, reason=reason, stop=stop)

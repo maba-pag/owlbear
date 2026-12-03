@@ -444,7 +444,7 @@ def _workspace(ctx: Ctx, c: Change, path: Path, pr: PullRequest | None) -> tuple
         inv = inventory(path, c.names.branch, keep)
         kept = large(path, inv)
     except (PreservationError, OSError, subprocess.SubprocessError) as exc:
-        return [], False, _stopped(ctx, path, f"could not inventory {path}: {worktree.failure(exc)}")
+        return [], False, _stopped(ctx, path, "inventory", worktree.failure(exc))
     if kept:
         ctx.log(c.slug, "workspace-kept", path=str(path), reason="large ignored files")
         return [], True, None
@@ -452,9 +452,19 @@ def _workspace(ctx: Ctx, c: Change, path: Path, pr: PullRequest | None) -> tuple
     return saved, False, stopped
 
 
-def _stopped(ctx: Ctx, path: Path, reason: str) -> StepResult:
+def _stopped(ctx: Ctx, path: Path, what: str, error: str) -> StepResult:
+    """Delivery could not *what* (inventory or save) the worktree at *path*; *error* says why."""
+    reason = f"could not {what} {path}: {error}"
     action = f"Copy or delete {path}; Delivery left it untouched"
-    stop = Stop(kind=ErrorKind.STATE, reason=reason, action=action, resume=f"{path} clean or gone", at=ctx.now)
+    stop = Stop(
+        kind=ErrorKind.STATE,
+        reason=reason,
+        explanation=f"Delivery could not {what} the worktree {path} before removing it.",
+        evidence=error,
+        action=action,
+        resume=f"{path} clean or gone",
+        at=ctx.now,
+    )
     return StepResult(exit=Exit.STOP, reason=reason, stop=stop)
 
 
@@ -464,7 +474,7 @@ def _retire(ctx: Ctx, c: Change, path: Path, inv: Inventory) -> tuple[list[Path]
     try:
         saved = preserve(path, c.names.branch, inv, dest, f"{c.slug}-{len(c.names.preserved) + 1}")
     except (PreservationError, subprocess.CalledProcessError, OSError, tarfile.TarError) as exc:
-        return [], _stopped(ctx, path, f"could not save {path}: {worktree.failure(exc)}")
+        return [], _stopped(ctx, path, "save", worktree.failure(exc))
     dirty, ignored = list(inv.dirty)[:50], list(inv.ignored)[:50]
     saved_paths = [str(s) for s in saved]
     ctx.log(c.slug, "preserved", commits=len(inv.commits), dirty=dirty, ignored=ignored, saved=saved_paths)

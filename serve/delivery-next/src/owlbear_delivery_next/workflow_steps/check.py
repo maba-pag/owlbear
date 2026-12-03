@@ -430,6 +430,8 @@ def failed_cleanup(result: loop.StepResult, reason: str) -> loop.StepResult:
     result.reason = f"{result.reason}\n{reason}"
     if result.stop is not None:
         result.stop.reason = result.reason
+        if result.stop.explanation:  # the cleanup's failure is more evidence for the stop that holds it apart
+            result.stop.evidence = "\n".join(filter(None, [result.stop.evidence, reason]))
     return result
 
 

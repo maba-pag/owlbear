@@ -72,6 +72,7 @@ type ModelCheck = Literal["verified", "mismatch", "unknown"]
 PROVEN: frozenset[str] = frozenset({"result", "ask", "premise", "missing-tool"})  # endings whose model must be proven
 PLAN_TARGET = (StepKind.PLAN, "target")  # a planner finding the target lacks something: setup, not the brief
 WRONG_MODEL_WAIT = timedelta(minutes=5)  # owner decision 2026-10-15: one rerun of a wrong model, after a fixed wait
+UNVERIFIED = "termination unverified: "  # how an unverified session end starts, its evidence after it
 
 
 @dataclass
@@ -175,6 +176,7 @@ def usage_gate(run: Run, kind: StepKind, *, accept: bool = False) -> StepResult:
         question = Question(
             step=kind, text=text, headline=headline, parts=why, details=usage, options=[retry], cause=cause
         )
+        return StepResult(exit=Exit.ASK, reason=text, question=question, evidence_apart=True)
     return StepResult(exit=Exit.ASK, reason=text, question=question)
 
 
@@ -229,7 +231,7 @@ def unverified(t: Termination | None) -> str:
     """Why a session's end is not proven: the processes still present and each teardown problem, whole (#951)."""
     t = t or Termination(confirmed=False, problems=("termination did not run",))
     pids = ", ".join(str(p) for p in sorted({*t.survivors, *t.unknown}))
-    return "termination unverified: " + "; ".join([*([f"processes {pids} still present"] if pids else []), *t.problems])
+    return UNVERIFIED + "; ".join([*([f"processes {pids} still present"] if pids else []), *t.problems])
 
 
 def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
@@ -241,6 +243,8 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         stop = Stop(
             kind=ErrorKind.POLICY,
             reason=run.detail,
+            explanation="A read-only step changed the repository's shared Git settings.",
+            evidence=run.detail.partition(": ")[2] or run.detail,
             action="Check the repository's shared Git config and hooks folder; undo any change you did not make",
             resume="The shared Git config and hooks are as you want them",
             at=now,
@@ -291,9 +295,12 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         return StepResult(exit=Exit.ASK, reason=run.detail, question=question)
     if not t.confirmed:
         pids = ", ".join(str(p) for p in sorted({*t.survivors, *t.unknown}))
+        reason = unverified(t)
         stop = Stop(
             kind=ErrorKind.LIVENESS,
-            reason=unverified(t),
+            reason=reason,
+            explanation="Delivery could not confirm that every process of this step ended.",
+            evidence=reason.removeprefix(UNVERIFIED),
             action=f"End processes {pids}" if pids else "Check that no process of this step remains",
             resume="No process of this step remains",
             at=now,
@@ -304,6 +311,8 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         stop = Stop(
             kind=ErrorKind.POLICY,
             reason=run.detail,
+            explanation="The step used up its credit limit before it finished.",
+            evidence=run.detail,
             action="Raise the step's credit limit, or run it without one",
             resume="The step's credit limit allows it to finish",
             at=now,

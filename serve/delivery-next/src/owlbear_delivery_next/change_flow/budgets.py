@@ -274,6 +274,8 @@ def _exhausted(c: Change, r: StepResult, now: datetime) -> None:
         c.stop = Stop(
             kind=ErrorKind(cause.split(":")[0]),
             reason=r.reason,
+            explanation="The cleanup step kept failing on the same problem, so Delivery stopped trying it again.",
+            evidence=r.reason,
             action=f"Resolve {cause}",
             resume="Cleanup succeeds",
             at=now,
@@ -385,7 +387,7 @@ def _round(c: Change, r: StepResult, now: datetime) -> None:
 def _stop_repeated(c: Change, r: StepResult, count: int, now: datetime) -> bool:
     if count < STOP_AT or c.step.kind not in COUNTED_STEPS or c.tests is not None:
         return False
-    asking.stop(c, r.cause or "", "The same problem stopped this step twice", r.evidence(), now)
+    asking.stop_naming(c, r.cause or "", asking.TWICE, r.evidence(), now)
     return True
 
 

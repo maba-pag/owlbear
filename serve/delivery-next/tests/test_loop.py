@@ -273,6 +273,7 @@ def test_unread_usage_blocks_until_the_owner_runs_the_same_step_again_fresh():
     assert "could not be read (RuntimeError)" in q.text
     shaped(q, "review step", run.usage_unread)
     assert q.details == f"Usage: {run.usage_unread}"  # the whole diagnostic once, folded
+    assert c.outcome.evidence_apart  # recorded from now on: its evidence is the question's details, not its reason
     assert loop.next_step(c, LATER) is None
     for item in (AnswerItem(at=LATER, question=q.id, option="retry"), AnswerItem(at=LATER, question=q.id, text="go")):
         after, step = loop.schedule(c, [item], LATER)

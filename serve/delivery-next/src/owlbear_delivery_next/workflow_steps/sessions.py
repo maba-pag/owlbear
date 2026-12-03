@@ -47,6 +47,7 @@ class SessionGrantError(Exception):
         stop = Stop(
             kind=ErrorKind.STATE,
             reason=str(self),
+            explanation=f"{self}.",
             action='Report this scheduling bug; "Done: run the step again" on the Changes page runs the step again '
             "with a new grant",
             resume='You pressed "Done: run the step again"',

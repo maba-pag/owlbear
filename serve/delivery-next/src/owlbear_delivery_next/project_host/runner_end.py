@@ -21,10 +21,20 @@ def block(found: Found | str, now: datetime) -> Stop:
     """Why no writer starts: the processes of the last step still present, or why they could not be looked for."""
     if isinstance(found, str):
         reason, action = found, "Check that no process of this step remains"
+        said, evidence = "Delivery could not look for processes of the last step that may still run.", found
     else:
-        named = ", ".join(f"{p} ({n})" if n else str(p) for p, n in sorted(found.items()))
-        reason, action = f"processes still present: {named}", f"End processes {', '.join(map(str, sorted(found)))}"
-    return Stop(kind=ErrorKind.LIVENESS, reason=reason, action=action, resume="The host sees none of them", at=now)
+        evidence = ", ".join(f"{p} ({n})" if n else str(p) for p, n in sorted(found.items()))
+        reason, action = f"processes still present: {evidence}", f"End processes {', '.join(map(str, sorted(found)))}"
+        said = "Processes of the last step are still present."
+    return Stop(
+        kind=ErrorKind.LIVENESS,
+        reason=reason,
+        explanation=said,
+        evidence=evidence,
+        action=action,
+        resume="The host sees none of them",
+        at=now,
+    )
 
 
 def unverified(c: Change) -> bool:

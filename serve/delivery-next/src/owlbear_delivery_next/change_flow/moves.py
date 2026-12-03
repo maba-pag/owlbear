@@ -90,10 +90,11 @@ def open_task(c: Change) -> Task | None:
     return task
 
 
-def ask(c: Change, question: Question, now: datetime) -> Question | None:
+def ask(c: Change, question: Question, now: datetime, *, evidence_apart: bool = False) -> Question | None:
     """Record *question* from the current step and wait for the owner; None when the gate sent it elsewhere (#1062).
 
     A new question needs its headline and labelled parts: one without them raises ``ValueError`` naming the field.
+    *evidence_apart* marks the outcome of a usage gate whose question holds its evidence in its details.
     """
     if errors := question.unshaped():
         msg = f"a question about a Change cannot be recorded without its shape: {'; '.join(errors)}"
@@ -103,7 +104,9 @@ def ask(c: Change, question: Question, now: datetime) -> Question | None:
         return None
     c.questions.append(q)
     said = q.text.partition(approval_tools.DIFF)[0]  # the status names the request; its panel shows the patch once
-    c.outcome = Outcome(exit=Exit.ASK, cause=q.cause, reason=said, who="you", question=q.id, at=now)
+    c.outcome = Outcome(
+        exit=Exit.ASK, cause=q.cause, reason=said, who="you", question=q.id, evidence_apart=evidence_apart, at=now
+    )
     return q
 
 
