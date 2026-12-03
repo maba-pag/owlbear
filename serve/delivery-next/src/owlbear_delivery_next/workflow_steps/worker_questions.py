@@ -580,9 +580,10 @@ def _beside(lead: str, *waits: str) -> str:
 def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
     """The headlines to try, in order, each with its why-now: bare Yes and No labels give way to what Yes proposes.
 
-    Yes proposes its whole effect, one sentence or two, never a part of it, in the longest framing that fits; an
-    effect of two at most never gives way to the bare labels. A stop that may end an abbreviation ("in Help.") still
-    counts as one: the whole effect then holds one sentence or two either way.
+    Yes proposes its whole effect, one sentence or two, in the longest framing that fits; past the bound it names
+    the sentence the effect begins with, never as the whole, and else points to the Yes option, which keeps the whole
+    effect. Every framing says the work waits; bare Yes and No never stand as the decision. A stop that may end an
+    abbreviation ("in Help.") still counts as one: the effect is then one sentence or two either way.
     """
     labels = [" ".join(o.label.split()) for o in options]
     listed = f"The {role} asks you to choose: {', '.join(labels[:-1])} or {labels[-1]}."
@@ -590,15 +591,13 @@ def _choices(role: str, options: list[tools.AskOption]) -> list[str]:
         return [_beside(listed, WAITING)]
     effects = [o.effect for o in options]
     yes = next((e for label, e in zip(labels, effects, strict=True) if label.lower().startswith("yes")), effects[0])
-    said = [s if s.rstrip(_CLOSING).endswith((".", "?", "!")) else f"{s}." for s in _sentences(yes)]
-    if not 1 <= len(said) <= SENTENCES:
-        return [_beside(listed, WAITING)]
-    whole = " ".join(said)
+    said = [s if s.rstrip(_CLOSING).endswith((".", "?", "!")) else f"{s}." for s in _sentences(yes)] or [yes]
+    whole = " ".join(said) if len(said) <= SENTENCES else ""
     framed = [  # the wait leads where the effect takes two sentences
         f"The {role} proposes: {whole} {WAITING}" if len(said) == 1 else "",
-        f"The work waits on what the {role} proposes: {whole}",
-        f"Yes or no: {whole}",
-        whole,
-        " ".join(yes.split()),  # the effect as written, where an added stop would pass the bound
+        f"The work waits on what the {role} proposes: {whole}" if whole else "",
+        f"The work waits on your yes: {whole}" if whole else "",
+        f"The work waits on your yes to what the {role} proposes, which begins: {said[0]}" if len(said) > 1 else "",
+        f"The work waits on your yes or no to what the {role} proposes in its Yes option.",
     ]
-    return [next((h for h in framed if h and len(h) <= HEADLINE), ""), _beside(listed, WAITING)]
+    return [next((h for h in framed if h and len(h) <= HEADLINE), "")]

@@ -149,7 +149,16 @@ YES_NO = "The builder proposes: List only colours with stock today. The work wai
 YES_OR_NO = ("Yes", "No")
 UNCHANGED = "Keep all colours visible on product pages. List only colours in stock in the search filters."
 HELP = "Hide the search assistant in Help. Keep it on product pages."  # "Help." may end an abbreviation
-WIDE = (  # 284 characters: whole, but past the bound behind the wait
+BEGINS = (  # WIDE's first sentence, named as its beginning
+    "The work waits on your yes to what the builder proposes, which begins: "
+    "Hide the search assistant on the help pages."
+)
+NEAR = (  # 267 characters: whole only behind the shortest wait
+    "Hide the search assistant on the help pages. Keep it on "
+    + "product, category and offer pages, " * 5
+    + "and on the basket and checkout page."
+)
+WIDE = (  # 284 characters: past the bound behind every wait, so its first sentence leads and Yes keeps it whole
     "Hide the search assistant on the help pages. Keep it on "
     + "product, category and offer pages, " * 6
     + "and on the basket."
@@ -179,7 +188,14 @@ WIDE = (  # 284 characters: whole, but past the bound behind the wait
             WHOLE,
         ),
         (SEVERAL, (YES_OR_NO, HELP), "", f"The work waits on what the builder proposes: {HELP}", WHOLE),
-        (SEVERAL, (YES_OR_NO, WIDE), "", f"Yes or no: {WIDE}", WHOLE),  # never the bare labels
+        (SEVERAL, (YES_OR_NO, NEAR), "", f"The work waits on your yes: {NEAR}", WHOLE),
+        (
+            SEVERAL,
+            (YES_OR_NO, WIDE),
+            "",
+            BEGINS,
+            WHOLE,
+        ),
     ],
     ids=[
         "shorter-clause",
@@ -190,6 +206,7 @@ WIDE = (  # 284 characters: whole, but past the bound behind the wait
         "decides-too-long",
         "yes-two-sentences",
         "yes-after-a-possible-abbreviation",
+        "yes-behind-the-shortest-wait",
         "yes-too-long-behind-the-wait",
     ],
 )
