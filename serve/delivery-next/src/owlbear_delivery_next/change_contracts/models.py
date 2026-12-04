@@ -449,13 +449,15 @@ class Stop(Record):
 
     ``reason`` is its whole text. A stop recorded from this format on also holds it apart: the ``explanation``, the
     sentence that says why Delivery stopped, and the ``evidence`` behind it, empty where there is none. One recorded
-    before has no explanation; its reason is never split.
+    before has no explanation; its reason is never split. ``logged`` holds the texts its step logged whole apart
+    from its reason, each one the explanation and evidence show (`asking.shows`).
     """
 
     kind: ErrorKind
     reason: str
     explanation: str = Field(default="", exclude_if=_unset)
     evidence: str = Field(default="", exclude_if=_unset)
+    logged: list[str] = Field(default_factory=list, exclude_if=_unset)
     action: str
     actor: Actor = "you"
     resume: str

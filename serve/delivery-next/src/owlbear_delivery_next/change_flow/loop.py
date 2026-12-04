@@ -434,6 +434,7 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
         evidence = result.evidence()
         told = result.told or asking.naming(SETUP_STOP, evidence)
         asking.stopped(c, result.cause or "", asking.details(SETUP_STOP, evidence), told, now)
+        _logged(change, c, result)
         curation_flow.fixed(c, change.step, now)
         return c
     match result.exit:
@@ -458,8 +459,15 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
         case _:
             msg = f"{result.exit} needs its question, stop or waiting condition"
             raise ValueError(msg)
+    _logged(change, c, result)
     curation_flow.fixed(c, change.step, now)
     return c
+
+
+def _logged(before: Change, c: Change, result: StepResult) -> None:
+    """A stop this result recorded keeps the reason its step logged whole, where it shows it (`asking.shows`)."""
+    if c.stop is not None and c.stop != before.stop:
+        asking.shows(c.stop, result.reason)
 
 
 def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901, PLR0912 - a case per kind

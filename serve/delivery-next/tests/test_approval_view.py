@@ -23,7 +23,7 @@ from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
 from owlbear_delivery_next.change_contracts.visual_records import OwnerCriterion, ShapingCapture, VisualResult
-from owlbear_delivery_next.change_flow import plan_rounds, shaping_capture
+from owlbear_delivery_next.change_flow import budgets, plan_rounds, shaping_capture
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.local_system.codebase import CURRENT
@@ -32,7 +32,7 @@ from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, watch_reports, work_block
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import decision_publication, unset_settings
+from owlbear_delivery_next.workflow_steps import check, decision_publication, engine, unset_settings
 
 from .test_delivery_target_page import in_dom_order
 from .test_host import inventory_stopped
@@ -943,6 +943,53 @@ def _confirmed(store: Store, c: m.Change, case: str, again: Any, expect: Any) ->
     assert '"kind":"recovery"' in sent(store, "flip").replace(" ", "")
     done = "Recovery accepted: one more plan challenge round. Existing pauses are kept." if another else AFTER
     expect(page.get_by_text(done)).to_be_visible()
+
+
+PUSHED = "git push failed: the remote end hung up unexpectedly"
+CLEANUP = "the preparer's cleanup failed: OSError: [Errno 16] Resource busy: '/tmp/flip-db'"
+
+
+def composed(case: str) -> tuple[m.Change, list[dict[str, Any]], str]:
+    """The flip Change stopped where the stop's reason is composed from a text its step logged as its own, the events
+    the runner logs for it, and that text: a follow step's Delivery defect, retried until its allowance ran out, each
+    try logged with its error; or a build stop whose preparer's cleanup then failed, logged as its own entry."""
+    c, at = change(), NOW.isoformat()
+    brief = c.brief.model_copy(update={"approved_version": 2, "approved_at": NOW})
+    if case == "exhausted":
+        c, events = c.model_copy(update={"brief": brief, "step": m.Step(kind=m.StepKind.FOLLOW)}), []
+        for _ in range(budgets.DEFECT_LIMIT):
+            c = apply(c, StepResult(exit=m.Exit.RETRY, cause="tooling:follow:git", reason=PUSHED), NOW)
+            events.append({"event": "step", "kind": "follow", "exit": "retry", "reason": PUSHED, "at": at})
+        return c, events, PUSHED
+    c = c.model_copy(update={"brief": brief, "step": m.Step(kind=m.StepKind.BUILD)})
+    result = engine.blocked("state:build:preview", "the preview could not start", "port 4173 is taken", NOW)
+    c = apply(c, check.failed_cleanup(result, CLEANUP), NOW)
+    cleanup = {"event": "preparer-cleanup-failed", "at": at, "reason": CLEANUP}
+    return c, [{"event": "step", "kind": "build", "exit": "stop", "session": "s1", "at": at}, cleanup], CLEANUP
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("case", ["exhausted", "cleanup-failed"])
+def test_a_composed_stop_shows_what_its_step_logged_once(page_url, pds, case) -> None:
+    """The stop notice's evidence shows a text its step logged whole as its own entry; Recent activity keeps that
+    entry without it, so the text shows once, inside the fold."""
+    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
+
+    store, base = page_url
+    c, events, text = composed(case)
+    store.write(Lock("flip"), c)
+    for event in events:
+        store.log(Lock("flip"), "flip", event)
+    with launched(base, pds, details=True) as page:
+        detail, note = page.locator("#detail"), page.locator("p-inline-notification[heading='Stopped']")
+        fold = note.locator("details")
+        expect(fold).to_have_count(1)
+        entry = "Following the pull request will try again" if case == "exhausted" else "Preparer cleanup failed"
+        expect(detail.locator(".log li > span").filter(has_text=entry)).to_have_count(1)  # the entry stays
+        assert flat(detail.inner_text()).count(flat(text)) == 0  # neither outside the fold nor in Recent activity
+        fold.locator("summary").click()
+        expect(fold).to_contain_text(text)
+        assert flat(detail.inner_text()).count(flat(text)) == 1
 
 
 @pytest.mark.browser

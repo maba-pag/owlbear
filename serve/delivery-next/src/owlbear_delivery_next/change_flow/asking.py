@@ -177,6 +177,19 @@ def stop_naming(c: Change, cause: str, lead: str, detail: str, now: datetime) ->
     stopped(c, cause, details(lead, detail), naming(lead, detail), now)
 
 
+def shows(stop: Stop, text: str) -> None:
+    """Keep *text*, which the stop's step logged whole apart from its reason, as one *stop* shows already.
+
+    Only a stop holding its explanation apart keeps it, and only where each of its lines is in that explanation or the
+    evidence: Recent activity then names that entry without it. Any other text stays whole there.
+    """
+    shown = f"{stop.explanation}\n{stop.evidence}".casefold()
+    lines = [ln.strip().casefold() for ln in text.splitlines() if ln.strip()]
+    kept = {stop.reason.strip(), *stop.logged}
+    if stop.explanation and lines and text.strip() not in kept and all(ln in shown for ln in lines):
+        stop.logged.append(text.strip())
+
+
 def stopped(c: Change, cause: str, said: str, told: tuple[str, str], now: datetime) -> None:
     """Stop the step for the owner's rerun: its whole reason is *said*, *told* its explanation and evidence apart."""
     """Record the stop whose whole reason is *said*, with *told*'s explanation and evidence apart."""

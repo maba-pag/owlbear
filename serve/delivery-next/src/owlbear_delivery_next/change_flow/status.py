@@ -133,9 +133,10 @@ class Told:
     *record* names the stop record shown (``stop``, ``blocked``, ``start``, ``gate``), whose offer the host adds;
     *apart* says that record holds its explanation apart from its evidence, also where it has no evidence.
     *failing* is the environment failure being waited out, which *happened* and the card's ``now`` both name: the page
-    shows it once. *logged* holds the texts a record held apart was logged with whole (its whole reason; a usage gate's
-    unread usage too): Recent activity names those entries without the text the page already shows. *resume*: the
-    owner's pause holds beside the record shown; Resume is his own control and lifts only the pause.
+    shows it once. *logged* holds the texts a record held apart was logged with whole (its whole reason, a stop's
+    ``logged``; a usage gate's unread usage too): Recent activity names those entries without the text the page
+    already shows. *resume*: the owner's pause holds beside the record shown; Resume is his own control and lifts
+    only the pause.
     """
 
     happened: str
@@ -175,7 +176,7 @@ def _stop(s: str, stop: Stop, record: str) -> Said:
     why, evidence = (stop.explanation, stop.evidence) if stop.explanation else (stop.reason, "")
     said = _said(line, f"{s} · stopped", why, evidence, record)[1]
     apart = bool(stop.explanation)
-    return line, replace(said, apart=apart, logged=(stop.reason,) if apart else ())
+    return line, replace(said, apart=apart, logged=(stop.reason, *stop.logged) if apart else ())
 
 
 def _age(delta: timedelta) -> str:
