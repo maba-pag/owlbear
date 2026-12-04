@@ -714,7 +714,8 @@ SAYS = {  # what pressing the stop's action does, or that it offers no rerun
     "it waits for Resume.",
     "cleanup-paused": f"{RERUN} the cleanup again on its next pass, even while this Change or Delivery is paused.",
     "liveness": "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
-    "inventory": "No rerun is offered: an unchanged rerun cannot resolve this stop.",
+    "inventory": "No rerun is offered: an unchanged rerun cannot resolve this stop; you can leave the Change paused or "
+    "abandon it.",
     "plan-round": f"{plan_rounds.ANOTHER} clears this stop, and Delivery challenges the revised plan once more on its "
     "next pass; while this Change or Delivery is paused, the round waits for Resume.",
 }
@@ -744,12 +745,17 @@ def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
     return c
 
 
-def evidenced(store: Store, evidence: str) -> None:
+def evidenced(store: Store, c: m.Change) -> None:
     """Diagnostics and watcher counts beside the stop: a diagnostic of its own and, where the stop holds evidence, one
-    repeating it, as the stale decisions refresh's diagnostic repeats its stop's evidence."""
+    repeating it, as the stale decisions refresh's diagnostic repeats its stop's evidence. A stop's step logs its
+    whole reason, as the host and the plan challenge log it."""
+    evidence = (c.blocked or c.stop).evidence
     said = [("watcher-failed", DIAGNOSED)] + ([("decisions-refresh-failed", evidence)] if evidence else [])
     for event, reason in said:
         store.log(Lock("flip"), "flip", {"event": event, "reason": reason, "at": NOW.isoformat()})
+    if not c.blocked:
+        step = {"event": "step", "kind": c.step.kind, "exit": "stop", "reason": c.stop.reason, "at": NOW.isoformat()}
+        store.log(Lock("flip"), "flip", step)
     report = watch_reports.Report(
         "s",
         "c-1",
@@ -808,13 +814,14 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
     store.write(Lock("flip"), c)
     shown = c.blocked or c.stop  # the record the page shows: a blocker that still holds before an older stop
     why = shown.explanation or shown.reason  # one recorded before its explanation was held apart reads whole
-    todo = [shown.action, "Resume"] if c.intent.paused_at else [shown.action]
+    paused = bool(c.intent.paused_at)  # Resume, beside the stop's action, lifts only the pause
     unset = f"{len(work_block.of_store(store).keys)} settings are unset; set them on the Settings page"
     says = SAYS | {"unset": f"No rerun is offered yet: {unset} to run the step again."}
-    evidenced(store, shown.evidence)
+    evidenced(store, c)
     with launched(base, pds, details=True) as page:  # Recent activity shows with the details
         detail, note = page.locator("#detail"), page.locator("p-inline-notification[heading='Stopped']")
-        told = [f"What to do: {', then '.join(todo)}.", why if why.endswith(".") else f"{why}.", says[case]]
+        lifts = " Resume lifts only your pause, not this stop." if paused else ""
+        told = [f"What to do: {shown.action}.{lifts}", why if why.endswith(".") else f"{why}.", says[case]]
         expect(note).to_contain_text(told[0])
         said = flat(note.text_content())
         assert -1 < said.find(flat(told[1])) < said.find(told[2]), said  # what to do first, then why, then the choice
@@ -822,20 +829,25 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
         expect(note).not_to_contain_text("agents.")  # how many settings are unset, never which keys
         card = page.locator("#changes li.card")
         parts = [card.locator(f"[data-part={p}]") for p in ("happened", "do", "why")]
-        expect(parts[1]).to_have_text(f"Next: {', then '.join(todo)}")  # a paused stop: its action and Resume
+        lifts = " \u00b7 Resume lifts only your pause" if paused else ""
+        expect(parts[1]).to_have_text(f"Next: {shown.action}{lifts}")  # a paused stop: its action, and Resume apart
         assert in_dom_order(*parts, detail.locator(".row.status"), note)
         assert flat(parts[2].text_content()) == flat(why)
         expect(card.locator("[data-part=evidence]")).to_have_count(1 if shown.evidence else 0)
-        if c.intent.paused_at:
+        if paused:
             expect(detail.locator(".status p-tag")).to_have_text("Stopped" if c.blocked else "Paused")
             expect(detail.get_by_role("button", name="Resume")).to_be_visible()
         _evidence_folds_once(detail, note, shown, why, expect)
+        if not c.blocked:  # the stop's step entry stays, less the reason the notice says
+            expect(detail.locator(".log li > span").filter(has_text=re.compile(r" stopped$"))).to_have_count(1)
         if case == "liveness":
             assert "processes still present" not in flat(detail.inner_text())  # the older stop is not the one shown
         named = plan_rounds.ANOTHER if case == "plan-round" else "Done: run the step again"
         again = note.get_by_role("button", name=named)
         if case in {"liveness", "unset", "inventory"}:
             expect(again).to_have_count(0)
+            if case == "inventory":
+                expect(note.get_by_role("button")).to_have_count(0)
             return
         _confirmed(store, c, case, again, expect)
 

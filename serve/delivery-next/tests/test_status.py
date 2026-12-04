@@ -175,6 +175,7 @@ STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
                 "evidence": "gpt-x",
                 "record": "stop",
                 "apart": True,
+                "logged": [APART.reason],
             },
         ),
         (  # a stop recorded apart with no evidence of its own still says it holds its parts apart
@@ -187,6 +188,7 @@ STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
                 "why": "Model blocked.",
                 "record": "stop",
                 "apart": True,
+                "logged": [APART.reason],
             },
         ),
         (  # paused, with a blocker that still holds and an older stop: the blocker alone says why, beside Resume
@@ -195,11 +197,13 @@ STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
             Status(f"Build 2/2 · stopped: {BLOCK.reason}", "End processes 42", "you", error=True, stopped=True),
             {
                 "happened": "Build 2/2 · stopped · paused by you 2 days ago",
-                "do": ["End processes 42", "Resume"],
+                "do": ["End processes 42"],
                 "why": "Processes remain.",
                 "evidence": "42 (python)",
                 "record": "blocked",
                 "apart": True,
+                "logged": [BLOCK.reason],
+                "resume": True,
             },
         ),
         (  # paused with a stop the pause does not clear: the stop, its action and Resume
@@ -208,11 +212,13 @@ STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
             Status("Build 2/2 · paused by you 2 days ago", "Resume", "you"),
             {
                 "happened": "Build 2/2 · stopped · paused by you 2 days ago",
-                "do": ["Allow the model", "Resume"],
+                "do": ["Allow the model"],
                 "why": "Model blocked.",
                 "evidence": "gpt-x",
                 "record": "stop",
                 "apart": True,
+                "logged": [APART.reason],
+                "resume": True,
             },
         ),
         (  # paused with a usage gate the pause does not clear
@@ -221,11 +227,13 @@ STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
             Status("Build 2/2 · paused by you 2 days ago", "Resume", "you"),
             {
                 "happened": "Build 2/2 · stopped · paused by you 2 days ago",
-                "do": ["Run this step again", "Resume"],
+                "do": ["Run this step again"],
                 "why": GATED.questions[0].headline,
                 "evidence": "Usage: unread",
                 "record": "gate",
                 "apart": True,
+                "logged": [GATED.outcome.reason, "unread"],
+                "resume": True,
             },
         ),
         (
@@ -289,6 +297,7 @@ STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
                 "evidence": "Usage: unread",
                 "record": "gate",
                 "apart": True,
+                "logged": [GATED.outcome.reason, "unread"],  # the step's reason and the unread usage, as logged
             },
         ),
     ],

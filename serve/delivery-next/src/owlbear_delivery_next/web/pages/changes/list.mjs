@@ -10,6 +10,7 @@ import { hd, text } from "./widgets.mjs";
 import { spentText } from "./progress.mjs";
 import { short, split } from "./activity.mjs";
 import { badge, detailView, named, nowLine, releaseLook } from "./detail.mjs";
+import { LIFTS } from "./forms.mjs";
 import { startedView } from "./shaping.mjs";
 import { elsewhereBanner } from "./elsewhere.mjs";
 import { forget } from "./beside.mjs";
@@ -64,7 +65,8 @@ function card([c, label, variant]) {
     <p class=${whole ? "says whole" : "says"} data-part="happened">${stage && !step && stage !== label
       ? html`<span class="stage">${stage}</span> \u00b7 ` : nothing}${rest}</p>
     ${todo.length && groupOf(label) !== "working"
-      ? html`<p class="next" data-part="do">Next: ${todo.join(", then ")}</p>` : nothing}
+      ? html`<p class="next" data-part="do">Next: ${todo.join(", then ")}${r.resume ? ` \u00b7 ${LIFTS}` : ""}</p>`
+      : nothing}
     ${why ? html`<p class=${whole ? "says whole" : "says"} data-part="why">${clamped(why)}</p>` : nothing}
     ${current ? nothing : releaseLook(c, true)}
     ${r.evidence ? html`<details class="evidence" data-part="evidence"><summary>Details</summary>

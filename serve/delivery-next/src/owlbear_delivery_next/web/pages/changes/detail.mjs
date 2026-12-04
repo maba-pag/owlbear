@@ -2,7 +2,8 @@ import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { DIALOG, state, show, several, formsOf, send, starts } from "./state.mjs";
 import { toggle, button, hd, text, info, notice, refusal } from "./widgets.mjs";
 import {
-  questionForm, retryForm, criteriaPanel, checkForm, mergeForm, restartButton, pullbackNote, stopNotice,
+  questionForm, retryForm, criteriaPanel, checkForm, mergeForm, restartButton, pullbackNote, stopNotice, asking,
+  stopEvidence, LIFTS,
 } from "./forms.mjs";
 import { decisionForm, visualSection, beforeSection, roundRefused } from "./visual.mjs";
 import { spendLines, planInfo, roundsInfo, stepper } from "./progress.mjs";
@@ -75,7 +76,8 @@ function said(line, label) {
 function reading(d, r) {
   const q = d.question, todo = r.do ?? [];
   const told = (q && (r.why === q.headline || r.why === q.text)) || d.pullback?.state === "behind";
-  return html`${todo.length ? text(`What to do: ${todo.join(", then ")}.`, { weight: "semibold", cls: "todo" })
+  const paused = r.resume ? ` ${LIFTS}.` : "";
+  return html`${todo.length ? text(`What to do: ${todo.join(", then ")}.${paused}`, { weight: "semibold", cls: "todo" })
     : nothing}${r.why && !told ? text(r.why, { cls: "recorded why" }) : nothing}`;
 }
 
@@ -98,8 +100,9 @@ export function nowLine(c) {
   return failing && c.now ? c.now.replace(` \u00b7 ${failing}`, "") : c.now;
 }
 
-// Recent activity beside a shown stop keeps each entry, less a recorded text that is one the stop or a shown
-// diagnostic already says (*facts*): such an entry reads as what happened alone. Any other text stays whole.
+// Recent activity keeps each entry, less a recorded text that is one the page already says (*facts*: the shown stop,
+// the texts its record was logged with whole, a shown diagnostic, the pull-back's reason): such an entry reads as what
+// happened alone. Any other text stays whole.
 function unrepeated(events, facts) {
   const said = new Set(facts.map((f) => f.trim()));
   const kept = ([k, v]) => !(TEXTS.has(k) && typeof v === "string" && said.has(v.trim()));
@@ -167,8 +170,9 @@ export function detailView(d) {
   // the shown record decides: one holding its evidence apart folds each source; one with a single reason, as before
   const apart = stop && Boolean(told.apart), now = nowLine(d);
   const watched = apart && d.watcher && (d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
-  const facts = [told.why, told.evidence, ...(d.diagnostics ?? []).map((e) => e.reason)].filter(Boolean);
-  const activity = stop ? unrepeated(d.activity, facts) : d.activity;
+  const facts = [...(stop ? [told.why, told.evidence, ...(told.logged ?? []), ...(d.diagnostics ?? [])
+    .map((e) => e.reason)] : []), d.pullback?.reason].filter(Boolean);
+  const activity = facts.length ? unrepeated(d.activity, facts) : d.activity;
   return html`${detailHead(d)}
     <div class="row status"><p-tag variant=${variant} compact="true">${label}</p-tag><div class="reading">${
       text(said(told.happened, label))}${stop ? nothing : reading(d, told)}</div></div>
@@ -180,6 +184,7 @@ export function detailView(d) {
     ${stop ? stopNotice(d) : nothing}
     ${behind ? html`${pullbackNote(d.pullback, d)}${releaseLook(d)}` : nothing}
     ${question}
+    ${asking(d) ? stopEvidence(d) : nothing}
     ${d.merge ? mergeForm(d.merge, d) : nothing}
     ${d.checks.filter((c) => c.waiting).map((c) => checkForm(c, d))}
     ${actionItems(d)}

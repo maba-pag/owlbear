@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from owlbear_delivery_next.change_contracts.failures import QUOTA, WRONG_MODEL
+from owlbear_delivery_next.change_contracts.failures import QUOTA, USAGE, WRONG_MODEL
 from owlbear_delivery_next.change_contracts.merge_records import QUEUE_UNSEEN
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Waiting
 from owlbear_delivery_next.change_flow import brief_starts, loop, shaping_capture, step_stages
@@ -133,7 +133,9 @@ class Told:
     *record* names the stop record shown (``stop``, ``blocked``, ``start``, ``gate``), whose offer the host adds;
     *apart* says that record holds its explanation apart from its evidence, also where it has no evidence.
     *failing* is the environment failure being waited out, which *happened* and the card's ``now`` both name: the page
-    shows it once.
+    shows it once. *logged* holds the texts a record held apart was logged with whole (its whole reason; a usage gate's
+    unread usage too): Recent activity names those entries without the text the page already shows. *resume*: the
+    owner's pause holds beside the record shown; Resume is his own control and lifts only the pause.
     """
 
     happened: str
@@ -143,11 +145,14 @@ class Told:
     record: str = ""
     apart: bool = False
     failing: str = ""
+    logged: tuple[str, ...] = ()
+    resume: bool = False
 
     def parts(self) -> dict[str, Any]:
         """The parts in their reading order; an empty one is absent."""
         out = {"happened": self.happened, "do": list(self.do), "why": self.why, "evidence": self.evidence}
-        marks = {"record": self.record, "apart": self.apart, "failing": self.failing}
+        marks = {"record": self.record, "apart": self.apart, "failing": self.failing, "logged": list(self.logged)}
+        marks |= {"resume": self.resume}
         return {k: v for k, v in (out | marks).items() if v}
 
 
@@ -169,7 +174,8 @@ def _stop(s: str, stop: Stop, record: str) -> Said:
     line = Status(f"{s} · stopped: {stop.reason}", stop.action, stop.actor, error=True, stopped=True)
     why, evidence = (stop.explanation, stop.evidence) if stop.explanation else (stop.reason, "")
     said = _said(line, f"{s} · stopped", why, evidence, record)[1]
-    return line, replace(said, apart=bool(stop.explanation))
+    apart = bool(stop.explanation)
+    return line, replace(said, apart=apart, logged=(stop.reason,) if apart else ())
 
 
 def _age(delta: timedelta) -> str:
@@ -371,13 +377,12 @@ def status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | 
 def told(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | None = None) -> Said:
     """The status and what the Changes page reads of it, from the same rule.
 
-    The owner's pause and its Resume show whichever rule won, so a blocker, stop or usage gate that still holds
-    shows beside them, with its own action.
+    The owner's pause shows whichever rule won, so a blocker, stop or usage gate that still holds shows beside it,
+    with its own action; Resume, which lifts only the pause, stays his own control, never a step after that action.
     """
     line, said = _paused(c, activity, now, tool)
     if (at := c.intent.paused_at) and not (c.finished_at or activity.runner_alive) and "Resume" not in said.do:
-        happened = f"{said.happened} · paused by you {_age(now - at)} ago"
-        said = replace(said, happened=happened, do=(*said.do, "Resume"))
+        said = replace(said, happened=f"{said.happened} · paused by you {_age(now - at)} ago", resume=True)
     return line, said
 
 
@@ -411,7 +416,8 @@ def _gate(c: Change, s: str, o: Outcome) -> Said:
     line = Status(f"{s} · stopped: {o.reason}", "Run this step again", "you", error=True, stopped=True)
     q = next((q for q in c.questions if q.id == o.question), None)
     if o.evidence_apart and q and q.headline:
-        return line, replace(_said(line, f"{s} · stopped", q.headline, q.details, "gate")[1], apart=True)
+        logged = (o.reason, q.details.removeprefix(USAGE))  # the step's reason, and its unread usage whole
+        return line, replace(_said(line, f"{s} · stopped", q.headline, q.details, "gate")[1], apart=True, logged=logged)
     return _said(line, f"{s} · stopped", o.reason, record="gate")
 
 

@@ -748,6 +748,7 @@ ERRING = [
     "delivery-paused",
 ]
 EXPLAINED, ACTION = "GitHub refused the push.", "Grant the token push rights"
+EARLIER = "local main is behind: main was checked out elsewhere"  # an earlier pull-back's reason
 CLEAN = BriefRead(policy=RoundPolicy(), snapshot=Snapshot(version=1, items={}), verdicts=[Verdict(round=1, version=1)])
 AGO = r"\d+ \S+ ago"
 
@@ -866,7 +867,7 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
             {"questions": [question], "outcome": gated, "intent": Intent(paused_at=now)},
             {
                 "happened": rest(f"stopped \u00b7 paused by you {AGO}"),
-                "do": "Next: Run this step again, then Resume",
+                "do": "Next: Run this step again \u00b7 Resume lifts only your pause",
                 "why": question.headline,
                 "evidence": question.details,
             },
@@ -956,7 +957,11 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
         ),
         "paused-stopped": (
             {**stopped, "intent": Intent(paused_at=now)},
-            {**told, "happened": rest(f"stopped \u00b7 paused by you {AGO}"), "do": f"Next: {ACTION}, then Resume"},
+            {
+                **told,
+                "happened": rest(f"stopped \u00b7 paused by you {AGO}"),
+                "do": f"Next: {ACTION} \u00b7 Resume lifts only your pause",
+            },
             {},
         ),
         "delivery-paused": (
@@ -1000,6 +1005,9 @@ def _beyond(card: Any, parts: dict[str, Any], told: dict[str, Any], kind: str, r
         card.locator("a.open").click()
         detail = page.locator("#detail")
         expect(detail.get_by_role("button", name="Pull")).to_be_visible()
+        logged = detail.locator(".log li > span")
+        expect(logged.filter(has_text=re.compile("^Local target branch left behind$"))).to_have_count(1)
+        expect(logged.filter(has_text=EARLIER)).to_have_count(1)  # an earlier, distinct reason stays whole
         assert " ".join(detail.inner_text().split()).count(" ".join(reason.split())) == 1
         if "choices" in told:  # why, then the release look's choice
             note = detail.locator("p-inline-notification", has_text=reason.split("\n", maxsplit=1)[0])
@@ -1014,6 +1022,11 @@ def _arranged(monkeypatch, kind: str, path: Path, seen: dict[str, Any]) -> None:
         monkeypatch.setattr(host_leftovers, "survivors", lambda *_a: {9: "python"})
     if kind == "pulled-back-look":
         _installed(path, monkeypatch)
+    if kind.startswith("pulled-back"):  # an earlier pull-back's own reason, then the one its notice says, as logged
+        store, said = Store.open(path), Store.open(path).read(kind).pullback.model_dump(mode="json")
+        with store.lock(kind) as lock:
+            for reason in (EARLIER, said["reason"]):
+                store.log(lock, kind, {"event": "pullback"} | said | {"reason": reason})
     if kind == "consent":  # the host keeps the merge consent it asks for
         prefs = config.BASE.prefs.model_copy(update={"ask_before_merge": True})
         monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"prefs": prefs}))
@@ -1061,7 +1074,8 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
     fields, told, seen = _erring(kind, reason, now)
     shaping(Path(alpha.path), f"{kind} brief", kind, **fields)
     _arranged(monkeypatch, kind, Path(alpha.path), seen)
-    with browsing(monkeypatch, pds, required=True) as (page, base):
+    pulled = kind.startswith("pulled-back")  # its detail's Recent activity shows with the details
+    with browsing(monkeypatch, pds, required=True, details=pulled) as (page, base):
         said = errors(page)
         page.goto(f"{base}/#token=t")
         if kind != "delivery-paused":

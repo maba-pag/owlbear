@@ -23,6 +23,7 @@ from owlbear_delivery_next.change_contracts.failures import (
     RO_WORKTREE,
     SETUP,
     UNREAD,
+    USAGE,
     WRONG_MODEL,
     cause_key,
     quota,
@@ -139,7 +140,7 @@ def usage_gate(run: Run, kind: StepKind, *, accept: bool = False) -> StepResult:
         effect="The step runs again in a fresh session; this result is not used.",
     )
     why = [Part(label="Model check", text="Only the step's usage proves which model ran it, and it did not.")]
-    usage = f"Usage: {run.usage_unread}"
+    usage = f"{USAGE}{run.usage_unread}"
     if accept:  # reserved (TD-94, TD-56): his yes or no on the held result
         text = (
             f"Delivery could not verify which AI model did this step ({run.usage_unread}), so it did not accept the "

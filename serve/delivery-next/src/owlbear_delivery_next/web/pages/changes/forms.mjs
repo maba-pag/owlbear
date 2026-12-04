@@ -392,6 +392,12 @@ export function pullbackNote(p, d) {
 
 const ANOTHER = "Run one more challenge round";  // the plan challenge's extra round (plan_rounds.ANOTHER)
 const RERUN = "Done: run the step again";
+// Beside a record that still holds, the owner's pause (d.reading.resume): his own control, never a step after the
+// record's action.
+export const LIFTS = "Resume lifts only your pause";
+
+// A usage gate held apart whose question shows: the question reads why and holds the choice; its evidence follows.
+export const asking = (d) => d.reading?.record === "gate" && Boolean(d.reading.apart && d.question);
 
 // A sentence as the notice reads it: one with no closing mark gets a full stop.
 const ended = (said) => (/[.!?]$/.test(said.trimEnd()) ? said : `${said}.`);
@@ -418,10 +424,11 @@ function offers(d, offered, wait, earlier) {
     "another-round": `${ANOTHER} clears this stop, and Delivery challenges the revised plan once more on its next `
       + "pass; while this Change or Delivery is paused, the round waits for Resume.",
     settings: `No rerun is offered yet: ${wait}.`,
-    inventory: "No rerun is offered: an unchanged rerun cannot resolve this stop.",
+    inventory: `No rerun is offered: an unchanged rerun cannot resolve this stop${d.paused
+      ? "; you can leave the Change paused or abandon it" : ""}.`,
     liveness: earlier ? "This blocker offers no rerun: it clears by itself once the host sees none of the processes."
       : "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
-    "usage-gate": d.question ? "\u201cRun this step again\u201d is in its question below." : "",
+    "usage-gate": d.question && !asking(d) ? "\u201cRun this step again\u201d is in its question below." : "",
   }[offered] ?? "";
 }
 
@@ -448,10 +455,11 @@ export function stopNotice(d) {
     : `${settingsWait(rec.settings.count)} to run the step again`;
   const held = !rec || wait;  // no stop he may clear, or its rerun waits on the settings: no action
   const todo = shown ? r.do ?? [] : [action];
-  // a gate held apart: its question reads why; one saved with a single reason shows it whole here
-  const why = !shown ? rec.reason : r.record === "gate" && r.apart && d.question ? "" : r.why;
+  // a gate held apart: its question, right after, reads why; one saved with a single reason shows it whole here
+  const why = !shown ? rec.reason : asking(d) ? "" : r.why;
   const earlier = Boolean(rec?.earlier);
-  const parts = [todo.length ? `What to do: ${todo.join(", then ")}.` : "", why ? ended(why) : "",
+  const paused = r.resume ? ` ${LIFTS}, not this stop.` : "";
+  const parts = [todo.length ? `What to do: ${todo.join(", then ")}.${paused}` : "", why ? ended(why) : "",
     offers(d, r.offered, wait, earlier), earlier ? beside(d, action, wait) : ""].filter(Boolean);
   // a reason in paragraphs (#1220) keeps what to do apart from its details
   const said = parts.join(parts.some((p) => p.includes("\n\n")) ? "\n\n" : " ");
@@ -479,9 +487,14 @@ export function stopNotice(d) {
       : "Recovery accepted: Delivery reruns the step when it can run. Existing pauses are kept." };
     show();
   };
-  const evidence = shown && r.evidence ? html`<div class="stop-evidence">${toggle(`${d.key}:stop-evidence`, "Details",
-    text(r.evidence, { cls: "recorded" }))}</div>` : nothing;
   return html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
     dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear)}${
-      evidence}</p-inline-notification>`;
+      asking(d) ? nothing : stopEvidence(d)}</p-inline-notification>`;
+}
+
+// The shown stop's evidence, folded closed: in its notice, or after the question of a gate that asks.
+export function stopEvidence(d) {
+  const r = d.reading ?? {};
+  return r.record && r.evidence ? html`<div class="stop-evidence">${toggle(`${d.key}:stop-evidence`, "Details",
+    text(r.evidence, { cls: "recorded" }))}</div>` : nothing;
 }
