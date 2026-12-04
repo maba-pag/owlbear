@@ -201,7 +201,7 @@ def test_a_blocked_or_unloadable_change_keeps_its_whole_error(  # noqa: PLR0913,
         fake.host.draining = lambda: True
         monkeypatch.setattr(check, "dispose", failing)
     else:
-        save(store, asking(fake).model_copy(update={"outcome": None}))
+        save(store, asking(fake).model_copy(update={"outcome": None, "handle": "c7"}))
         assert fake.host.tick(NOW) == ["c1"]
         fake.live.clear()  # the runner ended: what it left is looked for
         seams = {"pids": (step_pids, "recorded"), "marks": (command_marks, "read"), "record": (store, "read")}
@@ -215,7 +215,9 @@ def test_a_blocked_or_unloadable_change_keeps_its_whole_error(  # noqa: PLR0913,
     if where == "record":
         assert logged(capsys.readouterr().out, "c1: ") == [whole]
         c = client(store, fake)  # the Change's card and its refused detail say it whole too
-        assert c.get("/api/next/changes").json()[0]["line"] == f"stopped: {whole}"
+        [row] = c.get("/api/next/changes").json()
+        assert row["line"] == f"stopped: {whole}"
+        assert row["reading"] == {"happened": "stopped", "do": [StoreError.action], "why": whole, "handle": "c7"}
         detail = c.get("/api/next/changes/c1")
         assert (detail.status_code, detail.json()["detail"]) == (409, whole)
         return
@@ -1577,6 +1579,9 @@ def test_exhausted_inventory_stop_keeps_its_evidence_and_cannot_rerun(store, tmp
     detail = page.get("/api/next/changes/c1").json()
     assert detail["stop_evidence"]["reason"] == c.stop.reason
     assert detail["recovery"] is None
+    said = detail["reading"]  # the pause and the stop it keeps: why apart from the evidence, and no rerun offered
+    assert (said["do"], said["why"], said["evidence"]) == (["Resume"], c.stop.explanation, c.stop.evidence)
+    assert (said["offered"], c.stop.evidence in said["why"]) == ("inventory", False)
     body = {"action": question_gate.RERUN, "at": NOW.isoformat()}
     response = page.post("/api/next/changes/c1/recovery", json=body)
     assert response.status_code == 409

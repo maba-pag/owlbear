@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import Exit, Record
-from owlbear_delivery_next.change_flow import asking, delivery_target
+from owlbear_delivery_next.change_flow import asking, delivery_target, plan_rounds
 from owlbear_delivery_next.project_host import runner_end
 from owlbear_delivery_next.state_store import work_block
 from owlbear_delivery_next.state_store.store import LockHeldError, StoreError
@@ -78,6 +78,23 @@ def evidence(c: Change) -> dict[str, str] | None:
     if not (c.stop and c.outcome and c.outcome.exit == Exit.STOP):
         return None
     return {"reason": c.stop.reason, "action": c.stop.action}
+
+
+def offered(c: Change, recovery: dict[str, Any] | None, record: str) -> str | None:
+    """What the shown stop *record* (``Told.record``) offers the owner, given its *recovery* (`shown`); None for none.
+
+    ``rerun`` or ``another-round`` (the plan challenge's extra round) clears ``c.stop``; ``settings``: that rerun
+    waits on the settings; ``inventory`` and ``liveness`` offer no rerun; ``usage-gate``: its question's rerun.
+    """
+    if record != "stop":
+        return {"gate": "usage-gate", "blocked": "liveness"}.get(record)
+    if recovery is not None:
+        if recovery["unset"]:
+            return "settings"
+        return "another-round" if recovery["action"] == plan_rounds.ANOTHER else "rerun"
+    if runner_end.unverified(c):
+        return "liveness"
+    return "inventory" if asking.inventory_stop(c) else None
 
 
 def _owner(request: Request) -> None:

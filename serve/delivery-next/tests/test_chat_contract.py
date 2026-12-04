@@ -187,7 +187,7 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
             include_retired=False), chat.lookup_decisions("q"), chat.write("/decisions/propose", {})]  # fmt: skip
 
     assert [s.get("error") for s in said] == [None, None, None, "question: c1.q1 is not open", None, None, None]
-    assert said[1]["brief"] == {"version": 2}
+    assert (said[1]["changes"], said[1]["brief"]) == ([row], {"version": 2})  # the host's row passes through whole
     assert said[1]["decisions_in_force"] == []
     assert (said[2]["requested"], said[2]["version"], said[2]["running"]) == (True, 2, False)
     assert said[5] == {"decisions": []}

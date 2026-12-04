@@ -366,6 +366,13 @@ def hosted(store: Store, replied=lambda *_a: None) -> Chat:
     return chat
 
 
+ROW_FIELDS = {
+    "slug", "handle", "step", "line", "action", "actor", "error", "stopped", "title", "now", "step_time", "quiet",
+    "credits", "overlaps", "decisions", "progress", "spend", "pullback", "release_look", "tool_use", "watcher",
+    "question",
+}  # fmt: skip
+
+
 def test_chat_refuses_recovery_decisions(repo, chat_replied):
     store = Store.open(repo)
     closed = [
@@ -408,15 +415,19 @@ def test_chat_refuses_recovery_decisions(repo, chat_replied):
         {"id": "abandon", "label": "Abandon", "effect": "The Change ends."},
         {"id": "reopen", "label": "Reopen", "effect": "Delivery reopens the PR."},
     ]
-    assert {"progress", "spend", "tool_use"} <= set(status["changes"][0])
+    assert set(status["changes"][0]) == ROW_FIELDS  # exactly what a chat's row holds: no page-only part
     [listed] = chat.show_status()["changes"]  # every Change: the page's details stay out
     assert (listed["question"]["id"], {"progress", "spend", "tool_use", "pullback"} & set(listed)) == ("c1.q2", set())
+    assert set(listed) == ROW_FIELDS - {"progress", "spend", "tool_use", "pullback"}
     c = client(store)
     body = {"question": "q2", "option": "abandon", "channel": "chat"}
     assert c.post("/api/next/changes/greet/answers", json=body).status_code == 403
     unchosen = c.post("/api/next/changes/greet/answers", json=body | {"option": None, "channel": "status-view"})
     assert (unchosen.status_code, "choose one of" in unchosen.json()["detail"]) == (422, True)
     assert c.post("/api/next/changes/greet/answers", json=body | {"channel": "status-view"}).status_code == 200
+    raw(store, "broken", '{"format": 0, "slug": 5, "handle": "c2"}')  # an unloadable row keeps its fields too
+    unloadable = [set(r) for r in hosted(store).show_status()["changes"] if r["slug"] == "broken"]
+    assert unloadable == [{"slug", "line", "action", "actor", "error", "stopped"}]
 
 
 def test_a_host_running_without_this_project_says_so_and_owlbears_clone_is_never_told_to_add_itself(repo, monkeypatch):

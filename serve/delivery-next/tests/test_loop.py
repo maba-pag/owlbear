@@ -37,6 +37,7 @@ from owlbear_delivery_next.change_contracts.models import (
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_flow import budgets, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
+from owlbear_delivery_next.change_flow.status import Activity, told
 from owlbear_delivery_next.runtimes import session_result
 from owlbear_delivery_next.runtimes.session_result import Run
 
@@ -274,6 +275,8 @@ def test_unread_usage_blocks_until_the_owner_runs_the_same_step_again_fresh():
     shaped(q, "review step", run.usage_unread)
     assert q.details == f"Usage: {run.usage_unread}"  # the whole diagnostic once, folded
     assert c.outcome.evidence_apart  # recorded from now on: its evidence is the question's details, not its reason
+    said = told(c, Activity(host_up=True), NOW)[1]  # the page's stop reads them apart, the diagnostic once
+    assert (said.do, said.why, said.evidence) == (("Run this step again",), q.headline, q.details)
     assert loop.next_step(c, LATER) is None
     for item in (AnswerItem(at=LATER, question=q.id, option="retry"), AnswerItem(at=LATER, question=q.id, text="go")):
         after, step = loop.schedule(c, [item], LATER)

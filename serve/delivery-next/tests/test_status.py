@@ -8,6 +8,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Exit,
     Intent,
     Names,
+    Option,
     Outcome,
     Part,
     Plan,
@@ -20,11 +21,15 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.spend import ModelSpend, Spend
-from owlbear_delivery_next.change_flow.status import Activity, Status, card, status
+from owlbear_delivery_next.change_flow.status import Activity, Status, card, status, told
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 PLAN = Plan(tasks=[Task(id="t1", title="parser"), Task(id="t2", title="rate limiter")])
 STOP = Stop(kind=ErrorKind.POLICY, reason="model blocked", action="Allow the model", actor="you", resume="ok", at=NOW)
+APART = STOP.model_copy(update={"reason": "Model blocked.\n\nDetails: gpt-x", "explanation": "Model blocked.",
+                                "evidence": "gpt-x"})  # fmt: skip
+BLOCK = Stop(kind=ErrorKind.LIVENESS, reason="processes still present: 42 (python)", explanation="Processes remain.",
+             evidence="42 (python)", action="End processes 42", resume="none", at=NOW)  # fmt: skip
 
 
 def build(**fields) -> Change:
@@ -64,8 +69,15 @@ def test_host_down_overlays_every_unfinished_change(change):
         "Start Delivery",
         "you",
     )
-    failed = status(change, Activity(host_up=False, start_failure=STOP), NOW)
+    stage = status(change, Activity(host_up=True), NOW).line.split(" · ")[0]
+    assert told(change, Activity(host_up=False), NOW)[1].parts() == {
+        "happened": f"{stage} · Delivery is not running",
+        "do": ["Start Delivery"],
+    }
+    failed, said = told(change, Activity(host_up=False, start_failure=STOP), NOW)
     assert (failed.action, failed.actor) == ("Allow the model", "you")
+    assert said.parts() == {"happened": f"{stage} · stopped", "do": ["Allow the model"], "why": "model blocked",
+                            "record": "start"}  # fmt: skip
 
 
 def test_finished_change_is_not_overlaid():
@@ -82,71 +94,176 @@ def test_a_done_change_whose_pull_back_left_the_target_behind_says_so_and_offers
         "you",
         error=True,
     )
+    assert told(done, Activity(host_up=True), NOW)[1].parts() == {
+        "happened": "Done · merged PR #13",
+        "do": ["Pull on the Changes page"],
+        "why": "local main is behind: main is checked out in 2 worktrees",
+    }
     pulled = done.model_copy(update={"pullback": Pullback(state="updated", at=NOW)})
     assert status(pulled, Activity(host_up=True), NOW) == Status("Done · merged PR #13", None, "delivery")
 
 
+ALIVE_40 = Activity(host_up=True, runner_alive=True, last_event_at=NOW - timedelta(seconds=40), events=WORKING)
+UNREAD = "liveness:build:usage-unread"
+GATED = build(
+    questions=[
+        Question(
+            id="q1",
+            step=StepKind.BUILD,
+            text="The step's model is unknown: unread.",
+            headline="The build step's model is unknown, so its result was not accepted: run the step again?",
+            details="Usage: unread",
+            options=[Option(id="retry", label="Run the step again", next="retry")],
+            cause=UNREAD,
+        )
+    ],
+    outcome=Outcome(
+        exit=Exit.ASK,
+        cause=UNREAD,
+        question="q1",
+        reason="The step's model is unknown: unread.",
+        evidence_apart=True,
+        at=NOW,
+    ),
+)
+HANDED = Outcome(exit=Exit.PENDING, waiting=Waiting.PERSON_CHECK, who="you", reason="open the page", at=NOW)
+PAUSED = Intent(paused_at=NOW - timedelta(days=2))
+STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
+
+
 @pytest.mark.parametrize(
-    ("change", "activity", "expected"),
+    ("change", "activity", "expected", "parts"),
     [
-        (ASKING, Activity(host_up=True), Status("Build 2/2 · waiting for you: which key?", "Answer", "you")),
+        (
+            ASKING,
+            Activity(host_up=True),
+            Status("Build 2/2 · waiting for you: which key?", "Answer", "you"),
+            {"happened": "Build 2/2 · waiting for you", "do": ["Answer"], "why": "which key?"},
+        ),
         (
             SHAPED,
             Activity(host_up=True),
             Status("Build 2/2 · waiting for you: Which key signs the release?", "Answer", "you"),
+            {"happened": "Build 2/2 · waiting for you", "do": ["Answer"], "why": "Which key signs the release?"},
         ),
-        (
+        (  # a stop recorded before its explanation was held apart reads whole
             STOPPED,
             Activity(host_up=True),
             Status("Build 2/2 · stopped: model blocked", "Allow the model", "you", error=True, stopped=True),
+            {"happened": "Build 2/2 · stopped", "do": ["Allow the model"], "why": "model blocked", "record": "stop"},
+        ),
+        (
+            build(stop=APART, outcome=STOPPED_ON),
+            Activity(host_up=True),
+            Status(f"Build 2/2 · stopped: {APART.reason}", "Allow the model", "you", error=True, stopped=True),
+            {
+                "happened": "Build 2/2 · stopped",
+                "do": ["Allow the model"],
+                "why": "Model blocked.",
+                "evidence": "gpt-x",
+                "record": "stop",
+            },
+        ),
+        (  # paused, with a blocker that still holds and an older stop: the blocker alone says why, beside Resume
+            build(blocked=BLOCK, stop=STOP, outcome=STOPPED_ON, intent=PAUSED),
+            Activity(host_up=True),
+            Status(f"Build 2/2 · stopped: {BLOCK.reason}", "End processes 42", "you", error=True, stopped=True),
+            {
+                "happened": "Build 2/2 · stopped · paused by you 2 days ago",
+                "do": ["End processes 42", "Resume"],
+                "why": "Processes remain.",
+                "evidence": "42 (python)",
+                "record": "blocked",
+            },
+        ),
+        (
+            build(stop=APART, outcome=STOPPED_ON, intent=PAUSED),
+            Activity(host_up=True),
+            Status("Build 2/2 · paused by you 2 days ago", "Resume", "you"),
+            {
+                "happened": "Build 2/2 · paused by you 2 days ago",
+                "do": ["Resume"],
+                "why": "Model blocked.",
+                "evidence": "gpt-x",
+                "record": "stop",
+            },
         ),
         (
             PUBLISHING,
             Activity(host_up=True),
             Status("Publish · waiting for CI: 2 of 5 running (checked 1 min ago)", None, "github"),
+            {"happened": "Publish · waiting for CI (checked 1 min ago)", "why": "2 of 5 running"},
+        ),
+        (
+            build(outcome=HANDED),
+            Activity(host_up=True),
+            Status("Build 2/2 · waiting for you: open the page", "Report result", "you"),
+            {"happened": "Build 2/2 · waiting for you", "do": ["Report result"], "why": "open the page"},
         ),
         (
             build(),
-            Activity(host_up=True, runner_alive=True, last_event_at=NOW - timedelta(seconds=40), events=WORKING),
+            ALIVE_40,
             Status("Build 2/2 · implementing: rate limiter · builder active 40 s ago", None, "delivery"),
+            {"happened": "Build 2/2 · implementing: rate limiter · builder active 40 s ago"},
         ),
         (
             build(),
             Activity(host_up=True, runner_alive=True, last_event_at=NOW - timedelta(minutes=12), events=WORKING),
             Status("Build 2/2 · implementing: rate limiter · no activity for 12 min", None, "delivery"),
+            {"happened": "Build 2/2 · implementing: rate limiter · no activity for 12 min"},
         ),
         (
             build(),
             Activity(host_up=True, holder_pid=4242),
             Status("Build 2/2 · not running: waiting for process 4242 to end", None, "delivery"),
+            {"happened": "Build 2/2 · not running: waiting for process 4242 to end"},
         ),
         (
             build(intent=Intent(hold=True)),
             Activity(host_up=True, runner_alive=True),
             Status("Build 2/2 · holding for your change: finishing build", None, "delivery"),
+            {"happened": "Build 2/2 · holding for your change: finishing build"},
         ),
         (
             build(outcome=Outcome(exit=Exit.RETRY, denial="docker compose up", at=NOW)),
             Activity(host_up=True, runner_alive=True, last_event_at=NOW, events=WORKING),
             Status("Build 2/2 · implementing: rate limiter · last denied: docker compose up", None, "delivery"),
+            {"happened": "Build 2/2 · implementing: rate limiter", "why": "last denied: docker compose up"},
         ),
-        (
-            build(outcome=Outcome(exit=Exit.ASK, cause="liveness:build:usage-unread", reason="no usage", at=NOW)),
+        (  # a usage gate recorded before its evidence was held apart reads its reason whole
+            build(outcome=Outcome(exit=Exit.ASK, cause=UNREAD, reason="no usage", at=NOW)),
             Activity(host_up=True),
             Status("Build 2/2 · stopped: no usage", "Run this step again", "you", error=True, stopped=True),
+            {"happened": "Build 2/2 · stopped", "do": ["Run this step again"], "why": "no usage", "record": "gate"},
+        ),
+        (
+            GATED,
+            Activity(host_up=True),
+            Status(
+                f"Build 2/2 · stopped: {GATED.outcome.reason}", "Run this step again", "you", error=True, stopped=True
+            ),
+            {
+                "happened": "Build 2/2 · stopped",
+                "do": ["Run this step again"],
+                "why": GATED.questions[0].headline,
+                "evidence": "Usage: unread",
+                "record": "gate",
+            },
         ),
     ],
 )
-def test_first_matching_rule_gives_line_action_and_actor(change, activity, expected):
-    assert status(change, activity, NOW) == expected
+def test_first_matching_rule_gives_line_action_and_actor(change, activity, expected, parts):
+    line, said = told(change, activity, NOW)
+    assert (line, said.parts()) == (expected, parts)
+    assert status(change, activity, NOW) == line
 
 
 def test_pause_wins_over_a_question():
     paused = ASKING.model_copy(deep=True)
     paused.intent.paused_at = NOW - timedelta(days=2)
-    assert status(paused, Activity(host_up=True), NOW) == Status(
-        "Build 2/2 · paused by you 2 days ago", "Resume", "you"
-    )
+    line, said = told(paused, Activity(host_up=True), NOW)
+    assert line == Status("Build 2/2 · paused by you 2 days ago", "Resume", "you")
+    assert said.parts() == {"happened": "Build 2/2 · paused by you 2 days ago", "do": ["Resume"]}
 
 
 def test_spend_accumulates_every_usage_report_by_model():
@@ -269,7 +386,10 @@ def test_a_retry_says_its_last_failed_try_whole(activity, line, joined, said, wh
         exit=Exit.RETRY, cause=TRIED, reason=reason, at=NOW, wake_at=NOW + timedelta(minutes=5 if waking else -1)
     )
     expected = f"Build 2/2 · {line}{joined}{reason}" if said else f"Build 2/2 · {line}"
-    assert status(build(outcome=o), activity, NOW).line == expected
+    shown, parts = told(build(outcome=o), activity, NOW)
+    assert shown.line == expected
+    why = (reason if waking else f"last try failed: {reason}") if said else ""
+    assert (parts.happened, parts.why) == (f"Build 2/2 · {line}", why)
 
 
 def _ev(minutes: float, event: str, **more) -> dict:
