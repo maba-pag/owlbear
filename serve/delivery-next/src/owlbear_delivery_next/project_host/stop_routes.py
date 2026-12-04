@@ -64,8 +64,9 @@ def shown(c: Change, store: Store) -> dict[str, Any] | None:
     """The stop the owner may clear and why its rerun waits on the settings, or None.
 
     ``unset`` is the words; ``settings`` holds the count of unset settings and the reason they can't be read, from the
-    same read, so the page can say how many are unset without their keys. ``passes``: the step the rerun leads to runs
-    while Delivery is paused, as the host decides it (`status.passes`), the Change's own pause aside.
+    same read, so the page can say how many are unset without their keys. ``first``: what the stop asks before its
+    action, empty where it names nothing apart. ``passes``: the step the rerun leads to runs while Delivery is paused,
+    as the host decides it (`status.passes`), the Change's own pause aside.
     """
     if clearable(c):
         return None
@@ -74,6 +75,7 @@ def shown(c: Change, store: Store) -> dict[str, Any] | None:
     rerun = loop.fold(c, [Recovery(at=now, action=c.stop.action, stop_at=c.stop.at)], now)
     rerun.intent.paused_at = None
     return c.stop.model_dump(mode="json", include={"reason", "action", "at"}) | {
+        "first": c.stop.first,
         "unset": _wait(block),
         "settings": {"count": len(block.keys), "reason": block.reason},
         "passes": passes(rerun, now),

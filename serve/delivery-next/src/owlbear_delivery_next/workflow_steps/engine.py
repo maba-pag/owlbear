@@ -363,8 +363,15 @@ def failed(c: Change, exc: Exception, now: datetime) -> StepResult:
     kind = c.step.kind
     if isinstance(exc, AccountMissing | PushRefused):  # its text names the account, the cause and the fix (TD-402)
         error, subject = (ErrorKind.AUTH, "gh") if isinstance(exc, AccountMissing) else (ErrorKind.GATE, "ssh")
-        said = "Delivery cannot reach GitHub as this project's account. Once it can, run the step again"
-        return blocked(failures.cause_key(error, kind, subject), said, failure(exc), now)
+        why = "Delivery cannot reach GitHub as this project's account."
+        said = f"{why} Once it can, run the step again"
+        result = blocked(failures.cause_key(error, kind, subject), said, failure(exc), now, why)
+        if isinstance(exc, AccountMissing):  # read before the rerun; its Details name the accounts and the command
+            cast("Stop", result.stop).first = (
+                "Sign this project's account in to gh in a terminal (`gh auth login`), or name an account gh holds "
+                "in the project's GitHub account setting"
+            )
+        return result
     if isinstance(exc, ProviderError) and exc.code == FailureCode.AUTHENTICATION_REQUIRED:
         first = "Sign in again in a terminal (`gh auth login`, or `gh auth refresh`)"  # read before the rerun
         said = f"GitHub refused Delivery's sign-in. {first}, then run the step again"

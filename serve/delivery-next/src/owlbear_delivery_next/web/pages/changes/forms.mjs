@@ -392,6 +392,7 @@ export function pullbackNote(p, d) {
 
 const ANOTHER = "Run one more challenge round";  // the plan challenge's extra round (plan_rounds.ANOTHER)
 const RERUN = "Done: run the step again";
+const RERUN_ACTION = "Run the step again";  // a stop's action that is only the rerun (asking.RERUN)
 // Beside a record that still holds, the owner's pause (d.reading.resume): his own control, never a step after the
 // record's action.
 export const LIFTS = "Resume lifts only your pause";
@@ -407,8 +408,8 @@ export function todoOf(r) {
   return [...first, ...todo].map((t, i) => (i && /^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t));
 }
 
-// A usage gate held apart whose question shows: the question reads why and holds the choice; the notice holds it
-// between what to do and the evidence.
+// A usage gate held apart whose question shows: the question reads why and holds the choice; it follows the notice,
+// before the gate's evidence.
 export const asking = (d) => d.reading?.record === "gate" && Boolean(d.reading.apart && d.question);
 
 // The rerun of a gate's question as that question names it: its short name where it has a headline.
@@ -429,12 +430,15 @@ function pauses(d) {
 }
 
 // Why the settings withholding the rerun can't be read, less what the banner above already says whole
-// (d.settings_fault): the diagnostic shows once in the detail.
+// (d.settings_fault): the diagnostic shows once in the detail. The machine's read of the same Global layer wraps the
+// banner's error (machine_settings.shared_values): said there only; a distinct machine error stays.
 function unreadable(d) {
   const reason = d.recovery?.settings.reason ?? "", fault = d.settings_fault;
   if (!reason || !fault) return reason;
   const rest = reason === fault ? "" : reason.startsWith(`${fault}; `) ? reason.slice(fault.length + 2) : null;
-  return rest === null ? reason : `as shown above${rest ? `; ${rest}` : ""}`;
+  if (rest === null) return reason;
+  const kept = rest.includes(fault) ? "" : rest;
+  return `as shown above${kept ? `; ${kept}` : ""}`;
 }
 
 // What pressing the shown stop's action does, from what it offers (d.reading.offered), or that it offers no rerun
@@ -476,8 +480,8 @@ function beside(d, action, wait) {
 // The shown stop (#754), in the page's one order: what the owner must do, why, what pressing each offered action
 // does, with its control, then its evidence, folded closed. *d.reading* is the stop shown, *d.recovery* the stop he
 // may clear, as a paused Change's line describes its pause; beside a blocker, that rerun is the earlier stop's. Unset
-// settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8). *asked*: a usage gate's question, read before its
-// evidence.
+// settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8). *asked*: a usage gate's question panel, as it is,
+// grouped after the notice and before the gate's evidence.
 export function stopNotice(d, asked = nothing) {
   const r = d.reading ?? {}, rec = d.recovery, shown = Boolean(r.record);
   const action = rec?.action, another = action === ANOTHER;
@@ -503,12 +507,17 @@ export function stopNotice(d, asked = nothing) {
     : `Delivery runs the ${d.step} step again on its next pass${d.paused ? ", once you resume this Change" : ""}. `
     + `${pauses(d).delivery ? "While Delivery is paused, the step waits for Resume." : "It runs even while Delivery "
       + "is paused."} If the cause is still there, the step stops again.`;
+  // what pressing it confirms: what the cleared stop asked first, else its own action; a stop whose action is the
+  // rerun itself asked nothing he could have done already
+  const which = earlier ? "earlier " : "";
+  const confirmed = rec?.first ? `The ${which}stop clears: you confirm you did what it asked first (${rec.first}).`
+    : action === RERUN_ACTION ? `The ${which}stop clears, and its step is queued to run again.`
+    : `The ${which}stop clears: you confirm you did what it asked (${action}).`;
   const clear = async () => {
     const sure = await ask({
       title: another ? `${action}?` : "Run the stopped step again?",
       yes: another ? action : "Run it again", no: "Keep it stopped",
-      now: another ? `The ${earlier ? "earlier " : ""}stop clears, and the revised plan is challenged once more.`
-        : `The ${earlier ? "earlier " : ""}stop clears: you confirm you did what it asked (${action}).`,
+      now: another ? `The ${which}stop clears, and the revised plan is challenged once more.` : confirmed,
       then: earlier ? `The blocker shown still holds: nothing runs until it clears. Then ${runs}` : runs,
       after: "A step that runs an agent uses AI credits. You can pause afterwards: that takes effect once the running "
         + "step ends and doesn't undo what it did.",
@@ -520,9 +529,11 @@ export function stopNotice(d, asked = nothing) {
       : "Recovery accepted: Delivery reruns the step when it can run. Existing pauses are kept." };
     show();
   };
-  return html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
+  const alert = html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
     dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear)}${asked === nothing
-      ? nothing : html`<div class="stop-asked">${asked}</div>`}${stopEvidence(d)}</p-inline-notification>`;
+      ? stopEvidence(d) : nothing}</p-inline-notification>`;
+  // a gate's question stays its own panel, outside the alert, between what to do and the gate's evidence
+  return asked === nothing ? alert : html`<div class="stop-group">${alert}${asked}${stopEvidence(d)}</div>`;
 }
 
 // The shown stop's evidence, folded closed, last in its notice: a usage gate's too, never in its question.

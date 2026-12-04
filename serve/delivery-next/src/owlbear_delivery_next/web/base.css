@@ -91,9 +91,9 @@ textarea, input, select, button { font: inherit; }
 /* A stop's evidence, folded closed: above a card's stretched link, so its own click opens it. */
 .card details.evidence { position: relative; z-index: 1; }
 .stop-evidence { margin-block-start: var(--p-spacing-static-sm); white-space: normal; }
-/* A usage gate's question inside its stop notice reads as part of it, not as a box in a box. */
-.stop-asked { margin-block-start: var(--p-spacing-static-md); white-space: normal; }
-.stop-asked > .panel { padding: 0; background: none; box-shadow: none; }
+/* A usage gate's stop notice, its question panel and its evidence, read together in that order. */
+.stop-group { display: grid; gap: var(--p-spacing-static-md); }
+.stop-group > .stop-evidence { margin-block-start: 0; }
 /* A stop notice: what to do, why and each choice, each its own short paragraph, what to do first and heavier. */
 .stop-said { display: grid; gap: var(--p-spacing-static-sm); white-space: normal; }
 .stop-said > p { margin: 0; max-inline-size: 47ch; white-space: pre-wrap; text-wrap: pretty; }

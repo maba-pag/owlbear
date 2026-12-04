@@ -188,8 +188,8 @@ export function detailView(d) {
   const apart = stop && Boolean(told.apart), now = nowLine(d);
   // beside such a stop, the watcher's counts show in their fold only: with the details, also where none were observed
   const watched = apart && d.watcher && (on || d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
-  // a usage gate's question reads in its stop notice, after what to do and before the gate's evidence
-  const inNotice = stop && asking(d) && question !== nothing;
+  // a usage gate's question panel, unchanged, follows its stop notice and comes before the gate's evidence
+  const grouped = stop && asking(d) && question !== nothing;
   const facts = [...(stop ? [told.why, told.evidence, ...(told.logged ?? []), ...(d.diagnostics ?? [])
     .map((e) => e.reason)] : []), d.pullback?.reason].filter(Boolean);
   const activity = facts.length ? unrepeated(d.activity, facts) : d.activity;
@@ -202,9 +202,9 @@ export function detailView(d) {
     ${refusedTop}
     ${d.settings_fault ? notice("error", "Settings could not be read", d.settings_fault,
       "Delivery assumes nothing from them; Pause and the other controls still work.") : nothing}
-    ${stop ? stopNotice(d, inNotice ? question : nothing) : nothing}
+    ${stop ? stopNotice(d, grouped ? question : nothing) : nothing}
     ${behind ? html`${pullbackNote(d.pullback, d)}${releaseLook(d)}` : nothing}
-    ${inNotice ? nothing : question}
+    ${grouped ? nothing : question}
     ${d.merge ? mergeForm(d.merge, d) : nothing}
     ${d.checks.filter((c) => c.waiting).map((c) => checkForm(c, d))}
     ${actionItems(d)}
