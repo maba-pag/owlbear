@@ -98,11 +98,12 @@ export function nowLine(c) {
   return failing && c.now ? c.now.replace(` \u00b7 ${failing}`, "") : c.now;
 }
 
-// Recent activity beside a shown stop keeps each entry, less a recorded text the stop or a shown diagnostic already
-// says (*facts*): such an entry reads as what happened alone.
+// Recent activity beside a shown stop keeps each entry, less a recorded text that is one the stop or a shown
+// diagnostic already says (*facts*): such an entry reads as what happened alone. Any other text stays whole.
 function unrepeated(events, facts) {
-  const said = (v) => typeof v === "string" && facts.some((f) => v.includes(f));
-  return events.map((e) => Object.fromEntries(Object.entries(e).filter(([k, v]) => !(TEXTS.has(k) && said(v)))));
+  const said = new Set(facts.map((f) => f.trim()));
+  const kept = ([k, v]) => !(TEXTS.has(k) && typeof v === "string" && said.has(v.trim()));
+  return events.map((e) => Object.fromEntries(Object.entries(e).filter(kept)));
 }
 const TEXTS = new Set(["reason", "detail", "message", "error", "notice", "why"]);
 
