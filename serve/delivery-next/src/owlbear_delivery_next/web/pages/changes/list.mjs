@@ -64,8 +64,9 @@ function card([c, label, variant]) {
     ${step ? html`<p class="says stage">${step}</p>` : nothing}
     ${rest || staged ? html`<p class=${whole ? "says whole" : "says"} data-part="happened">${staged
       ? html`<span class="stage">${stage}</span>${rest ? " \u00b7 " : ""}` : nothing}${rest}</p>` : nothing}
-    ${todo.length && groupOf(label) !== "working"
-      ? html`<p class="next" data-part="do">Next: ${todo.join(", then ")}${r.resume ? ` \u00b7 ${LIFTS}` : ""}</p>`
+    ${(todo.length || r.resume) && groupOf(label) !== "working"  // Resume, also where the stop asks nothing more
+      ? html`<p class="next" data-part="do">${[todo.length ? `Next: ${todo.join(", then ")}` : "",
+        r.resume ? LIFTS : ""].filter(Boolean).join(" \u00b7 ")}</p>`
       : nothing}
     ${why ? html`<p class=${whole ? "says whole" : "says"} data-part="why">${clamped(why)}</p>` : nothing}
     ${current ? nothing : releaseLook(c, true)}

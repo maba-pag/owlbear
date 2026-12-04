@@ -407,9 +407,9 @@ export function todoOf(r) {
   return [first, ...todo.map((t) => (/^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t))];
 }
 
-// A usage gate held apart whose question shows: the question reads why and holds the choice; the notice keeps only
-// what to do and the evidence.
-const asking = (d) => d.reading?.record === "gate" && Boolean(d.reading.apart && d.question);
+// A usage gate held apart whose question shows: the question reads why and holds the choice; the notice holds it
+// between what to do and the evidence.
+export const asking = (d) => d.reading?.record === "gate" && Boolean(d.reading.apart && d.question);
 
 // The rerun of a gate's question as that question names it: its short name where it has a headline.
 function retryOf(q) {
@@ -428,6 +428,15 @@ function pauses(d) {
   return { cleanup, mine: !cleanup && d.paused, delivery: !cleanup && !d.recovery?.passes };
 }
 
+// Why the settings withholding the rerun can't be read, less what the banner above already says whole
+// (d.settings_fault): the diagnostic shows once in the detail.
+function unreadable(d) {
+  const reason = d.recovery?.settings.reason ?? "", fault = d.settings_fault;
+  if (!reason || !fault) return reason;
+  const rest = reason === fault ? "" : reason.startsWith(`${fault}; `) ? reason.slice(fault.length + 2) : null;
+  return rest === null ? reason : `as shown above${rest ? `; ${rest}` : ""}`;
+}
+
 // What pressing the shown stop's action does, from what it offers (d.reading.offered), or that it offers no rerun
 // and what it offers instead; never a consequence its record does not hold. Its conditions are the dialog's. Beside a
 // blocker (*earlier*), the blocker shown offers no rerun: the action offered clears the earlier stop only. A rerun
@@ -443,7 +452,7 @@ function offers(d, offered, earlier) {
     "another-round": `Pressing \u201c${ANOTHER}\u201d clears this stop, and Delivery challenges the revised plan once `
       + "more on its next pass; while this Change or Delivery is paused, the round waits for Resume.",
     settings: `No rerun is offered until then${d.recovery?.settings.reason
-      ? `: the settings can't be read (${d.recovery.settings.reason})` : ""}.`,
+      ? `: the settings can't be read (${unreadable(d)})` : ""}.`,
     inventory: `No rerun is offered: an unchanged rerun cannot resolve this stop${d.paused
       ? "; you can leave the Change paused or abandon it" : ""}.`,
     liveness: earlier ? "This blocker offers no rerun: it clears by itself once the host sees none of the processes."
@@ -467,13 +476,15 @@ function beside(d, action, wait) {
 // The shown stop (#754), in the page's one order: what the owner must do, why, what pressing each offered action
 // does, with its control, then its evidence, folded closed. *d.reading* is the stop shown, *d.recovery* the stop he
 // may clear, as a paused Change's line describes its pause; beside a blocker, that rerun is the earlier stop's. Unset
-// settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8).
-export function stopNotice(d) {
+// settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8). *asked*: a usage gate's question, read before its
+// evidence.
+export function stopNotice(d, asked = nothing) {
   const r = d.reading ?? {}, rec = d.recovery, shown = Boolean(r.record);
   const action = rec?.action, another = action === ANOTHER;
   // what keeps the rerun from starting: the unreadable settings in full, else how many are unset (never their keys)
-  const wait = !rec?.unset ? "" : rec.settings.reason ? rec.unset
-    : `${settingsWait(rec.settings.count)} to run the step again`;
+  const wait = !rec?.unset ? "" : !rec.settings.reason ? `${settingsWait(rec.settings.count)} to run the step again`
+    : rec.settings.reason === unreadable(d) ? rec.unset
+    : `the settings can't be read (${unreadable(d)}); fix them on the Settings page to run the step again`;
   const held = !rec || wait;  // no stop he may clear, or its rerun waits on the settings: no action
   // a gate that asks: its question, right below, reads why and holds the choice
   const todo = asking(d) ? [`Answer question ${d.question.id} below`] : shown ? todoOf(r) : [action];
@@ -510,8 +521,8 @@ export function stopNotice(d) {
     show();
   };
   return html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
-    dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear)}${
-      stopEvidence(d)}</p-inline-notification>`;
+    dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear)}${asked === nothing
+      ? nothing : html`<div class="stop-asked">${asked}</div>`}${stopEvidence(d)}</p-inline-notification>`;
 }
 
 // The shown stop's evidence, folded closed, last in its notice: a usage gate's too, never in its question.

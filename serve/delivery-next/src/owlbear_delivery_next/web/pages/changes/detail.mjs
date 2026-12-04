@@ -2,7 +2,7 @@ import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { DIALOG, state, show, several, formsOf, send, starts } from "./state.mjs";
 import { toggle, button, hd, text, info, notice, refusal } from "./widgets.mjs";
 import {
-  questionForm, retryForm, criteriaPanel, checkForm, mergeForm, restartButton, pullbackNote, stopNotice, LIFTS,
+  questionForm, retryForm, criteriaPanel, checkForm, mergeForm, restartButton, pullbackNote, stopNotice, asking, LIFTS,
 } from "./forms.mjs";
 import { decisionForm, visualSection, beforeSection, roundRefused } from "./visual.mjs";
 import { spendLines, planInfo, roundsInfo, stepper } from "./progress.mjs";
@@ -186,7 +186,10 @@ export function detailView(d) {
   const told = d.reading ?? { happened: d.line }, stop = Boolean(told.record || d.recovery);
   // the shown record decides: one holding its evidence apart folds each source; one with a single reason, as before
   const apart = stop && Boolean(told.apart), now = nowLine(d);
-  const watched = apart && d.watcher && (d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
+  // beside such a stop, the watcher's counts show in their fold only: with the details, also where none were observed
+  const watched = apart && d.watcher && (on || d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
+  // a usage gate's question reads in its stop notice, after what to do and before the gate's evidence
+  const inNotice = stop && asking(d) && question !== nothing;
   const facts = [...(stop ? [told.why, told.evidence, ...(told.logged ?? []), ...(d.diagnostics ?? [])
     .map((e) => e.reason)] : []), d.pullback?.reason].filter(Boolean);
   const activity = facts.length ? unrepeated(d.activity, facts) : d.activity;
@@ -199,9 +202,9 @@ export function detailView(d) {
     ${refusedTop}
     ${d.settings_fault ? notice("error", "Settings could not be read", d.settings_fault,
       "Delivery assumes nothing from them; Pause and the other controls still work.") : nothing}
-    ${stop ? stopNotice(d) : nothing}
+    ${stop ? stopNotice(d, inNotice ? question : nothing) : nothing}
     ${behind ? html`${pullbackNote(d.pullback, d)}${releaseLook(d)}` : nothing}
-    ${question}
+    ${inNotice ? nothing : question}
     ${d.merge ? mergeForm(d.merge, d) : nothing}
     ${d.checks.filter((c) => c.waiting).map((c) => checkForm(c, d))}
     ${actionItems(d)}
@@ -216,7 +219,7 @@ export function detailView(d) {
     ${on && d.rounds ? roundsInfo(d.rounds) : nothing}
     ${!approvingNow && (d.brief.outcome || d.criteria.length) ? briefInfo(d) : nothing}
     ${d.pullback && !behind ? pullbackNote(d.pullback, d) : nothing}
-    ${on && !watched ? watcherSection(d.watcher) : nothing}
+    ${on && !apart ? watcherSection(d.watcher) : nothing}
     ${improvementSection(d)}
     ${on ? info("Recent activity", activityLog(activity)) : nothing}
     ${spendLines(d.spend)}
