@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
+from playwright.sync_api import expect
 
 from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import models as m
@@ -146,8 +147,6 @@ STAGES = ["Shape", "Plan", "Build", "Final review", "Publish", "Visual check", "
 
 def agreed(brief: Any) -> None:
     """The outcome comes first; the owner's decisions, the shaper's choices and what is out fold under their counts."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     expect(brief.locator(":scope > *").first).to_have_text("Visitors flip the hero image with one button.")
     folds = brief.locator(":scope > section > details > summary")
     expect(folds).to_have_text(["Your decisions (4)", "Shaper's choices (1)", "Out of scope (1)"])
@@ -171,8 +170,6 @@ def agreed(brief: Any) -> None:
 
 @pytest.mark.browser
 def test_the_agreement_keeps_details_collapsed_and_the_approved_brief_lists_the_owners_additions(page_url, pds) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     with opened(base, "flip", pds, details=True) as page:
         expect(page.locator("ol.stepper > li > span > span:first-child")).to_have_text(STAGES)
@@ -238,8 +235,6 @@ def test_an_unavailable_read_back_list_is_said(c1, c1_shared, monkeypatch, case:
 
 @pytest.mark.browser
 def test_a_planned_change_folds_its_plan_with_the_current_task_outside(page_url, pds) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     built = change().model_copy(update={"step": m.Step(kind=m.StepKind.BUILD)})
     built.brief = built.brief.model_copy(update={"approved_version": 2, "approved_at": NOW})
@@ -286,8 +281,6 @@ def test_a_planned_change_folds_its_plan_with_the_current_task_outside(page_url,
 
 @pytest.mark.browser
 def test_a_revision_with_a_finding_waits_in_the_shaping_chat(page_url, pds) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     tail = change().model_copy(update={"slug": "tail"})
     tail.brief.challenged = None
@@ -316,8 +309,6 @@ def test_a_revision_with_a_finding_waits_in_the_shaping_chat(page_url, pds) -> N
 
 @pytest.mark.browser
 def test_the_changes_tool_calls_show_under_its_spend_most_called_first(page_url, pds) -> None:  # C-28 T8
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     stored = ToolUse().plus({"ask_question": {"calls": 99}})  # the page reads the ledger, never the stored tally
     store.write(Lock("used"), change().model_copy(update={"slug": "used", "tool_use": stored}))
@@ -386,8 +377,6 @@ def asking() -> m.Change:
 @pytest.mark.browser
 def test_an_answer_being_typed_survives_polls_that_bring_new_activity_and_is_sent(page_url, pds) -> None:
     """TD-264: the answer's draft lives in page state; a poll with new data renders the detail again around it."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     store.write(Lock("greet"), asking())
     with opened(base, "greet", pds, details=True) as page:
@@ -413,8 +402,6 @@ def test_an_answer_being_typed_survives_polls_that_bring_new_activity_and_is_sen
 @pytest.mark.browser
 def test_a_clarification_is_sent_only_with_the_owners_confirmed_statement(page_url, pds) -> None:
     """TD-461: the owner classes his answer; a clarification carries his intent in two lines, which he confirms."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     store.write(Lock("greet"), asking())
     with opened(base, "greet", pds) as page:
@@ -441,8 +428,6 @@ def test_a_clarification_is_sent_only_with_the_owners_confirmed_statement(page_u
 @pytest.mark.browser
 def test_a_second_answer_while_one_waits_is_refused_beside_the_form(page_url, pds) -> None:
     """#791: the page keeps the form while an answer waits for the runner; a second one is refused where it was sent."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     store.write(Lock("greet"), asking())
     store.put_inbox("greet", AnswerItem(at=NOW, question="q1", option="de", classed="event"))
@@ -458,8 +443,6 @@ def test_a_second_answer_while_one_waits_is_refused_beside_the_form(page_url, pd
 @pytest.mark.browser
 def test_an_answer_the_change_no_longer_waits_on_is_refused_and_the_reason_stays(page_url, pds) -> None:
     """#914: the page still showed the question when the Change moved on; the refusal outlives its form."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     store.write(Lock("greet"), asking())
     stale: dict[str, str] = {}
@@ -507,8 +490,6 @@ def test_an_answer_the_change_no_longer_waits_on_is_refused_and_the_reason_stays
 @pytest.mark.browser
 def test_an_option_the_question_no_longer_offers_is_not_sent(page_url, left, pds) -> None:
     """Sol, TD-264: a choice dropped from the question by a later poll leaves the draft too, even with none left."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     store.write(Lock("greet"), asking())
     with opened(base, "greet", pds) as page:
@@ -546,8 +527,6 @@ def test_a_bare_pick_of_the_workers_own_option_is_sent_as_an_event(page_url, pds
 @pytest.mark.browser
 def test_a_card_names_the_files_its_activity_touches_without_their_paths(page_url, pds) -> None:
     """The card is a summary: a tool's path shows as its file's name; the detail keeps the whole path."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     _, base = page_url
 
     now = {"now": "", "progress": None, "outcome": None}
@@ -589,8 +568,6 @@ def test_a_shaping_rows_next_action_says_whether_the_owner_approves_or_the_shapi
 ) -> None:
     """The card says the next action and reads by the Change's handle, its title beside it and its slug nowhere;
     choosing another Change and going back keeps the address and the list."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     waits = m.Outcome(exit=m.Exit.PENDING, waiting=m.Waiting.CHAT, who="you", reason="approve brief v2", at=NOW)
     store.write(Lock("flip"), change().model_copy(update={"outcome": waits}))  # v2 challenged: the owner approves it
@@ -630,8 +607,6 @@ def test_a_shaping_rows_next_action_says_whether_the_owner_approves_or_the_shapi
 @pytest.mark.browser
 def test_recent_activity_reads_in_words_with_one_line_per_merge_and_repeats_counted(page_url, pds, whole_error) -> None:
     """C4: the display only; the activity file keeps every event as recorded. A force-stop reason shows whole (#951)."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     stopped = f"runtime stop failed: RuntimeError: {whole_error}"
     merged = "Pull Request successfully merged\n  GitHub recorded /the/full/path"
@@ -807,8 +782,6 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
     """#754: the card and the Stopped notice read what to do, why, what pressing the stop's action does, then its
     evidence, folded once per source; "Done: run the step again" shows unless a liveness check holds the stop, a
     setting is unset (D-01M61SBWK4VE4MNTD35TR0VPS8) or an unchanged rerun cannot help."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     if case == "unset":
         monkeypatch.setattr(machine_settings, "BASE", None)
@@ -973,8 +946,6 @@ def composed(case: str) -> tuple[m.Change, list[dict[str, Any]], str]:
 def test_a_composed_stop_shows_what_its_step_logged_once(page_url, pds, case) -> None:
     """The stop notice's evidence shows a text its step logged whole as its own entry; Recent activity keeps that
     entry without it, so the text shows once, inside the fold."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     c, events, text = composed(case)
     store.write(Lock("flip"), c)
@@ -994,8 +965,6 @@ def test_a_composed_stop_shows_what_its_step_logged_once(page_url, pds, case) ->
 
 @pytest.mark.browser
 def test_a_stop_that_changed_since_the_page_showed_it_is_not_cleared(page_url, pds) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     store.write(Lock("flip"), stopped("stopped"))
     with launched(base, pds) as page:
@@ -1014,8 +983,6 @@ def test_a_stop_that_changed_since_the_page_showed_it_is_not_cleared(page_url, p
 
 @pytest.mark.browser
 def test_a_refused_approval_shows_its_whole_reason(page_url, pds, monkeypatch, whole_error) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     def unavailable(*_args, **_kwargs):
         error = decision_store.DecisionsUnavailable(whole_error)
         error.add_note("NOTE-MARK")
