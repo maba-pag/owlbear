@@ -360,9 +360,11 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         merge = offer(c, events)
         q = loop.open_question(c) if not merge else None
         q = q.model_copy(update={"options": held.offered(store, c, q)}) if q else None
-        apart = bool(o and o.evidence_apart and loop.usage_gated(c))  # its details show once, in the stop's reading
-        said = {"id", "text", "headline", "parts", "cause", "options"} | ({"details"} if not apart else set())
-        shown = q and (q.model_dump(mode="json", include=said) | answers.shown(q, events) | approvals.presentation(q))
+        shown = q and (
+            q.model_dump(mode="json", include={"id", "text", "headline", "parts", "details", "cause", "options"})
+            | answers.shown(q, events)
+            | approvals.presentation(q)
+        )
         waiting = o and o.exit == Exit.PENDING and o.waiting == Waiting.PERSON_CHECK and o.who == "you"
         unread = q and q.cause == failures.cause_key(ErrorKind.STATE, q.step, failures.READ_ONLY_UNREAD)
         checks = [

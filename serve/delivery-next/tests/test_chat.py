@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import json
 import os
@@ -34,7 +35,7 @@ from owlbear_delivery_next.change_contracts.visual_records import VisualResult
 from owlbear_delivery_next.change_flow import brief_snapshot, loop
 from owlbear_delivery_next.change_flow.shaping_capture import CAPTURING
 from owlbear_delivery_next.change_flow.status import Activity
-from owlbear_delivery_next.commands import chat_client, setup
+from owlbear_delivery_next.commands import chat_client, mcp_server, setup
 from owlbear_delivery_next.commands.chat_client import NOT_RUNNING, NOT_SERVED, OWLBEAR_DOWN, Chat, OwlBear
 from owlbear_delivery_next.git.access import Access
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -392,7 +393,13 @@ ROW_FIELDS = {
 }
 
 
-def test_chat_refuses_recovery_decisions(repo, chat_replied):
+def shown(monkeypatch, chat: Chat, change: str = "") -> dict:
+    """What the public show_status tool answers through *chat*."""
+    monkeypatch.setattr(mcp_server, "_STATE", {"chat": chat})
+    return asyncio.run(mcp_server.mcp.call_tool("show_status", {"change": change})).structured_content
+
+
+def test_chat_refuses_recovery_decisions(repo, chat_replied, monkeypatch):
     store = Store.open(repo)
     closed = [
         Option(id="abandon", label="Abandon: close it", next="abandon", short="Abandon", effect="The Change ends."),
@@ -423,7 +430,8 @@ def test_chat_refuses_recovery_decisions(repo, chat_replied):
     assert unknown == {"answered": False, "error": "question: c9.q1 is not a question id; show_status gives them"}
     with store.db.read() as db:
         assert db.execute("SELECT count(*) FROM inbox").fetchone() == (0,)
-    status = chat.show_status("c1")
+    status = shown(monkeypatch, chat, "c1")
+    assert set(status) == {"running", "changes_page", "changes", "brief"}
     assert status["running"]
     assert status["changes"][0]["line"].endswith("waiting for you: The PR was closed: end the Change or reopen it?")
     asked = status["changes"][0]["question"]
@@ -435,7 +443,9 @@ def test_chat_refuses_recovery_decisions(repo, chat_replied):
         {"id": "reopen", "label": "Reopen", "effect": "Delivery reopens the PR."},
     ]
     assert set(status["changes"][0]) == ROW_FIELDS  # exactly what a chat's row holds: no page-only part
-    [listed] = chat.show_status()["changes"]  # every Change: the page's details stay out
+    every = shown(monkeypatch, chat)  # every Change: the page's details stay out
+    assert set(every) == {"running", "changes_page", "changes"}
+    [listed] = every["changes"]
     assert (listed["question"]["id"], {"progress", "spend", "tool_use", "pullback"} & set(listed)) == ("c1.q2", set())
     assert set(listed) == ROW_FIELDS - {"progress", "spend", "tool_use", "pullback"}
     c = client(store)
@@ -445,7 +455,7 @@ def test_chat_refuses_recovery_decisions(repo, chat_replied):
     assert (unchosen.status_code, "choose one of" in unchosen.json()["detail"]) == (422, True)
     assert c.post("/api/next/changes/greet/answers", json=body | {"channel": "status-view"}).status_code == 200
     raw(store, "broken", '{"format": 0, "slug": 5, "handle": "c2"}')  # an unloadable row keeps its fields too
-    unloadable = [set(r) for r in hosted(store).show_status()["changes"] if r["slug"] == "broken"]
+    unloadable = [set(r) for r in shown(monkeypatch, hosted(store))["changes"] if r["slug"] == "broken"]
     assert unloadable == [{"slug", "line", "action", "actor", "error", "stopped"}]
 
 

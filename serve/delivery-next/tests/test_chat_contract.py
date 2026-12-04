@@ -180,14 +180,17 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
         "GET /decisions/lookups/L1": {"running": False, "answer": {"decisions": []}},
         "POST /changes/c1-shop/answers": (409, {"detail": "question q1 is not open"}),
     }, record(code="0" * 64))  # fmt: skip
+    monkeypatch.setattr(mcp_server, "_STATE", {"chat": chat})  # show_status answers through its public tool
+    public = mcp_server.mcp.call_tool("show_status", {"change": "c1", "include_decisions": True})
 
-    said = [chat.save_brief({"title": "t"}), chat.show_status("c1", include_decisions=True),
+    said = [chat.save_brief({"title": "t"}), asyncio.run(public).structured_content,
             chat.challenge_brief("c1", 2, []),
             chat.answer_question("c1.q1", "o1", "", {"kind": "event"}), chat.find_decisions("x", "all",
             include_retired=False), chat.lookup_decisions("q"), chat.write("/decisions/propose", {})]  # fmt: skip
 
     assert [s.get("error") for s in said] == [None, None, None, "question: c1.q1 is not open", None, None, None]
     assert (said[1]["changes"], said[1]["brief"]) == ([row], {"version": 2})  # the host's row passes through whole
+    assert set(said[1]) == {"running", "changes_page", "readiness", "changes", "brief", "decisions_in_force"}
     assert said[1]["decisions_in_force"] == []
     assert (said[2]["requested"], said[2]["version"], said[2]["running"]) == (True, 2, False)
     assert said[5] == {"decisions": []}

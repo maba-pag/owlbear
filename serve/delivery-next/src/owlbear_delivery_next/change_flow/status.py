@@ -130,7 +130,8 @@ class Told:
 
     The rule that picked the status line picks these, so the record shown decides: one that holds its explanation
     and evidence apart gives both; one with a single reason string gives it whole as *why*, with no evidence.
-    *record* names the stop record shown (``stop``, ``blocked``, ``start``, ``gate``), whose offer the host adds.
+    *record* names the stop record shown (``stop``, ``blocked``, ``start``, ``gate``), whose offer the host adds;
+    *apart* says that record holds its explanation apart from its evidence, also where it has no evidence.
     """
 
     happened: str
@@ -138,11 +139,12 @@ class Told:
     why: str = ""
     evidence: str = ""
     record: str = ""
+    apart: bool = False
 
     def parts(self) -> dict[str, Any]:
         """The parts in their reading order; an empty one is absent."""
         out = {"happened": self.happened, "do": list(self.do), "why": self.why, "evidence": self.evidence}
-        return {k: v for k, v in (out | {"record": self.record}).items() if v}
+        return {k: v for k, v in (out | {"record": self.record, "apart": self.apart}).items() if v}
 
 
 type Said = tuple[Status, Told]
@@ -162,7 +164,8 @@ def _stop(s: str, stop: Stop, record: str) -> Said:
     """The stop *stop* shown at stage *s*; one recorded before its explanation was held apart reads whole."""
     line = Status(f"{s} · stopped: {stop.reason}", stop.action, stop.actor, error=True, stopped=True)
     why, evidence = (stop.explanation, stop.evidence) if stop.explanation else (stop.reason, "")
-    return _said(line, f"{s} · stopped", why, evidence, record)
+    said = _said(line, f"{s} · stopped", why, evidence, record)[1]
+    return line, replace(said, apart=bool(stop.explanation))
 
 
 def _age(delta: timedelta) -> str:
@@ -364,7 +367,8 @@ def status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | 
 def told(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | None = None) -> Said:
     """The status and what the Changes page reads of it, from the same rule.
 
-    The owner's pause and its Resume show whichever rule won, so a blocker that still holds shows beside them.
+    The owner's pause and its Resume show whichever rule won, so a blocker, stop or usage gate that still holds
+    shows beside them, with its own action.
     """
     line, said = _paused(c, activity, now, tool)
     if (at := c.intent.paused_at) and not (c.finished_at or activity.runner_alive) and "Resume" not in said.do:
@@ -403,7 +407,7 @@ def _gate(c: Change, s: str, o: Outcome) -> Said:
     line = Status(f"{s} · stopped: {o.reason}", "Run this step again", "you", error=True, stopped=True)
     q = next((q for q in c.questions if q.id == o.question), None)
     if o.evidence_apart and q and q.headline:
-        return _said(line, f"{s} · stopped", q.headline, q.details, "gate")
+        return line, replace(_said(line, f"{s} · stopped", q.headline, q.details, "gate")[1], apart=True)
     return _said(line, f"{s} · stopped", o.reason, record="gate")
 
 
@@ -445,13 +449,16 @@ def _finished(c: Change) -> Said:
 
 
 def _owner_paused(c: Change, s: str, activity: Activity, now: datetime) -> Said:
-    """A Change the owner paused: finishing its running step, else waiting for Resume, with a stop it keeps."""
+    """A Change the owner paused: finishing its running step, else waiting for Resume.
+
+    A stop or usage gate the pause does not clear is what the page reads; `told` adds the pause and Resume to it.
+    """
     if activity.runner_alive:
         return _only(Status(f"{s} · pausing: finishing {c.step.kind}", None, "delivery"))
     line = Status(f"{s} · paused by you {_age(now - c.intent.paused_at)} ago", "Resume", "you")
-    held = _stopped(c, s)  # a stop recorded before the pause still says why
-    why = held[1] if held else Told("")
-    return _said(line, line.line, why.why, why.evidence, why.record)
+    o = c.outcome
+    held = _stopped(c, s) or (_gate(c, s, o) if o and loop.usage_gated(c) else None)
+    return (line, held[1]) if held else _only(line)
 
 
 def _step(c: Change, s: str, activity: Activity, now: datetime, tool: dict[str, Any] | None) -> Said:

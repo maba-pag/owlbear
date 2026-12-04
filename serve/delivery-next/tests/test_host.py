@@ -1580,7 +1580,11 @@ def test_exhausted_inventory_stop_keeps_its_evidence_and_cannot_rerun(store, tmp
     assert detail["stop_evidence"]["reason"] == c.stop.reason
     assert detail["recovery"] is None
     said = detail["reading"]  # the pause and the stop it keeps: why apart from the evidence, and no rerun offered
-    assert (said["do"], said["why"], said["evidence"]) == (["Resume"], c.stop.explanation, c.stop.evidence)
+    assert (said["do"], said["why"], said["evidence"]) == (
+        [c.stop.action, "Resume"],
+        c.stop.explanation,
+        c.stop.evidence,
+    )
     assert (said["offered"], c.stop.evidence in said["why"]) == ("inventory", False)
     body = {"action": question_gate.RERUN, "at": NOW.isoformat()}
     response = page.post("/api/next/changes/c1/recovery", json=body)
