@@ -407,51 +407,66 @@ def _gate(c: Change, s: str, o: Outcome) -> Said:
     return _said(line, f"{s} · stopped", o.reason, record="gate")
 
 
-def _status(  # noqa: C901, PLR0911, PLR0912 - D3 rules
-    c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | None = None
-) -> Said:
+def _status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | None = None) -> Said:
     """Derive the status by the first matching rule; host-down overlays every unfinished Change."""
-    s, o, stop = stage(c), c.outcome, activity.start_failure
+    s = stage(c)
     if not activity.host_up and not c.finished_at:
-        if stop:
-            return _stop(s, stop, "start")
-        return _only(Status(f"{s} · Delivery is not running", "Start Delivery", "you"))
+        return _down(s, activity.start_failure)
     if c.finished_at:
-        if c.intent.abandoned_at:
-            return _only(Status("Abandoned · PR closed, branch kept", None, "delivery"))
-        if c.tests and c.tests.unchanged:  # the curator applied nothing: no PR was opened (TD-390)
-            return _only(Status("Done · no test changed", None, "delivery"))
-        saved = f" · unmerged work saved in {', '.join(c.names.preserved)}" if c.names.preserved else ""
-        pr = f" PR #{c.names.pr}" if c.names.pr else ""
-        if (p := c.pullback) and p.state == "behind":  # its reason reads "local <target> is behind: <why>"
-            line = Status(f"Done · merged{pr}{saved} · {p.reason}", "Pull on the Changes page", "you", error=True)
-            return _said(line, f"Done · merged{pr}{saved}", p.reason)
-        return _only(Status(f"Done · merged{pr}{saved}", None, "delivery"))
+        return _finished(c)
     if (b := c.blocked) and not activity.runner_alive:
         return _stop(s, b, "blocked")
     if c.intent.paused_at:
-        if activity.runner_alive:
-            return _only(Status(f"{s} · pausing: finishing {c.step.kind}", None, "delivery"))
-        line = Status(f"{s} · paused by you {_age(now - c.intent.paused_at)} ago", "Resume", "you")
-        held = _stopped(c, s)  # a stop recorded before the pause still says why
-        why = held[1] if held else Told("")
-        return _said(line, line.line, why.why, why.evidence, why.record)
+        return _owner_paused(c, s, activity, now)
     if c.intent.hold and activity.runner_alive:
         return _only(Status(f"{s} · holding for your change: finishing {c.step.kind}", None, "delivery"))
-    if loop.usage_gated(c):
+    return _step(c, s, activity, now, tool)
+
+
+def _down(s: str, stop: Stop | None) -> Said:
+    """An unfinished Change while its host is down: the stop that kept it from starting, else Start Delivery."""
+    if stop:
+        return _stop(s, stop, "start")
+    return _only(Status(f"{s} · Delivery is not running", "Start Delivery", "you"))
+
+
+def _finished(c: Change) -> Said:
+    """A finished Change: abandoned, done with no test changed, or merged, with a pull-back that left it behind."""
+    if c.intent.abandoned_at:
+        return _only(Status("Abandoned · PR closed, branch kept", None, "delivery"))
+    if c.tests and c.tests.unchanged:  # the curator applied nothing: no PR was opened (TD-390)
+        return _only(Status("Done · no test changed", None, "delivery"))
+    saved = f" · unmerged work saved in {', '.join(c.names.preserved)}" if c.names.preserved else ""
+    pr = f" PR #{c.names.pr}" if c.names.pr else ""
+    if (p := c.pullback) and p.state == "behind":  # its reason reads "local <target> is behind: <why>"
+        line = Status(f"Done · merged{pr}{saved} · {p.reason}", "Pull on the Changes page", "you", error=True)
+        return _said(line, f"Done · merged{pr}{saved}", p.reason)
+    return _only(Status(f"Done · merged{pr}{saved}", None, "delivery"))
+
+
+def _owner_paused(c: Change, s: str, activity: Activity, now: datetime) -> Said:
+    """A Change the owner paused: finishing its running step, else waiting for Resume, with a stop it keeps."""
+    if activity.runner_alive:
+        return _only(Status(f"{s} · pausing: finishing {c.step.kind}", None, "delivery"))
+    line = Status(f"{s} · paused by you {_age(now - c.intent.paused_at)} ago", "Resume", "you")
+    held = _stopped(c, s)  # a stop recorded before the pause still says why
+    why = held[1] if held else Told("")
+    return _said(line, line.line, why.why, why.evidence, why.record)
+
+
+def _step(c: Change, s: str, activity: Activity, now: datetime, tool: dict[str, Any] | None) -> Said:
+    """The current step's status: a usage gate, a question, a stop, an amendment, a wait, or its work."""
+    o = c.outcome
+    if o and loop.usage_gated(c):
         return _gate(c, s, o)
     if o and o.exit == Exit.ASK:  # a question its cause's spent retry budget asked carries that failure (#971)
         action = "Approve merge" if o.cause == CONSENT else "Answer"
-        line = Status(
-            f"{s} · waiting for you: {_asked(c, o)}",
-            action,
-            "you",
-            error=o.cause in c.budgets.causes or _direct_error(o.cause),
-        )
+        error = o.cause in c.budgets.causes or _direct_error(o.cause)
+        line = Status(f"{s} · waiting for you: {_asked(c, o)}", action, "you", error=error)
         return _said(line, f"{s} · waiting for you", _asked(c, o))
     if (stopped := _stopped(c, s)) is not None:
         return stopped
-    if c.amending and c.outcome is None:
+    if c.amending and o is None:
         return _only(Status(f"{s} · brief amendment {c.amending.id} in progress", None, "delivery"))
     if o and o.exit == Exit.PENDING:
         return _pending(c, s, o, activity, now)
