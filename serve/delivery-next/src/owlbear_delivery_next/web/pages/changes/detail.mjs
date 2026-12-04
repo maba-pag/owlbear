@@ -98,6 +98,14 @@ export function nowLine(c) {
   return failing && c.now ? c.now.replace(` \u00b7 ${failing}`, "") : c.now;
 }
 
+// Recent activity beside a shown stop keeps each entry, less a recorded text the stop or a shown diagnostic already
+// says (*facts*): such an entry reads as what happened alone.
+function unrepeated(events, facts) {
+  const said = (v) => typeof v === "string" && facts.some((f) => v.includes(f));
+  return events.map((e) => Object.fromEntries(Object.entries(e).filter(([k, v]) => !(TEXTS.has(k) && said(v)))));
+}
+const TEXTS = new Set(["reason", "detail", "message", "error", "notice", "why"]);
+
 const PAUSED = /· paused by you/;
 
 // The pending release look of a finished Change, on its card (*card*) and in its detail. "Mark done" refused on the
@@ -158,16 +166,18 @@ export function detailView(d) {
   // the shown record decides: one holding its evidence apart folds each source; one with a single reason, as before
   const apart = stop && Boolean(told.apart), now = nowLine(d);
   const watched = apart && d.watcher && (d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
+  const facts = [told.why, told.evidence, ...(d.diagnostics ?? []).map((e) => e.reason)].filter(Boolean);
+  const activity = stop ? unrepeated(d.activity, facts) : d.activity;
   return html`${detailHead(d)}
     <div class="row status"><p-tag variant=${variant} compact="true">${label}</p-tag><div class="reading">${
       text(said(told.happened, label))}${stop ? nothing : reading(d, told)}</div></div>
-    ${releaseLook(d)}
+    ${behind ? nothing : releaseLook(d)}
     ${now && label !== "Done" ? text(now, { size: "sm", color: "contrast-medium" }) : nothing}
     ${refusedTop}
     ${d.settings_fault ? notice("error", "Settings could not be read", d.settings_fault,
       "Delivery assumes nothing from them; Pause and the other controls still work.") : nothing}
     ${stop ? stopNotice(d) : nothing}
-    ${behind ? pullbackNote(d.pullback, d) : nothing}
+    ${behind ? html`${pullbackNote(d.pullback, d)}${releaseLook(d)}` : nothing}
     ${question}
     ${d.merge ? mergeForm(d.merge, d) : nothing}
     ${d.checks.filter((c) => c.waiting).map((c) => checkForm(c, d))}
@@ -185,7 +195,7 @@ export function detailView(d) {
     ${d.pullback && !behind ? pullbackNote(d.pullback, d) : nothing}
     ${on && !watched ? watcherSection(d.watcher) : nothing}
     ${improvementSection(d)}
-    ${on ? info("Recent activity", activityLog(d.activity)) : nothing}
+    ${on ? info("Recent activity", activityLog(activity)) : nothing}
     ${spendLines(d.spend)}
     ${on ? toolUse(d) : nothing}`;
 }

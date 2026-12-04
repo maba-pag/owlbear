@@ -493,13 +493,14 @@ def _pending(c: Change, s: str, o: Outcome, activity: Activity, now: datetime) -
         return _said(Status(f"{s} · {o.reason} {checked}", None, o.who), f"{s} · waiting {checked}", o.reason)
     wake = f", next try at {o.wake_at:%H:%M}" if o.wake_at else ""
     if (o.cause or "").endswith(f":{QUOTA}"):  # never asked about: the quota resets on its own
-        used = f"{c.spend.shown()} used"
-        return _only(Status(f"{s} · waiting for Copilot quota to reset{wake} · {used}", None, o.who))
+        used = f"{c.spend.shown()} used"  # the page shows the total once, apart: what happened leaves it out
+        line = Status(f"{s} · waiting for Copilot quota to reset{wake} · {used}", None, o.who)
+        return _said(line, f"{s} · waiting for Copilot quota to reset{wake}")
     if failing := _episode(c, now)[0]:
         capacity = (o.cause or "").startswith(f"{ErrorKind.CAPACITY}:")
         used = f" · {c.spend.shown()} used" if capacity else ""
         line = Status(f"{s} · retrying: {o.reason} · {failing}{wake}{used}", None, o.who, error=bool(o.reason))
-        return line, replace(_said(line, f"{s} · retrying · {failing}{wake}{used}", o.reason)[1], failing=failing)
+        return line, replace(_said(line, f"{s} · retrying · {failing}{wake}", o.reason)[1], failing=failing)
     who = _WHO.get(o.waiting, str(o.waiting)) if o.waiting else o.who
     line = Status(f"{s} · waiting for {who}: {o.reason} {checked}", None, o.who)
     return _said(line, f"{s} · waiting for {who} {checked}", o.reason)

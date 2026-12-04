@@ -768,9 +768,10 @@ def evidenced(store: Store, evidence: str) -> None:
 
 
 @contextlib.contextmanager
-def launched(base: str, pds: Any) -> Iterator[Any]:
-    """The Changes page on the flip Change in Chromium; a missing browser fails rather than skips."""
-    with page_at(base, pds, (1280, 900), required=True) as page:
+def launched(base: str, pds: Any, *, details: bool = False) -> Iterator[Any]:
+    """The Changes page on the flip Change in Chromium, its details shown or not; a missing browser fails rather than
+    skips."""
+    with page_at(base, pds, (1280, 900), details=details, required=True) as page:
         page.add_init_script("sessionStorage.setItem('token', 'tok');")
         page.goto(f"{base}/?change=flip")
         yield page
@@ -811,7 +812,7 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
     unset = f"{len(work_block.of_store(store).keys)} settings are unset; set them on the Settings page"
     says = SAYS | {"unset": f"No rerun is offered yet: {unset} to run the step again."}
     evidenced(store, shown.evidence)
-    with launched(base, pds) as page:
+    with launched(base, pds, details=True) as page:  # Recent activity shows with the details
         detail, note = page.locator("#detail"), page.locator("p-inline-notification[heading='Stopped']")
         told = [f"What to do: {', then '.join(todo)}.", why if why.endswith(".") else f"{why}.", says[case]]
         expect(note).to_contain_text(told[0])
@@ -842,7 +843,7 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
 def _evidence_folds_once(detail: Any, note: Any, shown: m.Stop, why: str, expect: Any) -> None:
     """One closed fold per source, each fact once: the stop's evidence, the diagnostics, the watcher's counts. A stop
     recorded before its evidence was held apart reads whole, with no fold: its diagnostics listed as before, the
-    watcher's counts with the details."""
+    watcher's counts with the details. Recent activity keeps each diagnostic's entry, less what the page says."""
 
     def fold(summary: str) -> Any:
         return detail.locator("details").filter(has=detail.page.locator("summary", has_text=re.compile(f"^{summary}")))
@@ -852,10 +853,12 @@ def _evidence_folds_once(detail: Any, note: Any, shown: m.Stop, why: str, expect
     expect(stop).to_have_count(1 if shown.evidence else 0)
     for each in (diagnostics, watcher):
         expect(each).to_have_count(1 if apart else 0)
+    logged = detail.locator(".log li > span").filter(has_text="Watcher failed")
+    expect(logged).to_have_text("Watcher failed")
     if not apart:
         expect(detail.locator("ul.diagnostics")).to_contain_text(DIAGNOSED)
         whole = flat(detail.inner_text())
-        assert (whole.count(flat(why)), whole.count(DIAGNOSED)) == (1, 1), whole
+        assert (whole.count(flat(why)), whole.count(DIAGNOSED), whole.count(COUNTED)) == (1, 1, 1), whole
         return
     for each in (stop, diagnostics, watcher):
         if each.count():

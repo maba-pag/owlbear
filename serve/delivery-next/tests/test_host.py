@@ -1625,7 +1625,7 @@ def test_resume_leaves_a_stop_and_the_owners_recovery_reruns_its_step(store, tmp
     assert store.read("c1").outcome.exit == Exit.STOP
     assert (
         api_.get("/api/next/changes/c1").json()["recovery"]
-        == {"reason": "GitHub refused", "unset": None, "settings": {"count": 0, "reason": ""}} | SHOWN
+        == {"reason": "GitHub refused", "unset": None, "settings": {"count": 0, "reason": ""}, "passes": False} | SHOWN
     )
     answer = api_.post("/api/next/changes/c1/recovery", json=SHOWN)
     assert (answer.status_code, answer.json()) == (200, {"accepted": "recovery"})
@@ -1634,17 +1634,26 @@ def test_resume_leaves_a_stop_and_the_owners_recovery_reruns_its_step(store, tmp
     assert (store.read("c1").stop, store.read("c1").outcome) == (None, None)
 
 
-@pytest.mark.parametrize("kind", [StepKind.BUILD, StepKind.CLEANUP])
+@pytest.mark.parametrize(
+    ("kind", "mode"), [(StepKind.BUILD, None), (StepKind.CLEANUP, None), (StepKind.SHAPE, "challenge")]
+)
 @pytest.mark.parametrize("pause", ["change", "delivery"])
-def test_a_recovery_while_paused_clears_the_stop_and_only_a_cleanup_runs_before_resume(store, tmp_path, pause, kind):
+def test_a_recovery_while_paused_clears_the_stop_and_only_a_cleanup_runs_before_resume(
+    store, tmp_path, pause, kind, mode
+):
+    """Before Resume, the rerun of a cleanup runs; that of the brief challenge the owner asked for runs while only
+    Delivery is paused, as the page's recovery says (``passes``)."""
     fake, flag = Fake(store, tmp_path), [pause == "delivery"]
     paused(fake, flag)
     c = stopped(fake, kind)
+    c.step.mode = mode
     save(store, c.model_copy(update={"intent": c.intent.model_copy(update={"paused_at": NOW})}) if pause == "change"
          else c)  # fmt: skip
     api_ = client(store, fake)
+    passing = kind == StepKind.CLEANUP or mode == "challenge"  # through Delivery's pause
+    assert api_.get("/api/next/changes/c1").json()["recovery"]["passes"] is passing
     assert api_.post("/api/next/changes/c1/recovery", json=SHOWN).status_code == 200
-    runs = ["c1"] if kind == StepKind.CLEANUP else []
+    runs = ["c1"] if kind == StepKind.CLEANUP or (passing and pause == "delivery") else []
     assert fake.host.tick(NOW) == runs
     after = store.read("c1")
     assert (after.stop, after.intent.paused_at is not None, fake.host.paused()) == (None, pause == "change",

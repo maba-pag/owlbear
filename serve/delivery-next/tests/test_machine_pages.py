@@ -64,6 +64,7 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
 from owlbear_delivery_next.change_contracts.round_records import RoundLoop, RoundPolicy, Verdict
+from owlbear_delivery_next.change_contracts.spend import Spend
 from owlbear_delivery_next.change_contracts.visual_records import (
     DetectorFinding,
     DetectorScan,
@@ -822,11 +823,9 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
             {},
         ),
         "waited-out": (
-            {"step": Step(kind=StepKind.BUILD), "outcome": waited, "budgets": episode},
+            {"step": Step(kind=StepKind.BUILD), "outcome": waited, "budgets": episode, "spend": Spend(credits=12.34)},
             {
-                "happened": rest(
-                    rf"retrying \u00b7 capacity failing for 5 min, attempt 3, next try at {wake:%H:%M} \u00b7 .+ used"
-                ),
+                "happened": rest(rf"retrying \u00b7 capacity failing for 5 min, attempt 3, next try at {wake:%H:%M}"),
                 "why": reason,
             },
             {},
@@ -992,15 +991,19 @@ def _beyond(card: Any, parts: dict[str, Any], told: dict[str, Any], kind: str, r
         expect(card).to_contain_text("overlaps with slug: gone-change: src/app.ts")
     if "evidence" in told:
         unfolded(card, told["evidence"])
-    if kind == "waited-out":  # the failure's age and attempt once on the card, then once in the detail
+    if kind == "waited-out":  # the failure's age and attempt and the spend once on the card, then once in the detail
         _once(card.text_content())
         card.locator("a.open").click()
         expect(page.locator("#detail .row.status")).to_contain_text("attempt 3")
         _once(page.locator("#detail").inner_text())
-    if kind == "pulled-back":  # the detail's status line leaves the pull-back's reason to its notice
+    if kind.startswith("pulled-back"):  # the detail's status line leaves the pull-back's reason to its notice
         card.locator("a.open").click()
-        expect(page.locator("#detail").get_by_role("button", name="Pull")).to_be_visible()
-        assert " ".join(page.locator("#detail").inner_text().split()).count(" ".join(reason.split())) == 1
+        detail = page.locator("#detail")
+        expect(detail.get_by_role("button", name="Pull")).to_be_visible()
+        assert " ".join(detail.inner_text().split()).count(" ".join(reason.split())) == 1
+        if "choices" in told:  # why, then the release look's choice
+            note = detail.locator("p-inline-notification", has_text=reason.split("\n", maxsplit=1)[0])
+            assert in_dom_order(note, detail.locator("[data-part=choices]"))
 
 
 def _arranged(monkeypatch, kind: str, path: Path, seen: dict[str, Any]) -> None:
@@ -1017,8 +1020,9 @@ def _arranged(monkeypatch, kind: str, path: Path, seen: dict[str, Any]) -> None:
 
 
 def _once(said: str) -> None:
-    """*said* names the failure waited out, its age and its attempt, once."""
-    assert (len(re.findall(r"failing for \d+ \S+", said)), said.count("attempt 3")) == (1, 1), said
+    """*said* names the failure waited out, its age and its attempt, and the credits spent, once."""
+    counts = (len(re.findall(r"failing for \d+ \S+", said)), said.count("attempt 3"), said.count("12.34 credits"))
+    assert counts == (1, 1, 1), said
 
 
 def _installed(path: Path, monkeypatch) -> None:

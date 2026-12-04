@@ -9,7 +9,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import Exit, Record
-from owlbear_delivery_next.change_flow import asking, delivery_target, plan_rounds
+from owlbear_delivery_next.change_flow import asking, delivery_target, loop, plan_rounds
+from owlbear_delivery_next.change_flow.status import passes
 from owlbear_delivery_next.project_host import runner_end
 from owlbear_delivery_next.state_store import work_block
 from owlbear_delivery_next.state_store.store import LockHeldError, StoreError
@@ -62,14 +63,19 @@ def shown(c: Change, store: Store) -> dict[str, Any] | None:
     """The stop the owner may clear and why its rerun waits on the settings, or None.
 
     ``unset`` is the words; ``settings`` holds the count of unset settings and the reason they can't be read, from the
-    same read, so the page can say how many are unset without their keys.
+    same read, so the page can say how many are unset without their keys. ``passes``: the step the rerun leads to runs
+    while Delivery is paused, as the host decides it (`status.passes`), the Change's own pause aside.
     """
     if clearable(c):
         return None
     block = work_block.of_store(store)
+    now = datetime.now(UTC)
+    rerun = loop.fold(c, [Recovery(at=now, action=c.stop.action, stop_at=c.stop.at)], now)
+    rerun.intent.paused_at = None
     return c.stop.model_dump(mode="json", include={"reason", "action", "at"}) | {
         "unset": _wait(block),
         "settings": {"count": len(block.keys), "reason": block.reason},
+        "passes": passes(rerun, now),
     }
 
 
