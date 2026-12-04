@@ -367,10 +367,29 @@ def hosted(store: Store, replied=lambda *_a: None) -> Chat:
 
 
 ROW_FIELDS = {
-    "slug", "handle", "step", "line", "action", "actor", "error", "stopped", "title", "now", "step_time", "quiet",
-    "credits", "overlaps", "decisions", "progress", "spend", "pullback", "release_look", "tool_use", "watcher",
+    "slug",
+    "handle",
+    "step",
+    "line",
+    "action",
+    "actor",
+    "error",
+    "stopped",
+    "title",
+    "now",
+    "step_time",
+    "quiet",
+    "credits",
+    "overlaps",
+    "decisions",
+    "progress",
+    "spend",
+    "pullback",
+    "release_look",
+    "tool_use",
+    "watcher",
     "question",
-}  # fmt: skip
+}
 
 
 def test_chat_refuses_recovery_decisions(repo, chat_replied):

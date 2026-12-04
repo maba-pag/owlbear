@@ -26,10 +26,18 @@ from owlbear_delivery_next.change_flow.status import Activity, Status, card, sta
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 PLAN = Plan(tasks=[Task(id="t1", title="parser"), Task(id="t2", title="rate limiter")])
 STOP = Stop(kind=ErrorKind.POLICY, reason="model blocked", action="Allow the model", actor="you", resume="ok", at=NOW)
-APART = STOP.model_copy(update={"reason": "Model blocked.\n\nDetails: gpt-x", "explanation": "Model blocked.",
-                                "evidence": "gpt-x"})  # fmt: skip
-BLOCK = Stop(kind=ErrorKind.LIVENESS, reason="processes still present: 42 (python)", explanation="Processes remain.",
-             evidence="42 (python)", action="End processes 42", resume="none", at=NOW)  # fmt: skip
+APART = STOP.model_copy(
+    update={"reason": "Model blocked.\n\nDetails: gpt-x", "explanation": "Model blocked.", "evidence": "gpt-x"}
+)
+BLOCK = Stop(
+    kind=ErrorKind.LIVENESS,
+    reason="processes still present: 42 (python)",
+    explanation="Processes remain.",
+    evidence="42 (python)",
+    action="End processes 42",
+    resume="none",
+    at=NOW,
+)
 
 
 def build(**fields) -> Change:
@@ -76,8 +84,12 @@ def test_host_down_overlays_every_unfinished_change(change):
     }
     failed, said = told(change, Activity(host_up=False, start_failure=STOP), NOW)
     assert (failed.action, failed.actor) == ("Allow the model", "you")
-    assert said.parts() == {"happened": f"{stage} · stopped", "do": ["Allow the model"], "why": "model blocked",
-                            "record": "start"}  # fmt: skip
+    assert said.parts() == {
+        "happened": f"{stage} · stopped",
+        "do": ["Allow the model"],
+        "why": "model blocked",
+        "record": "start",
+    }
 
 
 def test_finished_change_is_not_overlaid():
