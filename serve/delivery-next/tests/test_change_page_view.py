@@ -224,7 +224,9 @@ def test_a_not_served_check_shows_its_steps_expectation_worktree_and_commit_and_
     with opened(c1, pds, handed) as page:
         detail = page.locator("#detail")
         expect(detail.locator(".status")).to_contain_text(f"worktree {root} · commit {head}")
-        expect(detail.locator(".status")).to_contain_text("paused by you" if pause else "waiting for you")
+        expect(detail.locator(".status")).to_contain_text("paused by you" if pause else "What to do: Report result.")
+        if not pause:  # its tag says it waits for him
+            expect(detail.locator(".status")).not_to_contain_text("waiting for you")
         for said in [*terminal.steps, f"Expected: {terminal.expect}"]:
             expect(detail.get_by_text(said, exact=True)).to_be_visible()
         expect(detail.get_by_role("link", name="Open the preview")).to_have_count(0)

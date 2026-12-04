@@ -2183,7 +2183,8 @@ def test_a_crashed_runner_s_whole_error_shows_in_recent_activity(
         broke = errors(page)
         opened(page, base, alpha.id, "flip")
         expect(page.locator("#detail")).to_contain_text("Recent activity")
-        expect(page.locator("#detail")).to_contain_text("Build 1/1 · the runner failed")
+        expect(page.locator("#detail .row.status")).to_contain_text("Build 1/1")
+        expect(page.locator("#detail")).to_contain_text("the runner failed")  # the now line, its stage said above
         lines = page.locator("#detail .log li > span")
         assert lines.all_text_contents() == [f"Runner failed: {reason}"]
         expect(lines).to_have_css("white-space", "pre-wrap")
