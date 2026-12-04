@@ -32,13 +32,17 @@ from playwright.sync_api import expect
 from websockets.exceptions import InvalidHandshake
 
 from owlbear_decisions import Decision, Origin, Scope, State, new_id, write
+from owlbear_delivery_next.change_contracts import owner_look
 from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Request, Snapshot
+from owlbear_delivery_next.change_contracts.decision_records import BriefDecision
 from owlbear_delivery_next.change_contracts.failures import UNREAD as USAGE_UNREAD
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.merge_records import Pullback
+from owlbear_delivery_next.change_contracts.merge_records import Pullback, ReleaseLook
 from owlbear_delivery_next.change_contracts.models import (
     VISUAL,
     Brief,
+    Budget,
+    Budgets,
     Change,
     Environment,
     ErrorKind,
@@ -47,6 +51,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Names,
     Option,
     Outcome,
+    Overlap,
     Part,
     Plan,
     Question,
@@ -92,7 +97,7 @@ from owlbear_delivery_next.machine_host import serve as host_start
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.update import Updater
 from owlbear_delivery_next.pds_runs import job as pds_job
-from owlbear_delivery_next.project_host import api, pack_routes, runner_end
+from owlbear_delivery_next.project_host import api, pack_routes, release_look, runner_end
 from owlbear_delivery_next.project_host import host as host_module
 from owlbear_delivery_next.project_host import leftovers as host_leftovers
 from owlbear_delivery_next.project_host.host import Host, HostRecord
@@ -715,13 +720,18 @@ def test_a_blocked_or_unreadable_changes_card_shows_its_whole_error(
 
 ERRING = [
     "retrying",
+    "waited-out",
     "pulled-back",
+    "pulled-back-look",
     "exhausted",
     "asked",
     "stopped",
     "blocker",
     "start-failure",
+    "host-down",
     "usage-gate",
+    "paused-gate",
+    "consent",
     "report-result",
     "act-in-github",
     "approve-brief",
@@ -729,6 +739,8 @@ ERRING = [
     "reviewer",
     "ci",
     "last-try-failed",
+    "slot-failed",
+    "starting-failed",
     "denied",
     "paused",
     "paused-stopped",
@@ -769,6 +781,25 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
     gated = Outcome(exit=Exit.ASK, cause=question.cause, question="q1", reason=question.text, evidence_apart=True,
                     at=now)  # fmt: skip
     alive = {"runner_alive": True}
+    capacity = cause_key(ErrorKind.CAPACITY, StepKind.BUILD, "rate-limit")
+    waited = Outcome(exit=Exit.PENDING, cause=capacity, reason=reason, waiting=Waiting.NETWORK, wake_at=wake, at=now)
+    episode = Budgets(causes={capacity: Budget(since=now - timedelta(minutes=5), attempts=3)})
+    consent = Question(
+        id="q1", step=StepKind.MERGE, text=f"Merge PR #13? {reason}", headline="Merge PR #13?", cause=loop.CONSENT
+    )
+    pulled = {
+        "finished_at": now,
+        "names": Names(target="main", pr=13),
+        "pullback": Pullback(state="behind", reason=f"local main is behind: {reason}", at=now),
+    }
+    behind = {
+        "happened": rest("merged PR #13"),
+        "do": "Next: Pull on the Changes page",
+        "why": f"local main is behind: {reason}",
+    }
+    choice = BriefDecision(id=new_id(), question=owner_look.QUESTION, answer=owner_look.ANSWER, origin="decided")
+    looked = Brief(version=1, approved_version=1, ui=True, decisions=[choice], title="pulled-back-look brief")
+    failed = {"outcome": Outcome(exit=Exit.RETRY, reason=reason, at=now)}
     cases: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = {
         "retrying": (
             {"outcome": Outcome(exit=Exit.RETRY, cause="environment:network", reason=reason, wake_at=wake, at=now)},
@@ -778,17 +809,24 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
             },
             {},
         ),
-        "pulled-back": (
+        "waited-out": (
+            {"step": Step(kind=StepKind.BUILD), "outcome": waited, "budgets": episode},
             {
-                "finished_at": now,
-                "names": Names(target="main", pr=13),
-                "pullback": Pullback(state="behind", reason=f"local main is behind: {reason}", at=now),
+                "happened": rest(
+                    rf"retrying \u00b7 capacity failing for 5 min, attempt 3, next try at {wake:%H:%M} \u00b7 .+ used"
+                ),
+                "why": reason,
             },
+            {},
+        ),
+        "pulled-back": (pulled, behind, {}),
+        "pulled-back-look": (  # a real choice: its release look is ready
             {
-                "happened": rest("merged PR #13"),
-                "do": "Next: Pull on the Changes page",
-                "why": f"local main is behind: {reason}",
+                **pulled,
+                "brief": looked.model_copy(update={"approved": [looked]}),
+                "release_look": ReleaseLook(version=1, commit="a" * 40),
             },
+            {**behind, "choices": "v9.9 is installed. Take your look at this Change."},
             {},
         ),
         "stopped": (stopped, told, {}),
@@ -803,9 +841,32 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
             {},
         ),
         "start-failure": ({}, told, {"host_up": False, "start_failure": _stop(reason, now)}),
+        "host-down": (
+            {},
+            {"happened": rest("Delivery is not running"), "do": "Next: Start Delivery"},
+            {"host_up": False},
+        ),
         "usage-gate": (
             {"questions": [question], "outcome": gated},
             {**told, "do": "Next: Run this step again", "why": question.headline, "evidence": question.details},
+            {},
+        ),
+        "paused-gate": (
+            {"questions": [question], "outcome": gated, "intent": Intent(paused_at=now)},
+            {
+                "happened": rest(f"stopped \u00b7 paused by you {AGO}"),
+                "do": "Next: Run this step again, then Resume",
+                "why": question.headline,
+                "evidence": question.details,
+            },
+            {},
+        ),
+        "consent": (
+            {
+                "questions": [consent],
+                "outcome": Outcome(exit=Exit.ASK, cause=loop.CONSENT, question="q1", reason=consent.text, at=now),
+            },
+            {"happened": rest("waiting for you"), "do": "Next: Approve merge", "why": consent.headline},
             {},
         ),
         "report-result": (
@@ -849,8 +910,11 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
             {"happened": rest(rf"waiting \(checked {AGO}\)"), "why": "Copilot reviews PR #13"},
             {},
         ),
-        "ci": (
-            _waits(Waiting.CI, "github", "2 of 5 running", now),
+        "ci": (  # beside an overlap recorded by the other Change's slug, which no record names by a handle
+            {
+                **_waits(Waiting.CI, "github", "2 of 5 running", now),
+                "overlaps": [Overlap(other="gone-change", paths=["src/app.ts"])],
+            },
             {"happened": rest(rf"waiting for CI \(checked {AGO}\)"), "why": "2 of 5 running"},
             {},
         ),
@@ -858,6 +922,16 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
             {"outcome": Outcome(exit=Exit.RETRY, reason=reason, at=now)},
             {"happened": re.compile(rf"reviewer active {AGO}$"), "why": f"last try failed: {reason}"},
             alive,
+        ),
+        "slot-failed": (
+            failed,
+            {"happened": rest(re.escape("waiting for a session slot (2 of 2)")), "why": f"last try failed: {reason}"},
+            {"waiting_slot": "2 of 2"},
+        ),
+        "starting-failed": (
+            failed,
+            {"happened": rest("not running: starting reviewer"), "why": f"last try failed: {reason}"},
+            {},
         ),
         "denied": (
             {"outcome": Outcome(exit=Exit.RETRY, denial="docker compose up", at=now)},
@@ -895,6 +969,56 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
     return fields, {"happened": rest("waiting for you"), "do": "Next: Answer", "why": c.questions[-1].headline}, {}
 
 
+def _beyond(card: Any, parts: dict[str, Any], told: dict[str, Any], kind: str, reason: str) -> None:
+    """What *card* of *kind* says beyond its parts' text: its choice's control, an overlap, its evidence opened, and
+    what its detail says once."""
+    page = card.page
+    if "choices" in told:  # its own button, after why
+        expect(parts["choices"]).to_contain_text(told["choices"])
+        expect(parts["choices"].get_by_role("button", name="Mark done")).to_be_visible()
+    if kind == "ci":
+        expect(card).to_contain_text("overlaps with slug: gone-change: src/app.ts")
+    if "evidence" in told:
+        unfolded(card, told["evidence"])
+    if kind == "waited-out":  # the failure's age and attempt once on the card, then once in the detail
+        _once(card.text_content())
+        card.locator("a.open").click()
+        expect(page.locator("#detail .row.status")).to_contain_text("attempt 3")
+        _once(page.locator("#detail").inner_text())
+    if kind == "pulled-back":  # the detail's status line leaves the pull-back's reason to its notice
+        card.locator("a.open").click()
+        expect(page.locator("#detail").get_by_role("button", name="Pull")).to_be_visible()
+        assert " ".join(page.locator("#detail").inner_text().split()).count(" ".join(reason.split())) == 1
+
+
+def _arranged(monkeypatch, kind: str, path: Path, seen: dict[str, Any]) -> None:
+    """What the host observes of the Change *kind* in the project at *path* beyond its record."""
+    if seen:
+        _seen_as(monkeypatch, kind, seen)
+    if kind == "blocker":  # the host still finds the last step's process
+        monkeypatch.setattr(host_leftovers, "survivors", lambda *_a: {9: "python"})
+    if kind == "pulled-back-look":
+        _installed(path, monkeypatch)
+    if kind == "consent":  # the host keeps the merge consent it asks for
+        prefs = config.BASE.prefs.model_copy(update={"ask_before_merge": True})
+        monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"prefs": prefs}))
+
+
+def _once(said: str) -> None:
+    """*said* names the failure waited out, its age and its attempt, once."""
+    assert (len(re.findall(r"failing for \d+ \S+", said)), said.count("attempt 3")) == (1, 1), said
+
+
+def _installed(path: Path, monkeypatch) -> None:
+    """The project is OwlBear's own and its installed release v9.9 holds the Change: only that installation is
+    read in place of this one's."""
+    entry = ProfileEntry(state="known", value=owner_look.REPOSITORY)
+    Store.open(path).write_profile(Profile(entries={profile.REPO: entry}))
+    version = local_home.root() / local_home.VERSIONS / "v9.9"
+    monkeypatch.setattr(release_look, "codebase", SimpleNamespace(ROOT=version / "serve/delivery-next/src/package"))
+    monkeypatch.setattr(release_look, "_contains", lambda *_a: True)
+
+
 def _seen_as(monkeypatch, slug: str, seen: dict[str, Any]) -> None:
     """The host's activity read of *slug* says *seen* beyond what it observes: a live runner active just now, or a
     host that is down."""
@@ -920,10 +1044,7 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
     reason = f"OSError: [Errno 13] {whole_error}: '{path}'\na note naming {path}"
     fields, told, seen = _erring(kind, reason, now)
     shaping(Path(alpha.path), f"{kind} brief", kind, **fields)
-    if seen:
-        _seen_as(monkeypatch, kind, seen)
-    if kind == "blocker":  # the host still finds the last step's process
-        monkeypatch.setattr(host_leftovers, "survivors", lambda *_a: {9: "python"})
+    _arranged(monkeypatch, kind, Path(alpha.path), seen)
     with browsing(monkeypatch, pds, required=True) as (page, base):
         said = errors(page)
         page.goto(f"{base}/#token=t")
@@ -946,12 +1067,7 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
             assert why.text_content() == told["why"]
             expect(why).to_be_visible()
             assert unclipped(why) or not (path in told["why"] or "evidence" in told)  # an error or a stop, whole
-        if "evidence" in told:
-            unfolded(card, told["evidence"])
-        if kind == "pulled-back":  # the detail's status line leaves the pull-back's reason to its notice
-            card.locator("a.open").click()
-            expect(page.locator("#detail").get_by_role("button", name="Pull")).to_be_visible()
-            assert " ".join(page.locator("#detail").inner_text().split()).count(" ".join(reason.split())) == 1
+        _beyond(card, parts, told, kind, reason)
         assert said == []
 
 

@@ -132,6 +132,8 @@ class Told:
     and evidence apart gives both; one with a single reason string gives it whole as *why*, with no evidence.
     *record* names the stop record shown (``stop``, ``blocked``, ``start``, ``gate``), whose offer the host adds;
     *apart* says that record holds its explanation apart from its evidence, also where it has no evidence.
+    *failing* is the environment failure being waited out, which *happened* and the card's ``now`` both name: the page
+    shows it once.
     """
 
     happened: str
@@ -140,11 +142,13 @@ class Told:
     evidence: str = ""
     record: str = ""
     apart: bool = False
+    failing: str = ""
 
     def parts(self) -> dict[str, Any]:
         """The parts in their reading order; an empty one is absent."""
         out = {"happened": self.happened, "do": list(self.do), "why": self.why, "evidence": self.evidence}
-        return {k: v for k, v in (out | {"record": self.record, "apart": self.apart}).items() if v}
+        marks = {"record": self.record, "apart": self.apart, "failing": self.failing}
+        return {k: v for k, v in (out | marks).items() if v}
 
 
 type Said = tuple[Status, Told]
@@ -495,7 +499,7 @@ def _pending(c: Change, s: str, o: Outcome, activity: Activity, now: datetime) -
         capacity = (o.cause or "").startswith(f"{ErrorKind.CAPACITY}:")
         used = f" · {c.spend.shown()} used" if capacity else ""
         line = Status(f"{s} · retrying: {o.reason} · {failing}{wake}{used}", None, o.who, error=bool(o.reason))
-        return _said(line, f"{s} · retrying · {failing}{wake}{used}", o.reason)
+        return line, replace(_said(line, f"{s} · retrying · {failing}{wake}{used}", o.reason)[1], failing=failing)
     who = _WHO.get(o.waiting, str(o.waiting)) if o.waiting else o.who
     line = Status(f"{s} · waiting for {who}: {o.reason} {checked}", None, o.who)
     return _said(line, f"{s} · waiting for {who} {checked}", o.reason)

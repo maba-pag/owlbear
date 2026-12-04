@@ -84,12 +84,18 @@ function diagnosed(list) {
     <li>Recorded ${new Date(e.at).toLocaleString()}: ${e.reason}</li>`)}</ul>` : nothing;
 }
 
-// The evidence beside a shown stop, after its own fold in the notice: one closed fold per source, each fact once. A
-// diagnostic that is the stop's evidence shows in the stop's fold only.
+// The evidence beside a shown stop that holds its own apart, after that stop's fold in the notice: one closed fold per
+// source, each fact once. A diagnostic that is the stop's evidence shows in the stop's fold only.
 function folds(d, r, watched) {
   const kept = (d.diagnostics ?? []).filter((e) => !r.evidence || e.reason !== r.evidence);
   return html`${kept.length ? toggle(`${d.key}:diagnostics`, `Diagnostics (${kept.length})`, diagnosed(kept))
     : nothing}${watched ? toggle(`${d.key}:watcher`, "Watcher", watcherParts(d.watcher)) : nothing}`;
+}
+
+// The card's now line, less the failure being waited out (reading.failing): what happened names it already.
+export function nowLine(c) {
+  const failing = c.reading?.failing;
+  return failing && c.now ? c.now.replace(` \u00b7 ${failing}`, "") : c.now;
 }
 
 const PAUSED = /· paused by you/;
@@ -149,12 +155,14 @@ export function detailView(d) {
       : questionForm(d.question, d, waiving ? html`${pictures.lines}${pictures.shots}` : nothing);
   }
   const told = d.reading ?? { happened: d.line }, stop = Boolean(told.record || d.recovery);
-  const watched = stop && d.watcher && (d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
+  // the shown record decides: one holding its evidence apart folds each source; one with a single reason, as before
+  const apart = stop && Boolean(told.apart), now = nowLine(d);
+  const watched = apart && d.watcher && (d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
   return html`${detailHead(d)}
     <div class="row status"><p-tag variant=${variant} compact="true">${label}</p-tag><div class="reading">${
       text(said(told.happened, label))}${stop ? nothing : reading(d, told)}</div></div>
     ${releaseLook(d)}
-    ${d.now && label !== "Done" ? text(d.now, { size: "sm", color: "contrast-medium" }) : nothing}
+    ${now && label !== "Done" ? text(now, { size: "sm", color: "contrast-medium" }) : nothing}
     ${refusedTop}
     ${d.settings_fault ? notice("error", "Settings could not be read", d.settings_fault,
       "Delivery assumes nothing from them; Pause and the other controls still work.") : nothing}
@@ -165,7 +173,7 @@ export function detailView(d) {
     ${d.checks.filter((c) => c.waiting).map((c) => checkForm(c, d))}
     ${actionItems(d)}
     ${approvingNow ? approval(d) : nothing}
-    ${stop ? folds(d, told, watched) : diagnosed(d.diagnostics)}
+    ${apart ? folds(d, told, watched) : diagnosed(d.diagnostics)}
     ${pictures && !deciding && !waiving ? info("Before and after", pictures.lines, unjudged,
       toggle("screenshots", `Screenshots (${pictures.count})`, pictures.shots))
       : unjudged !== nothing ? info("Before and after", unjudged) : nothing}

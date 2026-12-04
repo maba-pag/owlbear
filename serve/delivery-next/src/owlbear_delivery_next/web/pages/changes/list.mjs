@@ -9,7 +9,7 @@ import { KEY, state, page, show, call, keyOf, parts, several, failed } from "./s
 import { hd, text } from "./widgets.mjs";
 import { spentText } from "./progress.mjs";
 import { short, split } from "./activity.mjs";
-import { badge, detailView, named, releaseLook } from "./detail.mjs";
+import { badge, detailView, named, nowLine, releaseLook } from "./detail.mjs";
 import { startedView } from "./shaping.mjs";
 import { elsewhereBanner } from "./elsewhere.mjs";
 import { forget } from "./beside.mjs";
@@ -43,8 +43,8 @@ function card([c, label, variant]) {
     event.preventDefault();
     choose(c.key);
   };
-  const bits = [];
-  if (c.now && groupOf(label) === "working" && (!step || c.now.includes(" \u00b7 "))) bits.push(split(short(c.now))[1]);
+  const bits = [], now = nowLine(c);
+  if (now && groupOf(label) === "working" && (!step || now.includes(" \u00b7 "))) bits.push(split(short(now))[1]);
   if (c.step_time) bits.push(`step ${c.step_time}`);
   if (c.credits?.change || c.credits?.unknown) {
     const now = c.credits.step ? ` (this step ${c.credits.step.toFixed(2)})` : "";
@@ -70,7 +70,7 @@ function card([c, label, variant]) {
     ${r.evidence ? html`<details class="evidence" data-part="evidence"><summary>Details</summary>
       <p class="says whole">${r.evidence}</p></details>` : nothing}
     ${bits.length ? html`<p class="meta">${bits.join(" \u00b7 ")}</p>` : nothing}
-    ${(c.overlaps || []).map((o) => html`<p class="meta">${o}</p>`)}
+    ${(r.overlaps ?? []).map((o) => html`<p class="meta">${o}</p>`)}
     ${(c.decisions || []).map((d) => html`<p class="meta">${d}</p>`)}
   </li>`;
 }

@@ -397,19 +397,31 @@ const RERUN = "Done: run the step again";
 const ended = (said) => (/[.!?]$/.test(said.trimEnd()) ? said : `${said}.`);
 
 // What pressing the shown stop's action does, from what it offers (d.reading.offered), or that it offers no rerun
-// and what it offers instead; never a consequence its record does not hold.
-function offers(d, offered, wait) {
-  const later = d.step === "cleanup" ? ", even while paused" : d.paused ? ", once you resume this Change" : "";
+// and what it offers instead; never a consequence its record does not hold. Its conditions are the dialog's: a cleanup
+// runs even while paused; any other step waits for this Change's Resume and for Delivery's. Beside a blocker
+// (*earlier*), the blocker shown offers no rerun: the action offered clears the earlier stop only.
+function offers(d, offered, wait, earlier) {
+  const later = d.step === "cleanup" ? ", even while this Change or Delivery is paused"
+    : `${d.paused ? ", once you resume this Change" : ""}; while Delivery is paused, it waits for Resume`;
   const step = d.step === "cleanup" ? "the cleanup" : `the ${d.step} step`;
   return {
     rerun: `${RERUN} clears this stop, and Delivery runs ${step} again on its next pass${later}.`,
     "another-round": `${ANOTHER} clears this stop, and Delivery challenges the revised plan once more on its next `
-      + `pass${d.paused ? ", once you resume this Change" : ""}.`,
+      + "pass; while this Change or Delivery is paused, the round waits for Resume.",
     settings: `No rerun is offered yet: ${wait}.`,
     inventory: "No rerun is offered: an unchanged rerun cannot resolve this stop.",
-    liveness: "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
+    liveness: earlier ? "This blocker offers no rerun: it clears by itself once the host sees none of the processes."
+      : "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
     "usage-gate": d.question ? "\u201cRun this step again\u201d is in its question below." : "",
   }[offered] ?? "";
+}
+
+// The stop beside a blocker that the owner may clear: what pressing its action clears, and what must still happen
+// before work runs.
+function beside(d, action) {
+  const resume = d.paused ? " and you resume this Change" : "";
+  return `An earlier stop asked: ${action}. ${action === ANOTHER ? action : RERUN} clears only that earlier stop. `
+    + `Nothing runs until this blocker clears${resume}; while Delivery is paused, also until you resume it.`;
 }
 
 // The shown stop (#754), in the page's one order: what the owner must do, why, what pressing each offered action
@@ -424,24 +436,26 @@ export function stopNotice(d) {
     : `${settingsWait(rec.settings.count)} to run the step again`;
   const held = !rec || wait;  // no stop he may clear, or its rerun waits on the settings: no action
   const todo = shown ? r.do ?? [] : [action];
-  const why = !shown ? rec.reason : r.record === "gate" && d.question ? "" : r.why;  // a gate's question reads why
-  const earlier = rec?.earlier ? `An earlier stop asked: ${action}. ${RERUN} clears that stop, not this one.` : "";
+  // a gate held apart: its question reads why; one saved with a single reason shows it whole here
+  const why = !shown ? rec.reason : r.record === "gate" && r.apart && d.question ? "" : r.why;
+  const earlier = Boolean(rec?.earlier);
   const parts = [todo.length ? `What to do: ${todo.join(", then ")}.` : "", why ? ended(why) : "",
-    offers(d, r.offered, wait), earlier].filter(Boolean);
+    offers(d, r.offered, wait, earlier), earlier && !held ? beside(d, action) : ""].filter(Boolean);
   // a reason in paragraphs (#1220) keeps what to do apart from its details
   const said = parts.join(parts.some((p) => p.includes("\n\n")) ? "\n\n" : " ");
+  const runs = another ? "Delivery runs one more challenge round on its next pass. Existing pauses stay in force: "
+    + "while this Change or Delivery is paused, the round waits for Resume."
+    : d.step === "cleanup" ? "Delivery runs the cleanup again on its next pass, even while paused. If the cause is "
+    + "still there, the step stops again."
+    : `Delivery runs the ${d.step} step again on its next pass${d.paused ? ", once you resume this Change" : ""}. `
+    + "While Delivery is paused, the step waits for Resume. If the cause is still there, the step stops again.";
   const clear = async () => {
     const sure = await ask({
       title: another ? `${action}?` : "Run the stopped step again?",
       yes: another ? action : "Run it again", no: "Keep it stopped",
-      now: another ? "The stop clears, and the revised plan is challenged once more."
-        : `The stop clears: you confirm you did what it asked (${action}).`,
-      then: another ? "Delivery runs one more challenge round on its next pass. Existing pauses stay in force: while "
-        + "this Change or Delivery is paused, the round waits for Resume."
-        : d.step === "cleanup" ? "Delivery runs the cleanup again on its next pass, even while paused. If the cause "
-        + "is still there, the step stops again."
-        : `Delivery runs the ${d.step} step again on its next pass${d.paused ? ", once you resume this Change" : ""}. `
-        + "While Delivery is paused, the step waits for Resume. If the cause is still there, the step stops again.",
+      now: another ? `The ${earlier ? "earlier " : ""}stop clears, and the revised plan is challenged once more.`
+        : `The ${earlier ? "earlier " : ""}stop clears: you confirm you did what it asked (${action}).`,
+      then: earlier ? `The blocker shown still holds: nothing runs until it clears. Then ${runs}` : runs,
       after: "A step that runs an agent uses AI credits. You can pause afterwards: that takes effect once the running "
         + "step ends and doesn't undo what it did.",
       instead: "The Change stays stopped; Pause and your other controls still work.",

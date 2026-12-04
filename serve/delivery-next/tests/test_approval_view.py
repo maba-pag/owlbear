@@ -709,13 +709,14 @@ ROUND = m.Stop(  # the stop plan_round._last records once the last allowed plan 
 )
 RERUN = "Done: run the step again clears this stop, and Delivery runs"
 SAYS = {  # what pressing the stop's action does, or that it offers no rerun
-    "stopped": f"{RERUN} the build step again on its next pass.",
-    "paused": f"{RERUN} the build step again on its next pass, once you resume this Change.",
-    "cleanup-paused": f"{RERUN} the cleanup again on its next pass, even while paused.",
+    "stopped": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
+    "paused": f"{RERUN} the build step again on its next pass, once you resume this Change; while Delivery is paused, "
+    "it waits for Resume.",
+    "cleanup-paused": f"{RERUN} the cleanup again on its next pass, even while this Change or Delivery is paused.",
     "liveness": "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
     "inventory": "No rerun is offered: an unchanged rerun cannot resolve this stop.",
     "plan-round": f"{plan_rounds.ANOTHER} clears this stop, and Delivery challenges the revised plan once more on its "
-    "next pass.",
+    "next pass; while this Change or Delivery is paused, the round waits for Resume.",
 }
 DIAGNOSED = "the watcher lost a report: disk full"
 COUNTED = "1 call observed writing outside the worktree \u00b7 0 calls whose shell effects are not classified yet"
@@ -829,13 +830,22 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
 
 def _evidence_folds_once(detail: Any, note: Any, shown: m.Stop, why: str, expect: Any) -> None:
     """One closed fold per source, each fact once: the stop's evidence, the diagnostics, the watcher's counts. A stop
-    recorded before its evidence was held apart reads whole, with no fold of its own."""
+    recorded before its evidence was held apart reads whole, with no fold: its diagnostics listed as before, the
+    watcher's counts with the details."""
 
     def fold(summary: str) -> Any:
         return detail.locator("details").filter(has=detail.page.locator("summary", has_text=re.compile(f"^{summary}")))
 
     stop, diagnostics, watcher = note.locator("details"), fold("Diagnostics"), fold("Watcher")
+    apart = bool(shown.explanation)
     expect(stop).to_have_count(1 if shown.evidence else 0)
+    for each in (diagnostics, watcher):
+        expect(each).to_have_count(1 if apart else 0)
+    if not apart:
+        expect(detail.locator("ul.diagnostics")).to_contain_text(DIAGNOSED)
+        whole = flat(detail.inner_text())
+        assert (whole.count(flat(why)), whole.count(DIAGNOSED)) == (1, 1), whole
+        return
     for each in (stop, diagnostics, watcher):
         if each.count():
             expect(each).not_to_have_attribute("open", "")

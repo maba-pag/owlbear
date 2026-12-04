@@ -18,7 +18,7 @@ from owlbear_delivery_next.change_flow.status import card, told, unloadable, unl
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import brief_view, release_look
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
-from owlbear_delivery_next.state_store.store import StoreError
+from owlbear_delivery_next.state_store.store import HANDLE, StoreError
 from owlbear_delivery_next.workflow_steps import approvals, handover, held
 
 if TYPE_CHECKING:
@@ -46,7 +46,7 @@ def row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool = F
     s = replace(s, line=kept)
     out = {"slug": slug, "handle": c.handle, "step": c.step.kind, **asdict(s)}
     if page:
-        out["reading"] = said.parts()
+        out["reading"] = said.parts() | _overlaps(store, c)
     out["title"] = c.brief.title
     out |= card(c, act, act.events, now, tool, pending=store.shared.pending if store.shared else None)
     out["progress"] = asdict(progress(c))
@@ -54,6 +54,20 @@ def row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool = F
     out["pullback"] = c.pullback.model_dump(mode="json") if c.pullback else None
     out["release_look"] = release_look.shown(store, c)
     return out
+
+
+def _overlaps(store: Store, c: Change) -> dict[str, list[str]]:
+    """The page's overlap lines, each other Change named by its handle.
+
+    One recorded by its slug gets the handle its record holds, else its slug, labelled as one. The shared
+    ``overlaps`` keeps what was recorded.
+    """
+
+    def named(other: str) -> str:
+        return other if HANDLE.fullmatch(other) else store.raw_handle(other) or f"slug: {other}"
+
+    lines = [f"overlaps with {named(o.other)}: {', '.join(o.paths[:5])}" for o in c.overlaps]
+    return {"overlaps": lines} if lines else {}
 
 
 def summary(store: Store, slug: str, act: Activity, now: datetime, *, chat: bool = False) -> dict[str, Any]:

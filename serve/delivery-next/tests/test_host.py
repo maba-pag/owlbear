@@ -27,6 +27,7 @@ from owlbear_delivery_next.change_contracts.models import (
     HandOver,
     Inputs,
     Names,
+    Option,
     Outcome,
     Part,
     PersonCheck,
@@ -61,7 +62,7 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import codebase, processes
 from owlbear_delivery_next.local_system.storage_io import open_lock
-from owlbear_delivery_next.project_host import api, brief_routes, host, session_slots
+from owlbear_delivery_next.project_host import api, brief_routes, host, runner_end, session_slots
 from owlbear_delivery_next.project_host.host import Host, RunnerRecord
 from owlbear_delivery_next.runtimes import command_marks
 from owlbear_delivery_next.settings import config
@@ -1595,6 +1596,23 @@ def test_exhausted_inventory_stop_keeps_its_evidence_and_cannot_rerun(store, tmp
     assert after.intent.paused_at == NOW
     assert after.questions == c.questions
     assert after.budgets == c.budgets
+    # a paused usage gate held apart shows its details once, in the stop's evidence; beside a blocker, in its question
+    gate = Question(
+        id="q9",
+        step=StepKind.FOLLOW,
+        text="The step's model is unknown: unread.",
+        headline="Run again?",
+        details="Usage: unread",
+        options=[Option(id="retry", label="Run the step again", next="retry")],
+        cause=failures.cause_key(ErrorKind.LIVENESS, StepKind.FOLLOW, failures.UNREAD),
+    )
+    outcome = Outcome(exit=Exit.ASK, cause=gate.cause, question="q9", reason=gate.text, evidence_apart=True, at=NOW)
+    gated = after.model_copy(update={"stop": None, "questions": [gate], "outcome": outcome})
+    for blocked, record in ((None, "gate"), (runner_end.block({7: "python"}, NOW), "blocked")):
+        save(store, gated.model_copy(update={"blocked": blocked}))
+        detail = page.get("/api/next/changes/c1").json()
+        assert (detail["reading"]["record"], "details" in detail["question"]) == (record, bool(blocked))
+        assert detail["reading"]["evidence"] == (blocked.evidence if blocked else gate.details)
 
 
 def test_resume_leaves_a_stop_and_the_owners_recovery_reruns_its_step(store, tmp_path):

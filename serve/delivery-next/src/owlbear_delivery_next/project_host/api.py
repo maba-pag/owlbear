@@ -360,7 +360,10 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         merge = offer(c, events)
         q = loop.open_question(c) if not merge else None
         q = q.model_copy(update={"options": held.offered(store, c, q)}) if q else None
-        apart = bool(o and o.evidence_apart and loop.usage_gated(c))  # its details show once, in the stop notice
+        out = row(store, c, act, datetime.now(UTC), page=True)
+        reading = out["reading"]
+        # a usage gate this reading shows with its evidence held apart: its details show once, in the stop notice
+        apart = reading.get("record") == "gate" and reading.get("apart") and reading.get("evidence")
         said = {"id", "text", "headline", "parts", "cause", "options"} | (set() if apart else {"details"})
         shown = q and (q.model_dump(mode="json", include=said) | answers.shown(q, events) | approvals.presentation(q))
         waiting = o and o.exit == Exit.PENDING and o.waiting == Waiting.PERSON_CHECK and o.who == "you"
@@ -375,8 +378,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
             for p in c.checks
         ]
         prefs, fault = display_prefs(store)
-        out = row(store, c, act, datetime.now(UTC), page=True)
-        recovery, reading = stop_routes.shown(c, store), out["reading"]
+        recovery = stop_routes.shown(c, store)
         if offered := stop_routes.offered(c, recovery, reading.get("record", "")):
             reading["offered"] = offered
         if recovery and reading.get("record") == "blocked":  # the rerun clears the earlier stop, not the blocker
