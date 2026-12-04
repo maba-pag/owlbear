@@ -366,11 +366,12 @@ def failed(c: Change, exc: Exception, now: datetime) -> StepResult:
         said = "Delivery cannot reach GitHub as this project's account. Once it can, run the step again"
         return blocked(failures.cause_key(error, kind, subject), said, failure(exc), now)
     if isinstance(exc, ProviderError) and exc.code == FailureCode.AUTHENTICATION_REQUIRED:
-        said = (
-            "GitHub refused Delivery's sign-in. Sign in again in a terminal (`gh auth login`, or `gh auth refresh`), "
-            "then run the step again"
-        )
-        return blocked(failures.cause_key(ErrorKind.AUTH, kind, "gh"), said, failure(exc), now)
+        first = "Sign in again in a terminal (`gh auth login`, or `gh auth refresh`)"  # read before the rerun
+        said = f"GitHub refused Delivery's sign-in. {first}, then run the step again"
+        why = "GitHub refused Delivery's sign-in."
+        result = blocked(failures.cause_key(ErrorKind.AUTH, kind, "gh"), said, failure(exc), now, why)
+        cast("Stop", result.stop).first = first
+        return result
     if isinstance(exc, ProviderError) and exc.code == FailureCode.CONFLICT and not exc.retry_safe:
         reason = failure(exc)
         said = "GitHub refused Delivery's change with a conflict that trying again cannot resolve."

@@ -171,12 +171,13 @@ def _only(s: Status) -> Said:
 
 
 def _stop(s: str, stop: Stop, record: str) -> Said:
-    """The stop *stop* shown at stage *s*; one recorded before its explanation was held apart reads whole."""
+    """The stop *stop* shown at stage *s*, what it names to do before its action first; an old one reads whole."""
     line = Status(f"{s} · stopped: {stop.reason}", stop.action, stop.actor, error=True, stopped=True)
     why, evidence = (stop.explanation, stop.evidence) if stop.explanation else (stop.reason, "")
     said = _said(line, f"{s} · stopped", why, evidence, record)[1]
     apart = bool(stop.explanation)
-    return line, replace(said, apart=apart, logged=(stop.reason, *stop.logged) if apart else ())
+    do = (stop.first, *said.do) if stop.first else said.do
+    return line, replace(said, do=do, apart=apart, logged=(stop.reason, *stop.logged) if apart else ())
 
 
 def _age(delta: timedelta) -> str:

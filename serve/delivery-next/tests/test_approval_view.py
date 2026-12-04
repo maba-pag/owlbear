@@ -27,6 +27,7 @@ from owlbear_delivery_next.change_contracts.visual_records import OwnerCriterion
 from owlbear_delivery_next.change_flow import budgets, plan_rounds, shaping_capture
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity
+from owlbear_delivery_next.github.provider import FailureCode, ProviderError
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api, brief_view, runner_end
 from owlbear_delivery_next.project_host.host import HostRecord
@@ -668,6 +669,7 @@ BROKEN = m.Stop(kind=m.ErrorKind.STATE, reason="GitHub refused the push", action
 AFTER = "Recovery accepted: Delivery reruns the step when it can run. Existing pauses are kept."
 WHEN = {
     "stopped": "Delivery runs the build step again on its next pass. While",
+    "sign-in": "Delivery runs the build step again on its next pass. While",
     "paused": "once you resume this Change",
     "cleanup-paused": "even while paused",
     "plan-round": "Existing pauses stay in force: while this Change or Delivery is paused, the round waits for Resume.",
@@ -685,6 +687,7 @@ ROUND = m.Stop(  # the stop plan_round._last records once the last allowed plan 
 RERUN = "Pressing \u201cDone: run the step again\u201d clears this stop, and Delivery runs"
 SAYS = {  # what pressing the stop's action does, or that it offers no rerun
     "stopped": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
+    "sign-in": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
     "paused": f"{RERUN} the build step again on its next pass, once you resume this Change; while Delivery is paused, "
     "it waits for Resume.",
     "cleanup-paused": f"{RERUN} the cleanup again on its next pass, even while this Change or Delivery is paused.",
@@ -701,7 +704,7 @@ COUNTED = "1 call observed writing outside the worktree \u00b7 0 calls whose she
 def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
     """The approved Change stopped in its build, its cleanup or its plan challenge, for unset settings or by a CI
     inventory gate; paused by the owner, or held, also paused, by a liveness check that still sees the last step's
-    process beside its older stop.
+    process beside its older stop; or by GitHub refusing Delivery's sign-in, as the engine stops it.
     """
     if case == "inventory":
         return inventory_stopped(stopped("paused"))
@@ -713,6 +716,11 @@ def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
         stop = unset_settings.stop("state:build:settings-unset", NOW).stop
     stop = ROUND if case == "plan-round" else stop
     c = change()
+    if case == "sign-in":
+        refused = ProviderError(
+            FailureCode.AUTHENTICATION_REQUIRED, "read_pr", "HTTP 401: Bad credentials", retry_safe=False
+        )
+        stop = engine.failed(c.model_copy(update={"step": m.Step(kind=m.StepKind.BUILD)}), refused, NOW).stop
     brief = c.brief.model_copy(update={"approved_version": 2, "approved_at": NOW})
     c = c.model_copy(update={"brief": brief, "step": m.Step(kind=kind)})
     c = apply(c, StepResult(exit=m.Exit.STOP, reason=stop.reason, stop=stop), NOW)
@@ -770,6 +778,7 @@ def flat(said: str) -> str:
     "case",
     [
         "stopped",
+        "sign-in",
         "paused",
         "cleanup-paused",
         "liveness",
@@ -799,6 +808,8 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
         lifts = " Resume lifts only your pause, not this stop." if paused else ""
         first = f"Set the {unset} unset settings on the Settings page, then run the step again"
         action = first if case == "unset" else shown.action  # the settings first, then the stop's own action
+        if case == "sign-in":  # the sign-in the stop names, before its rerun
+            action = "Sign in again in a terminal (`gh auth login`, or `gh auth refresh`), then run the step again"
         told = [f"What to do: {action}.{lifts}", why if why.endswith(".") else f"{why}.", says[case]]
         expect(note).to_contain_text(told[0])
         said = flat(note.text_content())

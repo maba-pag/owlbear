@@ -397,14 +397,14 @@ const RERUN = "Done: run the step again";
 export const LIFTS = "Resume lifts only your pause";
 
 // What the owner must do for the reading *r*: where settings withhold the shown stop's rerun (*r.settings*), setting
-// them first, then the stop's own action; nothing beyond a stop whose one saved reason says so already.
+// them first, then the stop's own items (what it names first, then its action) as one sentence; nothing beyond a stop
+// whose one saved reason says so already.
 export function todoOf(r) {
   const s = r.settings, todo = r.do ?? [];
-  if (!s) return todo;
-  if (s.said) return [];
-  const first = s.reason ? "Fix the settings on the Settings page"
-    : `Set the ${s.count} unset setting${s.count === 1 ? "" : "s"} on the Settings page`;
-  return [first, ...todo.map((t) => (/^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t))];
+  if (s?.said) return [];
+  const first = !s ? [] : [s.reason ? "Fix the settings on the Settings page"
+    : `Set the ${s.count} unset setting${s.count === 1 ? "" : "s"} on the Settings page`];
+  return [...first, ...todo].map((t, i) => (i && /^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t));
 }
 
 // A usage gate held apart whose question shows: the question reads why and holds the choice; the notice holds it
