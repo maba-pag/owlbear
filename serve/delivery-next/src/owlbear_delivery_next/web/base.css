@@ -91,6 +91,10 @@ textarea, input, select, button { font: inherit; }
 /* A stop's evidence, folded closed: above a card's stretched link, so its own click opens it. */
 .card details.evidence { position: relative; z-index: 1; }
 .stop-evidence { margin-block-start: var(--p-spacing-static-sm); white-space: normal; }
+/* A stop notice: what to do, why and each choice, each its own short paragraph, what to do first and heavier. */
+.stop-said { display: grid; gap: var(--p-spacing-static-sm); white-space: normal; }
+.stop-said > p { margin: 0; max-inline-size: 47ch; white-space: pre-wrap; text-wrap: pretty; }
+.stop-said > .todo { font-weight: var(--p-font-weight-semibold); }
 /* A Change's status line: what happened, then what the owner must do and why, beside its tag. */
 .status > .reading { display: grid; flex: 1 1 0; gap: var(--p-spacing-static-xs); min-inline-size: 0; }
 .status > .reading > p-text { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -65,10 +65,25 @@ export function named(c) {
   return c.handle || c.reading?.handle || `slug: ${c.slug}`;
 }
 
+// What a tag says in a status line's own words: a segment saying only that reads once, as the tag.
+const TAGGED = { Stopped: "stopped", "Your turn": "waiting for you" };
+
+// *line* (what happened) less the segments that only restate the tag *label*; an age or reason beside them stays.
+export function untagged(line, label) {
+  const same = TAGGED[label];
+  return same ? line.split(" \u00b7 ").filter((s) => s !== same).join(" \u00b7 ") : line;
+}
+
 // The tag says the status; the line keeps its stage only where the stage says more than the tag.
 function said(line, label) {
-  const [stage, rest] = split(line);
-  return stage && stage !== label ? line : rest;
+  const [stage, rest] = split(line), told = untagged(rest, label);
+  return stage && stage !== label ? [stage, told].filter(Boolean).join(" \u00b7 ") : told;
+}
+
+// The now line under the status line *head*, less the stage that line already names; nothing when that is all.
+function nowBeyond(now, head) {
+  const [first, rest] = split(now), [stage, after] = first ? [first, rest] : [rest, ""];
+  return stage === (split(head)[0] || head) ? after : now;
 }
 
 // The status line after what happened, with no stop shown: what the owner must do, then why, unless a form below
@@ -173,11 +188,12 @@ export function detailView(d) {
   const facts = [...(stop ? [told.why, told.evidence, ...(told.logged ?? []), ...(d.diagnostics ?? [])
     .map((e) => e.reason)] : []), d.pullback?.reason].filter(Boolean);
   const activity = facts.length ? unrepeated(d.activity, facts) : d.activity;
+  const head = said(told.happened, label), moving = now && label !== "Done" ? nowBeyond(now, head) : "";
   return html`${detailHead(d)}
     <div class="row status"><p-tag variant=${variant} compact="true">${label}</p-tag><div class="reading">${
-      text(said(told.happened, label))}${stop ? nothing : reading(d, told)}</div></div>
+      head ? text(head) : nothing}${stop ? nothing : reading(d, told)}</div></div>
     ${behind ? nothing : releaseLook(d)}
-    ${now && label !== "Done" ? text(now, { size: "sm", color: "contrast-medium" }) : nothing}
+    ${moving ? text(moving, { size: "sm", color: "contrast-medium" }) : nothing}
     ${refusedTop}
     ${d.settings_fault ? notice("error", "Settings could not be read", d.settings_fault,
       "Delivery assumes nothing from them; Pause and the other controls still work.") : nothing}

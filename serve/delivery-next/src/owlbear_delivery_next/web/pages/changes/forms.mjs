@@ -420,9 +420,9 @@ function offers(d, offered, wait, earlier) {
       : ", even while Delivery is paused"}`;
   const step = cleanup ? "the cleanup" : `the ${d.step} step`;
   return {
-    rerun: `${RERUN} clears this stop, and Delivery runs ${step} again on its next pass${later}.`,
-    "another-round": `${ANOTHER} clears this stop, and Delivery challenges the revised plan once more on its next `
-      + "pass; while this Change or Delivery is paused, the round waits for Resume.",
+    rerun: `Pressing \u201c${RERUN}\u201d clears this stop, and Delivery runs ${step} again on its next pass${later}.`,
+    "another-round": `Pressing \u201c${ANOTHER}\u201d clears this stop, and Delivery challenges the revised plan once `
+      + "more on its next pass; while this Change or Delivery is paused, the round waits for Resume.",
     settings: `No rerun is offered yet: ${wait}.`,
     inventory: `No rerun is offered: an unchanged rerun cannot resolve this stop${d.paused
       ? "; you can leave the Change paused or abandon it" : ""}.`,
@@ -438,8 +438,8 @@ function beside(d, action, wait) {
   const asked = `An earlier stop asked: ${action}.`;
   if (wait) return `${asked} No rerun of it is offered yet: ${wait}.`;
   const { mine, delivery } = pauses(d);
-  return `${asked} ${action === ANOTHER ? action : RERUN} clears only that earlier stop. Nothing runs until this `
-    + `blocker clears${mine ? " and you resume this Change" : ""}${delivery
+  return `${asked} Pressing \u201c${action === ANOTHER ? action : RERUN}\u201d clears only that earlier stop. `
+    + `Nothing runs until this blocker clears${mine ? " and you resume this Change" : ""}${delivery
       ? "; while Delivery is paused, also until you resume it" : ""}.`;
 }
 
@@ -459,10 +459,10 @@ export function stopNotice(d) {
   const why = !shown ? rec.reason : asking(d) ? "" : r.why;
   const earlier = Boolean(rec?.earlier);
   const paused = r.resume ? ` ${LIFTS}, not this stop.` : "";
-  const parts = [todo.length ? `What to do: ${todo.join(", then ")}.${paused}` : "", why ? ended(why) : "",
-    offers(d, r.offered, wait, earlier), earlier ? beside(d, action, wait) : ""].filter(Boolean);
-  // a reason in paragraphs (#1220) keeps what to do apart from its details
-  const said = parts.join(parts.some((p) => p.includes("\n\n")) ? "\n\n" : " ");
+  // what to do, why and each choice, each its own paragraph; a reason in paragraphs (#1220) keeps them
+  const told = todo.length ? html`<p class="todo">What to do: ${todo.join(", then ")}.${paused}</p> ` : nothing;
+  const parts = [why ? ended(why) : "", offers(d, r.offered, wait, earlier), earlier ? beside(d, action, wait) : ""];
+  const said = html`<div class="stop-said">${told}${parts.filter(Boolean).map((p) => html`<p>${p}</p> `)}</div>`;
   const runs = another ? "Delivery runs one more challenge round on its next pass. Existing pauses stay in force: "
     + "while this Change or Delivery is paused, the round waits for Resume."
     : d.step === "cleanup" ? "Delivery runs the cleanup again on its next pass, even while paused. If the cause is "

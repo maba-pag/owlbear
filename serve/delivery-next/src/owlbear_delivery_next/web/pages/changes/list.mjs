@@ -9,7 +9,7 @@ import { KEY, state, page, show, call, keyOf, parts, several, failed } from "./s
 import { hd, text } from "./widgets.mjs";
 import { spentText } from "./progress.mjs";
 import { short, split } from "./activity.mjs";
-import { badge, detailView, named, nowLine, releaseLook } from "./detail.mjs";
+import { badge, detailView, named, nowLine, releaseLook, untagged } from "./detail.mjs";
 import { LIFTS } from "./forms.mjs";
 import { startedView } from "./shaping.mjs";
 import { elsewhereBanner } from "./elsewhere.mjs";
@@ -37,8 +37,8 @@ function card([c, label, variant]) {
   const whole = c.error || asked || Boolean(r.record);
   // a clamped card starts each paragraph on a new line: a blank line would cost one of its three (#1220)
   const clamped = (said) => (whole ? said : short(said).replace(/\n{2,}/g, "\n"));
-  const current = c.key === state.selected, [stage, rest] = split(clamped(r.happened));
-  const step = c.progress?.line;
+  const current = c.key === state.selected, [stage, line] = split(clamped(r.happened));
+  const step = c.progress?.line, rest = untagged(line, label), staged = Boolean(stage && !step && stage !== label);
   const open = (event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -62,8 +62,8 @@ function card([c, label, variant]) {
       <p-tag variant=${variant} compact="true">${label}</p-tag></div>
     ${several() ? html`<p class="meta"><span class="project">${c.projectName}</span>${own}</p>` : nothing}
     ${step ? html`<p class="says stage">${step}</p>` : nothing}
-    <p class=${whole ? "says whole" : "says"} data-part="happened">${stage && !step && stage !== label
-      ? html`<span class="stage">${stage}</span> \u00b7 ` : nothing}${rest}</p>
+    ${rest || staged ? html`<p class=${whole ? "says whole" : "says"} data-part="happened">${staged
+      ? html`<span class="stage">${stage}</span>${rest ? " \u00b7 " : ""}` : nothing}${rest}</p>` : nothing}
     ${todo.length && groupOf(label) !== "working"
       ? html`<p class="next" data-part="do">Next: ${todo.join(", then ")}${r.resume ? ` \u00b7 ${LIFTS}` : ""}</p>`
       : nothing}

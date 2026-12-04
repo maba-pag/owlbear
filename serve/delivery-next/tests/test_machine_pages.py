@@ -712,7 +712,7 @@ def test_a_blocked_or_unreadable_changes_card_shows_its_whole_error(
             why = card.locator("[data-part=why]")
             expect(why).to_contain_text("StoreError")
             assert why.text_content() == failure(broken[slug])
-            expect(card.locator("[data-part=happened]")).to_have_text("stopped")
+            expect(card.locator("[data-part=happened]")).to_have_count(0)  # its tag alone says it stopped
             expect(card.locator("[data-part=evidence]")).to_have_count(0)  # its diagnostic whole, never folded
             expect(why).to_be_visible()
             assert unclipped(why)
@@ -780,7 +780,8 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
     """The Change of *kind*: its fields, the parts its card reads (a pattern or text each; absent parts are not
     named), and what the host's activity read says of it beyond what it observes (runner-only states)."""
     stopped = {"outcome": Outcome(exit=Exit.STOP, who="you", at=now), "stop": _stop(reason, now)}
-    told = {"happened": rest("stopped"), "do": f"Next: {ACTION}", "why": EXPLAINED, "evidence": reason}
+    # its tag says it stopped, and its step line which step: nothing else happened, so that part is absent
+    told = {"do": f"Next: {ACTION}", "why": EXPLAINED, "evidence": reason}
     wake = now + timedelta(hours=1)
     question = Question(
         id="q1",
@@ -878,13 +879,12 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
                 "questions": [consent],
                 "outcome": Outcome(exit=Exit.ASK, cause=loop.CONSENT, question="q1", reason=consent.text, at=now),
             },
-            {"happened": rest("waiting for you"), "do": "Next: Approve merge", "why": consent.headline},
+            {"do": "Next: Approve merge", "why": consent.headline},
             {},
         ),
         "report-result": (
             _waits(Waiting.PERSON_CHECK, "you", "open the page and report what you see", now),
             {
-                "happened": rest("waiting for you"),
                 "do": "Next: Report result",
                 "why": "open the page and report what you see",
             },
@@ -893,7 +893,6 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
         "act-in-github": (
             _waits(Waiting.OWNER_ACTION, "you", "merge the release branch by hand", now),
             {
-                "happened": rest("waiting for you"),
                 "do": "Next: Act in GitHub",
                 "why": "merge the release branch by hand",
             },
@@ -905,13 +904,12 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
                 "brief_read": CLEAN,
                 "brief": Brief(version=1, challenged=1, title="approve-brief brief", outcome="What it gives."),
             },
-            {"happened": rest("waiting for you"), "do": "Next: Approve brief", "why": "approve brief v1"},
+            {"do": "Next: Approve brief", "why": "approve brief v1"},
             {},
         ),
         "shaping-chat": (
             _waits(Waiting.CHAT, "you", "the shaper revises brief v1 for F1", now),
             {
-                "happened": rest("waiting for you"),
                 "do": "Next: Continue in the shaping chat",
                 "why": "the shaper revises brief v1 for F1",
             },
@@ -982,7 +980,7 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
                          parts=[Part(label="Finding", text=reason)], cause=dispute)  # fmt: skip
         moves.ask(c, asked, now)
     fields = {"outcome": c.outcome, "questions": c.questions, "budgets": c.budgets}
-    return fields, {"happened": rest("waiting for you"), "do": "Next: Answer", "why": c.questions[-1].headline}, {}
+    return fields, {"do": "Next: Answer", "why": c.questions[-1].headline}, {}
 
 
 def _beyond(card: Any, parts: dict[str, Any], told: dict[str, Any], kind: str, reason: str) -> None:
@@ -1082,7 +1080,9 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
             page.locator("#machine").get_by_role("button", name="Resume").click()  # a paused Delivery says only that
         card = page.locator("li.card", has=page.locator(f'a[data-key$="/{kind}"]'))
         parts = {p: card.locator(f"[data-part={p}]") for p in PARTS}
-        expect(parts["happened"]).to_have_text(told["happened"], timeout=15000)
+        expect(parts[next(p for p in PARTS if p in told)]).to_have_count(1, timeout=15000)
+        if "happened" in told:  # a part only restating the card's tag is absent
+            expect(parts["happened"]).to_have_text(told["happened"])
         for p in PARTS:
             expect(parts[p]).to_have_count(1 if p in told else 0)  # an empty part is absent, never a placeholder
         assert in_dom_order(*(parts[p] for p in PARTS if p in told))

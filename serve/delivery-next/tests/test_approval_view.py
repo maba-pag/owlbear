@@ -707,7 +707,7 @@ ROUND = m.Stop(  # the stop plan_round._last records once the last allowed plan 
     resume=plan_rounds.ANOTHER_RESUME,
     at=NOW,
 )
-RERUN = "Done: run the step again clears this stop, and Delivery runs"
+RERUN = "Pressing \u201cDone: run the step again\u201d clears this stop, and Delivery runs"
 SAYS = {  # what pressing the stop's action does, or that it offers no rerun
     "stopped": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
     "paused": f"{RERUN} the build step again on its next pass, once you resume this Change; while Delivery is paused, "
@@ -716,8 +716,8 @@ SAYS = {  # what pressing the stop's action does, or that it offers no rerun
     "liveness": "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
     "inventory": "No rerun is offered: an unchanged rerun cannot resolve this stop; you can leave the Change paused or "
     "abandon it.",
-    "plan-round": f"{plan_rounds.ANOTHER} clears this stop, and Delivery challenges the revised plan once more on its "
-    "next pass; while this Change or Delivery is paused, the round waits for Resume.",
+    "plan-round": f"Pressing \u201c{plan_rounds.ANOTHER}\u201d clears this stop, and Delivery challenges the revised "
+    "plan once more on its next pass; while this Change or Delivery is paused, the round waits for Resume.",
 }
 DIAGNOSED = "the watcher lost a report: disk full"
 COUNTED = "1 call observed writing outside the worktree \u00b7 0 calls whose shell effects are not classified yet"
@@ -828,11 +828,12 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
         assert said.startswith(told[0]), said
         expect(note).not_to_contain_text("agents.")  # how many settings are unset, never which keys
         card = page.locator("#changes li.card")
-        parts = [card.locator(f"[data-part={p}]") for p in ("happened", "do", "why")]
+        happened, todo, said_why = (card.locator(f"[data-part={p}]") for p in ("happened", "do", "why"))
+        expect(happened).to_have_count(1 if paused else 0)  # beyond its tag, only a pause happened
         lifts = " \u00b7 Resume lifts only your pause" if paused else ""
-        expect(parts[1]).to_have_text(f"Next: {shown.action}{lifts}")  # a paused stop: its action, and Resume apart
-        assert in_dom_order(*parts, detail.locator(".row.status"), note)
-        assert flat(parts[2].text_content()) == flat(why)
+        expect(todo).to_have_text(f"Next: {shown.action}{lifts}")  # a paused stop: its action, and Resume apart
+        assert in_dom_order(*([happened] if paused else []), todo, said_why, detail.locator(".row.status"), note)
+        assert flat(said_why.text_content()) == flat(why)
         expect(card.locator("[data-part=evidence]")).to_have_count(1 if shown.evidence else 0)
         if paused:
             expect(detail.locator(".status p-tag")).to_have_text("Stopped" if c.blocked else "Paused")
