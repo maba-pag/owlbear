@@ -400,7 +400,7 @@ def test_an_answer_being_typed_survives_polls_that_bring_new_activity_and_is_sen
         expect(page.locator(".log")).to_contain_text("Brief v9 saved", timeout=10_000)  # a poll rendered it again
         expect(words).to_have_value("the site is read in Canada")
         expect(form.get_by_label("English")).to_be_checked()
-        expect(page.locator("#changes .card.current")).to_contain_text("greet")
+        expect(page.locator("#changes .card.current")).to_contain_text("c2")
         form.get_by_label("It only settles how the work goes on").check()
         answer(page, form)
         expect(page.locator("#detail")).not_to_contain_text("Not done")

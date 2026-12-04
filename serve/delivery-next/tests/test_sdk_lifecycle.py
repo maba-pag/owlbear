@@ -1049,8 +1049,8 @@ class Host:
 @pytest.mark.browser
 def test_a_failed_sessions_retry_shows_its_last_try_whole_on_the_changes_page(world, monkeypatch, tmp_path, pds,
                                                                              whole_error):  # fmt: skip
-    """#895 P3: the status line of a step waiting to start again ends with its last failed try, whole; a retry
-    without a reason adds nothing."""
+    """#895 P3: the status line of a step waiting to start again says its last failed try after what happened, whole;
+    a retry without a reason adds nothing."""
 
     async def broken(*_args, **_kw):
         raise RuntimeError(whole_error)
@@ -1091,14 +1091,16 @@ def test_a_failed_sessions_retry_shows_its_last_try_whole_on_the_changes_page(wo
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 pds.only(page, base)
                 page.add_init_script("sessionStorage.setItem('token', 'tok');")
-                for why, tail in [(result.reason, f" · last try failed: RuntimeError: {whole_error}"), ("", "")]:
-                    retrying(why)
+                for reason, tried in [(result.reason, f"last try failed: RuntimeError: {whole_error}"), ("", "")]:
+                    retrying(reason)
                     page.goto(f"{base}/?change=c1")
-                    line = page.locator("#detail p-text", has_text="not running: starting builder")
+                    status = page.locator("#detail .row.status")
+                    line = status.locator("p-text", has_text="not running: starting builder")
                     line.wait_for()
-                    assert line.first.text_content().endswith(f"not running: starting builder{tail}")
-                    tag = line.first.locator("xpath=..").locator("p-tag").bounding_box()
-                    said = line.first.bounding_box()
+                    assert line.text_content().endswith("not running: starting builder")
+                    why = status.locator("p-text.why")
+                    assert [why.text_content()] == [tried] if tried else why.count() == 0
+                    tag, said = status.locator("p-tag").bounding_box(), line.bounding_box()
                     assert abs(tag["y"] - said["y"]) < tag["height"]  # beside the first line, however long
                 assert errors == []
                 browser.close()
