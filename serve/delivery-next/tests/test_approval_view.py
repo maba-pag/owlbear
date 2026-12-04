@@ -32,7 +32,7 @@ from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, watch_reports, work_block
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import decision_publication
+from owlbear_delivery_next.workflow_steps import decision_publication, unset_settings
 
 from .test_delivery_target_page import in_dom_order
 from .test_host import inventory_stopped
@@ -724,8 +724,9 @@ COUNTED = "1 call observed writing outside the worktree \u00b7 0 calls whose she
 
 
 def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
-    """The approved Change stopped in its build, its cleanup or its plan challenge, or by a CI inventory gate; paused by
-    the owner, or held, also paused, by a liveness check that still sees the last step's process beside its older stop.
+    """The approved Change stopped in its build, its cleanup or its plan challenge, for unset settings or by a CI
+    inventory gate; paused by the owner, or held, also paused, by a liveness check that still sees the last step's
+    process beside its older stop.
     """
     if case == "inventory":
         return inventory_stopped(stopped("paused"))
@@ -733,6 +734,8 @@ def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
     if case == "liveness":
         stop = m.Stop(kind=m.ErrorKind.LIVENESS, reason="processes still present: 7", action="End processes 7",
                       resume="The host sees none of them", at=NOW)  # fmt: skip
+    if case == "unset":  # as the runner records it
+        stop = unset_settings.stop("state:build:settings-unset", NOW).stop
     stop = ROUND if case == "plan-round" else stop
     c = change()
     brief = c.brief.model_copy(update={"approved_version": 2, "approved_at": NOW})
@@ -815,18 +818,21 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
     shown = c.blocked or c.stop  # the record the page shows: a blocker that still holds before an older stop
     why = shown.explanation or shown.reason  # one recorded before its explanation was held apart reads whole
     paused = bool(c.intent.paused_at)  # Resume, beside the stop's action, lifts only the pause
-    unset = f"{len(work_block.of_store(store).keys)} settings are unset; set them on the Settings page"
-    says = SAYS | {"unset": f"No rerun is offered yet: {unset} to run the step again."}
+    unset = len(work_block.of_store(store).keys)
+    says = SAYS | {"unset": "No rerun is offered until then."}  # after the settings to set first
     evidenced(store, c)
     with launched(base, pds, details=True) as page:  # Recent activity shows with the details
         detail, note = page.locator("#detail"), page.locator("p-inline-notification[heading='Stopped']")
         lifts = " Resume lifts only your pause, not this stop." if paused else ""
-        told = [f"What to do: {shown.action}.{lifts}", why if why.endswith(".") else f"{why}.", says[case]]
+        first = f"Set the {unset} unset settings on the Settings page, then run the step again"
+        action = first if case == "unset" else shown.action  # the settings first, then the stop's own action
+        told = [f"What to do: {action}.{lifts}", why if why.endswith(".") else f"{why}.", says[case]]
         expect(note).to_contain_text(told[0])
         said = flat(note.text_content())
         assert -1 < said.find(flat(told[1])) < said.find(told[2]), said  # what to do first, then why, then the choice
         assert said.startswith(told[0]), said
         expect(note).not_to_contain_text("agents.")  # how many settings are unset, never which keys
+        assert said.count("Settings page") == (case == "unset"), said  # the settings to set, said once
         card = page.locator("#changes li.card")
         happened, todo, said_why = (card.locator(f"[data-part={p}]") for p in ("happened", "do", "why"))
         expect(happened).to_have_count(1 if paused else 0)  # beyond its tag, only a pause happened

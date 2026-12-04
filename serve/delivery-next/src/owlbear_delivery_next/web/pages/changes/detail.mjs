@@ -2,8 +2,7 @@ import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { DIALOG, state, show, several, formsOf, send, starts } from "./state.mjs";
 import { toggle, button, hd, text, info, notice, refusal } from "./widgets.mjs";
 import {
-  questionForm, retryForm, criteriaPanel, checkForm, mergeForm, restartButton, pullbackNote, stopNotice, asking,
-  stopEvidence, LIFTS,
+  questionForm, retryForm, criteriaPanel, checkForm, mergeForm, restartButton, pullbackNote, stopNotice, LIFTS,
 } from "./forms.mjs";
 import { decisionForm, visualSection, beforeSection, roundRefused } from "./visual.mjs";
 import { spendLines, planInfo, roundsInfo, stepper } from "./progress.mjs";
@@ -140,8 +139,11 @@ export function releaseLook(d, card = false) {
     state.onCards.delete(d.key);
     return send("/release-look", {}, d, "", card);
   };
+  // what pressing it does: it only acknowledges the look (release_look.router), a pull-back still due stays due
+  const does = `Pressing \u201cMark done\u201d acknowledges the release look and starts no work${
+    d.pullback?.state === "behind" ? "; the pull-back stays due" : ""}.`;
   return html`<p class="next" data-part="choices">${d.release_look.text} ${d.release_look.ready
-    ? button("Mark done", done, off) : nothing}</p>${kept === undefined ? nothing : refusal(kept)}`;
+    ? html`${does} ${button("Mark done", done, off)}` : nothing}</p>${kept === undefined ? nothing : refusal(kept)}`;
 }
 
 export function badge(c) {
@@ -200,7 +202,6 @@ export function detailView(d) {
     ${stop ? stopNotice(d) : nothing}
     ${behind ? html`${pullbackNote(d.pullback, d)}${releaseLook(d)}` : nothing}
     ${question}
-    ${asking(d) ? stopEvidence(d) : nothing}
     ${d.merge ? mergeForm(d.merge, d) : nothing}
     ${d.checks.filter((c) => c.waiting).map((c) => checkForm(c, d))}
     ${actionItems(d)}

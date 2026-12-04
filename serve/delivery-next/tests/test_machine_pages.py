@@ -839,7 +839,11 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
                 "brief": looked.model_copy(update={"approved": [looked]}),
                 "release_look": ReleaseLook(version=1, commit="a" * 40),
             },
-            {**behind, "choices": "v9.9 is installed. Take your look at this Change."},
+            {
+                **behind,
+                "choices": "v9.9 is installed. Take your look at this Change. Pressing \u201cMark done\u201d "
+                "acknowledges the release look and starts no work; the pull-back stays due.",
+            },
             {},
         ),
         "stopped": (stopped, told, {}),
