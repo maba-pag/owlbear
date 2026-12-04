@@ -73,13 +73,6 @@ def shown(c: Change, store: Store) -> dict[str, Any] | None:
     }
 
 
-def evidence(c: Change) -> dict[str, str] | None:
-    """The recorded stop, independent of pauses, settings and whether a continuation is safe."""
-    if not (c.stop and c.outcome and c.outcome.exit == Exit.STOP):
-        return None
-    return {"reason": c.stop.reason, "action": c.stop.action}
-
-
 def offered(c: Change, recovery: dict[str, Any] | None, record: str) -> str | None:
     """What the shown stop *record* (``Told.record``) offers the owner, given its *recovery* (`shown`); None for none.
 

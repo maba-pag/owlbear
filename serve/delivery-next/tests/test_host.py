@@ -1577,7 +1577,7 @@ def test_exhausted_inventory_stop_keeps_its_evidence_and_cannot_rerun(store, tmp
     save(store, c)
     page = client(store, fake)
     detail = page.get("/api/next/changes/c1").json()
-    assert detail["stop_evidence"]["reason"] == c.stop.reason
+    assert detail["reading"]["record"] == "stop"  # the recorded stop shows, held apart from its evidence
     assert detail["recovery"] is None
     said = detail["reading"]  # the pause and the stop it keeps: why apart from the evidence, and no rerun offered
     assert (said["do"], said["why"], said["evidence"]) == (

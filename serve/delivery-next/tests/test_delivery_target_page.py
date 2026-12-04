@@ -87,7 +87,7 @@ def test_the_owner_can_abandon_a_wrong_delivery_without_approving_it(tmp_path, p
 
 def _questions_read_in_order(page, base: str, store: Store, expect, *, paused: bool) -> None:
     """A repeated multiline defect's panel and the wrong delivery's, on the page and in the rows show_status returns."""
-    defect = Change(slug="c2", brief=Brief(version=1), step=Step(kind=StepKind.PUBLISH, started_at=NOW))
+    defect = Change(slug="c2", handle="c2", brief=Brief(version=1), step=Step(kind=StepKind.PUBLISH, started_at=NOW))
     for _ in range(budgets.DEFECT_LIMIT):  # before approval a repeated defect asks instead of stopping
         defect = loop.apply(defect, StepResult(exit=Exit.RETRY, cause="tooling:publish:git", reason=ERROR), NOW)
     store.write(Lock("c2"), defect)
@@ -99,10 +99,13 @@ def _questions_read_in_order(page, base: str, store: Store, expect, *, paused: b
     expect(folded).not_to_have_attribute("open", "")
     expect(panel).to_contain_text("Whose problem:")
     shown = _reads_in_order(panel, loop.open_question(defect))  # with Details closed
-    waiting = f"waiting for you: {loop.open_question(defect).headline}"  # the headline only, on the card and status
+    headline = " ".join(loop.open_question(defect).headline.split())  # the headline only: the card's why, the panel's
     card = page.locator("li.card").filter(has=page.get_by_role("link", name="c2", exact=True))
-    for line in (card.locator("p.says:not(.stage)"), page.locator("#detail .row.status")):
-        assert " ".join(line.inner_text().split()).endswith(" ".join(waiting.split())), line.inner_text()
+    said = {p: " ".join(card.locator(f"[data-part={p}]").inner_text().split()) for p in ("happened", "why")}
+    assert (said["happened"].endswith("waiting for you"), said["why"]) == (True, headline), said
+    status = " ".join(page.locator("#detail .row.status").inner_text().split())
+    assert status.endswith("waiting for you What to do: Answer."), status  # the panel below reads its headline
+    assert " ".join(page.locator("#detail").inner_text().split()).count(headline) == 1
     assert "size limit exceeded" not in shown  # the multiline error is folded away, its part one line
     folded.locator("summary").click()
     expect(folded.get_by_text("size limit exceeded", exact=False)).to_be_visible()

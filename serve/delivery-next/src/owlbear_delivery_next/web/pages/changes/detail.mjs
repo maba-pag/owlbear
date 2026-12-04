@@ -1,5 +1,4 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
-import { statusLine } from "/assets/page/config/unset.mjs";
 import { DIALOG, state, show, several, formsOf, send, starts } from "./state.mjs";
 import { toggle, button, hd, text, info, notice, refusal } from "./widgets.mjs";
 import {
@@ -9,7 +8,7 @@ import { decisionForm, visualSection, beforeSection, roundRefused } from "./visu
 import { spendLines, planInfo, roundsInfo, stepper } from "./progress.mjs";
 import { activityLog, split } from "./activity.mjs";
 import { approval, briefInfo } from "./brief.mjs";
-import { watcherSection } from "./watcher.mjs";
+import { watcherParts, watcherSection } from "./watcher.mjs";
 import { improvementSection } from "./improvement.mjs";
 import { detailsOn, detailsSwitch } from "./details.mjs";
 import { actionItems } from "./actions.mjs";
@@ -52,17 +51,45 @@ function detailHead(d) {
         disabled: Boolean(why), title: why || undefined });
     }
   }
-  const under = [d.brief.title && d.slug, several() && `in ${d.projectName}`].filter(Boolean).join(" \u00b7 ");
-  return html`<div class="detail-head"><div>${hd(2, d.brief.title || d.slug, "xl", { tabindex: "-1" })}${under
+  const under = [d.brief.title, several() && `in ${d.projectName}`].filter(Boolean).join(" \u00b7 ");
+  return html`<div class="detail-head"><div>${hd(2, named(d), "xl", { tabindex: "-1" })}${under
     ? text(under, { size: "sm", color: "contrast-medium" }) : nothing}</div><div class="row">${
     detailsSwitch()}${amend}${intent}
     </div></div>`;
+}
+
+// A Change is named by its handle; a row without one, such as an unloadable Change's whose record names none, by its
+// slug, labelled as one.
+export function named(c) {
+  return c.handle || c.reading?.handle || `slug: ${c.slug}`;
 }
 
 // The tag says the status; the line keeps its stage only where the stage says more than the tag.
 function said(line, label) {
   const [stage, rest] = split(line);
   return stage && stage !== label ? line : rest;
+}
+
+// The status line after what happened, with no stop shown: what the owner must do, then why, unless a form below
+// says why (his open question in its own words, a pull-back its reason).
+function reading(d, r) {
+  const q = d.question, todo = r.do ?? [];
+  const told = (q && (r.why === q.headline || r.why === q.text)) || d.pullback?.state === "behind";
+  return html`${todo.length ? text(`What to do: ${todo.join(", then ")}.`, { weight: "semibold", cls: "todo" })
+    : nothing}${r.why && !told ? text(r.why, { cls: "recorded why" }) : nothing}`;
+}
+
+function diagnosed(list) {
+  return list?.length ? html`<ul class="diagnostics">${list.map((e) => html`
+    <li>Recorded ${new Date(e.at).toLocaleString()}: ${e.reason}</li>`)}</ul>` : nothing;
+}
+
+// The evidence beside a shown stop, after its own fold in the notice: one closed fold per source, each fact once. A
+// diagnostic that is the stop's evidence shows in the stop's fold only.
+function folds(d, r, watched) {
+  const kept = (d.diagnostics ?? []).filter((e) => !r.evidence || e.reason !== r.evidence);
+  return html`${kept.length ? toggle(`${d.key}:diagnostics`, `Diagnostics (${kept.length})`, diagnosed(kept))
+    : nothing}${watched ? toggle(`${d.key}:watcher`, "Watcher", watcherParts(d.watcher)) : nothing}`;
 }
 
 const PAUSED = /· paused by you/;
@@ -80,7 +107,7 @@ export function releaseLook(d, card = false) {
     state.onCards.delete(d.key);
     return send("/release-look", {}, d, "", card);
   };
-  return html`<p class="next">${d.release_look.text} ${d.release_look.ready
+  return html`<p class="next" data-part="choices">${d.release_look.text} ${d.release_look.ready
     ? button("Mark done", done, off) : nothing}</p>${kept === undefined ? nothing : refusal(kept)}`;
 }
 
@@ -121,23 +148,24 @@ export function detailView(d) {
       : d.retry ? retryForm(d.question, d.retry, d)
       : questionForm(d.question, d, waiving ? html`${pictures.lines}${pictures.shots}` : nothing);
   }
+  const told = d.reading ?? { happened: d.line }, stop = Boolean(told.record || d.recovery);
+  const watched = stop && d.watcher && (d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
   return html`${detailHead(d)}
-    <div class="row status"><p-tag variant=${variant} compact="true">${label}</p-tag>${
-      text(said(statusLine(d), label))}</div>
+    <div class="row status"><p-tag variant=${variant} compact="true">${label}</p-tag><div class="reading">${
+      text(said(told.happened, label))}${stop ? nothing : reading(d, told)}</div></div>
     ${releaseLook(d)}
     ${d.now && label !== "Done" ? text(d.now, { size: "sm", color: "contrast-medium" }) : nothing}
     ${refusedTop}
     ${d.settings_fault ? notice("error", "Settings could not be read", d.settings_fault,
       "Delivery assumes nothing from them; Pause and the other controls still work.") : nothing}
-    ${label === "Stopped" || d.stop_evidence || d.recovery ? stopNotice(d) : nothing}
+    ${stop ? stopNotice(d) : nothing}
     ${behind ? pullbackNote(d.pullback, d) : nothing}
     ${question}
     ${d.merge ? mergeForm(d.merge, d) : nothing}
     ${d.checks.filter((c) => c.waiting).map((c) => checkForm(c, d))}
     ${actionItems(d)}
     ${approvingNow ? approval(d) : nothing}
-    ${d.diagnostics?.length ? html`<ul class="diagnostics">${d.diagnostics.map((e) => html`
-      <li>Recorded ${new Date(e.at).toLocaleString()}: ${e.reason}</li>`)}</ul>` : nothing}
+    ${stop ? folds(d, told, watched) : diagnosed(d.diagnostics)}
     ${pictures && !deciding && !waiving ? info("Before and after", pictures.lines, unjudged,
       toggle("screenshots", `Screenshots (${pictures.count})`, pictures.shots))
       : unjudged !== nothing ? info("Before and after", unjudged) : nothing}
@@ -147,7 +175,7 @@ export function detailView(d) {
     ${on && d.rounds ? roundsInfo(d.rounds) : nothing}
     ${!approvingNow && (d.brief.outcome || d.criteria.length) ? briefInfo(d) : nothing}
     ${d.pullback && !behind ? pullbackNote(d.pullback, d) : nothing}
-    ${on ? watcherSection(d.watcher) : nothing}
+    ${on && !watched ? watcherSection(d.watcher) : nothing}
     ${improvementSection(d)}
     ${on ? info("Recent activity", activityLog(d.activity)) : nothing}
     ${spendLines(d.spend)}

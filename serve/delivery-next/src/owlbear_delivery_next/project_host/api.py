@@ -360,11 +360,9 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         merge = offer(c, events)
         q = loop.open_question(c) if not merge else None
         q = q.model_copy(update={"options": held.offered(store, c, q)}) if q else None
-        shown = q and (
-            q.model_dump(mode="json", include={"id", "text", "headline", "parts", "details", "cause", "options"})
-            | answers.shown(q, events)
-            | approvals.presentation(q)
-        )
+        apart = bool(o and o.evidence_apart and loop.usage_gated(c))  # its details show once, in the stop notice
+        said = {"id", "text", "headline", "parts", "cause", "options"} | (set() if apart else {"details"})
+        shown = q and (q.model_dump(mode="json", include=said) | answers.shown(q, events) | approvals.presentation(q))
         waiting = o and o.exit == Exit.PENDING and o.waiting == Waiting.PERSON_CHECK and o.who == "you"
         unread = q and q.cause == failures.cause_key(ErrorKind.STATE, q.step, failures.READ_ONLY_UNREAD)
         checks = [
@@ -427,7 +425,6 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
                 "amendments": amendment_routes.shown(c),  # TD-185
                 "restartable": not round_flow.restartable(c),
                 "recovery": recovery,  # #754: the stop the owner may clear, or None
-                "stop_evidence": stop_routes.evidence(c),
                 "activity": events[-20:],
                 "diagnostics": [e for e in events if e.get("event") in DIAGNOSTIC_EVENTS],
                 "watcher": watcher(store, slug),

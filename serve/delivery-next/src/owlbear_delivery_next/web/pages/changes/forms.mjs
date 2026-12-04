@@ -390,43 +390,71 @@ export function pullbackNote(p, d) {
     dismiss-button="false">${p.reason || ""}${behind ? noteAction("Pull", pull) : nothing}</p-inline-notification>`;
 }
 
-// A stop the owner may clear once he did what it asks (#754), so Delivery reruns its step; *d.recovery* has the stop,
-// as a paused Change's line describes its pause. Unset settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8).
+const ANOTHER = "Run one more challenge round";  // the plan challenge's extra round (plan_rounds.ANOTHER)
+const RERUN = "Done: run the step again";
+
+// A sentence as the notice reads it: one with no closing mark gets a full stop.
+const ended = (said) => (/[.!?]$/.test(said.trimEnd()) ? said : `${said}.`);
+
+// What pressing the shown stop's action does, from what it offers (d.reading.offered), or that it offers no rerun
+// and what it offers instead; never a consequence its record does not hold.
+function offers(d, offered, wait) {
+  const later = d.step === "cleanup" ? ", even while paused" : d.paused ? ", once you resume this Change" : "";
+  const step = d.step === "cleanup" ? "the cleanup" : `the ${d.step} step`;
+  return {
+    rerun: `${RERUN} clears this stop, and Delivery runs ${step} again on its next pass${later}.`,
+    "another-round": `${ANOTHER} clears this stop, and Delivery challenges the revised plan once more on its next `
+      + `pass${d.paused ? ", once you resume this Change" : ""}.`,
+    settings: `No rerun is offered yet: ${wait}.`,
+    inventory: "No rerun is offered: an unchanged rerun cannot resolve this stop.",
+    liveness: "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
+    "usage-gate": d.question ? "\u201cRun this step again\u201d is in its question below." : "",
+  }[offered] ?? "";
+}
+
+// The shown stop (#754), in the page's one order: what the owner must do, why, what pressing each offered action
+// does, with its control, then its evidence, folded closed. *d.reading* is the stop shown, *d.recovery* the stop he
+// may clear, as a paused Change's line describes its pause; beside a blocker, that rerun is the earlier stop's. Unset
+// settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8).
 export function stopNotice(d) {
-  const r = d.recovery, evidence = d.stop_evidence;
-  const reason = evidence ? evidence.reason : r ? r.reason : d.line.replace(/^.*?stopped: /, "");
-  const action = r ? r.action : evidence ? evidence.action : d.action;
-  const another = action === "Run one more challenge round";
+  const r = d.reading ?? {}, rec = d.recovery, shown = Boolean(r.record);
+  const action = rec?.action, another = action === ANOTHER;
   // what keeps the rerun from starting: the unreadable settings in full, else how many are unset (never their keys)
-  const wait = !r?.unset ? "" : r.settings.reason ? r.unset : `${settingsWait(r.settings.count)} to run the step again`;
-  const held = !r || wait;  // no stop he may clear, or its rerun waits on the settings: no action
+  const wait = !rec?.unset ? "" : rec.settings.reason ? rec.unset
+    : `${settingsWait(rec.settings.count)} to run the step again`;
+  const held = !rec || wait;  // no stop he may clear, or its rerun waits on the settings: no action
+  const todo = shown ? r.do ?? [] : [action];
+  const why = !shown ? rec.reason : r.record === "gate" && d.question ? "" : r.why;  // a gate's question reads why
+  const earlier = rec?.earlier ? `An earlier stop asked: ${action}. ${RERUN} clears that stop, not this one.` : "";
+  const parts = [todo.length ? `What to do: ${todo.join(", then ")}.` : "", why ? ended(why) : "",
+    offers(d, r.offered, wait), earlier].filter(Boolean);
   // a reason in paragraphs (#1220) keeps what to do apart from its details
-  const said = [`${reason}.`, action ? `What to do: ${action}.` : "", wait ? `${wait}.` : ""].filter(Boolean)
-    .join(reason.includes("\n\n") ? "\n\n" : " ");
+  const said = parts.join(parts.some((p) => p.includes("\n\n")) ? "\n\n" : " ");
   const clear = async () => {
-    const again = "If the cause is still there, it stops again with the same message.";
     const sure = await ask({
       title: another ? `${action}?` : "Run the stopped step again?",
       yes: another ? action : "Run it again", no: "Keep it stopped",
-      now: `You did what the stop asked (${action}), so the stop clears.`,
-      then: another ? "Delivery clears this stop and runs one more challenge round on the revised plan. "
-        + `Existing pauses stay in force. ${again}`
-        : d.step === "cleanup" ? `Delivery runs the cleanup again on its next pass, even while paused. ${again}`
+      now: another ? "The stop clears, and the revised plan is challenged once more."
+        : `The stop clears: you confirm you did what it asked (${action}).`,
+      then: another ? "Delivery runs one more challenge round on its next pass. Existing pauses stay in force: while "
+        + "this Change or Delivery is paused, the round waits for Resume."
+        : d.step === "cleanup" ? "Delivery runs the cleanup again on its next pass, even while paused. If the cause "
+        + "is still there, the step stops again."
         : `Delivery runs the ${d.step} step again on its next pass${d.paused ? ", once you resume this Change" : ""}. `
-        + "While Delivery is paused only cleanups and brief challenges you asked for run; other steps wait for "
-        + `Resume. ${again}`,
-      after: "A step that runs an agent, including a brief challenge, uses AI credits. You can pause afterwards: "
-        + "that takes effect once the running step ends and doesn't undo what it did, such as a pushed branch or an "
-        + "opened PR.",
+        + "While Delivery is paused, the step waits for Resume. If the cause is still there, the step stops again.",
+      after: "A step that runs an agent uses AI credits. You can pause afterwards: that takes effect once the running "
+        + "step ends and doesn't undo what it did.",
       instead: "The Change stays stopped; Pause and your other controls still work.",
     });
-    if (!sure || !(await send("/recovery", { action, at: r.at }, d))
+    if (!sure || !(await send("/recovery", { action, at: rec.at }, d))
       || state.selected !== d.key) return;
     state.started = { text: another ? "Recovery accepted: one more plan challenge round. Existing pauses are kept."
       : "Recovery accepted: Delivery reruns the step when it can run. Existing pauses are kept." };
     show();
   };
+  const evidence = shown && r.evidence ? html`<div class="stop-evidence">${toggle(`${d.key}:stop-evidence`, "Details",
+    text(r.evidence, { cls: "recorded" }))}</div>` : nothing;
   return html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
-    dismiss-button="false">${said}${
-      held ? nothing : noteAction(another ? action : "Done: run the step again", clear)}</p-inline-notification>`;
+    dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear)}${
+      evidence}</p-inline-notification>`;
 }

@@ -29,7 +29,7 @@ def test_cleanup_resume_uses_actual_completion_not_the_displayed_done_label(  # 
     finished,
 ):
     store = Store(tmp_path)
-    c = Change(slug="c1", brief=Brief(version=1, title="Preserve remote work"),
+    c = Change(slug="c1", handle="c1", brief=Brief(version=1, title="Preserve remote work"),
                step=Step(kind=StepKind.CLEANUP, mode="abandon" if abandon else None))  # fmt: skip
     if abandon:
         c.intent.abandoned_at = NOW
@@ -64,7 +64,7 @@ def test_cleanup_resume_uses_actual_completion_not_the_displayed_done_label(  # 
                 with page.expect_response(lambda r: r.url.endswith("/api/next/changes/c1")) as detail:
                     page.goto(f"{base}/?change=c1#token=tok")
                 assert detail.value.json()["finished"] is finished
-                expect(page.get_by_role("heading", name="Preserve remote work", exact=True)).to_be_visible()
+                expect(page.get_by_role("heading", name="c1", exact=True)).to_be_visible()
                 expect(page.get_by_text(q.text, exact=True)).to_have_count(0)
                 resume = page.get_by_role("button", name="Resume", exact=True)
                 if finished:

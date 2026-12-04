@@ -23,17 +23,18 @@ from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
 from owlbear_delivery_next.change_contracts.visual_records import OwnerCriterion, ShapingCapture, VisualResult
-from owlbear_delivery_next.change_flow import shaping_capture
+from owlbear_delivery_next.change_flow import plan_rounds, shaping_capture
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.local_system.codebase import CURRENT
-from owlbear_delivery_next.project_host import api, brief_view
+from owlbear_delivery_next.project_host import api, brief_view, runner_end
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings import config
-from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, work_block
+from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, watch_reports, work_block
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import decision_publication
 
+from .test_delivery_target_page import in_dom_order
 from .test_host import inventory_stopped
 from .test_machine_pages import page_at
 
@@ -85,7 +86,13 @@ def change() -> m.Change:
         policy=RoundPolicy(), snapshot=Snapshot(version=2, items={}), verdicts=[Verdict(round=1, version=2)]
     )
     return m.Change(
-        slug="flip", brief=brief, checks=checks, shaped=shaped, step=m.Step(kind=m.StepKind.SHAPE), brief_read=read
+        slug="flip",
+        handle="c1",
+        brief=brief,
+        checks=checks,
+        shaped=shaped,
+        step=m.Step(kind=m.StepKind.SHAPE),
+        brief_read=read,
     )
 
 
@@ -371,7 +378,9 @@ def asking() -> m.Change:
     options = [m.Option(id="de", label="German"), m.Option(id="en", label="English")]
     question = m.Question(id="q1", step=m.StepKind.BUILD, text="Which language?", options=options)
     outcome = m.Outcome(exit=m.Exit.ASK, question="q1", reason="Which language?", who="you", at=NOW)
-    return m.Change(slug="greet", questions=[question], outcome=outcome, step=m.Step(kind=m.StepKind.BUILD))
+    return m.Change(
+        slug="greet", handle="c2", questions=[question], outcome=outcome, step=m.Step(kind=m.StepKind.BUILD)
+    )
 
 
 @pytest.mark.browser
@@ -488,7 +497,7 @@ def test_an_answer_the_change_no_longer_waits_on_is_refused_and_the_reason_stays
         expect(page.locator("#detail .status p-tag")).to_have_text("Paused", timeout=10_000)
         expect(top).to_contain_text(reason)
         page.locator("#changes a[data-key='flip']").click()
-        expect(page.locator("#detail h2")).to_have_text("Flip the hero")
+        expect(page.locator("#detail h2")).to_have_text("c1")
         expect(page.locator("#detail .refused")).to_have_count(0)
     with store.db.read() as db:
         assert db.execute("SELECT count(*) FROM inbox").fetchone() == (0,)
@@ -578,8 +587,8 @@ def test_a_card_names_the_files_its_activity_touches_without_their_paths(page_ur
 def test_a_shaping_rows_next_action_says_whether_the_owner_approves_or_the_shaping_chat_continues(
     page_url, pds
 ) -> None:
-    """The card says the next action and reads by its title, the slug standing in while it has none; choosing another
-    Change and going back keeps the address and the list."""
+    """The card says the next action and reads by the Change's handle, its title beside it and its slug nowhere;
+    choosing another Change and going back keeps the address and the list."""
     from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
 
     store, base = page_url
@@ -593,24 +602,26 @@ def test_a_shaping_rows_next_action_says_whether_the_owner_approves_or_the_shapi
         flip, tidy = (page.locator(f"#changes .card:has(a[data-key='{k}']) p.next") for k in ("flip", "tidy"))
         expect(flip).to_have_text("Next: Approve brief")
         expect(tidy).to_have_text("Next: Continue in the shaping chat")
-        expect(page.locator("#detail h2")).to_have_text("Flip the hero")
+        expect(page.locator("#detail h2")).to_have_text("c1")
         needs_you = page.locator("#changes section.group", has_text="Needs you (")  # flip and tidy wait on you too
         expect(needs_you.locator("a[data-key='greet']")).to_have_count(1)
         titled, untitled = (page.locator(f"#changes .card:has(a[data-key='{k}'])") for k in ("flip", "greet"))
-        expect(titled.locator("a.open")).to_have_text("Flip the hero")
-        expect(titled.locator(".meta").first).to_have_text("flip")  # the slug below it
-        expect(untitled.locator("a.open")).to_have_text("greet")
-        expect(untitled.locator(".meta", has_text="greet")).to_have_count(0)  # said once
+        expect(titled.locator("a.open")).to_have_text("c1")
+        expect(titled.locator(".name .title")).to_have_text("Flip the hero")  # beside the handle, as plain text
+        expect(untitled.locator("a.open")).to_have_text("c2")
+        expect(untitled.locator(".name .title")).to_have_count(0)
+        for card in (titled, untitled):
+            assert not {"flip", "greet"} & set(card.inner_text().split()), card.inner_text()  # no slug as a name
         head = page.locator("#detail .detail-head")
-        expect(head.locator("h2")).to_have_text("Flip the hero")
-        expect(head).to_contain_text("flip")
+        expect(head.locator("h2")).to_have_text("c1")
+        expect(head.locator("p-text")).to_have_text("Flip the hero")
         page.locator("#changes a[data-key='greet']").click()
-        expect(page.locator("#detail h2")).to_have_text("greet")
-        expect(head.locator("h2")).to_have_text("greet")
+        expect(page.locator("#detail h2")).to_have_text("c2")
+        expect(head.locator("h2")).to_have_text("c2")
         expect(head.locator("p-text")).to_have_count(0)
         assert page.evaluate("location.search") == "?change=greet"
         page.go_back()
-        expect(page.locator("#detail h2")).to_have_text("Flip the hero")
+        expect(page.locator("#detail h2")).to_have_text("c1")
         page.get_by_role("button", name="All Changes").click()
         expect(page.locator("#board")).not_to_have_class("open")
         assert page.evaluate("location.search") == ""
@@ -684,22 +695,64 @@ WHEN = {
     "stopped": "Delivery runs the build step again on its next pass. While",
     "paused": "once you resume this Change",
     "cleanup-paused": "even while paused",
+    "plan-round": "Existing pauses stay in force: while this Change or Delivery is paused, the round waits for Resume.",
 }
+FINDINGS = "F1: the plan names no test for the parser\nF2: task t2 has no scope"
+ROUND = m.Stop(  # the stop plan_round._last records once the last allowed plan challenge round left many findings
+    kind=m.ErrorKind.REVIEW,
+    reason=f"{plan_rounds.LAST_STOP}.\n\nDetails: {FINDINGS}",
+    explanation=f"{plan_rounds.LAST_STOP}.",
+    evidence=FINDINGS,
+    action=plan_rounds.ANOTHER,
+    resume=plan_rounds.ANOTHER_RESUME,
+    at=NOW,
+)
+RERUN = "Done: run the step again clears this stop, and Delivery runs"
+SAYS = {  # what pressing the stop's action does, or that it offers no rerun
+    "stopped": f"{RERUN} the build step again on its next pass.",
+    "paused": f"{RERUN} the build step again on its next pass, once you resume this Change.",
+    "cleanup-paused": f"{RERUN} the cleanup again on its next pass, even while paused.",
+    "liveness": "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
+    "inventory": "No rerun is offered: an unchanged rerun cannot resolve this stop.",
+    "plan-round": f"{plan_rounds.ANOTHER} clears this stop, and Delivery challenges the revised plan once more on its "
+    "next pass.",
+}
+DIAGNOSED = "the watcher lost a report: disk full"
+COUNTED = "1 call observed writing outside the worktree \u00b7 0 calls whose shell effects are not classified yet"
 
 
 def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
-    """The approved Change stopped in its build, or its cleanup; paused by the owner, or stopped by a liveness check."""
-    kind = m.StepKind.CLEANUP if case == "cleanup-paused" else m.StepKind.BUILD
+    """The approved Change stopped in its build, its cleanup or its plan challenge, or by a CI inventory gate; paused by
+    the owner, or held, also paused, by a liveness check that still sees the last step's process beside its older stop.
+    """
+    if case == "inventory":
+        return inventory_stopped(stopped("paused"))
+    kind = {"cleanup-paused": m.StepKind.CLEANUP, "plan-round": m.StepKind.PLAN}.get(case, m.StepKind.BUILD)
     if case == "liveness":
         stop = m.Stop(kind=m.ErrorKind.LIVENESS, reason="processes still present: 7", action="End processes 7",
                       resume="The host sees none of them", at=NOW)  # fmt: skip
+    stop = ROUND if case == "plan-round" else stop
     c = change()
     brief = c.brief.model_copy(update={"approved_version": 2, "approved_at": NOW})
     c = c.model_copy(update={"brief": brief, "step": m.Step(kind=kind)})
     c = apply(c, StepResult(exit=m.Exit.STOP, reason=stop.reason, stop=stop), NOW)
-    if case.endswith("paused"):
+    if case.endswith("paused") or case == "liveness":
         c = c.model_copy(update={"intent": c.intent.model_copy(update={"paused_at": NOW})})
+    if case == "liveness":
+        c = c.model_copy(update={"blocked": runner_end.block({7: "python-builder"}, NOW)})
     return c
+
+
+def evidenced(store: Store, evidence: str) -> None:
+    """Diagnostics and watcher counts beside the stop: a diagnostic of its own and, where the stop holds evidence, one
+    repeating it, as the stale decisions refresh's diagnostic repeats its stop's evidence."""
+    said = [("watcher-failed", DIAGNOSED)] + ([("decisions-refresh-failed", evidence)] if evidence else [])
+    for event, reason in said:
+        store.log(Lock("flip"), "flip", {"event": event, "reason": reason, "at": NOW.isoformat()})
+    report = watch_reports.Report("s", "c-1", "2026-10-16T01:00:01.000+00:00", "build", "builder", "bash", "cp a /x",
+                                  ("/x",), "outside write (not judged yet)", "", "start")  # fmt: skip
+    with store.db.write() as connection:
+        watch_reports.put("flip", report)(connection)
 
 
 @contextlib.contextmanager
@@ -709,6 +762,10 @@ def launched(base: str, pds: Any) -> Iterator[Any]:
         page.add_init_script("sessionStorage.setItem('token', 'tok');")
         page.goto(f"{base}/?change=flip")
         yield page
+
+
+def flat(said: str) -> str:
+    return " ".join(said.split())
 
 
 @pytest.mark.browser
@@ -721,72 +778,121 @@ def launched(base: str, pds: Any) -> Iterator[Any]:
         "liveness",
         "unset",
         "inventory",
+        "plan-round",
     ],
 )
 def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url, pds, case, monkeypatch) -> None:
-    """#754: the Stopped notice offers "Done: run the step again" unless a liveness check holds the stop or a setting
-    is unset (D-01M61SBWK4VE4MNTD35TR0VPS8)."""
+    """#754: the card and the Stopped notice read what to do, why, what pressing the stop's action does, then its
+    evidence, folded once per source; "Done: run the step again" shows unless a liveness check holds the stop, a
+    setting is unset (D-01M61SBWK4VE4MNTD35TR0VPS8) or an unchanged rerun cannot help."""
     from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
 
     store, base = page_url
-    if case == "inventory":
-        inventory_stop_browser(page_url, pds, expect)
-        return
     if case == "unset":
         monkeypatch.setattr(machine_settings, "BASE", None)
         monkeypatch.setattr(config, "BASE", None)
     c = stopped(case)
     store.write(Lock("flip"), c)
+    shown = c.blocked or c.stop  # the record the page shows: a blocker that still holds before an older stop
+    why = shown.explanation or shown.reason  # one recorded before its explanation was held apart reads whole
+    todo = [shown.action, "Resume"] if c.intent.paused_at else [shown.action]
+    unset = f"{len(work_block.of_store(store).keys)} settings are unset; set them on the Settings page"
+    says = SAYS | {"unset": f"No rerun is offered yet: {unset} to run the step again."}
+    evidenced(store, shown.evidence)
     with launched(base, pds) as page:
-        note = page.locator("p-inline-notification[heading='Stopped']")
-        expect(note).to_contain_text(f"{c.stop.reason}. What to do: {c.stop.action}.")
-        if case.endswith("paused"):
-            expect(page.get_by_role("region", name="Selected Change").get_by_text("Paused", exact=True)).to_be_visible()
-        again = page.get_by_role("button", name="Done: run the step again")
-        if case in {"liveness", "unset"}:
-            if case == "unset":
-                count = len(work_block.of_store(store).keys)
-                expect(note).to_contain_text(
-                    f"{count} settings are unset; set them on the Settings page to run the step again."
-                )
-                expect(note).not_to_contain_text("agents.")  # how many, never which keys
+        detail, note = page.locator("#detail"), page.locator("p-inline-notification[heading='Stopped']")
+        told = [f"What to do: {', then '.join(todo)}.", why if why.endswith(".") else f"{why}.", says[case]]
+        expect(note).to_contain_text(told[0])
+        said = flat(note.text_content())
+        assert -1 < said.find(flat(told[1])) < said.find(told[2]), said  # what to do first, then why, then the choice
+        assert said.startswith(told[0]), said
+        expect(note).not_to_contain_text("agents.")  # how many settings are unset, never which keys
+        card = page.locator("#changes li.card")
+        parts = [card.locator(f"[data-part={p}]") for p in ("happened", "do", "why")]
+        expect(parts[1]).to_have_text(f"Next: {', then '.join(todo)}")  # a paused stop: its action and Resume
+        assert in_dom_order(*parts, detail.locator(".row.status"), note)
+        assert flat(parts[2].text_content()) == flat(why)
+        expect(card.locator("[data-part=evidence]")).to_have_count(1 if shown.evidence else 0)
+        if c.intent.paused_at:
+            expect(detail.locator(".status p-tag")).to_have_text("Stopped" if c.blocked else "Paused")
+            expect(detail.get_by_role("button", name="Resume")).to_be_visible()
+        _evidence_folds_once(detail, note, shown, why, expect)
+        if case == "liveness":
+            assert "processes still present" not in flat(detail.inner_text())  # the older stop is not the one shown
+        named = plan_rounds.ANOTHER if case == "plan-round" else "Done: run the step again"
+        again = note.get_by_role("button", name=named)
+        if case in {"liveness", "unset", "inventory"}:
             expect(again).to_have_count(0)
             return
-        posts = []
-        page.on("request", lambda r: posts.append(r.post_data_json) if r.url.endswith("/recovery") else None)
-        expect(again).to_be_visible()
-        box = again.bounding_box()
-        assert box["width"] >= 24
-        assert box["height"] >= 24
-        again.click()
-        dialog = page.locator("p-modal.ask")
-        expect(dialog.get_by_role("heading", name="Run the stopped step again?")).to_be_visible()
-        for said in [f"You did what the stop asked ({c.stop.action}), so the stop clears.", WHEN[case], "AI credits",
-                     "You can pause afterwards", "once the running step ends", "doesn't undo", "stops again",
-                     "The Change stays stopped"]:  # fmt: skip
-            expect(dialog).to_contain_text(said)
-        dialog.get_by_role("button", name="Keep it stopped").click()
-        expect(dialog).to_have_count(0)
-        expect(again).to_be_focused()
-        assert posts == []
-        again.click()
-        with replied(page, "/recovery") as reply:
-            page.locator("p-modal.ask").get_by_role("button", name="Run it again").click()
-        assert (reply.value.status, posts) == (200, [c.stop.model_dump(mode="json", include={"action", "at"})])
-        assert '"kind":"recovery"' in sent(store, "flip").replace(" ", "")
-        expect(page.get_by_text(AFTER)).to_be_visible()
+        _confirmed(store, c, case, again, expect)
 
 
-def inventory_stop_browser(page_url, pds, expect):
-    """The recorded inventory stop stays visible while paused and offers no rerun."""
-    store, base = page_url
-    c = inventory_stopped(stopped("paused"))
-    store.write(Lock("flip"), c)
-    with launched(base, pds) as page:
-        note = page.locator("p-inline-notification[heading='Stopped']")
-        expect(note).to_contain_text(c.stop.reason)
-        expect(note).to_contain_text("Pause or abandon the Change")
-        expect(note.get_by_role("button")).to_have_count(0)
+def _evidence_folds_once(detail: Any, note: Any, shown: m.Stop, why: str, expect: Any) -> None:
+    """One closed fold per source, each fact once: the stop's evidence, the diagnostics, the watcher's counts. A stop
+    recorded before its evidence was held apart reads whole, with no fold of its own."""
+
+    def fold(summary: str) -> Any:
+        return detail.locator("details").filter(has=detail.page.locator("summary", has_text=re.compile(f"^{summary}")))
+
+    stop, diagnostics, watcher = note.locator("details"), fold("Diagnostics"), fold("Watcher")
+    expect(stop).to_have_count(1 if shown.evidence else 0)
+    for each in (stop, diagnostics, watcher):
+        if each.count():
+            expect(each).not_to_have_attribute("open", "")
+    assert flat(detail.inner_text()).count(flat(why)) == 1  # outside any fold, once
+    for each in (stop, diagnostics, watcher):
+        if each.count():
+            each.locator("summary").click()
+            expect(each).to_have_attribute("open", "")
+    whole = flat(detail.inner_text())
+    for fact in (shown.evidence, DIAGNOSED, COUNTED, why):
+        assert not fact or whole.count(flat(fact)) == 1, (fact, whole)
+    if shown.evidence:
+        expect(stop).to_contain_text(shown.evidence)
+        expect(diagnostics.locator("li")).to_have_count(1)  # the diagnostic repeating the stop's evidence shows there
+    expect(diagnostics).to_contain_text(DIAGNOSED)
+    expect(watcher).to_contain_text(COUNTED)
+
+
+def _confirmed(store: Store, c: m.Change, case: str, again: Any, expect: Any) -> None:
+    """The dialog says what pressing the stop's action does and what it doesn't; confirming posts the stop it
+    showed."""
+    page = again.page
+    posts = []
+    page.on("request", lambda r: posts.append(r.post_data_json) if r.url.endswith("/recovery") else None)
+    expect(again).to_be_visible()
+    box = again.bounding_box()
+    assert box["width"] >= 24
+    assert box["height"] >= 24
+    again.click()
+    dialog = page.locator("p-modal.ask")
+    another = case == "plan-round"
+    title = f"{plan_rounds.ANOTHER}?" if another else "Run the stopped step again?"
+    expect(dialog.get_by_role("heading", name=title)).to_be_visible()
+    now = (
+        "The stop clears, and the revised plan is challenged once more."
+        if another
+        else f"The stop clears: you confirm you did what it asked ({c.stop.action})."
+    )
+    for said in [now, WHEN[case], "AI credits", "You can pause afterwards", "once the running step ends",
+                 "doesn't undo", "The Change stays stopped"]:  # fmt: skip
+        expect(dialog).to_contain_text(said)
+    expect(dialog).not_to_contain_text("such as a pushed branch")  # nothing the stop's record does not hold
+    if not another:
+        expect(dialog).to_contain_text("If the cause is still there, the step stops again.")
+    dialog.get_by_role("button", name="Keep it stopped").click()
+    expect(dialog).to_have_count(0)
+    expect(again).to_be_focused()
+    assert posts == []
+    again.click()
+    with replied(page, "/recovery") as reply:
+        page.locator("p-modal.ask").get_by_role(
+            "button", name=title.removesuffix("?") if another else "Run it again"
+        ).click()
+    assert (reply.value.status, posts) == (200, [c.stop.model_dump(mode="json", include={"action", "at"})])
+    assert '"kind":"recovery"' in sent(store, "flip").replace(" ", "")
+    done = "Recovery accepted: one more plan challenge round. Existing pauses are kept." if another else AFTER
+    expect(page.get_by_text(done)).to_be_visible()
 
 
 @pytest.mark.browser
