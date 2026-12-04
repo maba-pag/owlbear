@@ -837,7 +837,7 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
         happened, todo, said_why = (card.locator(f"[data-part={p}]") for p in ("happened", "do", "why"))
         expect(happened).to_have_count(1 if paused else 0)  # beyond its tag, only a pause happened
         lifts = " \u00b7 Resume lifts only your pause" if paused else ""
-        expect(todo).to_have_text(f"Next: {shown.action}{lifts}")  # a paused stop: its action, and Resume apart
+        expect(todo).to_have_text(f"Next: {action}{lifts}")  # its action (unset settings first), Resume apart
         assert in_dom_order(*([happened] if paused else []), todo, said_why, detail.locator(".row.status"), note)
         assert flat(said_why.text_content()) == flat(why)
         expect(card.locator("[data-part=evidence]")).to_have_count(1 if shown.evidence else 0)

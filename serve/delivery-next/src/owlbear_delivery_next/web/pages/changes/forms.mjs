@@ -396,6 +396,27 @@ const RERUN = "Done: run the step again";
 // record's action.
 export const LIFTS = "Resume lifts only your pause";
 
+// What the owner must do for the reading *r*: where settings withhold the shown stop's rerun (*r.settings*), setting
+// them first, then the stop's own action; nothing beyond a stop whose one saved reason says so already.
+export function todoOf(r) {
+  const s = r.settings, todo = r.do ?? [];
+  if (!s) return todo;
+  if (s.said) return [];
+  const first = s.reason ? "Fix the settings on the Settings page"
+    : `Set the ${s.count} unset setting${s.count === 1 ? "" : "s"} on the Settings page`;
+  return [first, ...todo.map((t) => (/^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t))];
+}
+
+// A usage gate held apart whose question shows: the question reads why and holds the choice; the notice keeps only
+// what to do and the evidence.
+const asking = (d) => d.reading?.record === "gate" && Boolean(d.reading.apart && d.question);
+
+// The rerun of a gate's question as that question names it: its short name where it has a headline.
+function retryOf(q) {
+  const o = q?.options.find((x) => x.next === "retry");
+  return o && ((q.headline && o.short) || o.label);
+}
+
 // A sentence as the notice reads it: one with no closing mark gets a full stop.
 const ended = (said) => (/[.!?]$/.test(said.trimEnd()) ? said : `${said}.`);
 
@@ -427,7 +448,8 @@ function offers(d, offered, earlier) {
       ? "; you can leave the Change paused or abandon it" : ""}.`,
     liveness: earlier ? "This blocker offers no rerun: it clears by itself once the host sees none of the processes."
       : "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
-    "usage-gate": d.question ? "\u201cRun this step again\u201d is in its question below." : "",
+    "usage-gate": retryOf(d.question) && !asking(d) ? `Its question below offers \u201c${retryOf(d.question)}\u201d.`
+      : "",
   }[offered] ?? "";
 }
 
@@ -453,17 +475,14 @@ export function stopNotice(d) {
   const wait = !rec?.unset ? "" : rec.settings.reason ? rec.unset
     : `${settingsWait(rec.settings.count)} to run the step again`;
   const held = !rec || wait;  // no stop he may clear, or its rerun waits on the settings: no action
-  // settings that withhold the rerun come first: the stop's own action follows once they are set
-  const count = rec?.settings.count, first = r.offered !== "settings" ? ""
-    : rec.settings.reason ? "Fix the settings on the Settings page"
-    : `Set the ${count} unset setting${count === 1 ? "" : "s"} on the Settings page`;
-  const then = (t) => (/^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t);
-  const todo = first ? [first, ...(r.do ?? []).map(then)] : shown ? r.do ?? [] : [action];
-  const why = !shown ? rec.reason : r.why;
+  // a gate that asks: its question, right below, reads why and holds the choice
+  const todo = asking(d) ? [`Answer question ${d.question.id} below`] : shown ? todoOf(r) : [action];
+  const why = !shown ? rec.reason : asking(d) ? "" : r.why;
   const earlier = Boolean(rec?.earlier);
   const paused = r.resume ? ` ${LIFTS}, not this stop.` : "";
   // what to do, why and each choice, each its own paragraph; a reason in paragraphs (#1220) keeps them
-  const told = todo.length ? html`<p class="todo">What to do: ${todo.join(", then ")}.${paused}</p> ` : nothing;
+  const told = todo.length ? html`<p class="todo">What to do: ${todo.join(", then ")}.${paused}</p> `
+    : paused ? html`<p class="todo">${paused.trim()}</p> ` : nothing;
   const parts = [why ? ended(why) : "", offers(d, r.offered, earlier), earlier ? beside(d, action, wait) : ""];
   const said = html`<div class="stop-said">${told}${parts.filter(Boolean).map((p) => html`<p>${p}</p> `)}</div>`;
   const runs = another ? "Delivery runs one more challenge round on its next pass. Existing pauses stay in force: "

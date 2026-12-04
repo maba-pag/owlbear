@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from owlbear_delivery_next.change_contracts.failures import SETTINGS_UNSET
 from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import Exit, Record
 from owlbear_delivery_next.change_flow import asking, delivery_target, loop, plan_rounds
@@ -77,6 +78,21 @@ def shown(c: Change, store: Store) -> dict[str, Any] | None:
         "settings": {"count": len(block.keys), "reason": block.reason},
         "passes": passes(rerun, now),
     }
+
+
+def settings_first(c: Change, store: Store, record: str) -> dict[str, Any] | None:
+    """The settings that withhold the shown stop's rerun, which the page names first; None when none do.
+
+    ``count`` and ``reason`` as in `shown`; ``said``: the stop, saved with one reason before its explanation was held
+    apart, is the settings stop whose reason already says to set them.
+    """
+    if record != "stop" or clearable(c):
+        return None
+    block = work_block.of_store(store)
+    if _wait(block) is None:
+        return None
+    said = not c.stop.explanation and (c.outcome.cause or "").endswith(f":{SETTINGS_UNSET}")
+    return {"count": len(block.keys), "reason": block.reason, "said": said}
 
 
 def offered(c: Change, recovery: dict[str, Any] | None, record: str) -> str | None:

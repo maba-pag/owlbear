@@ -10,7 +10,7 @@ import { hd, text } from "./widgets.mjs";
 import { spentText } from "./progress.mjs";
 import { short, split } from "./activity.mjs";
 import { badge, detailView, named, nowLine, releaseLook, untagged } from "./detail.mjs";
-import { LIFTS } from "./forms.mjs";
+import { LIFTS, todoOf } from "./forms.mjs";
 import { startedView } from "./shaping.mjs";
 import { elsewhereBanner } from "./elsewhere.mjs";
 import { forget } from "./beside.mjs";
@@ -32,7 +32,7 @@ function groupOf(label) {
 // A card reads in one order: what happened and what the owner must do, why, what the card offers, then the shown
 // stop's evidence, folded closed. A part with nothing to say renders no element.
 function card([c, label, variant]) {
-  const r = c.reading ?? { happened: c.line }, todo = r.do ?? [], [why, asked] = reason(c, r);
+  const r = c.reading ?? { happened: c.line }, todo = todoOf(r), [why, asked] = reason(c, r);
   // an error, a stop and a question's headline show whole, unclamped
   const whole = c.error || asked || Boolean(r.record);
   // a clamped card starts each paragraph on a new line: a blank line would cost one of its three (#1220)

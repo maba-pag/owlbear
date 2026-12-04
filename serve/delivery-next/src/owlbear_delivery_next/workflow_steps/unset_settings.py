@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.change_contracts.failures import ErrorKind, cause_key
+from owlbear_delivery_next.change_contracts.failures import SETTINGS_UNSET, ErrorKind, cause_key
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.workflow_steps import engine
 
@@ -31,7 +31,7 @@ def asked(store: Store, lock: Lock, exc: SettingsUnset) -> None:
     """
     now = datetime.now(UTC)
     kind = store.read(lock.slug).step.kind
-    cause = cause_key(ErrorKind.STATE, kind, "settings-unset")
+    cause = cause_key(ErrorKind.STATE, kind, SETTINGS_UNSET)
     event = {"event": "settings-unset", "at": now.isoformat(timespec="seconds"), "reason": ", ".join(exc.keys)}
     store.log(lock, lock.slug, event)
     store.write(lock, loop.apply(store.read(lock.slug), stop(cause, now), now))

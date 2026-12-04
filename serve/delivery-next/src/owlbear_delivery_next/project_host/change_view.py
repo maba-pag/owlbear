@@ -16,7 +16,7 @@ from owlbear_delivery_next.change_flow import exception_gate, loop, quality, wor
 from owlbear_delivery_next.change_flow.progress import progress
 from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.project_host import brief_view, release_look
+from owlbear_delivery_next.project_host import brief_view, release_look, stop_routes
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
 from owlbear_delivery_next.state_store.store import HANDLE, StoreError
 from owlbear_delivery_next.workflow_steps import approvals, handover, held
@@ -47,6 +47,8 @@ def row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool = F
     out = {"slug": slug, "handle": c.handle, "step": c.step.kind, **asdict(s)}
     if page:
         out["reading"] = said.parts() | _overlaps(store, c)
+        if first := stop_routes.settings_first(c, store, said.record):
+            out["reading"]["settings"] = first
     out["title"] = c.brief.title
     out |= card(c, act, act.events, now, tool, pending=store.shared.pending if store.shared else None)
     out["progress"] = asdict(progress(c))
