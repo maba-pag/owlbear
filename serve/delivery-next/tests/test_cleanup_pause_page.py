@@ -29,8 +29,12 @@ def test_cleanup_resume_uses_actual_completion_not_the_displayed_done_label(  # 
     finished,
 ):
     store = Store(tmp_path)
-    c = Change(slug="c1", handle="c1", brief=Brief(version=1, title="Preserve remote work"),
-               step=Step(kind=StepKind.CLEANUP, mode="abandon" if abandon else None))  # fmt: skip
+    c = Change(
+        slug="c1",
+        handle="c1",
+        brief=Brief(version=1, title="Preserve remote work"),
+        step=Step(kind=StepKind.CLEANUP, mode="abandon" if abandon else None),
+    )
     if abandon:
         c.intent.abandoned_at = NOW
     q = Question(

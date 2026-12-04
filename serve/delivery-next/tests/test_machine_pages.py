@@ -759,8 +759,15 @@ def rest(said: str) -> re.Pattern[str]:
 def _stop(reason: str, now: datetime) -> Stop:
     """A stop recorded with its explanation apart from its evidence: the whole error."""
     whole = f"{EXPLAINED}\n\nDetails: {reason}"
-    return Stop(kind=ErrorKind.STATE, reason=whole, explanation=EXPLAINED, evidence=reason, action=ACTION,
-                resume="GitHub takes the push", at=now)  # fmt: skip
+    return Stop(
+        kind=ErrorKind.STATE,
+        reason=whole,
+        explanation=EXPLAINED,
+        evidence=reason,
+        action=ACTION,
+        resume="GitHub takes the push",
+        at=now,
+    )
 
 
 def _waits(waiting: Waiting, who: str, reason: str, now: datetime) -> dict[str, Any]:
@@ -773,13 +780,18 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
     stopped = {"outcome": Outcome(exit=Exit.STOP, who="you", at=now), "stop": _stop(reason, now)}
     told = {"happened": rest("stopped"), "do": f"Next: {ACTION}", "why": EXPLAINED, "evidence": reason}
     wake = now + timedelta(hours=1)
-    question = Question(id="q1", step=StepKind.SHAPE, text=f"The step's model is unknown: {reason}",
-                        headline="The shape step's model is unknown, so its result was not accepted: run it again?",
-                        details=f"Usage: {reason}", options=[Option(id="retry", label="Run this step again",
-                                                                    next="retry")],
-                        cause=cause_key(ErrorKind.LIVENESS, StepKind.SHAPE, USAGE_UNREAD))  # fmt: skip
-    gated = Outcome(exit=Exit.ASK, cause=question.cause, question="q1", reason=question.text, evidence_apart=True,
-                    at=now)  # fmt: skip
+    question = Question(
+        id="q1",
+        step=StepKind.SHAPE,
+        text=f"The step's model is unknown: {reason}",
+        headline="The shape step's model is unknown, so its result was not accepted: run it again?",
+        details=f"Usage: {reason}",
+        options=[Option(id="retry", label="Run this step again", next="retry")],
+        cause=cause_key(ErrorKind.LIVENESS, StepKind.SHAPE, USAGE_UNREAD),
+    )
+    gated = Outcome(
+        exit=Exit.ASK, cause=question.cause, question="q1", reason=question.text, evidence_apart=True, at=now
+    )
     alive = {"runner_alive": True}
     capacity = cause_key(ErrorKind.CAPACITY, StepKind.BUILD, "rate-limit")
     waited = Outcome(exit=Exit.PENDING, cause=capacity, reason=reason, waiting=Waiting.NETWORK, wake_at=wake, at=now)

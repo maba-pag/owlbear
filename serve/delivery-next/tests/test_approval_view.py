@@ -750,8 +750,19 @@ def evidenced(store: Store, evidence: str) -> None:
     said = [("watcher-failed", DIAGNOSED)] + ([("decisions-refresh-failed", evidence)] if evidence else [])
     for event, reason in said:
         store.log(Lock("flip"), "flip", {"event": event, "reason": reason, "at": NOW.isoformat()})
-    report = watch_reports.Report("s", "c-1", "2026-10-16T01:00:01.000+00:00", "build", "builder", "bash", "cp a /x",
-                                  ("/x",), "outside write (not judged yet)", "", "start")  # fmt: skip
+    report = watch_reports.Report(
+        "s",
+        "c-1",
+        "2026-10-16T01:00:01.000+00:00",
+        "build",
+        "builder",
+        "bash",
+        "cp a /x",
+        ("/x",),
+        "outside write (not judged yet)",
+        "",
+        "start",
+    )
     with store.db.write() as connection:
         watch_reports.put("flip", report)(connection)
 
@@ -884,8 +895,15 @@ def _confirmed(store: Store, c: m.Change, case: str, again: Any, expect: Any) ->
         if another
         else f"The stop clears: you confirm you did what it asked ({c.stop.action})."
     )
-    for said in [now, WHEN[case], "AI credits", "You can pause afterwards", "once the running step ends",
-                 "doesn't undo", "The Change stays stopped"]:  # fmt: skip
+    for said in [
+        now,
+        WHEN[case],
+        "AI credits",
+        "You can pause afterwards",
+        "once the running step ends",
+        "doesn't undo",
+        "The Change stays stopped",
+    ]:
         expect(dialog).to_contain_text(said)
     expect(dialog).not_to_contain_text("such as a pushed branch")  # nothing the stop's record does not hold
     if not another:
