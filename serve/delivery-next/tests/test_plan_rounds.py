@@ -110,7 +110,7 @@ def plan(n: int, rejected: dict[str, str] | None = None, scope: str = "src") -> 
 
 def review(*places: str, upheld: dict[str, bool] | None = None) -> tools.ReviewResult:
     judged = [{"finding": k, "upheld": u, "reason": "see t1"} for k, u in (upheld or {}).items()]
-    found = [finding(p) | {"case": {"source": "t1", "quote": "AC-1"}} for p in places]
+    found = [finding(p) | {"case": ["t1", "AC-1"]} for p in places]
     return tools.CaseReviewResult(verdict="fix" if places else "pass", findings=found, rechecked=judged)
 
 
@@ -233,9 +233,7 @@ def test_a_wrong_premise_in_the_check_is_revised_for_and_the_check_never_runs_ag
     c.loops[PLAN].policy = RoundPolicy(max_rounds=3, max_findings=5, last_round_at=2, ask_owner_at=3)
     store.write(Lock("c1"), c)
     mp.plans += [plan(1), plan(1, {"F1": "no"}), plan(2)]
-    premise = tools.CasePremise(
-        stage="plan", reason="The plan cannot prove AC-1", evidence=["t1"], case={"source": "t1", "quote": "AC-1"}
-    )
+    premise = tools.CasePremise(stage="plan", reason="The plan cannot prove AC-1", evidence=["t1"], case=("t1", "AC-1"))
     mp.reviews += [*first_round(review("t1")), premise]
     step(store, change_repo)
     step(store, change_repo)
@@ -247,9 +245,9 @@ def test_a_wrong_premise_in_the_check_is_revised_for_and_the_check_never_runs_ag
     assert cfg.cap == 0
     assert tools.CASE_PREMISE in gate.specs
     args = premise.model_dump(mode="json")
-    rejected, ok = gate.call(tools.CASE_PREMISE, args | {"case": {"source": "t1", "quote": "step 1"}})
+    rejected, ok = gate.call(tools.CASE_PREMISE, args | {"case": ["t1", "step 1"]})
     assert not ok
-    assert "case.quote: quote" in rejected  # the title is not the goal
+    assert "case[1]: quote" in rejected  # the title is not the goal
     assert gate.call(tools.CASE_PREMISE, args)[1]
     assert run.payload == premise
     assert [(f.state, f.judgement) for f in lp.findings] == [("standing", UNJUDGED), ("fixed", "")]

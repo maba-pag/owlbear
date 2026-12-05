@@ -2671,7 +2671,7 @@ def test_a_task_is_measured_from_its_own_start_without_merged_target_paths(clone
 
 def test_findings_beyond_one_tasks_detail_limit_are_kept_whole_across_repair_tasks(clone):
     findings = [
-        {"place": f"a.txt:{i}", "problem": "AC-1: " + "p" * 400, "fix": "f" * 400, "case": {"check": f"test_{i}"}}
+        {"place": f"a.txt:{i}", "problem": "AC-1: " + "p" * 400, "fix": "f" * 400, "case": f"test_{i}"}
         for i in range(10)
     ]
     note = "The helper name is similar to another helper, so the caller is useful context."

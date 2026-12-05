@@ -180,26 +180,14 @@ class WrongPremise(Args):
         "the brief items to change; the shaper words them, a challenger judges, the owner decides most")  # fmt: skip
 
 
-class QuotedCase(Args):
-    """A quote from one of the labelled sources in your input."""
-
-    source: str = Field(description="The source ID as shown in your input")
-    quote: str = Field(description="Exact words from that source")
-
-
-class ChangedCheck(Args):
-    """A test, assertion or check deleted, skipped or weakened without the task naming it."""
-
-    check: str = Field(description="The name of the test, assertion or check")
-
-
-type Case = QuotedCase | ChangedCheck
+type Case = tuple[str, str] | str  # [source ID, quote] or the name of a changed check
+CASE_FORMAT = "An array [source ID, exact quote], or the name of a deleted, skipped or weakened check as a string"
 
 
 class CasePremise(WrongPremise):
     """A wrong premise in a code review or plan challenge."""
 
-    case: Case | None = Field(default=None, description="Required for brief, plan and target reports")
+    case: Case | None = Field(default=None, description=f"{CASE_FORMAT}. Required for brief, plan and target reports")
 
 
 class MissingTool(Args):
@@ -264,7 +252,7 @@ class ReviewResult(Args):
 class Blocker(Finding):
     """A finding in a code review or plan challenge."""
 
-    case: Case | None = Field(default=None, description="The stated case or changed check this blocker rests on")
+    case: Case | None = Field(default=None, description=CASE_FORMAT)
 
 
 class CaseReviewResult(ReviewResult):

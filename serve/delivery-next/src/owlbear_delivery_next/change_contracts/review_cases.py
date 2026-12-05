@@ -15,12 +15,13 @@ GUIDANCE = "quote a stated case from a labelled source, name a changed check, or
 def _error(case: tools.Case | None, sources: Mapping[str, str]) -> str:
     if case is None:
         return "case"
-    if isinstance(case, tools.ChangedCheck):
-        return "" if case.check.strip() else "case.check"
-    if case.source not in sources:
-        return "case.source"
-    quote = " ".join(case.quote.split())
-    return "" if quote and quote in " ".join(sources[case.source].split()) else "case.quote"
+    if isinstance(case, str):
+        return "" if case.strip() else "case"
+    source, quoted = case
+    if source not in sources:
+        return "case[0]"
+    quote = " ".join(quoted.split())
+    return "" if quote and quote in " ".join(sources[source].split()) else "case[1]"
 
 
 def errors(args: tools.Args, sources: Mapping[str, str]) -> list[str]:
