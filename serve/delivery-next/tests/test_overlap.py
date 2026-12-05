@@ -290,7 +290,7 @@ def test_a_committed_merge_survives_replanning_until_its_report_is_accepted(
         expected, ending, payload = next(replies)
         assert cfg.submit is expected
         seen.append((cfg.kind, cfg.submit))
-        if cfg.submit is tools.REVIEW and seen[-2][0] == K.PLAN:
+        if cfg.submit is tools.CASE_REVIEW and seen[-2][0] == K.PLAN:
             checkpoint = store.read("c1")
             assert [(t.id, t.origin) for t in checkpoint.plan.tasks] == [("t1", "plan"), ("t2", "integration")]
             assert checkpoint.plan.tasks[1].base == start

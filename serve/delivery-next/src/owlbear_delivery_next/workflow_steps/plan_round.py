@@ -105,16 +105,18 @@ def challenge(  # noqa: PLR0913, PLR0917 - the plan's session context
         lp.reviewers.clear()
 
     def made(at: Path, reviewer: str = "") -> sdk_adapter.Session:
+        message, sources = challenge_input.plan_challenge(change, profile, at, others, reviewer=reviewer)
         return sdk_adapter.Session(
             kind=StepKind.REVIEW,
             worktree=at,
             session_id="",
-            message=challenge_input.plan_challenge(change, profile, at, others, reviewer=reviewer),
+            message=message,
             resume=False,
             policy=Policy(at, write=False),
             observe=lambda: worktree.observe(at, change.names.target),
             checks=(),
-            submit=tools.REVIEW,
+            submit=tools.CASE_REVIEW,
+            case_sources=sources,
             rechecks=keys,
             cap=lp.policy.max_findings if cap is None else cap,
             amendable=amendments.amendable(change),
@@ -126,7 +128,7 @@ def challenge(  # noqa: PLR0913, PLR0917 - the plan's session context
         return _first(store, lock, change, path, made)
 
     def start(keep: sessions.Keep) -> pending_child.Judged:
-        return sessions.review_run(store, lock, change, path, made, LABEL, keep=keep)
+        return sessions.review_run(store, lock, change, path, made, LABEL, submit=tools.CASE_REVIEW, keep=keep)
 
     verdict, run = pending_child.child(store, lock, change, (LABEL, str(plan.version) if plan else ""), start)
     event = pending_child.booked(change, run, {"exit": verdict.exit})

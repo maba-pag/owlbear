@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.state_store.decision_archive import WHOLE, whole
@@ -20,7 +21,17 @@ HEAD = (
     "departs from one, the brief holds; any other conflict goes to the owner)"
 )
 NONE = "- none recorded: this project has no shared data repository"
-_HELD: list[list[str]] = []
+
+
+@dataclass(frozen=True)
+class Section:
+    """The rendered section and the texts it labels as decisions in force."""
+
+    lines: list[str]
+    sources: dict[str, str] = field(default_factory=dict)
+
+
+_HELD: list[Section | None] = []
 
 
 def shaped(decisions: Sequence[BriefDecision]) -> list[str]:
@@ -31,7 +42,7 @@ def shaped(decisions: Sequence[BriefDecision]) -> list[str]:
     return ["", head, *(f"- {' '.join(d.question.split())} -> {' '.join(d.answer.split())} ({d.origin})" for d in kept)]
 
 
-def entry(decision: Decision, *, replaced: bool = False) -> str:
+def entry(decision: Decision, *, replaced: bool = False, sources: dict[str, str] | None = None) -> str:
     """One decision in full: id and aliases, scope, origin, title and statement, a cut one's whole wording too."""
     names = ", ".join([decision.id, *decision.aliases])
     note = " [this Change's brief replaces it]" if replaced else ""
@@ -39,23 +50,30 @@ def entry(decision: Decision, *, replaced: bool = False) -> str:
     expanded = " ".join(whole(decision).split())
     if expanded != statement:
         statement += f" ({WHOLE}{expanded})"  # the archive cut a long answer and kept it whole in the rationale
-    return f"- {names} ({decision.scope}, {decision.origin}): {' '.join(decision.title.split())}: {statement}{note}"
+    text = f"{' '.join(decision.title.split())}: {statement}"
+    if sources is not None and not replaced:
+        sources[decision.id] = text
+    return f"- {names} ({decision.scope}, {decision.origin}): {text}{note}"
 
 
-def section(pinned: Sequence[Decision], replaced: Collection[str] = ()) -> list[str]:
+def section(pinned: Sequence[Decision], replaced: Collection[str] = ()) -> Section:
     """The section every role of a step reads: each pinned decision whole."""
-    return [HEAD, *(entry(d, replaced=d.id in replaced) for d in pinned)] if pinned else [HEAD, "- none in force"]
+    sources: dict[str, str] = {}
+    lines = [entry(d, replaced=d.id in replaced, sources=sources) for d in pinned]
+    return Section([HEAD, *(lines or ["- none in force"])], sources)
 
 
-def own(lines: list[str] | None, recorded: Sequence[ChangeDecision]) -> list[str] | None:
+def own(section: Section | None, recorded: Sequence[ChangeDecision]) -> Section | None:
     """*lines* with the decisions recorded on the Change during its work, such as a confirmed clarification (TD-461).
 
     They hold for this Change alone, in force from when they were recorded, whole like every other.
     """
-    if lines is None or not recorded:
-        return lines
-    mine = [f"- {d.id} (change, {d.origin}): {_titled(d)}" for d in recorded]
-    return [lines[0], *mine, *(x for x in lines[1:] if x != "- none in force")]
+    if section is None or not recorded:
+        return section
+    texts = {d.id: _titled(d) for d in recorded}
+    mine = [f"- {d.id} (change, {d.origin}): {texts[d.id]}" for d in recorded]
+    head, *rest = section.lines
+    return Section([head, *mine, *(x for x in rest if x != "- none in force")], section.sources | texts)
 
 
 def _titled(d: ChangeDecision) -> str:
@@ -64,18 +82,22 @@ def _titled(d: ChangeDecision) -> str:
 
 
 @contextmanager
-def using(lines: list[str] | None) -> Iterator[None]:
+def using(section: Section | None) -> Iterator[None]:
     """Hold the same section for every input built until the block ends."""
-    _HELD.append(lines or [])
+    _HELD.append(section)
     try:
         yield
     finally:
         _HELD.pop()
 
 
-def held() -> list[str]:
+def held(sources: dict[str, str] | None = None) -> list[str]:
     """The complete section held for the running step, after a blank line."""
-    return ["", *_HELD[-1]] if _HELD and _HELD[-1] else []
+    if not _HELD or (section := _HELD[-1]) is None:
+        return []
+    if sources is not None:
+        sources.update(section.sources)
+    return ["", *section.lines]
 
 
 def resumed(message: str) -> str:

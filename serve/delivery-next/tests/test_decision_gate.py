@@ -253,16 +253,18 @@ def test_a_conflicted_applicable_decision_stops_naming_it(tmp_path, shared, ran)
 
 def test_large_set_reaches_consumers_whole(tmp_path):
     rules = [make(title=f"Rule {n} " + "t" * 100, statement=f"{n:02} " + "s" * 236) for n in range(40)]
-    lines = step_decisions.section(rules)
+    section = step_decisions.section(rules)
+    lines = section.lines
     assert sum(len(line) + 1 for line in lines if line.startswith("- D-")) > 12_000
     assert all(f"- {r.id} (project, approved): {r.title}: {r.statement}" in lines for r in rules)
     c = change()
-    with step_decisions.using(lines):
+    with step_decisions.using(section):
         build = step_input.build(c, c.plan.tasks[0], tmp_path, [])
         planned = challenge_input.plan_challenge(c, Profile(), tmp_path, {})
         tree = SimpleNamespace(base="a" * 40, head="b" * 40, changed=())
         review = step_input.review(c, None, tmp_path, tree)
-    assert all(line in message for line in lines for message in (build, planned, review))
+    assert all(line in message for line in lines for message in (build, planned.message, review.message))
+    assert all(planned.sources[r.id] == review.sources[r.id] == f"{r.title}: {r.statement}" for r in rules)
 
 
 def test_approval_pins_the_baseline_and_an_unreadable_one_adopts_the_recovered_set_in_force(tmp_path, shared, ran):

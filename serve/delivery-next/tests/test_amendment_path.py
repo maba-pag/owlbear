@@ -584,8 +584,8 @@ def test_the_final_review_is_told_the_scope_it_judges_a_constraint_against():
     tree = SimpleNamespace(base="a" * 40, head="b" * 40, changed=())
     c = change(K.REVIEW, None)
 
-    assert "Scope (a constraint): packages/app" in step_input.review(c, None, Path(), tree)
-    assert "Scope (a constraint)" not in step_input.review(c, c.plan.tasks[0], Path(), tree)
+    assert "Scope (a constraint): packages/app" in step_input.review(c, None, Path(), tree).message
+    assert "Scope (a constraint)" not in step_input.review(c, c.plan.tasks[0], Path(), tree).message
 
 
 @pytest.mark.parametrize(

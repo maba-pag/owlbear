@@ -172,6 +172,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             quality=lambda: quality.check(change, at, lint_commands(profile), folder=store.root),
             packages=parts.packages,
             submit=parts.submit,
+            case_sources=parts.case_sources or {},
             scope=tuple(change.brief.scope),
             model=role.model,
             effort=role.effort,

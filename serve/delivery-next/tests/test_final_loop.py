@@ -205,23 +205,29 @@ def test_a_final_dispute_is_left_open_and_its_held_verdict_ends_the_loop(tmp_pat
 
 
 @pytest.mark.parametrize(
-    ("finding", "error"),
+    ("finding", "case", "error"),
     [
-        ({"tasks": ["t1"]}, None),
-        ({"no_task": "the shared config file belongs to no task"}, None),
-        ({}, "findings[1]: name its plan tasks in `tasks`, or say in `no_task` why none fits"),
-        ({"tasks": ["t9"]}, "findings[1].tasks: t9 is no plan task - use t1"),
+        ({"tasks": ["t1"]}, {"source": "AC-1", "quote": "show\n  the name"}, None),
+        ({"no_task": "the shared config file belongs to no task"}, {"check": "test_shared_config"}, None),
+        ({}, {"source": "t1", "quote": "include the name"}, "findings[1]: name its plan tasks"),
+        ({"tasks": ["t9"]}, {"source": "t1", "quote": "include the name"}, "findings[1].tasks: t9 is no plan task"),
+        ({"tasks": ["t1"]}, None, "findings[0].case: quote"),
+        ({"tasks": ["t1"]}, {"source": "t9", "quote": "include the name"}, "findings[0].case.source: quote"),
+        ({"tasks": ["t1"]}, {"source": "t1", "quote": "another name"}, "findings[0].case.quote: quote"),
+        ({"tasks": ["t1"]}, {"source": "t1", "quote": " \n "}, "findings[0].case.quote: quote"),
+        ({"tasks": ["t1"]}, {"check": "  "}, "findings[0].case.check: quote"),
+        ({"tasks": ["t1"]}, {"source": "AC-1", "quote": "show the name", "check": "test_case"}, "case: quote"),
     ],
 )
-def test_a_final_finding_names_its_plan_tasks_or_says_why_none_fits(tmp_path, finding, error):
+def test_a_final_finding_names_its_plan_tasks_or_says_why_none_fits(tmp_path, finding, case, error):
     tree = tools.Worktree(head="b", base="a")
     cfg = sdk_adapter.Session(
         K.REVIEW, tmp_path, "s1", "m", resume=False, policy=Policy(tmp_path), observe=lambda: tree, checks=(),
-        submit=tools.REVIEW, plan_tasks=("t1",),
+        submit=tools.CASE_REVIEW, plan_tasks=("t1",), case_sources={"AC-1": "show the name", "t1": "include the name"},
     )  # fmt: skip
     g = Gate(cfg, Run("s1"), lambda **_e: None, lambda: None)
-    found = [{"place": "a.txt:1", "problem": "p", "fix": "f"} | finding]
-    text, ok = g.call(tools.REVIEW, {"verdict": "fix", "findings": found})
+    found = [{"place": "a.txt:1", "problem": "p", "fix": "f", "case": case} | finding]
+    text, ok = g.call(tools.CASE_REVIEW, {"verdict": "fix", "findings": found})
     assert (ok, text) == (True, ACCEPTED) if error is None else (not ok and error in text)
 
 

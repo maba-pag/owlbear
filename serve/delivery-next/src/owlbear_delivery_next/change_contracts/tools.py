@@ -180,6 +180,28 @@ class WrongPremise(Args):
         "the brief items to change; the shaper words them, a challenger judges, the owner decides most")  # fmt: skip
 
 
+class QuotedCase(Args):
+    """A quote from one of the labelled sources in your input."""
+
+    source: str = Field(description="The source ID as shown in your input")
+    quote: str = Field(description="Exact words from that source")
+
+
+class ChangedCheck(Args):
+    """A test, assertion or check deleted, skipped or weakened without the task naming it."""
+
+    check: str = Field(description="The name of the test, assertion or check")
+
+
+type Case = QuotedCase | ChangedCheck
+
+
+class CasePremise(WrongPremise):
+    """A wrong premise in a code review or plan challenge."""
+
+    case: Case | None = Field(default=None, description="Required for brief, plan and target reports")
+
+
 class MissingTool(Args):
     """``report_missing_tool``: a tool, command or capability the step needs is missing or keeps failing."""
 
@@ -239,6 +261,26 @@ class ReviewResult(Args):
     )
 
 
+class Blocker(Finding):
+    """A finding in a code review or plan challenge."""
+
+    case: Case | None = Field(default=None, description="The stated case or changed check this blocker rests on")
+
+
+class CaseReviewResult(ReviewResult):
+    """The verdict shared by code review, plan challenge and visual review."""
+
+    findings: list[Blocker] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Blockers only; empty for pass. Code reviews and plan challenges must give a case for each.",
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="Observations and why they matter, with no requested fix or private material",
+    )
+
+
 class Doubt(Args):
     """One screenshot the reviewer cannot judge, and what only the owner can decide about it."""
 
@@ -246,7 +288,7 @@ class Doubt(Args):
     question: str = _f(500, "What you cannot decide from the brief", "Is the greeting meant to wrap at 1280px?")
 
 
-class VisualReviewResult(ReviewResult):
+class VisualReviewResult(CaseReviewResult):
     """``submit_result`` for the visual review: a reviewer who cannot decide says so (N6)."""
 
     verdict: Literal["pass", "fix", "unsure"] = Field(  # type: ignore[assignment]
@@ -374,6 +416,7 @@ PREMISE = Spec(
     WrongPremise,
     "premise",
 )
+CASE_PREMISE = Spec(PREMISE.name, PREMISE.description, CasePremise, PREMISE.ending)
 MISSING = Spec(
     "report_missing_tool",
     "Report a tool, command or capability you need that is missing or keeps failing, with the exact error. "
@@ -412,6 +455,7 @@ def results(role: str, *, ui: bool = False, judging: bool = False) -> list[str]:
 
 
 REVIEW = Spec("submit_result", "Submit your review verdict once, after reading the diff.", ReviewResult, "result")
+CASE_REVIEW = Spec(REVIEW.name, REVIEW.description, CaseReviewResult, REVIEW.ending)
 BRIEF_REVIEW = brief_review.SUBMIT
 VISUAL_REVIEW = Spec(
     "submit_result", "Submit your verdict once, after looking at each screenshot.", VisualReviewResult, "result"
