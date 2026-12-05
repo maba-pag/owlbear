@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -229,16 +230,31 @@ def ask(
     return StepResult(exit=Exit.ASK, reason=said.text, cause=cause, question=question)
 
 
-def blocked(cause: str, said: str, detail: str, now: datetime | None = None) -> StepResult:
+def blocked(cause: str, said: str, detail: str, now: datetime | None = None, why: str = "") -> StepResult:
     """Delivery's own problem that only an action outside the Change ends: never a question (#1168).
 
     The step stops with the plain reason first and the whole evidence after it; "Run the step again" clears it.
+    *why* explains it where *said* repeats what *detail* holds.
     """
     reason = f"{said}.\n\nDetails: {detail}" if detail else said
     kind = ErrorKind(failures.kind_of(cause))
     at = now or datetime.now(UTC)
-    stop = Stop(kind=kind, reason=reason, action=asking.RERUN, resume="the step runs again", at=at)
+    stop = Stop(
+        kind=kind,
+        reason=reason,
+        explanation=why or asking.sentence(said),
+        evidence=detail,
+        action=asking.RERUN,
+        resume="the step runs again",
+        at=at,
+    )
     return StepResult(exit=Exit.STOP, cause=cause, reason=reason, stop=stop)
+
+
+def profile_failed(exc: Exception, now: datetime) -> StepResult:
+    """The shared profile could not be synced, or changed after the owner confirmed: nothing was saved."""
+    why = "Delivery could not save this project's shared profile, so it saved nothing."
+    return blocked("state:follow:profile", str(exc), failure(exc), now, why)
 
 
 PAUSE = Option(
@@ -289,7 +305,7 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
         ctx.profile = ci_basis.acquire(ctx.store, ctx.lock, c, ctx.profile)
         renewed = project_ci.renew(ctx, c, rules)
     except (SharedSyncError, TargetChangedError) as exc:
-        renewed = blocked("state:follow:profile", str(exc), failure(exc), ctx.now)
+        renewed = profile_failed(exc, ctx.now)
     if renewed:
         return renewed, rules
     diffs = profile.differences(ctx.profile, rules)
@@ -343,22 +359,71 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
     return result, rules
 
 
+# The remedies the account and push failures name, as github/account.py and git/access.py word them.
+_SIGN_IN = re.compile(
+    r"gh holds no account (.+?) on .*(\s+Sign it in with: (gh auth login --hostname \S+), or name [^\n]*)", re.DOTALL
+)
+_PUSH_URL = re.compile(r"'s remote (\S+) .*(\s+Give it (.+?): (git -C .+?))\s*$", re.DOTALL)
+_NO_GH = "; install the GitHub CLI and sign in"
+
+
+def _remedy(exc: AccountMissing | PushRefused) -> tuple[str, str]:
+    """What *exc* names to do before the rerun, in the stop notice's words, and the text of *exc* naming it.
+
+    Both are empty where it names nothing to do.
+    """
+    said = str(exc)
+    if isinstance(exc, PushRefused):
+        if not (found := _PUSH_URL.search(said)):
+            return "", ""
+        remote, cut, url, command = found.groups()
+        url = "a push URL without a password or token" if url == "one without" else url
+        return f"Give the remote {remote} {url} (`{command}`)", cut
+    if found := _SIGN_IN.search(said):
+        login, cut, command = found.groups()
+        first = (
+            f"Sign {login} in to gh in a terminal (`{command}`), or name another account in the project's GitHub "
+            "account setting"
+        )
+        return first, cut
+    if "gh is not installed" in said:
+        cut = _NO_GH if _NO_GH in said else ""
+        return "Install the GitHub CLI (gh) and sign in to it in a terminal (`gh auth login`)", cut
+    return "", ""
+
+
 def failed(c: Change, exc: Exception, now: datetime) -> StepResult:
     """Map provider and remote Git failures: a refused sign-in or push stops with what to do; the rest retry."""
     kind = c.step.kind
     if isinstance(exc, AccountMissing | PushRefused):  # its text names the account, the cause and the fix (TD-402)
         error, subject = (ErrorKind.AUTH, "gh") if isinstance(exc, AccountMissing) else (ErrorKind.GATE, "ssh")
-        said = "Delivery cannot reach GitHub as this project's account. Once it can, run the step again"
-        return blocked(failures.cause_key(error, kind, subject), said, failure(exc), now)
+        why = "Delivery cannot reach GitHub as this project's account."
+        said = f"{why} Once it can, run the step again"
+        whole = failure(exc)
+        result = blocked(failures.cause_key(error, kind, subject), said, whole, now, why)
+        stop, (first, cut) = cast("Stop", result.stop), _remedy(exc)
+        stop.first = first  # read before the rerun; the reason and its log keep the whole failure
+        stop.evidence = whole.replace(cut, "", 1) if cut else whole  # the remedy shows once, as what to do first
+        return result
     if isinstance(exc, ProviderError) and exc.code == FailureCode.AUTHENTICATION_REQUIRED:
-        said = (
-            "GitHub refused Delivery's sign-in. Sign in again in a terminal (`gh auth login`, or `gh auth refresh`), "
-            "then run the step again"
-        )
-        return blocked(failures.cause_key(ErrorKind.AUTH, kind, "gh"), said, failure(exc), now)
+        first = "Sign in again in a terminal (`gh auth login`, or `gh auth refresh`)"  # read before the rerun
+        said = f"GitHub refused Delivery's sign-in. {first}, then run the step again"
+        why = "GitHub refused Delivery's sign-in."
+        result = blocked(failures.cause_key(ErrorKind.AUTH, kind, "gh"), said, failure(exc), now, why)
+        cast("Stop", result.stop).first = first
+        return result
     if isinstance(exc, ProviderError) and exc.code == FailureCode.CONFLICT and not exc.retry_safe:
         reason = failure(exc)
-        stop = Stop(kind=ErrorKind.GATE, reason=reason, action="Resolve it in GitHub", resume="GitHub agrees", at=now)
+        said = "GitHub refused Delivery's change with a conflict that trying again cannot resolve."
+        stop = Stop(
+            kind=ErrorKind.GATE,
+            reason=reason,
+            explanation=said,
+            evidence=reason,
+            action="Resolve it in GitHub",
+            resume="GitHub agrees",
+            at=now,
+        )
         return StepResult(exit=Exit.STOP, reason=reason, stop=stop)
     cause = failures.cause_key(classify(exc), kind, "github" if isinstance(exc, ProviderError) else "git")
     reason = failure(exc)  # the classification above reads str(exc): the notes and streams never change it

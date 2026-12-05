@@ -27,6 +27,7 @@ from owlbear_delivery_next.change_contracts.models import (
     HandOver,
     Inputs,
     Names,
+    Option,
     Outcome,
     Part,
     PersonCheck,
@@ -61,7 +62,7 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import codebase, processes
 from owlbear_delivery_next.local_system.storage_io import open_lock
-from owlbear_delivery_next.project_host import api, brief_routes, host, session_slots
+from owlbear_delivery_next.project_host import api, brief_routes, host, runner_end, session_slots
 from owlbear_delivery_next.project_host.host import Host, RunnerRecord
 from owlbear_delivery_next.runtimes import command_marks
 from owlbear_delivery_next.settings import config
@@ -201,7 +202,7 @@ def test_a_blocked_or_unloadable_change_keeps_its_whole_error(  # noqa: PLR0913,
         fake.host.draining = lambda: True
         monkeypatch.setattr(check, "dispose", failing)
     else:
-        save(store, asking(fake).model_copy(update={"outcome": None}))
+        save(store, asking(fake).model_copy(update={"outcome": None, "handle": "c7"}))
         assert fake.host.tick(NOW) == ["c1"]
         fake.live.clear()  # the runner ended: what it left is looked for
         seams = {"pids": (step_pids, "recorded"), "marks": (command_marks, "read"), "record": (store, "read")}
@@ -215,7 +216,9 @@ def test_a_blocked_or_unloadable_change_keeps_its_whole_error(  # noqa: PLR0913,
     if where == "record":
         assert logged(capsys.readouterr().out, "c1: ") == [whole]
         c = client(store, fake)  # the Change's card and its refused detail say it whole too
-        assert c.get("/api/next/changes").json()[0]["line"] == f"stopped: {whole}"
+        [row] = c.get("/api/next/changes").json()
+        assert row["line"] == f"stopped: {whole}"
+        assert row["reading"] == {"happened": "stopped", "do": [StoreError.action], "why": whole, "handle": "c7"}
         detail = c.get("/api/next/changes/c1")
         assert (detail.status_code, detail.json()["detail"]) == (409, whole)
         return
@@ -1575,8 +1578,16 @@ def test_exhausted_inventory_stop_keeps_its_evidence_and_cannot_rerun(store, tmp
     save(store, c)
     page = client(store, fake)
     detail = page.get("/api/next/changes/c1").json()
-    assert detail["stop_evidence"]["reason"] == c.stop.reason
+    assert detail["reading"]["record"] == "stop"  # the recorded stop shows, held apart from its evidence
     assert detail["recovery"] is None
+    said = detail["reading"]  # the pause beside the stop it keeps: why apart from the evidence, and no rerun offered
+    assert (said["do"], said["resume"], said["why"], said["evidence"]) == (
+        [c.stop.action],
+        True,
+        c.stop.explanation,
+        c.stop.evidence,
+    )
+    assert (said["offered"], c.stop.evidence in said["why"]) == ("inventory", False)
     body = {"action": question_gate.RERUN, "at": NOW.isoformat()}
     response = page.post("/api/next/changes/c1/recovery", json=body)
     assert response.status_code == 409
@@ -1586,6 +1597,23 @@ def test_exhausted_inventory_stop_keeps_its_evidence_and_cannot_rerun(store, tmp
     assert after.intent.paused_at == NOW
     assert after.questions == c.questions
     assert after.budgets == c.budgets
+    # a paused usage gate held apart shows its details once, in the stop's evidence; beside a blocker, in its question
+    gate = Question(
+        id="q9",
+        step=StepKind.FOLLOW,
+        text="The step's model is unknown: unread.",
+        headline="Run again?",
+        details="Usage: unread",
+        options=[Option(id="retry", label="Run the step again", next="retry")],
+        cause=failures.cause_key(ErrorKind.LIVENESS, StepKind.FOLLOW, failures.UNREAD),
+    )
+    outcome = Outcome(exit=Exit.ASK, cause=gate.cause, question="q9", reason=gate.text, evidence_apart=True, at=NOW)
+    gated = after.model_copy(update={"stop": None, "questions": [gate], "outcome": outcome})
+    for blocked, record in ((None, "gate"), (runner_end.block({7: "python"}, NOW), "blocked")):
+        save(store, gated.model_copy(update={"blocked": blocked}))
+        detail = page.get("/api/next/changes/c1").json()
+        assert (detail["reading"]["record"], "details" in detail["question"]) == (record, bool(blocked))
+        assert detail["reading"]["evidence"] == (blocked.evidence if blocked else gate.details)
 
 
 def test_resume_leaves_a_stop_and_the_owners_recovery_reruns_its_step(store, tmp_path):
@@ -1598,7 +1626,7 @@ def test_resume_leaves_a_stop_and_the_owners_recovery_reruns_its_step(store, tmp
     assert store.read("c1").outcome.exit == Exit.STOP
     assert (
         api_.get("/api/next/changes/c1").json()["recovery"]
-        == {"reason": "GitHub refused", "unset": None, "settings": {"count": 0, "reason": ""}} | SHOWN
+        == {"reason": "GitHub refused", "unset": None, "settings": {"count": 0, "reason": ""}, "passes": False} | SHOWN
     )
     answer = api_.post("/api/next/changes/c1/recovery", json=SHOWN)
     assert (answer.status_code, answer.json()) == (200, {"accepted": "recovery"})
@@ -1607,17 +1635,26 @@ def test_resume_leaves_a_stop_and_the_owners_recovery_reruns_its_step(store, tmp
     assert (store.read("c1").stop, store.read("c1").outcome) == (None, None)
 
 
-@pytest.mark.parametrize("kind", [StepKind.BUILD, StepKind.CLEANUP])
+@pytest.mark.parametrize(
+    ("kind", "mode"), [(StepKind.BUILD, None), (StepKind.CLEANUP, None), (StepKind.SHAPE, "challenge")]
+)
 @pytest.mark.parametrize("pause", ["change", "delivery"])
-def test_a_recovery_while_paused_clears_the_stop_and_only_a_cleanup_runs_before_resume(store, tmp_path, pause, kind):
+def test_a_recovery_while_paused_clears_the_stop_and_only_a_cleanup_runs_before_resume(
+    store, tmp_path, pause, kind, mode
+):
+    """Before Resume, the rerun of a cleanup runs; that of the brief challenge the owner asked for runs while only
+    Delivery is paused, as the page's recovery says (``passes``)."""
     fake, flag = Fake(store, tmp_path), [pause == "delivery"]
     paused(fake, flag)
     c = stopped(fake, kind)
+    c.step.mode = mode
     save(store, c.model_copy(update={"intent": c.intent.model_copy(update={"paused_at": NOW})}) if pause == "change"
          else c)  # fmt: skip
     api_ = client(store, fake)
+    passing = kind == StepKind.CLEANUP or mode == "challenge"  # through Delivery's pause
+    assert api_.get("/api/next/changes/c1").json()["recovery"]["passes"] is passing
     assert api_.post("/api/next/changes/c1/recovery", json=SHOWN).status_code == 200
-    runs = ["c1"] if kind == StepKind.CLEANUP else []
+    runs = ["c1"] if kind == StepKind.CLEANUP or (passing and pause == "delivery") else []
     assert fake.host.tick(NOW) == runs
     after = store.read("c1")
     assert (after.stop, after.intent.paused_at is not None, fake.host.paused()) == (None, pause == "change",

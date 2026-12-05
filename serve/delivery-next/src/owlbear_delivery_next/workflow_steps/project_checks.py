@@ -173,7 +173,7 @@ def _first(prof: Profile, missing: list[str], cause: str) -> loop.StepResult:
         result = engine.ask(StepKind.PLAN, engine.Wording(text, headline, parts, ""), cause)
         if result.question is not None:
             result.question.subject = "internal"
-        return result
+        return result.model_copy(update={"told": (headline, "")})  # what he must do before the rerun, in its words
     said = {ROOT: "which covers every package"}
     named = "; ".join(f"`{c}`, {said.get(h, f'for `{h}`')}" for h, c in proposed.items())
     text = (

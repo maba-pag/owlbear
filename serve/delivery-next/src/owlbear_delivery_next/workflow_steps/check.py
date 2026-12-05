@@ -20,7 +20,7 @@ import psutil
 
 from owlbear_delivery_next.change_contracts import evidence, failures
 from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, StepKind, Task, Waiting
-from owlbear_delivery_next.change_flow import loop, worktree
+from owlbear_delivery_next.change_flow import asking, loop, worktree
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import processes
 
@@ -430,6 +430,9 @@ def failed_cleanup(result: loop.StepResult, reason: str) -> loop.StepResult:
     result.reason = f"{result.reason}\n{reason}"
     if result.stop is not None:
         result.stop.reason = result.reason
+        if result.stop.explanation:  # the cleanup's failure is more evidence for the stop that holds it apart
+            result.stop.evidence = "\n".join(filter(None, [result.stop.evidence, reason]))
+            asking.shows(result.stop, reason)  # logged whole as its own entry (`runner`)
     return result
 
 

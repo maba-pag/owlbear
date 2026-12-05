@@ -14,11 +14,11 @@ from owlbear_quality.inspect import added
 
 from owlbear_delivery_next.change_flow import exception_gate, loop, quality, worktree
 from owlbear_delivery_next.change_flow.progress import progress
-from owlbear_delivery_next.change_flow.status import card, status, unloadable
+from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.project_host import brief_view, release_look
+from owlbear_delivery_next.project_host import brief_view, release_look, stop_routes
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
-from owlbear_delivery_next.state_store.store import StoreError
+from owlbear_delivery_next.state_store.store import HANDLE, StoreError
 from owlbear_delivery_next.workflow_steps import approvals, handover, held
 
 if TYPE_CHECKING:
@@ -32,12 +32,23 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.store import Store
 
 
-def row(store: Store, c: Change, act: Activity, now: datetime) -> dict[str, Any]:
-    """The status row of a loaded Change, as the list and its detail both show it; *act* holds its events."""
+def row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool = False) -> dict[str, Any]:
+    """The status row of a loaded Change, as the list and its detail both show it; *act* holds its events.
+
+    With *page*, ``reading`` holds the parts the Changes page reads in their order (``Told.parts``); a chat's row
+    never has them.
+    """
     slug, tool = c.slug, store.now(c.slug)
-    s = status(c, act, now, tool)
-    s = replace(s, line=handover.kept(c, s.line))
+    s, said = told(c, act, now, tool)
+    if (kept := handover.kept(c, s.line)) != s.line and c.outcome:  # a pause replaced the hand-over's wait
+        extra = c.outcome.reason
+        said = replace(said, why=extra) if not said.why else replace(said, happened=f"{said.happened} · {extra}")
+    s = replace(s, line=kept)
     out = {"slug": slug, "handle": c.handle, "step": c.step.kind, **asdict(s)}
+    if page:
+        out["reading"] = said.parts() | _overlaps(store, c)
+        if first := stop_routes.settings_first(c, store, said.record):
+            out["reading"]["settings"] = first
     out["title"] = c.brief.title
     out |= card(c, act, act.events, now, tool, pending=store.shared.pending if store.shared else None)
     out["progress"] = asdict(progress(c))
@@ -47,18 +58,37 @@ def row(store: Store, c: Change, act: Activity, now: datetime) -> dict[str, Any]
     return out
 
 
-def summary(store: Store, slug: str, act: Activity, now: datetime, *, tools: bool = False) -> dict[str, Any]:
-    """One Change's row in the list; its tool use only with *tools*, for a chat: a page reads that apart (`router`).
+def _overlaps(store: Store, c: Change) -> dict[str, list[str]]:
+    """The page's overlap lines, each other Change named by its handle.
 
-    The watcher counts and the open question are the list's own: the detail holds both in full.
+    One recorded by its slug gets the handle its record holds, else its slug, labelled as one. The shared
+    ``overlaps`` keeps what was recorded.
     """
+
+    def named(other: str) -> str:
+        return other if HANDLE.fullmatch(other) else store.raw_handle(other) or f"slug: {other}"
+
+    lines = [f"overlaps with {named(o.other)}: {', '.join(o.paths[:5])}" for o in c.overlaps]
+    return {"overlaps": lines} if lines else {}
+
+
+def summary(store: Store, slug: str, act: Activity, now: datetime, *, chat: bool = False) -> dict[str, Any]:
+    """One Change's row in the list; its tool use only for a *chat*: a page reads that apart (`router`).
+
+    The watcher counts and the open question are the list's own: the detail holds both in full. A page's row also
+    holds what the page reads (`row`), an unloadable one there the handle its record still names, else None.
+    """
+    page = not chat
     try:
         c = store.read(slug)
     except StoreError as exc:
-        s = unloadable(exc.stop(now).model_copy(update={"reason": failure(exc)}))
-        return {"slug": slug, **asdict(s)}
-    out = row(store, c, act, now)
-    if tools:
+        stop = exc.stop(now).model_copy(update={"reason": failure(exc)})
+        out = {"slug": slug, **asdict(unloadable(stop))}
+        if page:
+            out["reading"] = unloadable_told(stop).parts() | {"handle": store.raw_handle(slug)}
+        return out
+    out = row(store, c, act, now, page=page)
+    if chat:
         out["tool_use"] = tool_use(store, slug)
     out["watcher"] = watch_reports.counts(store.db, slug)  # observed calls writing outside, unresolved ones apart
     if q := loop.open_question(c):

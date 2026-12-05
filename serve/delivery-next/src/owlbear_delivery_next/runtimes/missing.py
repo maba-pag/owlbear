@@ -79,9 +79,12 @@ def checked(tool: str, checks: tuple[str, ...]) -> bool:
     return bool(said) and any(found.search(" ".join(c.split())) for c in checks)
 
 
-def setup(cause: str, reason: str) -> StepResult:
-    """A setup problem stops rather than retrying as temporary or going back to the brief."""
-    return StepResult(exit=Exit.RETRY, cause=cause, reason=reason, setup=True, operational=True)
+def setup(cause: str, reason: str, told: tuple[str, str]) -> StepResult:
+    """A setup problem stops rather than retrying as temporary or going back to the brief.
+
+    *reason* holds it whole; *told* is the stop's explanation and its diagnostic apart.
+    """
+    return StepResult(exit=Exit.RETRY, cause=cause, reason=reason, setup=True, operational=True, told=told)
 
 
 def _without(enclosing: StepKind, tool: str) -> list[Option]:
@@ -142,13 +145,14 @@ def _classify(run: Run, p: MissingTool, enclosing: StepKind, now: datetime) -> S
         cause = cause_key(ErrorKind.POLICY, enclosing, subject)
         return StepResult(exit=Exit.RETRY, cause=cause, reason=reason, denial=denied, operational=True)
     if absent(tool, p.error):
+        told = (f"The step needs {tool} for {p.need}, and it is not installed or running.", p.error)
         return setup(
-            cause_key(ErrorKind.PROJECT_ENV, enclosing, subject), f"needs {said}; it is not installed or running"
+            cause_key(ErrorKind.PROJECT_ENV, enclosing, subject), f"needs {said}; it is not installed or running", told
         )
     own = checked(tool, run.checks)
     if (kind := transient(p.error, local=own)) not in ENVIRONMENT and own:
         cause = cause_key(ErrorKind.PROJECT_ENV, enclosing, f"{CHECK}-{slug(tool)}")
-        return setup(cause, f"the check {tool} cannot finish: {p.error}")
+        return setup(cause, f"the check {tool} cannot finish: {p.error}", (f"The check {tool} cannot finish.", p.error))
     if kind in ENVIRONMENT:
         return StepResult(
             exit=Exit.RETRY,
@@ -170,7 +174,8 @@ def _nowhere(p: MissingTool, said: str, enclosing: StepKind, subject: str) -> St
     reason = f"needs {said}, which no runtime here provides"
     cause = cause_key(ErrorKind.SCOPE, enclosing, subject)
     if enclosing in {StepKind.PLAN, StepKind.BUILD, StepKind.REVIEW, StepKind.CHECK}:
-        return setup(cause, f"the {enclosing} {reason}")
+        told = (f"The {enclosing} step needs {p.tool.strip()} for {p.need}, which no runtime here provides.", p.error)
+        return setup(cause, f"the {enclosing} {reason}", told)
     if enclosing == StepKind.SHAPE:
         return StepResult(exit=Exit.BACK, back_to=StepKind.SHAPE, cause=cause, reason=reason, operational=True)
     return _ask(p, enclosing, "which no runtime here provides", f"The step {reason}.", cause)

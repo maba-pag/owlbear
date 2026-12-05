@@ -399,6 +399,7 @@ class Outcome(Record):
     question: str | None = None
     denial: str | None = None
     challenged: bool = False  # the plan challenge's findings sent the plan back (TD-188)
+    evidence_apart: bool = Field(default=False, exclude_if=_unset)  # a usage gate whose question holds it in details
     at: datetime
 
 
@@ -444,10 +445,21 @@ class MergeConsent(Record):
 
 
 class Stop(Record):
-    """One action, its actor and the condition that resumes the step."""
+    """One action, its actor and the condition that resumes the step.
+
+    ``reason`` is its whole text. A stop recorded from this format on also holds it apart: the ``explanation``, the
+    sentence that says why Delivery stopped, and the ``evidence`` behind it, empty where there is none. One recorded
+    before has no explanation; its reason is never split. ``logged`` holds the texts its step logged whole apart
+    from its reason, each one the explanation and evidence show (`asking.shows`). ``first`` is what the owner must do
+    before its ``action``, where the stop names it apart.
+    """
 
     kind: ErrorKind
     reason: str
+    explanation: str = Field(default="", exclude_if=_unset)
+    evidence: str = Field(default="", exclude_if=_unset)
+    logged: list[str] = Field(default_factory=list, exclude_if=_unset)
+    first: str = Field(default="", exclude_if=_unset)
     action: str
     actor: Actor = "you"
     resume: str

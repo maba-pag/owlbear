@@ -75,6 +75,8 @@ def _last(change: Change) -> Result:
     stop = Stop(
         kind=ErrorKind.REVIEW,
         reason=reason,
+        explanation=f"{plan_rounds.LAST_STOP}.",
+        evidence=detail,
         action=plan_rounds.ANOTHER,
         resume=plan_rounds.ANOTHER_RESUME,
         at=datetime.now(UTC),

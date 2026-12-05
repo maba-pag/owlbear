@@ -67,21 +67,34 @@ class StoreError(Exception):
 
     action = "Restore the previous state"
     resume = "State loads"
+    said = "Delivery could not use its saved state."  # the stop's explanation; the failure is its evidence
 
     def stop(self, now: datetime) -> Stop:
         """Return the stop record for this error."""
-        return Stop(kind=ErrorKind.STATE, reason=failure(self), action=self.action, resume=self.resume, at=now)
+        why = failure(self)
+        return Stop(
+            kind=ErrorKind.STATE,
+            reason=why,
+            explanation=self.said,
+            evidence=why,
+            action=self.action,
+            resume=self.resume,
+            at=now,
+        )
 
 
 class FormatTooNewError(StoreError):
     """The state was written by a newer OwlBear."""
 
+    said = "A newer OwlBear wrote this state."
     action = "Upgrade OwlBear"
     resume = "State loads on the newer OwlBear"
 
 
 class BusyError(StoreError):
     """A bounded write gave up: the fence or SQLite's write lock stayed held for its whole wait."""
+
+    said = "Delivery could not write its state in time: another write held it for the whole wait."
 
 
 def _fsync(path: Path) -> None:

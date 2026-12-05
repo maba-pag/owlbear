@@ -52,7 +52,10 @@ def stop(c: Change, why: str, cause: str | None, now: datetime) -> None:
     reason = f"a test review keeps its fixed brief and plan: {why}"
     action = 'Abandon the test review, or press "Done: run the step again" on the Changes page to run its step again'
     resume = 'You pressed "Done: run the step again"'
-    c.stop = Stop(kind=ErrorKind.SCOPE, reason=reason, action=action, resume=resume, at=now)
+    said = "A test review keeps its fixed brief and plan, so it stopped instead of going back to change them."
+    c.stop = Stop(
+        kind=ErrorKind.SCOPE, reason=reason, explanation=said, evidence=why, action=action, resume=resume, at=now
+    )
     c.outcome = Outcome(exit=Exit.STOP, cause=cause, reason=reason, who="you", at=now)
 
 

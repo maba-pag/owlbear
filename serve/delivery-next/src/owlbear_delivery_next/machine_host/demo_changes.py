@@ -185,10 +185,10 @@ def _stopped(now: datetime) -> Change:
     c.brief.approved_at = now - timedelta(days=2)
     c.plan = _plan("Run the link checker in the docs build")
     c.step = Step(kind=StepKind.BUILD, task="t1", started_at=now - timedelta(hours=2))
-    asking.stop(
+    asking.stop_naming(
         c,
         cause_key(ErrorKind.PROJECT_ENV, StepKind.BUILD, "links"),
-        "The same problem stopped this step twice",
+        asking.TWICE,
         EVIDENCE,
         now - timedelta(minutes=50),
     )

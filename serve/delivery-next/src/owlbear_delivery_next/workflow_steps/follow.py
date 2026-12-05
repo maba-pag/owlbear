@@ -401,8 +401,9 @@ def run(ctx: Ctx, c: Change) -> tuple[Change, StepResult]:  # noqa: PLR0911 - on
     if c.names.pr is None:
         reason = "no pull request is recorded for this Change"
         stop = Stop(
-            kind=ErrorKind.STATE, reason=reason, action="Restore the previous state", resume="State loads", at=ctx.now
-        )
+            kind=ErrorKind.STATE, reason=reason, explanation="No pull request is recorded for this Change.",
+            action="Restore the previous state", resume="State loads", at=ctx.now,
+        )  # fmt: skip
         return c, StepResult(exit=Exit.STOP, reason=reason, stop=stop)
     pr = ctx.gh.read_pull_request(ctx.repository, c.names.pr)
     c, pr, held = reopen(ctx, c, pr)

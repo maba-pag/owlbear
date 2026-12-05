@@ -302,7 +302,8 @@ def routed(
     cause = cause_key(ErrorKind.PROJECT_ENV, c.step.kind, subject)
     prev = _followed(c, verdict)
     root = asking.root(prev) if prev is not None else ""
-    return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, root=root)
+    why = f"The {c.step.kind} step's worker asked about a problem of Delivery's own, which is not put to you."
+    return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, root=root, told=(why, said))
 
 
 def _followed(c: Change, verdict: pick_tools.QuestionJudgment) -> Question | None:

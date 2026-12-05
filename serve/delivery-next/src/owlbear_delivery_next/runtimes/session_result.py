@@ -23,6 +23,7 @@ from owlbear_delivery_next.change_contracts.failures import (
     RO_WORKTREE,
     SETUP,
     UNREAD,
+    USAGE,
     WRONG_MODEL,
     cause_key,
     quota,
@@ -41,7 +42,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
     Waiting,
 )
-from owlbear_delivery_next.change_flow import answer_kinds
+from owlbear_delivery_next.change_flow import answer_kinds, asking
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.impeccable import design_tools
 from owlbear_delivery_next.local_system.processes import Termination
@@ -72,6 +73,7 @@ type ModelCheck = Literal["verified", "mismatch", "unknown"]
 PROVEN: frozenset[str] = frozenset({"result", "ask", "premise", "missing-tool"})  # endings whose model must be proven
 PLAN_TARGET = (StepKind.PLAN, "target")  # a planner finding the target lacks something: setup, not the brief
 WRONG_MODEL_WAIT = timedelta(minutes=5)  # owner decision 2026-10-15: one rerun of a wrong model, after a fixed wait
+UNVERIFIED = "termination unverified: "  # how an unverified session end starts, its evidence after it
 
 
 @dataclass
@@ -138,7 +140,7 @@ def usage_gate(run: Run, kind: StepKind, *, accept: bool = False) -> StepResult:
         effect="The step runs again in a fresh session; this result is not used.",
     )
     why = [Part(label="Model check", text="Only the step's usage proves which model ran it, and it did not.")]
-    usage = f"Usage: {run.usage_unread}"
+    usage = f"{USAGE}{run.usage_unread}"
     if accept:  # reserved (TD-94, TD-56): his yes or no on the held result
         text = (
             f"Delivery could not verify which AI model did this step ({run.usage_unread}), so it did not accept the "
@@ -175,6 +177,7 @@ def usage_gate(run: Run, kind: StepKind, *, accept: bool = False) -> StepResult:
         question = Question(
             step=kind, text=text, headline=headline, parts=why, details=usage, options=[retry], cause=cause
         )
+        return StepResult(exit=Exit.ASK, reason=text, question=question, evidence_apart=True)
     return StepResult(exit=Exit.ASK, reason=text, question=question)
 
 
@@ -229,7 +232,7 @@ def unverified(t: Termination | None) -> str:
     """Why a session's end is not proven: the processes still present and each teardown problem, whole (#951)."""
     t = t or Termination(confirmed=False, problems=("termination did not run",))
     pids = ", ".join(str(p) for p in sorted({*t.survivors, *t.unknown}))
-    return "termination unverified: " + "; ".join([*([f"processes {pids} still present"] if pids else []), *t.problems])
+    return UNVERIFIED + "; ".join([*([f"processes {pids} still present"] if pids else []), *t.problems])
 
 
 def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
@@ -241,6 +244,8 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         stop = Stop(
             kind=ErrorKind.POLICY,
             reason=run.detail,
+            explanation="A read-only step changed the repository's shared Git settings.",
+            evidence=run.detail.partition(": ")[2] or run.detail,
             action="Check the repository's shared Git config and hooks folder; undo any change you did not make",
             resume="The shared Git config and hooks are as you want them",
             at=now,
@@ -291,9 +296,12 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         return StepResult(exit=Exit.ASK, reason=run.detail, question=question)
     if not t.confirmed:
         pids = ", ".join(str(p) for p in sorted({*t.survivors, *t.unknown}))
+        reason = unverified(t)
         stop = Stop(
             kind=ErrorKind.LIVENESS,
-            reason=unverified(t),
+            reason=reason,
+            explanation="Delivery could not confirm that every process of this step ended.",
+            evidence=reason.removeprefix(UNVERIFIED),
             action=f"End processes {pids}" if pids else "Check that no process of this step remains",
             resume="No process of this step remains",
             at=now,
@@ -304,6 +312,8 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         stop = Stop(
             kind=ErrorKind.POLICY,
             reason=run.detail,
+            explanation="The step used up its credit limit before it finished.",
+            evidence=run.detail,
             action="Raise the step's credit limit, or run it without one",
             resume="The step's credit limit allows it to finish",
             at=now,
@@ -344,7 +354,8 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         case "premise" if isinstance(p, tools.WrongPremise) and (p.stage == "setup" or (kind, p.stage) == PLAN_TARGET):
             said = " ".join(f"{p.reason} ({'; '.join(p.evidence)})".split())
             subject = f"{SETUP}-{signature(SETUP, str(kind), p.reason)[:8]}"  # one obstruction, not every premise
-            return missing.setup(cause_key(ErrorKind.PROJECT_ENV, kind, subject), said)
+            told = (asking.sentence(" ".join(p.reason.split())), "\n".join(p.evidence))
+            return missing.setup(cause_key(ErrorKind.PROJECT_ENV, kind, subject), said, told)
         case "result" if isinstance(p, pick_tools.QuestionJudgment):
             return StepResult(exit=Exit.DONE, reason="option judgment returned")
         case "premise" | "missing-tool" if kind == StepKind.TESTS:  # a share retries; its plan is fixed (TD-390)

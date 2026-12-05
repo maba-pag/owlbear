@@ -182,13 +182,15 @@ def unsafe(settings: Settings, live: Mapping[str, str] | None = None) -> loop.St
     if not settings.preparations:
         cause = cause_key(ErrorKind.PROJECT_ENV, StepKind.CHECK, "preparation-missing")
         said = f"{lead}. No test preparation option is declared. Declare one before running the step again"
-        return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True)
+        told = (f"{said}.", "")
+        return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True, told=told)
     if preparation.safe(settings.preparations, settings.data, live):
         return None
     why = "; ".join(f"{o.id}: {', '.join(preparation.refusals(o, settings.data, live))}" for o in settings.preparations)
     cause = cause_key(ErrorKind.PROJECT_ENV, StepKind.CHECK, "preparation-unsafe")
     said = f"{lead}. No declared test preparation is permitted ({why}). Set up a permitted option before rerunning"
-    return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True)
+    told = (f"{lead}. No declared test preparation is permitted. Set up a permitted option before rerunning.", why)
+    return loop.StepResult(exit=Exit.RETRY, cause=cause, reason=said, setup=True, operational=True, told=told)
 
 
 def refused(store: Store, lock: Lock, c: Change) -> bool:
@@ -438,7 +440,7 @@ def end(store: Store, c: Change, repo: Path, settings: Settings, log: Log) -> lo
     for rec in cleanup_records(store, c, datetime.now(UTC)):
         if _dispose_trial(store, c.slug, rec, repo):
             continue
-        stuck = note = ""
+        stuck = note = edits = ""
         if rec.home and not Path(rec.home).is_dir() and not rec.trial:
             note = f"its checkout {rec.home} is gone, so its cleanup did not run"
             if not (gone := snapshot_files.gone(rec.snapshot)):  # outstanding: the next end deletes it again
@@ -461,14 +463,17 @@ def end(store: Store, c: Change, repo: Path, settings: Settings, log: Log) -> lo
                 try:
                     discard(Path(rec.applied), rec.paths)
                 except (OSError, subprocess.SubprocessError) as exc:
+                    edits = f"{', '.join(rec.paths)}: {failure(exc)}"
                     stuck = f"the check's setup edits ({', '.join(rec.paths)}) could not be discarded: {failure(exc)}"
         at = datetime.now(UTC)
         log({"event": "prepared-end", "at": at.isoformat(), "check": rec.check, "cleanup": note or "ok"}
             | ({"outstanding": True} if note else {}) | ({"reason": note} if rec.trial and note else {})
             | ({"stuck": stuck} if stuck else {}))  # fmt: skip
         if stuck:
-            stop = Stop(kind=ErrorKind.STATE, reason=stuck, action=f"Discard those edits in {rec.applied}",
-                        resume="The worktree holds none of them", at=at)  # fmt: skip
+            said = f"The check's setup edits could not be discarded from {rec.applied}."
+            stop = Stop(kind=ErrorKind.STATE, reason=stuck, explanation=said, evidence=edits,
+                        action=f"Discard those edits in {rec.applied}", resume="The worktree holds none of them",
+                        at=at)  # fmt: skip
             return loop.StepResult(exit=Exit.STOP, reason=stuck, stop=stop)
         update = {"snapshot": rec.snapshot if keep or not gone else "", "applied": "", "ready": False}
         ended = rec.model_copy(update=update | ({} if note else {"digest": "", "open": False}))

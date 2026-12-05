@@ -11,7 +11,6 @@ from owlbear_delivery_next.change_contracts.merge_records import CiBasis
 from owlbear_delivery_next.change_contracts.models import Option, Part
 from owlbear_delivery_next.change_contracts.profile_record import ProjectCiConsent
 from owlbear_delivery_next.change_flow import asking
-from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.settings import ci_consent, profile
 from owlbear_delivery_next.state_store.profile_errors import SharedSyncError, TargetChangedError
 from owlbear_delivery_next.state_store.store import StoreError
@@ -33,7 +32,7 @@ def admit(
         ctx.profile = ci_basis.acquire(ctx.store, ctx.lock, c, ctx.profile)
         return _reuse(ctx, c, observed, step)
     except (SharedSyncError, TargetChangedError) as exc:
-        return (), engine.blocked("state:follow:profile", str(exc), failure(exc), ctx.now)
+        return (), engine.profile_failed(exc, ctx.now)
 
 
 def _reuse(
@@ -99,7 +98,7 @@ def confirm_value(ctx: Ctx, c: Change, value: str, *, explicit: bool = False) ->
     try:
         ctx.profile = ci_basis.save(ctx.store, ctx.lock, c, before, confirmed)
     except (SharedSyncError, TargetChangedError) as exc:
-        return engine.blocked("state:follow:profile", str(exc), failure(exc), ctx.now)
+        return engine.profile_failed(exc, ctx.now)
     except StoreError:
         ctx.profile = before
     else:

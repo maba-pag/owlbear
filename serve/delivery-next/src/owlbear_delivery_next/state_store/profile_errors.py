@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 class SharedError(StoreError):
     """The shared settings repository could not be locked or found for a save (TD-57)."""
 
+    said = "Delivery could not lock or find the shared settings repository."
     action = "Check the shared settings repository, then try again"
     resume = "A settings save completes"
 

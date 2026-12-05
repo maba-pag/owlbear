@@ -44,7 +44,7 @@ def delivered(c: Change, pr: PullRequest | None, repository: str) -> bool:
 
 def stop(c: Change, why: str, now: datetime) -> Stop:
     """The durable discrepancy marker until the owner chooses a disposition."""
-    return Stop(kind=ErrorKind.STATE, reason=why, action=ACTION,
+    return Stop(kind=ErrorKind.STATE, reason=why, explanation=f"{why}.", action=ACTION,
                 resume=f"The owner decides how this undelivered Change ends for {c.names.target}", at=now)  # fmt: skip
 
 

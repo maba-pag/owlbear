@@ -390,43 +390,157 @@ export function pullbackNote(p, d) {
     dismiss-button="false">${p.reason || ""}${behind ? noteAction("Pull", pull) : nothing}</p-inline-notification>`;
 }
 
-// A stop the owner may clear once he did what it asks (#754), so Delivery reruns its step; *d.recovery* has the stop,
-// as a paused Change's line describes its pause. Unset settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8).
-export function stopNotice(d) {
-  const r = d.recovery, evidence = d.stop_evidence;
-  const reason = evidence ? evidence.reason : r ? r.reason : d.line.replace(/^.*?stopped: /, "");
-  const action = r ? r.action : evidence ? evidence.action : d.action;
-  const another = action === "Run one more challenge round";
+const ANOTHER = "Run one more challenge round";  // the plan challenge's extra round (plan_rounds.ANOTHER)
+const RERUN = "Done: run the step again";
+const RERUN_ACTION = "Run the step again";  // a stop's action that is only the rerun (asking.RERUN)
+// Beside a record that still holds, the owner's pause (d.reading.resume): his own control, never a step after the
+// record's action.
+export const LIFTS = "Resume lifts only your pause";
+
+// What the owner must do for the reading *r*: where settings withhold the shown stop's rerun (*r.settings*), setting
+// them first, then the stop's own items (what it names first, then its action) as one sentence; nothing beyond a stop
+// whose one saved reason says so already.
+export function todoOf(r) {
+  const s = r.settings, todo = r.do ?? [];
+  if (s?.said) return [];
+  const first = !s ? [] : [s.reason ? "Fix the settings on the Settings page"
+    : `Set the ${s.count} unset setting${s.count === 1 ? "" : "s"} on the Settings page`];
+  return [...first, ...todo].map((t, i) => (i && /^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t));
+}
+
+// A usage gate held apart whose question shows: the question reads why and holds the choice; it follows the notice,
+// before the gate's evidence.
+export const asking = (d) => d.reading?.record === "gate" && Boolean(d.reading.apart && d.question);
+
+// The rerun of a gate's question as that question names it: its short name where it has a headline.
+function retryOf(q) {
+  const o = q?.options.find((x) => x.next === "retry");
+  return o && ((q.headline && o.short) || o.label);
+}
+
+// A sentence as the notice reads it: one with no closing mark gets a full stop.
+const ended = (said) => (/[.!?]$/.test(said.trimEnd()) ? said : `${said}.`);
+
+// Which pauses the rerun step waits for, as the host schedules it: a cleanup neither; any other step this Change's,
+// and Delivery's unless it passes that pause (*d.recovery.passes*: the brief challenge he asked for, the draft's
+// capture).
+function pauses(d) {
+  const cleanup = d.step === "cleanup";
+  return { cleanup, mine: !cleanup && d.paused, delivery: !cleanup && !d.recovery?.passes };
+}
+
+// Why the settings withholding the rerun can't be read, less what the banner above already says whole
+// (d.settings_fault): the diagnostic shows once in the detail. The machine's read of the same Global layer wraps the
+// banner's error (machine_settings.shared_values): said there only; a distinct machine error stays.
+function unreadable(d) {
+  const reason = d.recovery?.settings.reason ?? "", fault = d.settings_fault;
+  if (!reason || !fault) return reason;
+  const rest = reason === fault ? "" : reason.startsWith(`${fault}; `) ? reason.slice(fault.length + 2) : null;
+  if (rest === null) return reason;
+  const kept = rest.includes(fault) ? "" : rest;
+  return `as shown above${kept ? `; ${kept}` : ""}`;
+}
+
+// What pressing the shown stop's action does, from what it offers (d.reading.offered), or that it offers no rerun
+// and what it offers instead; never a consequence its record does not hold. Its conditions are the dialog's. Beside a
+// blocker (*earlier*), the blocker shown offers no rerun: the action offered clears the earlier stop only. A rerun
+// that waits on the settings follows what to do first, which names them: it says only that none is offered till then.
+function offers(d, offered, earlier) {
+  const { cleanup, mine, delivery } = pauses(d);
+  const later = cleanup ? ", even while this Change or Delivery is paused"
+    : `${mine ? ", once you resume this Change" : ""}${delivery ? "; while Delivery is paused, it waits for Resume"
+      : ", even while Delivery is paused"}`;
+  const step = cleanup ? "the cleanup" : `the ${d.step} step`;
+  return {
+    rerun: `Pressing \u201c${RERUN}\u201d clears this stop, and Delivery runs ${step} again on its next pass${later}.`,
+    "another-round": `Pressing \u201c${ANOTHER}\u201d clears this stop, and Delivery challenges the revised plan once `
+      + "more on its next pass; while this Change or Delivery is paused, the round waits for Resume.",
+    settings: `No rerun is offered until then${d.recovery?.settings.reason
+      ? `: the settings can't be read (${unreadable(d)})` : ""}.`,
+    inventory: `No rerun is offered: an unchanged rerun cannot resolve this stop${d.paused
+      ? "; you can leave the Change paused or abandon it" : ""}.`,
+    liveness: earlier ? "This blocker offers no rerun: it clears by itself once the host sees none of the processes."
+      : "No rerun is offered: this stop clears by itself once the host sees none of the processes.",
+    "usage-gate": retryOf(d.question) && !asking(d) ? `Its question below offers \u201c${retryOf(d.question)}\u201d.`
+      : "",
+  }[offered] ?? "";
+}
+
+// The stop beside a blocker that the owner may clear: what pressing its action clears, and what must still happen
+// before work runs; with its rerun withheld for the settings (*wait*), why and what to do instead.
+function beside(d, action, wait) {
+  const asked = `An earlier stop asked: ${action}.`;
+  if (wait) return `${asked} No rerun of it is offered yet: ${wait}.`;
+  const { mine, delivery } = pauses(d);
+  return `${asked} Pressing \u201c${action === ANOTHER ? action : RERUN}\u201d clears only that earlier stop. `
+    + `Nothing runs until this blocker clears${mine ? " and you resume this Change" : ""}${delivery
+      ? "; while Delivery is paused, also until you resume it" : ""}.`;
+}
+
+// The shown stop (#754), in the page's one order: what the owner must do, why, what pressing each offered action
+// does, with its control, then its evidence, folded closed. *d.reading* is the stop shown, *d.recovery* the stop he
+// may clear, as a paused Change's line describes its pause; beside a blocker, that rerun is the earlier stop's. Unset
+// settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8). *asked*: a usage gate's question panel, as it is,
+// grouped after the notice and before the gate's evidence.
+export function stopNotice(d, asked = nothing) {
+  const r = d.reading ?? {}, rec = d.recovery, shown = Boolean(r.record);
+  const action = rec?.action, another = action === ANOTHER;
   // what keeps the rerun from starting: the unreadable settings in full, else how many are unset (never their keys)
-  const wait = !r?.unset ? "" : r.settings.reason ? r.unset : `${settingsWait(r.settings.count)} to run the step again`;
-  const held = !r || wait;  // no stop he may clear, or its rerun waits on the settings: no action
-  // a reason in paragraphs (#1220) keeps what to do apart from its details
-  const said = [`${reason}.`, action ? `What to do: ${action}.` : "", wait ? `${wait}.` : ""].filter(Boolean)
-    .join(reason.includes("\n\n") ? "\n\n" : " ");
+  const wait = !rec?.unset ? "" : !rec.settings.reason ? `${settingsWait(rec.settings.count)} to run the step again`
+    : rec.settings.reason === unreadable(d) ? rec.unset
+    : `the settings can't be read (${unreadable(d)}); fix them on the Settings page to run the step again`;
+  const held = !rec || wait;  // no stop he may clear, or its rerun waits on the settings: no action
+  // a gate that asks: its question, right below, reads why and holds the choice
+  const todo = asking(d) ? [`Answer question ${d.question.id} below`] : shown ? todoOf(r) : [action];
+  const why = !shown ? rec.reason : asking(d) ? "" : r.why;
+  const earlier = Boolean(rec?.earlier);
+  const paused = r.resume ? ` ${LIFTS}, not this stop.` : "";
+  // what to do, why and each choice, each its own paragraph; a reason in paragraphs (#1220) keeps them
+  const told = todo.length ? html`<p class="todo">What to do: ${todo.join(", then ")}.${paused}</p> `
+    : paused ? html`<p class="todo">${paused.trim()}</p> ` : nothing;
+  const parts = [why ? ended(why) : "", offers(d, r.offered, earlier), earlier ? beside(d, action, wait) : ""];
+  const said = html`<div class="stop-said">${told}${parts.filter(Boolean).map((p) => html`<p>${p}</p> `)}</div>`;
+  const runs = another ? "Delivery runs one more challenge round on its next pass. Existing pauses stay in force: "
+    + "while this Change or Delivery is paused, the round waits for Resume."
+    : d.step === "cleanup" ? "Delivery runs the cleanup again on its next pass, even while paused. If the cause is "
+    + "still there, the step stops again."
+    : `Delivery runs the ${d.step} step again on its next pass${d.paused ? ", once you resume this Change" : ""}. `
+    + `${pauses(d).delivery ? "While Delivery is paused, the step waits for Resume." : "It runs even while Delivery "
+      + "is paused."} If the cause is still there, the step stops again.`;
+  // what pressing it confirms: what the cleared stop asked first, else its own action; a stop whose action is the
+  // rerun itself asked nothing he could have done already
+  const which = earlier ? "earlier " : "";
+  const confirmed = rec?.first ? `The ${which}stop clears: you confirm you did what it asked first (${rec.first}).`
+    : action === RERUN_ACTION ? `The ${which}stop clears, and its step is queued to run again.`
+    : `The ${which}stop clears: you confirm you did what it asked (${action}).`;
   const clear = async () => {
-    const again = "If the cause is still there, it stops again with the same message.";
     const sure = await ask({
       title: another ? `${action}?` : "Run the stopped step again?",
       yes: another ? action : "Run it again", no: "Keep it stopped",
-      now: `You did what the stop asked (${action}), so the stop clears.`,
-      then: another ? "Delivery clears this stop and runs one more challenge round on the revised plan. "
-        + `Existing pauses stay in force. ${again}`
-        : d.step === "cleanup" ? `Delivery runs the cleanup again on its next pass, even while paused. ${again}`
-        : `Delivery runs the ${d.step} step again on its next pass${d.paused ? ", once you resume this Change" : ""}. `
-        + "While Delivery is paused only cleanups and brief challenges you asked for run; other steps wait for "
-        + `Resume. ${again}`,
-      after: "A step that runs an agent, including a brief challenge, uses AI credits. You can pause afterwards: "
-        + "that takes effect once the running step ends and doesn't undo what it did, such as a pushed branch or an "
-        + "opened PR.",
+      now: another ? `The ${which}stop clears, and the revised plan is challenged once more.` : confirmed,
+      then: earlier ? `The blocker shown still holds: nothing runs until it clears. Then ${runs}` : runs,
+      after: "A step that runs an agent uses AI credits. You can pause afterwards: that takes effect once the running "
+        + "step ends and doesn't undo what it did.",
       instead: "The Change stays stopped; Pause and your other controls still work.",
     });
-    if (!sure || !(await send("/recovery", { action, at: r.at }, d))
+    if (!sure || !(await send("/recovery", { action, at: rec.at }, d))
       || state.selected !== d.key) return;
     state.started = { text: another ? "Recovery accepted: one more plan challenge round. Existing pauses are kept."
       : "Recovery accepted: Delivery reruns the step when it can run. Existing pauses are kept." };
     show();
   };
-  return html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
-    dismiss-button="false">${said}${
-      held ? nothing : noteAction(another ? action : "Done: run the step again", clear)}</p-inline-notification>`;
+  const alert = html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
+    dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear)}${asked === nothing
+      ? stopEvidence(d) : nothing}</p-inline-notification>`;
+  // a gate's stop is one framed group named for it: its question stays its own panel, outside the alert, between
+  // what to do and the stop's evidence, which closes the group
+  return asked === nothing ? alert : html`<div class="stop-group" role="group" aria-label="Stopped">${alert}${
+    asked}${stopEvidence(d, "Details of the stop")}</div>`;
+}
+
+// The shown stop's evidence, folded closed, last in its stop: a usage gate's too, never in its question.
+function stopEvidence(d, summary = "Details") {
+  const r = d.reading ?? {};
+  return r.record && r.evidence ? html`<div class="stop-evidence">${toggle(`${d.key}:stop-evidence`, summary,
+    text(r.evidence, { cls: "recorded" }))}</div>` : nothing;
 }

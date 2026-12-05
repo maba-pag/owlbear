@@ -190,9 +190,12 @@ def integrates(c: Change) -> bool:
     return integration_of(c, task) is not None
 
 
-def _unverified(reason: str) -> StepResult:
+def _unverified(reason: str, error: str = "") -> StepResult:
+    """Stop for *reason*; *error*, the raw error a reason may end with, is its evidence."""
+    said = reason.removesuffix(f": {error}") if error else reason
     stop = Stop(
-        kind=ErrorKind.STATE, reason=reason, action="Restore Git access or redo the integration task",
+        kind=ErrorKind.STATE, reason=reason, explanation=f"{said}.", evidence=error,
+        action="Restore Git access or redo the integration task",
         resume="The integration collision check completes", at=datetime.now(UTC),
     )  # fmt: skip
     return StepResult(exit=Exit.STOP, reason=reason, stop=stop)
@@ -231,11 +234,12 @@ def integrated(  # noqa: PLR0913, PLR0917 - the runner's writer and lock, the Ch
         pending = _quiet(path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD", missing=True)
         sides = _merges(path, start)
     except (OSError, subprocess.SubprocessError, ValueError) as exc:
-        reason = f"Integration collisions could not be checked: {failure(exc)}"
+        error = failure(exc)
+        reason = f"Integration collisions could not be checked: {error}"
         store.log(
             lock, c.slug, {"event": "collisions-unchecked", "at": datetime.now(UTC).isoformat(), "reason": reason}
         )
-        return _unverified(reason)
+        return _unverified(reason, error)
     if pending:
         return _unverified("The integration reported completion while a merge is still unfinished")
     if (told := getattr(payload, "merge", None)) is None:

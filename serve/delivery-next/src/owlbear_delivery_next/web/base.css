@@ -85,6 +85,26 @@ textarea, input, select, button { font: inherit; }
   to { opacity: 1; transform: none; clip-path: inset(0); }
 }
 .note-action { margin-block-start: var(--p-spacing-static-sm); }
+/* The Changes page names a Change by its handle, regular weight; its title beside it is the main text, bold. */
+.card .name { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--p-typescale-sm); }
+.card .name .open { color: var(--p-color-primary); font-weight: var(--p-font-weight-normal); }
+.card .name .title { color: var(--p-color-primary); font-weight: var(--p-font-weight-bold); }
+/* A stop's evidence, folded closed: above a card's stretched link, so its own click opens it. */
+.card details.evidence { position: relative; z-index: 1; }
+.stop-evidence { margin-block-start: var(--p-spacing-static-sm); white-space: normal; }
+/* A usage gate's stop, framed whole: its notice, its question panel as it is, then the stop's evidence. */
+.stop-group {
+  display: grid; gap: var(--p-spacing-static-md); padding: var(--p-spacing-static-sm);
+  border: 1px solid var(--p-color-error-medium); border-radius: var(--p-radius-xl);
+}
+.stop-group > .stop-evidence { margin-block-start: 0; padding-inline: var(--p-spacing-static-md); }
+/* A stop notice: what to do, why and each choice, each its own short paragraph, what to do first and heavier. */
+.stop-said { display: grid; gap: var(--p-spacing-static-sm); white-space: normal; }
+.stop-said > p { margin: 0; max-inline-size: 47ch; white-space: pre-wrap; text-wrap: pretty; }
+.stop-said > .todo { font-weight: var(--p-font-weight-semibold); }
+/* A Change's status line: what happened, then what the owner must do and why, beside its tag. */
+.status > .reading { display: grid; flex: 1 1 0; gap: var(--p-spacing-static-xs); min-inline-size: 0; }
+.status > .reading > p-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .said-aloud {
   position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }

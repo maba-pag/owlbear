@@ -335,7 +335,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         chat = request.headers.get(chat_contract.HEADER)  # a chat's status holds each Change's tool use; no page does
         with store.db.read():  # one hold of the database's fence for every row's reads
             return [
-                summary(store, slug, host.activity(slug), datetime.now(UTC), tools=chat is not None)
+                summary(store, slug, host.activity(slug), datetime.now(UTC), chat=chat is not None)
                 for slug in store.slugs()
             ]
 
@@ -360,11 +360,12 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
         merge = offer(c, events)
         q = loop.open_question(c) if not merge else None
         q = q.model_copy(update={"options": held.offered(store, c, q)}) if q else None
-        shown = q and (
-            q.model_dump(mode="json", include={"id", "text", "headline", "parts", "details", "cause", "options"})
-            | answers.shown(q, events)
-            | approvals.presentation(q)
-        )
+        out = row(store, c, act, datetime.now(UTC), page=True)
+        reading = out["reading"]
+        # a usage gate this reading shows with its evidence held apart: its details show once, in the stop notice
+        apart = reading.get("record") == "gate" and reading.get("apart") and reading.get("evidence")
+        said = {"id", "text", "headline", "parts", "cause", "options"} | (set() if apart else {"details"})
+        shown = q and (q.model_dump(mode="json", include=said) | answers.shown(q, events) | approvals.presentation(q))
         waiting = o and o.exit == Exit.PENDING and o.waiting == Waiting.PERSON_CHECK and o.who == "you"
         unread = q and q.cause == failures.cause_key(ErrorKind.STATE, q.step, failures.READ_ONLY_UNREAD)
         checks = [
@@ -377,8 +378,13 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
             for p in c.checks
         ]
         prefs, fault = display_prefs(store)
+        recovery = stop_routes.shown(c, store)
+        if offered := stop_routes.offered(c, recovery, reading.get("record", "")):
+            reading["offered"] = offered
+        if recovery and reading.get("record") == "blocked":  # the rerun clears the earlier stop, not the blocker
+            recovery["earlier"] = True
         return (
-            row(store, c, act, datetime.now(UTC))
+            out
             | shown_suppressions(store, c)
             | {
                 "brief": brief_view.shown(store, c),
@@ -420,8 +426,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
                 "owner_criteria": [k.model_dump(mode="json") for k in c.owner_criteria if k.withdrawn_at is None],
                 "amendments": amendment_routes.shown(c),  # TD-185
                 "restartable": not round_flow.restartable(c),
-                "recovery": stop_routes.shown(c, store),  # #754: the stop the owner may clear, or None
-                "stop_evidence": stop_routes.evidence(c),
+                "recovery": recovery,  # #754: the stop the owner may clear, or None
                 "activity": events[-20:],
                 "diagnostics": [e for e in events if e.get("event") in DIAGNOSTIC_EVENTS],
                 "watcher": watcher(store, slug),

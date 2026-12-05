@@ -1,6 +1,6 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { repeat } from "/assets/lit-html/3.3.3/directives/repeat.js";
-import { statusLine } from "/assets/page/config/unset.mjs";
+import { questionText } from "/assets/page/config/unset.mjs";
 import {
   OWN_TAG, blockedOf, displayName, here, HostDown, isOwn, loaded, project, Restarted, Slow, shown,
 } from "/assets/ui.mjs";
@@ -9,12 +9,19 @@ import { KEY, state, page, show, call, keyOf, parts, several, failed } from "./s
 import { hd, text } from "./widgets.mjs";
 import { spentText } from "./progress.mjs";
 import { short, split } from "./activity.mjs";
-import { badge, detailView, releaseLook } from "./detail.mjs";
+import { badge, detailView, named, nowLine, releaseLook, untagged } from "./detail.mjs";
+import { LIFTS, todoOf } from "./forms.mjs";
 import { startedView } from "./shaping.mjs";
 import { elsewhereBanner } from "./elsewhere.mjs";
 import { forget } from "./beside.mjs";
 
 const GROUPS = { you: "Needs you", working: "Delivery is working", paused: "Paused", done: "Done" };
+
+// Why the card's status holds, and whether it is its open question's own words: a settings question names its keys.
+function reason(c, r) {
+  const q = c.question, asked = Boolean(q && r.why && (r.why === q.headline || r.why === q.text));
+  return [asked && r.why === q.text ? questionText(q) : r.why ?? "", asked];
+}
 
 function groupOf(label) {
   if (["Stopped", "Your turn", "Admin"].includes(label)) return "you";
@@ -22,20 +29,23 @@ function groupOf(label) {
   return ["Done", "Abandoned"].includes(label) ? "done" : "working";
 }
 
+// A card reads in one order: what happened and what the owner must do, why, what the card offers, then the shown
+// stop's evidence, folded closed. A part with nothing to say renders no element.
 function card([c, label, variant]) {
-  // a question's headline shows whole after "waiting for you:", unclamped like an error
-  const line = statusLine(c), asked = c.question?.headline;
-  const whole = c.error || line !== c.line || Boolean(asked && c.line.endsWith(` \u00b7 waiting for you: ${asked}`));
+  const r = c.reading ?? { happened: c.line }, todo = todoOf(r), [why, asked] = reason(c, r);
+  // an error, a stop and a question's headline show whole, unclamped
+  const whole = c.error || asked || Boolean(r.record);
   // a clamped card starts each paragraph on a new line: a blank line would cost one of its three (#1220)
-  const current = c.key === state.selected, [stage, rest] = split(whole ? line : short(line).replace(/\n{2,}/g, "\n"));
-  const step = c.progress?.line;
+  const clamped = (said) => (whole ? said : short(said).replace(/\n{2,}/g, "\n"));
+  const current = c.key === state.selected, [stage, line] = split(clamped(r.happened));
+  const step = c.progress?.line, rest = untagged(line, label), staged = Boolean(stage && !step && stage !== label);
   const open = (event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     choose(c.key);
   };
-  const bits = [];
-  if (c.now && groupOf(label) === "working" && (!step || c.now.includes(" \u00b7 "))) bits.push(split(short(c.now))[1]);
+  const bits = [], now = nowLine(c);
+  if (now && groupOf(label) === "working" && (!step || now.includes(" \u00b7 "))) bits.push(split(short(now))[1]);
   if (c.step_time) bits.push(`step ${c.step_time}`);
   if (c.credits?.change || c.credits?.unknown) {
     const now = c.credits.step ? ` (this step ${c.credits.step.toFixed(2)})` : "";
@@ -45,19 +55,30 @@ function card([c, label, variant]) {
   if (state.unread.has(c.project)) bits.push("shown as last read");  // the note above the list may be out of sight
   if (c.watcher?.outside) bits.push(`${c.watcher.outside} outside write${c.watcher.outside === 1 ? "" : "s"} observed`);
   const own = c.own ? html` <p-tag compact="true">${OWN_TAG}</p-tag>` : nothing;
+  // Resume, also where the stop asks nothing more
+  const next = (todo.length || r.resume) && groupOf(label) !== "working";
+  // Where a Next line follows, what happened joins the step line: Next always reads right under the card's step.
+  const joined = Boolean(next && step && rest);
   return html`<li class=${current ? "card current" : "card"}>
-    <div class="top"><a href=${here({ change: c.key })} class="open" data-key=${c.key}
-      aria-current=${current ? "true" : nothing} @click=${open}>${c.title || c.slug}</a>
+    <div class="top"><p class="name"><a href=${here({ change: c.key })} class="open" data-key=${c.key}
+      aria-current=${current ? "true" : nothing} @click=${open}>${named(c)}</a>${c.title
+      ? html` <span class="title">${c.title}</span>` : nothing}</p>
       <p-tag variant=${variant} compact="true">${label}</p-tag></div>
-    ${c.title || several() ? html`<p class="meta">${c.title ? c.slug : ""}${c.title && several() ? " \u00b7 " : ""}${
-      several() ? html`<span class="project">${c.projectName}</span>${own}` : nothing}</p>` : nothing}
-    ${step ? html`<p class="says stage">${step}</p>` : nothing}
-    <p class=${whole ? "says whole" : "says"}>${stage && !step && stage !== label
-      ? html`<span class="stage">${stage}</span> \u00b7 ` : nothing}${rest}</p>
-    ${c.action && groupOf(label) !== "working" ? html`<p class="next">Next: ${c.action}</p>` : nothing}
+    ${several() ? html`<p class="meta"><span class="project">${c.projectName}</span>${own}</p>` : nothing}
+    ${step && !joined ? html`<p class="says stage">${step}</p>` : nothing}
+    ${rest || staged ? html`<p class=${whole ? "says whole" : "says"} data-part="happened">${joined
+      ? html`<span class="stage">${step}</span> \u00b7 ` : staged
+      ? html`<span class="stage">${stage}</span>${rest ? " \u00b7 " : ""}` : nothing}${rest}</p>` : nothing}
+    ${next
+      ? html`<p class="next" data-part="do">${[todo.length ? `Next: ${todo.join(", then ")}` : "",
+        r.resume ? LIFTS : ""].filter(Boolean).join(" \u00b7 ")}</p>`
+      : nothing}
+    ${why ? html`<p class=${whole ? "says whole" : "says"} data-part="why">${clamped(why)}</p>` : nothing}
     ${current ? nothing : releaseLook(c, true)}
+    ${r.evidence ? html`<details class="evidence" data-part="evidence"><summary>Details</summary>
+      <p class="says whole">${r.evidence}</p></details>` : nothing}
     ${bits.length ? html`<p class="meta">${bits.join(" \u00b7 ")}</p>` : nothing}
-    ${(c.overlaps || []).map((o) => html`<p class="meta">${o}</p>`)}
+    ${(r.overlaps ?? []).map((o) => html`<p class="meta">${o}</p>`)}
     ${(c.decisions || []).map((d) => html`<p class="meta">${d}</p>`)}
   </li>`;
 }

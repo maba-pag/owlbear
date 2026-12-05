@@ -166,7 +166,8 @@ def test_changes_show_the_current_unreadable_profile_note_beside_fresh_cards(c1,
         notes = page.locator("#notes")
         expect(notes).to_be_visible()
         assert notes.text_content().strip() == f"The project profile could not be read: {whole}"
-        expect(page.locator("#changes li.card .open")).to_have_text(["Fresh readable card", "Another fresh card"])
+        expect(page.locator("#changes li.card .open")).to_have_text(["c1", "slug: fresh-change"])  # one has no handle
+        expect(page.locator("#changes li.card .title")).to_have_text(["Fresh readable card", "Another fresh card"])
         expect(page.locator("#list")).not_to_have_class("stale")
         expect(page.locator("#error")).to_be_hidden()
         assert set(errors) == existing_errors

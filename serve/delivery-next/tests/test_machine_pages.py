@@ -17,6 +17,7 @@ import time
 import traceback
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -31,28 +32,39 @@ from playwright.sync_api import expect
 from websockets.exceptions import InvalidHandshake
 
 from owlbear_decisions import Decision, Origin, Scope, State, new_id, write
-from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Request
+from owlbear_delivery_next.change_contracts import owner_look
+from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Request, Snapshot
+from owlbear_delivery_next.change_contracts.decision_records import BriefDecision
+from owlbear_delivery_next.change_contracts.failures import UNREAD as USAGE_UNREAD
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.merge_records import Pullback
+from owlbear_delivery_next.change_contracts.merge_records import Pullback, ReleaseLook
 from owlbear_delivery_next.change_contracts.models import (
     VISUAL,
     Brief,
+    Budget,
+    Budgets,
     Change,
     Environment,
     ErrorKind,
     Exit,
+    Intent,
     Names,
+    Option,
     Outcome,
+    Overlap,
     Part,
     Plan,
     Question,
     Step,
     StepKind,
+    Stop,
     Task,
     VisualState,
+    Waiting,
 )
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
-from owlbear_delivery_next.change_contracts.round_records import RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import RoundLoop, RoundPolicy, Verdict
+from owlbear_delivery_next.change_contracts.spend import Spend
 from owlbear_delivery_next.change_contracts.visual_records import (
     DetectorFinding,
     DetectorScan,
@@ -86,7 +98,7 @@ from owlbear_delivery_next.machine_host import serve as host_start
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.update import Updater
 from owlbear_delivery_next.pds_runs import job as pds_job
-from owlbear_delivery_next.project_host import api, pack_routes, runner_end
+from owlbear_delivery_next.project_host import api, pack_routes, release_look, runner_end
 from owlbear_delivery_next.project_host import host as host_module
 from owlbear_delivery_next.project_host import leftovers as host_leftovers
 from owlbear_delivery_next.project_host.host import Host, HostRecord
@@ -180,12 +192,19 @@ def page_at(
 
 
 @contextmanager
-def browsing(monkeypatch, pds, width: int = 1280, *, details: bool = False) -> Iterator[tuple[Page, str]]:
+def browsing(
+    monkeypatch, pds, width: int = 1280, *, details: bool = False, required: bool = False
+) -> Iterator[tuple[Page, str]]:
     """A Chromium page at *width*, the Change page's details shown or not, that reaches only a machine host serving the
-    registered projects and the PDS CDN, and the host's address; the scheduler runs, no runner starts."""
+    registered projects and the PDS CDN, and the host's address; the scheduler runs, no runner starts. *required*: a
+    missing browser fails rather than skips."""
     monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
     monkeypatch.setattr(Host, "_launch", lambda _self, _slug: False)
-    with serve() as (_machine, _server, base), page_at(base, pds, (width, 800), details=details) as page:
+    page_size = (width, 800)
+    with (
+        serve() as (_machine, _server, base),
+        page_at(base, pds, page_size, details=details, required=required) as page,
+    ):
         yield page, base
 
 
@@ -627,96 +646,463 @@ def test_a_failed_host_pass_is_noted_whole_on_the_changes_page(tmp_path: Path, m
         assert said == []
 
 
+PARTS = ("happened", "do", "why", "choices", "evidence")  # a card's reading order
+
+
+def unclipped(said: Any) -> bool:
+    return said.evaluate("e => e.scrollHeight <= e.clientHeight && getComputedStyle(e).overflow === 'visible'")
+
+
+def unfolded(card: Any, whole: str) -> None:
+    """*card*'s evidence, folded closed until opened, then *whole*, every path and line unclipped."""
+    fold = card.locator("[data-part=evidence]")
+    expect(fold).not_to_have_attribute("open", "")
+    fold.locator("summary").click()  # its own click, above the card's stretched link
+    expect(fold).to_have_attribute("open", "")
+    said = fold.locator("p")
+    assert said.text_content() == whole
+    assert unclipped(said)
+
+
 @pytest.mark.browser
 @pytest.mark.timeout(90)  # a real browser and the machine host; a loaded runner needs more than 30 s
 def test_a_blocked_or_unreadable_changes_card_shows_its_whole_error(
     tmp_path: Path, monkeypatch, pds, whole_error
 ) -> None:
-    """R1 (#971): a card that says why its Change stopped keeps every path and line of the error, unclipped."""
+    """R1 (#971): a card that says why its Change stopped keeps every path and line of the error, unclipped: a blocker's
+    folded as its evidence, an unloadable Change's whole and unfolded. That card names its Change by the handle its
+    record still holds, else by its slug, labelled as one."""
     alpha = registry.register(clone(tmp_path / "alpha", "stuck"))
     folder = f"{alpha.path}/.owlbear/changes"
     now = datetime.now(UTC)
     shaping(Path(alpha.path), "Stuck brief", "stuck", step=Step(kind=StepKind.SHAPE, started_at=now),
             blocked=runner_end.block({9: ""}, now))  # fmt: skip
     shaping(Path(alpha.path), "Broken brief", "broken")
+    with Store.open(Path(alpha.path)).lock("nameless") as lock:  # a record that names no handle
+        Store.open(Path(alpha.path)).write(lock, Change(slug="nameless", step=Step(kind=StepKind.SHAPE)))
     pids = OSError(13, whole_error, f"{folder}/stuck/step-pids.json")
     pids.add_note(f"a note naming {folder}/stuck")
-    broken = StoreError(f"{whole_error}\nunreadable: {folder}/broken/change.json")
-    broken.add_note("a note added on the way up")
+    broken = {
+        slug: StoreError(f"{whole_error}\nunreadable: {folder}/{slug}/change.json") for slug in ("broken", "nameless")
+    }
+    for error in broken.values():
+        error.add_note("a note added on the way up")
 
     def recorded(*_args: object) -> None:
         raise pids
 
     def read(self: Store, slug: str, *args: object, **kwargs: object) -> Change:
-        if slug == "broken":
-            raise broken
+        if slug in broken:
+            raise broken[slug]
         return reading(self, slug, *args, **kwargs)
 
     reading = Store.read
     monkeypatch.setattr(host_leftovers.step_pids, "recorded", recorded)
     monkeypatch.setattr(Store, "read", read)
-    with browsing(monkeypatch, pds) as (page, base):
+    with browsing(monkeypatch, pds, required=True) as (page, base):
         said = errors(page)
         page.goto(f"{base}/#token=t")
-        stuck = page.locator("li.card", has=page.locator('a[data-key$="stuck"]')).locator("p.says:not(.stage)")
-        unreadable = page.locator("li.card", has=page.locator('a[data-key$="broken"]')).locator("p.says")
-        expect(stuck).to_contain_text("could not be read", timeout=15000)
-        expect(unreadable).to_contain_text("StoreError")
-        assert stuck.text_content() == f"stopped: the step's recorded processes could not be read: {failure(pids)}"
-        assert unreadable.text_content() == f"stopped: {failure(broken)}"
-        for says in (stuck, unreadable):
-            expect(says).to_be_visible()
-            assert says.evaluate("e => e.scrollHeight <= e.clientHeight && getComputedStyle(e).overflow === 'visible'")
+        cards = {k: page.locator("li.card", has=page.locator(f'a[data-key$="/{k}"]')) for k in ("stuck", *broken)}
+        stuck = cards["stuck"]
+        expect(stuck.locator("[data-part=why]")).to_have_text(runner_end.block("", now).explanation, timeout=15000)
+        unfolded(stuck, f"the step's recorded processes could not be read: {failure(pids)}")
+        for slug, name in (("broken", "c1"), ("nameless", "slug: nameless")):
+            card = cards[slug]
+            expect(card.locator("a.open")).to_have_text(name)  # the handle its record holds, else the slug, labelled
+            why = card.locator("[data-part=why]")
+            expect(why).to_contain_text("StoreError")
+            assert why.text_content() == failure(broken[slug])
+            expect(card.locator("[data-part=happened]")).to_have_count(0)  # its tag alone says it stopped
+            expect(card.locator("[data-part=evidence]")).to_have_count(0)  # its diagnostic whole, never folded
+            expect(why).to_be_visible()
+            assert unclipped(why)
         assert said == []
 
 
-@pytest.mark.browser
-@pytest.mark.parametrize("kind", ["retrying", "pulled-back", "exhausted", "asked"])
-def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatch, pds, whole_error, kind) -> None:
-    """#971: a retry's reason and a failed pull-back are errors too: the card keeps every path and line, unclipped.
-    A question, asked once retries ran out or not, shows only its headline: its details hold the error."""
-    alpha = registry.register(clone(tmp_path / "alpha", kind))
-    now, path = datetime.now(UTC), f"{alpha.path}/.owlbear/changes/{kind}/step-pids.json"
+ERRING = [
+    "retrying",
+    "waited-out",
+    "pulled-back",
+    "pulled-back-look",
+    "exhausted",
+    "asked",
+    "stopped",
+    "blocker",
+    "start-failure",
+    "host-down",
+    "usage-gate",
+    "paused-gate",
+    "consent",
+    "report-result",
+    "act-in-github",
+    "approve-brief",
+    "shaping-chat",
+    "reviewer",
+    "ci",
+    "last-try-failed",
+    "slot-failed",
+    "starting-failed",
+    "denied",
+    "paused",
+    "paused-stopped",
+    "delivery-paused",
+]
+EXPLAINED, ACTION = "GitHub refused the push.", "Grant the token push rights"
+EARLIER = "local main is behind: main was checked out elsewhere"  # an earlier pull-back's reason
+CLEAN = BriefRead(policy=RoundPolicy(), snapshot=Snapshot(version=1, items={}), verdicts=[Verdict(round=1, version=1)])
+AGO = r"\d+ \S+ ago"
+
+
+def rest(said: str) -> re.Pattern[str]:
+    """What happened, as a card says it: its stage left out where the card's step line or tag says it."""
+    return re.compile(rf"^(?:[^\u00b7]+ \u00b7 )?{said}$")
+
+
+def _stop(reason: str, now: datetime) -> Stop:
+    """A stop recorded with its explanation apart from its evidence: the whole error."""
+    whole = f"{EXPLAINED}\n\nDetails: {reason}"
+    return Stop(
+        kind=ErrorKind.STATE,
+        reason=whole,
+        explanation=EXPLAINED,
+        evidence=reason,
+        action=ACTION,
+        resume="GitHub takes the push",
+        at=now,
+    )
+
+
+def _waits(waiting: Waiting, who: str, reason: str, now: datetime) -> dict[str, Any]:
+    return {"outcome": Outcome(exit=Exit.PENDING, waiting=waiting, who=who, reason=reason, at=now)}
+
+
+def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """The Change of *kind*: its fields, the parts its card reads (a pattern or text each; absent parts are not
+    named), and what the host's activity read says of it beyond what it observes (runner-only states)."""
+    stopped = {"outcome": Outcome(exit=Exit.STOP, who="you", at=now), "stop": _stop(reason, now)}
+    # its tag says it stopped, and its step line which step: nothing else happened, so that part is absent
+    told = {"do": f"Next: {ACTION}", "why": EXPLAINED, "evidence": reason}
     wake = now + timedelta(hours=1)
-    reason = f"OSError: [Errno 13] {whole_error}: '{path}'\na note naming {path}"
-    ready = "a note naming"
-    if kind == "retrying":
-        retrying = Outcome(exit=Exit.RETRY, cause="environment:network", reason=reason, wake_at=wake, at=now)
-        shaping(Path(alpha.path), "Retrying brief", kind, outcome=retrying)
-        line = f"retrying: environment:network (1 of {RETRY_LIMIT}) at {wake:%H:%M} · {reason}"
-    elif kind == "pulled-back":
-        behind = Pullback(state="behind", reason=f"local main is behind: {reason}", at=now)
-        shaping(
-            Path(alpha.path), "Pulled brief", kind, finished_at=now, names=Names(target="main", pr=13), pullback=behind
-        )
-        line = f"Done · merged PR #13 · local main is behind: {reason}"
-    elif kind == "exhausted":  # the same Delivery defect DEFECT_LIMIT times in a row asks with the error
-        c, cause = Change(slug=kind, handle="c1", step=Step(kind=StepKind.SHAPE)), "tooling:shape:adapter"
+    question = Question(
+        id="q1",
+        step=StepKind.SHAPE,
+        text=f"The step's model is unknown: {reason}",
+        headline="The shape step's model is unknown, so its result was not accepted: run it again?",
+        details=f"Usage: {reason}",
+        options=[Option(id="retry", label="Run this step again", next="retry")],
+        cause=cause_key(ErrorKind.LIVENESS, StepKind.SHAPE, USAGE_UNREAD),
+    )
+    gated = Outcome(
+        exit=Exit.ASK, cause=question.cause, question="q1", reason=question.text, evidence_apart=True, at=now
+    )
+    alive = {"runner_alive": True}
+    capacity = cause_key(ErrorKind.CAPACITY, StepKind.BUILD, "rate-limit")
+    waited = Outcome(exit=Exit.PENDING, cause=capacity, reason=reason, waiting=Waiting.NETWORK, wake_at=wake, at=now)
+    episode = Budgets(causes={capacity: Budget(since=now - timedelta(minutes=5), attempts=3)})
+    consent = Question(
+        id="q1", step=StepKind.MERGE, text=f"Merge PR #13? {reason}", headline="Merge PR #13?", cause=loop.CONSENT
+    )
+    pulled = {
+        "finished_at": now,
+        "names": Names(target="main", pr=13),
+        "pullback": Pullback(state="behind", reason=f"local main is behind: {reason}", at=now),
+    }
+    behind = {
+        "happened": rest("merged PR #13"),
+        "do": "Next: Pull on the Changes page",
+        "why": f"local main is behind: {reason}",
+    }
+    choice = BriefDecision(id=new_id(), question=owner_look.QUESTION, answer=owner_look.ANSWER, origin="decided")
+    looked = Brief(version=1, approved_version=1, ui=True, decisions=[choice], title="pulled-back-look brief")
+    failed = {"outcome": Outcome(exit=Exit.RETRY, reason=reason, at=now)}
+    cases: dict[str, tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = {
+        "retrying": (
+            {"outcome": Outcome(exit=Exit.RETRY, cause="environment:network", reason=reason, wake_at=wake, at=now)},
+            {
+                "happened": rest(re.escape(f"retrying: environment:network (1 of {RETRY_LIMIT}) at {wake:%H:%M}")),
+                "why": reason,
+            },
+            {},
+        ),
+        "waited-out": (
+            {"step": Step(kind=StepKind.BUILD), "outcome": waited, "budgets": episode, "spend": Spend(credits=12.34)},
+            {
+                "happened": rest(rf"retrying \u00b7 capacity failing for 5 min, attempt 3, next try at {wake:%H:%M}"),
+                "why": reason,
+            },
+            {},
+        ),
+        "pulled-back": (pulled, behind, {}),
+        "pulled-back-look": (  # a real choice: its release look is ready
+            {
+                **pulled,
+                "brief": looked.model_copy(update={"approved": [looked]}),
+                "release_look": ReleaseLook(version=1, commit="a" * 40),
+            },
+            {
+                **behind,
+                "choices": "v9.9 is installed. Take your look at this Change. Pressing \u201cMark done\u201d "
+                "acknowledges the release look and starts no work; the pull-back stays due.",
+            },
+            {},
+        ),
+        "stopped": (stopped, told, {}),
+        "blocker": (
+            {"step": Step(kind=StepKind.SHAPE, started_at=now), "blocked": runner_end.block({9: "python"}, now)},
+            {
+                **told,
+                "do": "Next: End processes 9",
+                "why": runner_end.block({9: ""}, now).explanation,
+                "evidence": "9 (python)",
+            },
+            {},
+        ),
+        "start-failure": ({}, told, {"host_up": False, "start_failure": _stop(reason, now)}),
+        "host-down": (
+            {},
+            {"happened": rest("Delivery is not running"), "do": "Next: Start Delivery"},
+            {"host_up": False},
+        ),
+        "usage-gate": (
+            {"questions": [question], "outcome": gated},
+            {**told, "do": "Next: Run this step again", "why": question.headline, "evidence": question.details},
+            {},
+        ),
+        "paused-gate": (
+            {"questions": [question], "outcome": gated, "intent": Intent(paused_at=now)},
+            {
+                "happened": rest(f"stopped \u00b7 paused by you {AGO}"),
+                "do": "Next: Run this step again \u00b7 Resume lifts only your pause",
+                "why": question.headline,
+                "evidence": question.details,
+            },
+            {},
+        ),
+        "consent": (
+            {
+                "questions": [consent],
+                "outcome": Outcome(exit=Exit.ASK, cause=loop.CONSENT, question="q1", reason=consent.text, at=now),
+            },
+            {"do": "Next: Approve merge", "why": consent.headline},
+            {},
+        ),
+        "report-result": (
+            _waits(Waiting.PERSON_CHECK, "you", "open the page and report what you see", now),
+            {
+                "do": "Next: Report result",
+                "why": "open the page and report what you see",
+            },
+            {},
+        ),
+        "act-in-github": (
+            _waits(Waiting.OWNER_ACTION, "you", "merge the release branch by hand", now),
+            {
+                "do": "Next: Act in GitHub",
+                "why": "merge the release branch by hand",
+            },
+            {},
+        ),
+        "approve-brief": (
+            {
+                **_waits(Waiting.CHAT, "you", "approve brief v1", now),
+                "brief_read": CLEAN,
+                "brief": Brief(version=1, challenged=1, title="approve-brief brief", outcome="What it gives."),
+            },
+            {"do": "Next: Approve brief", "why": "approve brief v1"},
+            {},
+        ),
+        "shaping-chat": (
+            _waits(Waiting.CHAT, "you", "the shaper revises brief v1 for F1", now),
+            {
+                "do": "Next: Continue in the shaping chat",
+                "why": "the shaper revises brief v1 for F1",
+            },
+            {},
+        ),
+        "reviewer": (
+            _waits(Waiting.REVIEWER, "github", "Copilot reviews PR #13", now),
+            {"happened": rest(rf"waiting \(checked {AGO}\)"), "why": "Copilot reviews PR #13"},
+            {},
+        ),
+        "ci": (  # beside an overlap recorded by the other Change's slug, which no record names by a handle
+            {
+                **_waits(Waiting.CI, "github", "2 of 5 running", now),
+                "overlaps": [Overlap(other="gone-change", paths=["src/app.ts"])],
+            },
+            {"happened": rest(rf"waiting for CI \(checked {AGO}\)"), "why": "2 of 5 running"},
+            {},
+        ),
+        "last-try-failed": (
+            {"outcome": Outcome(exit=Exit.RETRY, reason=reason, at=now)},
+            {"happened": re.compile(rf"reviewer active {AGO}$"), "why": f"last try failed: {reason}"},
+            alive,
+        ),
+        "slot-failed": (
+            failed,
+            {"happened": rest(re.escape("waiting for a session slot (2 of 2)")), "why": f"last try failed: {reason}"},
+            {"waiting_slot": "2 of 2"},
+        ),
+        "starting-failed": (
+            failed,
+            {"happened": rest("not running: starting reviewer"), "why": f"last try failed: {reason}"},
+            {},
+        ),
+        "denied": (
+            {"outcome": Outcome(exit=Exit.RETRY, denial="docker compose up", at=now)},
+            # the step's verb alone: the card's heading names the Change, its status does not again
+            {"happened": re.compile(r"^\S+$"), "why": "last denied: docker compose up"},
+            alive,
+        ),
+        "paused": (
+            {"intent": Intent(paused_at=now)},
+            {"happened": rest(f"paused by you {AGO}"), "do": "Next: Resume"},
+            {},
+        ),
+        "paused-stopped": (
+            {**stopped, "intent": Intent(paused_at=now)},
+            {
+                **told,
+                "happened": rest(f"stopped \u00b7 paused by you {AGO}"),
+                "do": f"Next: {ACTION} \u00b7 Resume lifts only your pause",
+            },
+            {},
+        ),
+        "delivery-paused": (
+            {"step": Step(kind=StepKind.BUILD)},
+            {"happened": rest("Delivery is paused: continues after Resume"), "do": "Next: Resume Delivery"},
+            {},
+        ),
+    }
+    if kind in cases:
+        return cases[kind]
+    c = Change(slug=kind, handle="c1", step=Step(kind=StepKind.SHAPE))
+    if kind == "exhausted":  # the same Delivery defect DEFECT_LIMIT times in a row asks with the error
         for _ in range(DEFECT_LIMIT):
-            budgets.retry(c, loop.StepResult(exit=Exit.RETRY, cause=cause, reason=reason), now)
-        shaping(Path(alpha.path), "Exhausted brief", kind, outcome=c.outcome, questions=c.questions, budgets=c.budgets)
-        line = ready = f"waiting for you: {c.questions[-1].headline}"
+            budgets.retry(c, loop.StepResult(exit=Exit.RETRY, cause="tooling:shape:adapter", reason=reason), now)
     else:  # a question with a failure-kind cause key that no budget spent: compact
-        c = Change(slug=kind, handle="c1", step=Step(kind=StepKind.SHAPE))
         dispute = cause_key(ErrorKind.REVIEW, StepKind.SHAPE, "dispute-t1")
         asked = Question(step=StepKind.SHAPE, text=f"Keep the finding? {reason}", headline="Keep the finding?",
                          parts=[Part(label="Finding", text=reason)], cause=dispute)  # fmt: skip
         moves.ask(c, asked, now)
-        shaping(Path(alpha.path), "Asked brief", kind, outcome=c.outcome, questions=c.questions)
-        line, ready = None, "waiting for you: Keep the finding?"
-    with browsing(monkeypatch, pds) as (page, base):
+    fields = {"outcome": c.outcome, "questions": c.questions, "budgets": c.budgets}
+    return fields, {"do": "Next: Answer", "why": c.questions[-1].headline}, {}
+
+
+def _beyond(card: Any, parts: dict[str, Any], told: dict[str, Any], kind: str, reason: str) -> None:
+    """What *card* of *kind* says beyond its parts' text: its choice's control, an overlap, its evidence opened, and
+    what its detail says once."""
+    page = card.page
+    if "choices" in told:  # its own button, after why
+        expect(parts["choices"]).to_contain_text(told["choices"])
+        expect(parts["choices"].get_by_role("button", name="Mark done")).to_be_visible()
+    if kind == "ci":
+        expect(card).to_contain_text("overlaps with slug: gone-change: src/app.ts")
+    if "evidence" in told:
+        unfolded(card, told["evidence"])
+    if kind == "waited-out":  # the failure's age and attempt and the spend once on the card, then once in the detail
+        _once(card.text_content())
+        card.locator("a.open").click()
+        expect(page.locator("#detail .row.status")).to_contain_text("attempt 3")
+        _once(page.locator("#detail").inner_text())
+    if kind.startswith("pulled-back"):  # the detail's status line leaves the pull-back's reason to its notice
+        card.locator("a.open").click()
+        detail = page.locator("#detail")
+        expect(detail.get_by_role("button", name="Pull")).to_be_visible()
+        logged = detail.locator(".log li > span")
+        expect(logged.filter(has_text=re.compile("^Local target branch left behind$"))).to_have_count(1)
+        expect(logged.filter(has_text=EARLIER)).to_have_count(1)  # an earlier, distinct reason stays whole
+        assert " ".join(detail.inner_text().split()).count(" ".join(reason.split())) == 1
+        if "choices" in told:  # why, then the release look's choice
+            note = detail.locator("p-inline-notification", has_text=reason.split("\n", maxsplit=1)[0])
+            assert in_dom_order(note, detail.locator("[data-part=choices]"))
+
+
+def _arranged(monkeypatch, kind: str, path: Path, seen: dict[str, Any]) -> None:
+    """What the host observes of the Change *kind* in the project at *path* beyond its record."""
+    if seen:
+        _seen_as(monkeypatch, kind, seen)
+    if kind == "blocker":  # the host still finds the last step's process
+        monkeypatch.setattr(host_leftovers, "survivors", lambda *_a: {9: "python"})
+    if kind == "pulled-back-look":
+        _installed(path, monkeypatch)
+    if kind.startswith("pulled-back"):  # an earlier pull-back's own reason, then the one its notice says, as logged
+        store, said = Store.open(path), Store.open(path).read(kind).pullback.model_dump(mode="json")
+        with store.lock(kind) as lock:
+            for reason in (EARLIER, said["reason"]):
+                store.log(lock, kind, {"event": "pullback"} | said | {"reason": reason})
+    if kind == "consent":  # the host keeps the merge consent it asks for
+        prefs = config.BASE.prefs.model_copy(update={"ask_before_merge": True})
+        monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"prefs": prefs}))
+
+
+def _once(said: str) -> None:
+    """*said* names the failure waited out, its age and its attempt, and the credits spent, once."""
+    counts = (len(re.findall(r"failing for \d+ \S+", said)), said.count("attempt 3"), said.count("12.34 credits"))
+    assert counts == (1, 1, 1), said
+
+
+def _installed(path: Path, monkeypatch) -> None:
+    """The project is OwlBear's own and its installed release v9.9 holds the Change: only that installation is
+    read in place of this one's."""
+    entry = ProfileEntry(state="known", value=owner_look.REPOSITORY)
+    Store.open(path).write_profile(Profile(entries={profile.REPO: entry}))
+    version = local_home.root() / local_home.VERSIONS / "v9.9"
+    monkeypatch.setattr(release_look, "codebase", SimpleNamespace(ROOT=version / "serve/delivery-next/src/package"))
+    monkeypatch.setattr(release_look, "_contains", lambda *_a: True)
+
+
+def _seen_as(monkeypatch, slug: str, seen: dict[str, Any]) -> None:
+    """The host's activity read of *slug* says *seen* beyond what it observes: a live runner active just now, or a
+    host that is down."""
+    observed = Host.activity
+
+    def activity(self: Host, of: str) -> Any:
+        found = observed(self, of)
+        return replace(found, last_event_at=datetime.now(UTC), **seen) if of == slug else found
+
+    monkeypatch.setattr(Host, "activity", activity)
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(90)  # a real browser and the machine host
+@pytest.mark.parametrize("kind", ERRING)
+def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatch, pds, whole_error, kind) -> None:
+    """#971 and the card's one reading order: what happened and what the owner must do, why, what the card offers, then
+    the shown stop's evidence, folded closed; a part with nothing to say is absent. An error shows whole, every path
+    and line unclipped. A question, asked once retries ran out or not, shows only its headline: its details hold the
+    error."""
+    alpha = registry.register(clone(tmp_path / "alpha", kind))
+    now, path = datetime.now(UTC), f"{alpha.path}/.owlbear/changes/{kind}/step-pids.json"
+    reason = f"OSError: [Errno 13] {whole_error}: '{path}'\na note naming {path}"
+    fields, told, seen = _erring(kind, reason, now)
+    shaping(Path(alpha.path), f"{kind} brief", kind, **fields)
+    _arranged(monkeypatch, kind, Path(alpha.path), seen)
+    pulled = kind.startswith("pulled-back")  # its detail's Recent activity shows with the details
+    with browsing(monkeypatch, pds, required=True, details=pulled) as (page, base):
         said = errors(page)
         page.goto(f"{base}/#token=t")
-        page.locator("#machine").get_by_role("button", name="Resume").click()  # a paused Delivery says only that
-        says = page.locator("li.card", has=page.locator(f'a[data-key$="{kind}"]')).locator("p.says:not(.stage)")
-        expect(says).to_contain_text(ready, timeout=15000)
-        if line is None:
-            assert path not in says.text_content()
-            expect(says).to_have_class(re.compile(r"\bwhole\b"))  # its headline, never clamped
-        else:
-            assert says.text_content() == line
-            expect(says).to_be_visible()
-            assert says.evaluate("e => e.scrollHeight <= e.clientHeight && getComputedStyle(e).overflow === 'visible'")
+        if kind != "delivery-paused":
+            page.locator("#machine").get_by_role("button", name="Resume").click()  # a paused Delivery says only that
+        card = page.locator("li.card", has=page.locator(f'a[data-key$="/{kind}"]'))
+        parts = {p: card.locator(f"[data-part={p}]") for p in PARTS}
+        expect(parts[next(p for p in PARTS if p in told)]).to_have_count(1, timeout=15000)
+        if "happened" in told:  # a part only restating the card's tag is absent
+            expect(parts["happened"]).to_have_text(told["happened"])
+        for p in PARTS:
+            expect(parts[p]).to_have_count(1 if p in told else 0)  # an empty part is absent, never a placeholder
+        assert in_dom_order(*(parts[p] for p in PARTS if p in told))
+        if "do" in told:
+            expect(parts["do"]).to_have_text(told["do"])
+        why = parts["why"]
+        if kind in {"exhausted", "asked"}:  # its headline whole, never clamped; the error stays in its details
+            expect(why).to_have_text(told["why"])
+            assert path not in card.text_content()
+            expect(why).to_have_class(re.compile(r"\bwhole\b"))
+        elif "why" in told:
+            assert why.text_content() == told["why"]
+            expect(why).to_be_visible()
+            assert unclipped(why) or not (path in told["why"] or "evidence" in told)  # an error or a stop, whole
+        _beyond(card, parts, told, kind, reason)
         assert said == []
 
 
@@ -1722,7 +2108,7 @@ def test_a_long_unverified_session_end_shows_whole_on_changes(tmp_path: Path, mo
         broke = errors(page)
         opened(page, base, alpha.id, "flip")
         lines = page.locator("#detail .log li > span")
-        expect(page.locator("#detail")).to_contain_text("stopped: processes still present: 9")
+        expect(page.locator("#detail")).to_contain_text(runner_end.block({9: ""}, datetime.now(UTC)).explanation)
         expect(lines).to_have_count(2)
         assert lines.all_text_contents() == said
         assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
@@ -1802,7 +2188,8 @@ def test_a_crashed_runner_s_whole_error_shows_in_recent_activity(
         broke = errors(page)
         opened(page, base, alpha.id, "flip")
         expect(page.locator("#detail")).to_contain_text("Recent activity")
-        expect(page.locator("#detail")).to_contain_text("Build 1/1 · the runner failed")
+        expect(page.locator("#detail .row.status")).to_contain_text("Build 1/1")
+        expect(page.locator("#detail")).to_contain_text("the runner failed")  # the now line, its stage said above
         lines = page.locator("#detail .log li > span")
         assert lines.all_text_contents() == [f"Runner failed: {reason}"]
         expect(lines).to_have_css("white-space", "pre-wrap")
