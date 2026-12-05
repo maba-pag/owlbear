@@ -85,9 +85,10 @@ textarea, input, select, button { font: inherit; }
   to { opacity: 1; transform: none; clip-path: inset(0); }
 }
 .note-action { margin-block-start: var(--p-spacing-static-sm); }
-/* The Changes page names a Change by its handle; its title reads beside it, as plain text. */
+/* The Changes page names a Change by its handle, regular weight; its title beside it is the main text, bold. */
 .card .name { margin: 0; min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--p-typescale-sm); }
-.card .name .title { color: var(--p-color-contrast-high); }
+.card .name .open { color: var(--p-color-primary); font-weight: var(--p-font-weight-normal); }
+.card .name .title { color: var(--p-color-primary); font-weight: var(--p-font-weight-semibold); }
 /* A stop's evidence, folded closed: above a card's stretched link, so its own click opens it. */
 .card details.evidence { position: relative; z-index: 1; }
 .stop-evidence { margin-block-start: var(--p-spacing-static-sm); white-space: normal; }

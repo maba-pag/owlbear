@@ -51,9 +51,10 @@ function detailHead(d) {
         disabled: Boolean(why), title: why || undefined });
     }
   }
-  const under = [d.brief.title, several() && `in ${d.projectName}`].filter(Boolean).join(" \u00b7 ");
-  return html`<div class="detail-head"><div>${hd(2, named(d), "xl", { tabindex: "-1" })}${under
-    ? text(under, { size: "sm", color: "contrast-medium" }) : nothing}</div><div class="row">${
+  // The handle the large first line, the title under it the main text; the project, where several show, beside it.
+  return html`<div class="detail-head"><div>${hd(2, named(d), "xl", { tabindex: "-1" })}${d.brief.title
+    ? text(d.brief.title, { size: "sm", weight: "semibold" }) : nothing}${several()
+    ? text(`in ${d.projectName}`, { size: "sm", color: "contrast-medium" }) : nothing}</div><div class="row">${
     detailsSwitch()}${amend}${intent}
     </div></div>`;
 }

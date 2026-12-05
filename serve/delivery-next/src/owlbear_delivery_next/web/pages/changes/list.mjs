@@ -55,16 +55,21 @@ function card([c, label, variant]) {
   if (state.unread.has(c.project)) bits.push("shown as last read");  // the note above the list may be out of sight
   if (c.watcher?.outside) bits.push(`${c.watcher.outside} outside write${c.watcher.outside === 1 ? "" : "s"} observed`);
   const own = c.own ? html` <p-tag compact="true">${OWN_TAG}</p-tag>` : nothing;
+  // Resume, also where the stop asks nothing more
+  const next = (todo.length || r.resume) && groupOf(label) !== "working";
+  // Where a Next line follows, what happened joins the step line: Next always reads right under the card's step.
+  const joined = Boolean(next && step && rest);
   return html`<li class=${current ? "card current" : "card"}>
     <div class="top"><p class="name"><a href=${here({ change: c.key })} class="open" data-key=${c.key}
       aria-current=${current ? "true" : nothing} @click=${open}>${named(c)}</a>${c.title
       ? html` <span class="title">${c.title}</span>` : nothing}</p>
       <p-tag variant=${variant} compact="true">${label}</p-tag></div>
     ${several() ? html`<p class="meta"><span class="project">${c.projectName}</span>${own}</p>` : nothing}
-    ${step ? html`<p class="says stage">${step}</p>` : nothing}
-    ${rest || staged ? html`<p class=${whole ? "says whole" : "says"} data-part="happened">${staged
+    ${step && !joined ? html`<p class="says stage">${step}</p>` : nothing}
+    ${rest || staged ? html`<p class=${whole ? "says whole" : "says"} data-part="happened">${joined
+      ? html`<span class="stage">${step}</span> \u00b7 ` : staged
       ? html`<span class="stage">${stage}</span>${rest ? " \u00b7 " : ""}` : nothing}${rest}</p>` : nothing}
-    ${(todo.length || r.resume) && groupOf(label) !== "working"  // Resume, also where the stop asks nothing more
+    ${next
       ? html`<p class="next" data-part="do">${[todo.length ? `Next: ${todo.join(", then ")}` : "",
         r.resume ? LIFTS : ""].filter(Boolean).join(" \u00b7 ")}</p>`
       : nothing}
