@@ -16,6 +16,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Criterion,
     Exit,
     Inputs,
+    ItemRef,
     MergeConsent,
     Names,
     Part,
@@ -101,8 +102,9 @@ def step(store: Store, clone: Path) -> Change:
 def built(store: Store, clone: Path, monkeypatch, write: str, *reject: str) -> None:
     def kept(_store, _lock, _change, path, config):
         cfg = config(path)
-        (clone / "a.txt").write_text(write)
-        git(clone, "commit", "-qam", f"build {write.strip()}")
+        if write:  # an empty *write* is a builder that changes nothing
+            (clone / "a.txt").write_text(write)
+            git(clone, "commit", "-qam", f"build {write.strip()}")
         rejected = [{"finding": k, "reason": f"{k} is wrong"} for k in reject]
         payload = tools.BuildResult(summary="Built.", checks=[], rejected=rejected)
         return Run(cfg.session_id, "result", payload, head=git(clone, "rev-parse", "HEAD"), termination=DONE)
@@ -289,6 +291,34 @@ def test_a_reopened_final_review_does_not_use_its_unused_rounds(tmp_path, clone,
     c = store.read("c1")
     lp = c.loops[FINAL]
     assert (lp.round, lp.policy.max_rounds, lp.ended, at(c)) == (2, 4, "max", (K.PUBLISH, None, None))
+
+
+@pytest.mark.parametrize(
+    ("answered", "then"),
+    [
+        ((range(0), "review", ""), (K.PUBLISH, None, None)),  # where the last final review passed
+        ((range(1, 3), "thread", ""), (K.PUBLISH, None, None)),  # where the last round's repair ended the loop
+        ((range(0), "comment", ""), FINAL_STEP),  # an answer to a PR comment keeps its round
+        ((range(0), "thread", "answer\n"), FINAL_STEP),  # TD-215: new work adds a round
+    ],
+)
+def test_an_answer_to_a_pr_review_that_leaves_the_reviewed_branch_as_it_is_adds_no_final_round(
+    tmp_path, clone, monkeypatch, answered, then
+):
+    found, kind, write = answered
+    store = stored(tmp_path, RoundLoop(subject=FINAL, policy=RoundPolicy(max_rounds=1)))
+    reviewed(store, clone, monkeypatch, found)
+    if found:
+        built(store, clone, monkeypatch, "repair\n")
+    c = store.read("c1")
+    assert (bool(c.loops[FINAL].ended), at(c)) == (True, (K.PUBLISH, None, None))
+    item = ItemRef(id="i1", kind=kind, version="v1", task="t9")
+    c.plan.tasks.append(Task(id="t9", title="Respond", scope=["a.txt"], origin="pr-feedback", item=item))
+    c.step = Step(kind=K.BUILD, task="t9")
+    store.write(Lock("c1"), c)
+    built(store, clone, monkeypatch, write)
+    c = store.read("c1")
+    assert (c.plan.tasks[-1].done, at(c)) == (True, then)
 
 
 def test_the_owner_is_asked_after_the_last_final_round_and_may_accept_it_as_done(tmp_path, clone, monkeypatch):
