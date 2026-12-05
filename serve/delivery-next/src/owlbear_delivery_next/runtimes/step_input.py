@@ -91,10 +91,12 @@ def _brief(change: Change, *, challenged: bool = False, sources: dict[str, str] 
         told = f"His problem, as the shaper summarised it:\n{problem}\n\nThe outcome:\n" if problem else ""
         lines.append(_quote(told + outcome, None))
     else:
-        for key, text in (("brief-problem", problem), ("brief-outcome", outcome)):
+        shown = (("brief-problem", "his problem, as the shaper summarised it", problem),
+                 ("brief-outcome", "the outcome", outcome))  # fmt: skip
+        for key, what, text in shown:
             if text:
                 sources[key] = text
-                lines += [f"{key}:", _quote(text, None)]
+                lines += [f"{key} ({what}):", _quote(text, None)]
     if crit := change.brief.criteria[:20]:  # TD-341: one the owner accepted unmet is his decision, not a finding
         lines += ["", "Acceptance criteria:"]
         for c in crit:
@@ -188,15 +190,16 @@ REVIEW_FINISH = (
     "Delivery covers the changed paths itself. If it is rejected, fix what each error names and call it again."
 )
 CASE_FINISH = (
-    "Call `submit_result` with `verdict` and any `notes`. A note states what you observed and why it matters, "
-    "without requesting a fix. Use only material suitable for the pull request; never quote decisions or private "
-    "logs in notes. Use `pass` with no blockers, or `fix` with at least one blocker in `findings`. For each "
-    "blocker, give its place, problem with consequence and evidence, smallest fix, and `case`: "
-    "`[source ID, exact quote]` from a labelled stated case or the name of a deleted, skipped or weakened "
-    "check as a string if the task does not name it. Quote only in `case`, not in text that may reach the PR. "
-    "Use the same `case` for `report_wrong_premise` at stage `brief`, `plan` or `target`. "
-    "`covered_paths` may list paths you read; Delivery measures the diff. If the result is rejected, "
-    "correct the named fields or submit the concern as a note."
+    "Call `submit_result` once: `pass` with no blockers, or `fix` with at least one blocker in `findings`. Each "
+    "blocker gives its place, the problem with its consequence and evidence, the smallest fix, and `case`: "
+    "`SOURCE ID: exact quote`, where the source is a label in this message (`brief-problem`, `brief-outcome`, a "
+    "criterion, a plan task's goal, a decision in force); or `check: NAME` for a deleted, skipped or weakened test, "
+    "assertion or check that the task does not name. Delivery refuses a quote that its source does not contain. "
+    "Anything else worth recording is a note in `notes`: what you observed and why it matters, without a requested "
+    "fix. Notes are listed in the pull request and never become work, so they hold no decision text and nothing "
+    "private; quote a decision only in `case`. `report_wrong_premise` at stage `brief`, `plan` or `target` takes "
+    "the same `case`. `covered_paths` may list the paths you read; Delivery covers the changed paths itself. If a "
+    "call is rejected, fix what each error names and call it again."
 )
 SOURCE_ONLY = (
     "Find the command, directory and URL in manifests, scripts and test-runner web-server configuration. Inspect "

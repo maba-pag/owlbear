@@ -169,10 +169,6 @@ class Gate:
                 label = "report" if isinstance(report, str) else "arguments"
                 submitted = report if isinstance(report, str) else arguments
                 errors = [*errors, f"submitted audit {label}:\n{submitted}"]
-            if spec in (tools.CASE_REVIEW, tools.CASE_PREMISE) and any(
-                ".case" in e or e.startswith("case") for e in errors
-            ):
-                errors.append(f"case: {review_cases.GUIDANCE}")
             return None, errors, None, "invalid"
         errors, tree = tools.check_question(args, self.cfg.checks) if isinstance(args, tools.AskQuestion) else [], None
         errors += amendments.check(args, self.cfg.amendable, repository=self.cfg.repository)

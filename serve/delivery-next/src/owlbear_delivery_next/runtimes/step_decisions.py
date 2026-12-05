@@ -52,7 +52,7 @@ def entry(decision: Decision, *, replaced: bool = False, sources: dict[str, str]
         statement += f" ({WHOLE}{expanded})"  # the archive cut a long answer and kept it whole in the rationale
     text = f"{' '.join(decision.title.split())}: {statement}"
     if sources is not None and not replaced:
-        sources[decision.id] = text
+        sources.update(dict.fromkeys((decision.id, *decision.aliases), text))
     return f"- {names} ({decision.scope}, {decision.origin}): {text}{note}"
 
 

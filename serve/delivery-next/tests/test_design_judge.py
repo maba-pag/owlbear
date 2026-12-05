@@ -296,7 +296,7 @@ def test_a_judge_never_runs_the_judged_steps_callbacks(tmp_path, change_repo, mo
 
 def test_a_correctness_finding_or_doubt_names_one_of_its_screenshots() -> None:
     tree = tools.Worktree("h", "h", changed=("home-1280.png",))
-    loose = tools.Blocker(place="home at 1280px", problem="cut off", fix="wrap it")
+    loose = tools.Finding(place="home at 1280px", problem="cut off", fix="wrap it")
     review = tools.VisualReviewResult(verdict="fix", findings=[loose], covered_paths=["home-1280.png"])
     assert any("place: home at 1280px is not a screenshot" in e for e in tools.check_review(review, tree, visual=True))
     anchored = review.model_copy(update={"findings": [loose.model_copy(update={"place": "home-1280.png"})]})

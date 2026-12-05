@@ -309,7 +309,8 @@ def review_lines(c: Change, task: Task | None, sources: dict[str, str]) -> list[
     lp = c.loops.get(FINAL)
     if c.plan is None:
         return []
-    planned = [t for t in c.plan.tasks if t.origin == "plan" and (task is None or t.id in (task.id, task.fixes))]
+    subject = subject_of(c, task) if task else None  # a repair is judged against the goal of the task it descends from
+    planned = [t for t in c.plan.tasks if t.origin == "plan" and subject in {None, t.id}]
     final = task is None and lp is not None and c.step.mode != RECHECK
     lines = ["", "## Plan tasks", *([TASKS] if final else [])] if planned or final else []
     for t in planned:

@@ -180,14 +180,19 @@ class WrongPremise(Args):
         "the brief items to change; the shaper words them, a challenger judges, the owner decides most")  # fmt: skip
 
 
-type Case = tuple[str, str] | str  # [source ID, quote] or the name of a changed check
-CASE_FORMAT = "An array [source ID, exact quote], or the name of a deleted, skipped or weakened check as a string"
+CASE = (
+    "What it rests on: a source ID from your message, a colon and an exact quote from that source; or `check:` and "
+    "the name of a deleted, skipped or weakened test, assertion or check"
+)
+CASE_EXAMPLE = "AC-1: the greeting is German"
 
 
 class CasePremise(WrongPremise):
-    """A wrong premise in a code review or plan challenge."""
+    """``report_wrong_premise`` in a code review or a plan challenge."""
 
-    case: Case | None = Field(default=None, description=f"{CASE_FORMAT}. Required for brief, plan and target reports")
+    case: str = Field(
+        default="", max_length=700, examples=[CASE_EXAMPLE], description=f"For brief, plan and target reports. {CASE}"
+    )
 
 
 class MissingTool(Args):
@@ -250,22 +255,26 @@ class ReviewResult(Args):
 
 
 class Blocker(Finding):
-    """A finding in a code review or plan challenge."""
+    """One blocker of a code review or a plan challenge."""
 
-    case: Case | None = Field(default=None, description=CASE_FORMAT)
+    case: str = _f(700, CASE, CASE_EXAMPLE)
 
 
 class CaseReviewResult(ReviewResult):
-    """The verdict shared by code review, plan challenge and visual review."""
+    """``submit_result`` for a code review or a plan challenge: blockers, and notes that never become work."""
 
     findings: list[Blocker] = Field(
         default_factory=list,
         max_length=20,
-        description="Blockers only; empty for pass. Code reviews and plan challenges must give a case for each.",
+        description="Blockers only, each with its case; empty for pass",
+        examples=[[{"place": "src/greet.ts:4", "problem": "AC-1: English", "fix": "Use Hallo", "case": CASE_EXAMPLE}]],
     )
     notes: list[str] = Field(
         default_factory=list,
-        description="Observations and why they matter, with no requested fix or private material",
+        max_length=20,
+        description="Observations and why they matter, with no requested fix and nothing private; listed in the "
+        "pull request",
+        examples=[["The helper repeats a check its caller already makes."]],
     )
 
 
@@ -276,7 +285,7 @@ class Doubt(Args):
     question: str = _f(500, "What you cannot decide from the brief", "Is the greeting meant to wrap at 1280px?")
 
 
-class VisualReviewResult(CaseReviewResult):
+class VisualReviewResult(ReviewResult):
     """``submit_result`` for the visual review: a reviewer who cannot decide says so (N6)."""
 
     verdict: Literal["pass", "fix", "unsure"] = Field(  # type: ignore[assignment]

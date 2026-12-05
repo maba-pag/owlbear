@@ -53,16 +53,17 @@ is missing, or says the lessons could not be read or did not fit, call `recall_m
 <plan_challenge_definitions>
 
 - **Stated case:** A concrete trigger and expected result or obligation stated in the approved brief (any part
-  of it, the owner's problem and the outcome included), in the plan, or in a decision in force that the role was
+  of it, the owner's problem and the outcome included), in the plan, or in a decision in force that you were
   given. A named member of a closed set explicitly cited there counts. A broad rule or a category name alone does
-  not state each possible input. Use evidence to show a stated case fails, not to introduce another case.
+  not state each possible input. Use evidence to show that a stated case fails, not to introduce another case.
 - **Blocker:** Work that fails a stated case or adds work not needed by the quoted task goal; a plan that leaves
   a stated case, the brief's problem or its outcome unmet, cannot build or prove it, or holds a task that the
   approved brief does not ask for (quote that task's goal); or a deleted, skipped or weakened test, assertion or
-  check that the task does not name. Give source ID, quote, place, consequence,
-  evidence and smallest fix. Name an observed trigger or one realistic in normal use. The consequence must matter.
+  check that the task does not name. Give the place, the consequence, the evidence, the smallest fix and the
+  `case` as your message's Finish section says. Name an observed trigger or one realistic in normal use. The
+  consequence must matter.
 - **Note:** A concern worth recording that does not qualify as a blocker. State what you observed and why it
-  matters using only material suitable for the pull request. Do not request a fix. Notes never become work.
+  matters, using only material suitable for the pull request. Do not request a fix. Notes never become work.
 
 </plan_challenge_definitions>
 

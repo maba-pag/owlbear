@@ -122,7 +122,7 @@ def relisted(c: Change, body: str) -> str:
     """
     now = section(c)
     spliced, found = SECTION.subn(lambda _: now, body, count=1)
-    return spliced if found or not now else f"{body}\n\n{now}"
+    return spliced if found or not now else f"{body.rstrip()}\n\n{now}"
 
 
 def labelled(ctx: Ctx, c: Change, pr: PullRequest, labels: list[str]) -> None:

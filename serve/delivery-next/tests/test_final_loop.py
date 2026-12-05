@@ -127,7 +127,7 @@ def reviewed(
                 "problem": f"problem {n}",
                 "fix": f"fix {n}",
                 "tasks": ["t1"],
-                "case": ["AC-1", "greets"],
+                "case": "AC-1: greets",
             }
             for n in found
         ]
@@ -222,16 +222,15 @@ def test_a_final_dispute_is_left_open_and_its_held_verdict_ends_the_loop(tmp_pat
 @pytest.mark.parametrize(
     ("finding", "case", "error"),
     [
-        ({"tasks": ["t1"]}, ["AC-1", "show\n  the name"], None),
-        ({"no_task": "the shared config file belongs to no task"}, "test_shared_config", None),
-        ({}, ["t1", "include the name"], "findings[1]: name its plan tasks"),
-        ({"tasks": ["t9"]}, ["t1", "include the name"], "findings[1].tasks: t9 is no plan task"),
-        ({"tasks": ["t1"]}, None, "findings[0].case: quote"),
-        ({"tasks": ["t1"]}, ["t9", "include the name"], "findings[0].case[0]: quote"),
-        ({"tasks": ["t1"]}, ["t1", "another name"], "findings[0].case[1]: quote"),
-        ({"tasks": ["t1"]}, ["t1", " \n "], "findings[0].case[1]: quote"),
-        ({"tasks": ["t1"]}, "  ", "findings[0].case: quote"),
-        ({"tasks": ["t1"]}, ["AC-1", "show the name", "test_case"], "case: quote"),
+        ({"tasks": ["t1"]}, 'AC-1: "show\n  the name"', None),
+        ({"no_task": "the shared config file belongs to no task"}, "check: test_shared_config", None),
+        ({}, "t1: include the name", "findings[1]: name its plan tasks in `tasks`, or say in `no_task` why none fits"),
+        ({"tasks": ["t9"]}, "t1: include the name", "findings[1].tasks: t9 is no plan task - use t1"),
+        ({"tasks": ["t1"]}, None, "findings[0].case: Input should be a valid string"),
+        ({"tasks": ["t1"]}, "t9: include the name", "findings[1].case: `t9` is no labelled source in your message"),
+        ({"tasks": ["t1"]}, "t1: another name", "findings[1].case: `t1` does not contain that quote"),
+        ({"tasks": ["t1"]}, "t1:  \n ", "findings[1].case: give `SOURCE ID: exact quote`"),
+        ({"tasks": ["t1"]}, "the name is missing", "findings[1].case: give `SOURCE ID: exact quote`"),
     ],
 )
 def test_a_final_finding_names_its_plan_tasks_or_says_why_none_fits(tmp_path, finding, case, error):
