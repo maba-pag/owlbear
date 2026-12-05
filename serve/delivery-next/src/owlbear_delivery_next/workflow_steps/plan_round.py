@@ -14,7 +14,7 @@ from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Stop
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_contracts.round_records import PLAN, RECHECK
+from owlbear_delivery_next.change_contracts.round_records import PLAN, RECHECK, ReviewNote
 from owlbear_delivery_next.change_flow import amending, challenge_reviewers, loop, plan_rounds, worktree
 from owlbear_delivery_next.change_flow.moves import carry_integrations
 from owlbear_delivery_next.local_system.git_files import git_common_dir
@@ -105,16 +105,18 @@ def challenge(  # noqa: PLR0913, PLR0917 - the plan's session context
         lp.reviewers.clear()
 
     def made(at: Path, reviewer: str = "") -> sdk_adapter.Session:
+        message, sources = challenge_input.plan_challenge(change, profile, at, others, reviewer=reviewer)
         return sdk_adapter.Session(
             kind=StepKind.REVIEW,
             worktree=at,
             session_id="",
-            message=challenge_input.plan_challenge(change, profile, at, others, reviewer=reviewer),
+            message=message,
             resume=False,
             policy=Policy(at, write=False),
             observe=lambda: worktree.observe(at, change.names.target),
             checks=(),
-            submit=tools.REVIEW,
+            submit=tools.CASE_REVIEW,
+            case_sources=sources,
             rechecks=keys,
             cap=lp.policy.max_findings if cap is None else cap,
             amendable=amendments.amendable(change),
@@ -126,7 +128,7 @@ def challenge(  # noqa: PLR0913, PLR0917 - the plan's session context
         return _first(store, lock, change, path, made)
 
     def start(keep: sessions.Keep) -> pending_child.Judged:
-        return sessions.review_run(store, lock, change, path, made, LABEL, keep=keep)
+        return sessions.review_run(store, lock, change, path, made, LABEL, submit=tools.CASE_REVIEW, keep=keep)
 
     verdict, run = pending_child.child(store, lock, change, (LABEL, str(plan.version) if plan else ""), start)
     event = pending_child.booked(change, run, {"exit": verdict.exit})
@@ -178,7 +180,7 @@ def _first(
     for name, (verdict, run) in zip(reviewers, ran, strict=True):
         if challenge_reviewers.findings(verdict, run.payload) is None:
             return challenge_reviewers.failed(verdict, name)
-    return _counted(change, challenge_reviewers.merged(change.loops[PLAN]), {})
+    return _counted(change, challenge_reviewers.merged(change.loops[PLAN]))
 
 
 def _kept(store: Store, lock: Lock, change: Change, reviewers: list[str], runs: list[session_result.Run]) -> None:
@@ -193,7 +195,7 @@ def _kept(store: Store, lock: Lock, change: Change, reviewers: list[str], runs: 
         paid.append(run.session_id)
         premise = isinstance(run.payload, tools.WrongPremise) and run.payload.stage == "brief"
         if not premise and (said := challenge_reviewers.findings(verdict, run.payload)) is not None:
-            challenge_reviewers.keep(change, PLAN, name, said[0])
+            challenge_reviewers.keep(change, PLAN, name, said)
     try:
         store.write(lock, change)
     except (OSError, StoreError) as exc:
@@ -206,16 +208,18 @@ def judged(change: Change, verdict: Result, payload: object) -> Result:
     """A complete verdict counts one round: the planner's revision, the last round's stop, or the plan accepted."""
     if (said := challenge_reviewers.findings(verdict, payload)) is None:
         return verdict  # failed: the mode stays and the same plan is challenged again
-    return _counted(change, *said)
+    return _counted(change, said)
 
 
-def _counted(change: Change, found: list[str], upheld: dict[str, tuple[bool, str]]) -> Result:
-    then = plan_rounds.counted(change, found, upheld)
+def _counted(change: Change, reading: challenge_reviewers.Reading) -> Result:
+    then = plan_rounds.counted(change, reading.found, reading.upheld)
+    version = change.plan.version if change.plan else None
+    change.review_notes.extend(ReviewNote(stage="plan", plan=version, text=text) for text in reading.notes)
     change.step.mode = None
     if then == "ask":
         return _last(change)
     if then == "revise":
-        said = "; ".join(found)[:1500]
+        said = "; ".join(reading.found)[:1500]
         update = {"reason": f"plan challenge: {said}", "challenged": True, "ungated": True}
         return loop.StepResult(exit=Exit.RETRY, plan=change.plan, **update)
     return loop.StepResult(exit=Exit.DONE, plan=change.plan, reason="the plan challenge passed")

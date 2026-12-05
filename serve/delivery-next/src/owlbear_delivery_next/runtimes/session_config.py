@@ -52,6 +52,7 @@ class Session:
     cap: int = 20  # new findings a review may return: the loop's max findings, none in a rejections-only check
     brief_expectation: brief_review.Expectation = field(default_factory=brief_review.Expectation)
     plan_tasks: tuple[str, ...] = ()  # the plan tasks each final-review finding names (TD-216)
+    case_sources: dict[str, str] = field(default_factory=dict)
     changed: tuple[str, ...] = ()  # the files an Impeccable challenger judges one by one (TD-194)
     settled: tuple[str, ...] = ()  # finding keys the owner decided to fix: never rejected (TD-193)
     amendable: tuple[str, ...] = ()  # the brief items a premise may name in an amendment, as field:key (TD-185)

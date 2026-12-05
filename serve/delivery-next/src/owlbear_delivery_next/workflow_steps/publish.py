@@ -97,14 +97,21 @@ LEFT = "Rejected by the builder or planner and upheld by the next reviewer or ch
 
 
 def section(c: Change) -> str:
-    """The PR description's list of the findings left open, each whole with both reasons; "" without any."""
-    if not (found := round_marks.left(c)):
+    """Delivery's findings left open and review notes, in their own sections."""
+    found = round_marks.left(c)
+    if not (found or c.review_notes):
         return ""
-    lines = [OPEN, "## Findings left open", LEFT]
-    for f in found:
-        lines += [f"- **{f['where']} {f['id']}:** {' '.join(f['text'].split())}"]
-        said = (("worker", "reason"), ("judge", "judgement"))
-        lines += [f"  - {f[who]}: {' '.join(f[why].split())}" for who, why in said if f[why]]
+    lines = [OPEN]
+    if found:
+        lines += ["## Findings left open", LEFT]
+        for f in found:
+            lines += [f"- **{f['where']} {f['id']}:** {' '.join(f['text'].split())}"]
+            said = (("worker", "reason"), ("judge", "judgement"))
+            lines += [f"  - {f[who]}: {' '.join(f[why].split())}" for who, why in said if f[why]]
+    if c.review_notes:
+        if found:
+            lines.append("")
+        lines += ["## Review notes", *(f"- {' '.join(note.text.split())}" for note in c.review_notes)]
     return "\n".join([*lines, CLOSE])
 
 

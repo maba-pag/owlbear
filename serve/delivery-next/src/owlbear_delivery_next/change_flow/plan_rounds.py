@@ -47,13 +47,19 @@ def _flat(text: str, limit: int = 1400) -> str:
     return " ".join(text.split())[:limit]
 
 
-def lines(plan: Plan) -> list[str]:
+def lines(plan: Plan, sources: dict[str, str] | None = None) -> list[str]:
     """The whole plan, one task per line: a challenger must judge every criterion's coverage (#1361)."""
-    return [
-        f"- {t.id}: {' '.join(t.title.split())} · scope {', '.join(t.scope)} · checks {', '.join(t.checks)} · "
-        + " ".join(t.detail.split())
-        for t in plan.tasks
-    ]
+    shown = []
+    for t in plan.tasks:
+        detail = " ".join(t.detail.split())
+        if sources is not None and t.origin == "plan":
+            sources[t.id] = detail
+            detail = f"goal: {detail}"
+        shown.append(
+            f"- {t.id}: {' '.join(t.title.split())} · scope {', '.join(t.scope)} · "
+            f"checks {', '.join(t.checks)} · {detail}"
+        )
+    return shown
 
 
 def current(c: Change) -> RoundLoop | None:

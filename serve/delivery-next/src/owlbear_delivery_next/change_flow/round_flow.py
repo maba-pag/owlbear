@@ -304,14 +304,19 @@ def replan(c: Change, lp: RoundLoop, reason: str, now: datetime) -> None:
     c.outcome = Outcome(exit=Exit.BACK, reason=reason, at=now)  # the planner sees why it plans again
 
 
-def review_lines(c: Change, task: Task | None) -> list[str]:
+def review_lines(c: Change, task: Task | None, sources: dict[str, str]) -> list[str]:
     """A final round's plan tasks, which its findings name (TD-216), and after new work its focus (TD-215)."""
     lp = c.loops.get(FINAL)
-    if task is not None or lp is None or c.step.mode == RECHECK or c.plan is None:
+    if c.plan is None:
         return []
-    planned = [f"- {t.id}: {' '.join(t.title.split())[:200]}" for t in c.plan.tasks if t.origin == "plan"]
-    lines = ["", "## Plan tasks", TASKS, *planned]
-    if lp.reentry and lp.head:
+    subject = subject_of(c, task) if task else None  # a repair is judged against the goal of the task it descends from
+    planned = [t for t in c.plan.tasks if t.origin == "plan" and subject in {None, t.id}]
+    final = task is None and lp is not None and c.step.mode != RECHECK
+    lines = ["", "## Plan tasks", *([TASKS] if final else [])] if planned or final else []
+    for t in planned:
+        goal = sources[t.id] = " ".join(t.detail.split())
+        lines.append(f"- {t.id}: {' '.join(t.title.split())[:200]} | goal: {goal}")
+    if final and lp is not None and lp.reentry and lp.head:
         lines += ["", f"## New since the last round: `git diff {lp.head[:12]}..HEAD`", FOCUS]
     return lines
 
