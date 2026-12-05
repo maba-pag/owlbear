@@ -64,6 +64,7 @@ is missing, or says the lessons could not be read or did not fit, call `recall_m
   consequence must matter.
 - **Note:** A concern worth recording that does not qualify as a blocker. State what you observed and why it
   matters, using only material suitable for the pull request. Do not request a fix. Notes never become work.
+  What you checked and what a file says are not notes; without a concern, give none.
 
 </plan_challenge_definitions>
 

@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from owlbear_delivery_next.change_contracts import (
     approval_tools,
@@ -269,11 +269,11 @@ class CaseReviewResult(ReviewResult):
         description="Blockers only, each with its case; empty for pass",
         examples=[[{"place": "src/greet.ts:4", "problem": "AC-1: English", "fix": "Use Hallo", "case": CASE_EXAMPLE}]],
     )
-    notes: list[str] = Field(
+    notes: list[Annotated[str, StringConstraints(min_length=1, max_length=500)]] = Field(
         default_factory=list,
         max_length=20,
-        description="Observations and why they matter, with no requested fix and nothing private; listed in the "
-        "pull request",
+        description="Concerns that are no blockers: what you observed and why it matters, a sentence or two each, "
+        "with no requested fix and nothing private; listed in the pull request. Not a report of what you checked",
         examples=[["The helper repeats a check its caller already makes."]],
     )
 

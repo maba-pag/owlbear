@@ -198,11 +198,12 @@ CASE_FINISH = (
     "`SOURCE ID: exact quote`, where the source is a label in this message (`brief-problem`, `brief-outcome`, a "
     "criterion, a non-goal, a decision, a plan task's goal); or `check: NAME` for a deleted, skipped or weakened "
     "test, assertion or check that the task does not name. Delivery refuses a quote that its source does not "
-    "contain. Anything else worth recording is a note in `notes`: what you observed and why it matters, without a "
-    "requested fix. Notes are listed in the pull request and never become work, so they hold no decision text and "
-    "nothing private; quote a decision only in `case`. `report_wrong_premise` at stage `brief`, `plan` or `target` "
-    "takes the same `case`. `covered_paths` may list the paths you read; Delivery covers the changed paths itself. "
-    "If a call is rejected, fix what each error names and call it again."
+    "contain. A concern that is no blocker is a note in `notes`: what you observed and why it matters, in a "
+    "sentence or two, without a requested fix. Notes are listed in the pull request and never become work: they "
+    "hold no decision text and nothing private, and they neither report what you checked nor quote files. Without "
+    "such a concern, give no notes. Quote a decision only in `case`. `report_wrong_premise` at stage `brief`, "
+    "`plan` or `target` takes the same `case`. `covered_paths` may list the paths you read; Delivery covers the "
+    "changed paths itself. If a call is rejected, fix what each error names and call it again."
 )
 SOURCE_ONLY = (
     "Find the command, directory and URL in manifests, scripts and test-runner web-server configuration. Inspect "
