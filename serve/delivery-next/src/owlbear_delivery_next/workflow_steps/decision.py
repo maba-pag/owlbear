@@ -182,7 +182,10 @@ def ask(head: str, kept: VisualRound) -> StepResult:
         *([Part(label="Conflicts", text="; ".join(counted))] if every else []),
     ]
     said = engine.Wording(text, headline, parts, details)
-    return engine.ask(StepKind.CHECK, said, CAUSE, options, subject="product")
+    asked = engine.ask(StepKind.CHECK, said, CAUSE, options, subject="product")
+    if asked.question is not None:  # each round is a new look at new pages, not the same question once more
+        asked.question.follows = f"{CAUSE}:round-{kept.number}"
+    return asked
 
 
 def _yours(owned: Sequence[JudgeConflict]) -> str:
@@ -291,4 +294,6 @@ def decided(c: Change, head: str, tree_id: str) -> tuple[Change, StepResult] | N
     kept.outcome = "back"
     found = [*lines(kept.verdicts, d.findings), *([f"owner: {d.comment}"] if d.comment else [])]
     c.visual = v.model_copy(update={"doubts": [], "findings": found})  # decided: nothing is open any more
-    return c, repair(c, f"Fix: the owner failed the visual review of {head[:7]}", found)
+    sent = repair(c, f"Fix: the owner failed the visual review of {head[:7]}", found)
+    c.budgets.causes.pop(sent.cause or "", None)  # his verdict is a decision, not the same failure once more
+    return c, sent
