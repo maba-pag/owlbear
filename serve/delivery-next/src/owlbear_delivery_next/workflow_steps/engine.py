@@ -361,29 +361,33 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
 
 # The remedies the account and push failures name, as github/account.py and git/access.py word them.
 _SIGN_IN = re.compile(
-    r"gh holds no account (.+?) on .*Sign it in with: (gh auth login --hostname \S+), or name", re.DOTALL
+    r"gh holds no account (.+?) on .*(\s+Sign it in with: (gh auth login --hostname \S+), or name [^\n]*)", re.DOTALL
 )
-_PUSH_URL = re.compile(r"'s remote (\S+) .*Give it (.+?): (git -C .+?)\s*$", re.DOTALL)
+_PUSH_URL = re.compile(r"'s remote (\S+) .*(\s+Give it (.+?): (git -C .+?))\s*$", re.DOTALL)
+_NO_GH = "; install the GitHub CLI and sign in"
 
 
-def _remedy(exc: AccountMissing | PushRefused) -> str:
-    """What *exc* names to do before the rerun, in the stop notice's words; empty where it names nothing to do."""
+def _remedy(exc: AccountMissing | PushRefused) -> tuple[str, str]:
+    """What *exc* names to do before the rerun, in the stop notice's words, and the text of *exc* that names it;
+    both empty where it names nothing to do."""
     said = str(exc)
     if isinstance(exc, PushRefused):
         if not (found := _PUSH_URL.search(said)):
-            return ""
-        remote, url, command = found.groups()
+            return "", ""
+        remote, cut, url, command = found.groups()
         url = "a push URL without a password or token" if url == "one without" else url
-        return f"Give the remote {remote} {url} (`{command}`)"
+        return f"Give the remote {remote} {url} (`{command}`)", cut
     if found := _SIGN_IN.search(said):
-        login, command = found.groups()
-        return (
+        login, cut, command = found.groups()
+        first = (
             f"Sign {login} in to gh in a terminal (`{command}`), or name another account in the project's GitHub "
             "account setting"
         )
+        return first, cut
     if "gh is not installed" in said:
-        return "Install the GitHub CLI (gh) and sign in to it in a terminal (`gh auth login`)"
-    return ""
+        cut = _NO_GH if _NO_GH in said else ""
+        return "Install the GitHub CLI (gh) and sign in to it in a terminal (`gh auth login`)", cut
+    return "", ""
 
 
 def failed(c: Change, exc: Exception, now: datetime) -> StepResult:
@@ -393,8 +397,11 @@ def failed(c: Change, exc: Exception, now: datetime) -> StepResult:
         error, subject = (ErrorKind.AUTH, "gh") if isinstance(exc, AccountMissing) else (ErrorKind.GATE, "ssh")
         why = "Delivery cannot reach GitHub as this project's account."
         said = f"{why} Once it can, run the step again"
-        result = blocked(failures.cause_key(error, kind, subject), said, failure(exc), now, why)
-        cast("Stop", result.stop).first = _remedy(exc)  # read before the rerun; its Details keep the whole failure
+        whole = failure(exc)
+        result = blocked(failures.cause_key(error, kind, subject), said, whole, now, why)
+        stop, (first, cut) = cast("Stop", result.stop), _remedy(exc)
+        stop.first = first  # read before the rerun; the reason and its log keep the whole failure
+        stop.evidence = whole.replace(cut, "", 1) if cut else whole  # the remedy shows once, as what to do first
         return result
     if isinstance(exc, ProviderError) and exc.code == FailureCode.AUTHENTICATION_REQUIRED:
         first = "Sign in again in a terminal (`gh auth login`, or `gh auth refresh`)"  # read before the rerun

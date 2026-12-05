@@ -549,16 +549,18 @@ def _running(c: Change, s: str, activity: Activity, now: datetime, tool: dict[st
     items = sum(1 for t in c.plan.tasks if t.item and not t.done) if task and task.item and c.plan else 0
     label = (task.title if task else None) or next((f"check {p.id}" for p in c.checks if p.id == c.step.task), None)
     verb = step_stages.of(c, activity.events, role) or verb  # #718
-    line = f"{s} · {verb}: {label or c.brief.title or c.brief.outcome}"
-    if items:
-        line += f" · {items} open conversation item{'s' if items > 1 else ''}"
+    more = f" · {items} open conversation item{'s' if items > 1 else ''}" if items else ""
     if c.tests and c.step.kind == StepKind.TESTS:
-        line += f" · {sum(1 for x in c.tests.shares if x.ended)} of {len(c.tests.shares)} shares done"
+        more += f" · {sum(1 for x in c.tests.shares if x.ended)} of {len(c.tests.shares)} shares done"
+    line = f"{s} · {verb}: {label or c.brief.title or c.brief.outcome}{more}"
+    # the page heads the Change with its handle and title: its status names the step's task or check, else nothing
+    shown = f"{s} · {verb}{f': {label}' if label else ''}{more}"
     last = activity.last_event_at
     if gap := silent(c, activity, now, tool):
-        return _only(Status(f"{line} · no activity for {_age(gap)}", None, "delivery"))
+        quiet = f" · no activity for {_age(gap)}"
+        return _said(Status(f"{line}{quiet}", None, "delivery"), f"{shown}{quiet}")
     if o and o.denial:
         denied = f"last denied: {redact(o.denial)}"
-        return _said(Status(f"{line} · {denied}", None, "delivery"), line, denied)
-    active = f"{line} · {role} active {_age(now - last) if last else '0 s'} ago"
-    return _said(Status(f"{active}{tried}", None, "delivery", error=bool(tried)), active, failed)
+        return _said(Status(f"{line} · {denied}", None, "delivery"), shown, denied)
+    active = f" · {role} active {_age(now - last) if last else '0 s'} ago"
+    return _said(Status(f"{line}{active}{tried}", None, "delivery", error=bool(tried)), f"{shown}{active}", failed)

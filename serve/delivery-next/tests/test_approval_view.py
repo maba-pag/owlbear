@@ -847,6 +847,9 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
             expect(detail.locator(".status p-tag")).to_have_text("Stopped" if c.blocked else "Paused")
             expect(detail.get_by_role("button", name="Resume")).to_be_visible()
         _evidence_folds_once(detail, note, shown, why, expect)
+        if case in FIRST:  # the remedy reads once, as what to do first, also with every fold open
+            command = re.search(r"`([^`]+)`", FIRST[case])[1]
+            assert flat(detail.inner_text()).count(command) == 1, flat(detail.inner_text())
         if not c.blocked:  # the stop's step entry stays, less the reason the notice says
             expect(detail.locator(".log li > span").filter(has_text=re.compile(r" stopped$"))).to_have_count(1)
         if case == "liveness":

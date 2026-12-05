@@ -949,7 +949,8 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
         ),
         "denied": (
             {"outcome": Outcome(exit=Exit.RETRY, denial="docker compose up", at=now)},
-            {"happened": re.compile(r"\S+: denied brief$"), "why": "last denied: docker compose up"},
+            # the step's verb alone: the card's heading names the Change, its status does not again
+            {"happened": re.compile(r"^\S+$"), "why": "last denied: docker compose up"},
             alive,
         ),
         "paused": (
