@@ -80,22 +80,14 @@ def built(c: Change, r: StepResult | None, now: datetime) -> None:
     """After a build: the next round reviews it, unless its loop's latest round was the last.
 
     A final-review repair is done once built: the next final round reviews it with the whole Change. Work added to
-    reviewed work gets no review of its own: the next round of the loop it joined reviews it (TD-215).
+    reviewed work gets no review of its own: the next round of the loop it joined reviews it (TD-215). An answer
+    or a merge that left the branch where the final review ended is no new work: it is published as it is.
     """
     s = c.step
     task = next((t for t in c.plan.tasks if t.id == s.task), None) if c.plan else None
     root = next((t for t in c.plan.tasks if t.id == subject_of(c, task)), None) if task and c.plan else None
     if root is not None and (root.origin in ADDED or (root.origin == "review" and root.fixes is None)):
-        if any(d.upheld is None for d in task.disputes):
-            go(c, StepKind.REVIEW, task.id, RECHECK)  # its rejections are judged, never its work twice (TD-235)
-            return
-        done = resolved(c, task.id)
-        for t in c.plan.tasks:
-            t.done = t.done or t.id in done
-        if nxt := open_task(c):
-            go(c, StepKind.BUILD, nxt.id)
-        else:
-            go(c, StepKind.REVIEW, mode="final")
+        _added(c, task, root, r.head if r else None)
         return
     lp = loop_of(c, task) if task and task.origin == "review" else None
     if task is None or lp is None:
@@ -114,6 +106,36 @@ def built(c: Change, r: StepResult | None, now: datetime) -> None:
         ask(c, question(c, lp, task), now)
     else:
         end(c, lp, task)
+
+
+def _added(c: Change, task: Task, root: Task, head: str | None) -> None:
+    """Work added to reviewed work is built: its rejections, the next task, the final round or publishing follows."""
+    if any(d.upheld is None for d in task.disputes):
+        go(c, StepKind.REVIEW, task.id, RECHECK)  # its rejections are judged, never its work twice (TD-235)
+        return
+    done = resolved(c, task.id)
+    for t in c.plan.tasks:
+        t.done = t.done or t.id in done
+    if nxt := open_task(c):
+        go(c, StepKind.BUILD, nxt.id)
+    elif _unchanged(c, root, head):
+        go(c, StepKind.PUBLISH)
+    else:
+        go(c, StepKind.REVIEW, mode="final")
+
+
+def _unchanged(c: Change, root: Task, head: str | None) -> bool:
+    """Whether an answer to a PR review or thread, or a merge, left the branch at *head* where the final review ended.
+
+    That is the commit its last review passed, or the one its ended loop's completion holds.
+    """
+    lp = c.loops.get(FINAL)
+    answer = root.item is not None and root.item.kind in {"review", "thread"}
+    if not head or lp is None or not lp.ended or not (answer or root.origin == "integration"):
+        return False
+    last = next((v for v in reversed(c.reviews) if v.task is None), None)
+    clean = last.commit if last and last.verdict == "pass" else None
+    return head in {clean, lp.completion.head if lp.completion else None}
 
 
 def passed(c: Change, now: datetime) -> bool:
