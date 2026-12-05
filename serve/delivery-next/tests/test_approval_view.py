@@ -847,9 +847,6 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
             expect(detail.locator(".status p-tag")).to_have_text("Stopped" if c.blocked else "Paused")
             expect(detail.get_by_role("button", name="Resume")).to_be_visible()
         _evidence_folds_once(detail, note, shown, why, expect)
-        if case in FIRST:  # the remedy reads once, as what to do first, also with every fold open
-            command = re.search(r"`([^`]+)`", FIRST[case])[1]
-            assert flat(detail.inner_text()).count(command) == 1, flat(detail.inner_text())
         if not c.blocked:  # the stop's step entry stays, less the reason the notice says
             expect(detail.locator(".log li > span").filter(has_text=re.compile(r" stopped$"))).to_have_count(1)
         if case == "liveness":
@@ -867,7 +864,8 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
 def _evidence_folds_once(detail: Any, note: Any, shown: m.Stop, why: str, expect: Any) -> None:
     """One closed fold per source, each fact once: the stop's evidence, the diagnostics, the watcher's counts. A stop
     recorded before its evidence was held apart reads whole, with no fold: its diagnostics listed as before, the
-    watcher's counts with the details. Recent activity keeps each diagnostic's entry, less what the page says."""
+    watcher's counts with the details. Recent activity keeps each diagnostic's entry, less what the page says. A
+    command the stop names to run first reads once, as what to do."""
 
     def fold(summary: str) -> Any:
         return detail.locator("details").filter(has=detail.page.locator("summary", has_text=re.compile(f"^{summary}")))
@@ -893,7 +891,7 @@ def _evidence_folds_once(detail: Any, note: Any, shown: m.Stop, why: str, expect
             each.locator("summary").click()
             expect(each).to_have_attribute("open", "")
     whole = flat(detail.inner_text())
-    for fact in (shown.evidence, DIAGNOSED, COUNTED, why):
+    for fact in (shown.evidence, DIAGNOSED, COUNTED, why, *re.findall(r"`([^`]+)`", shown.first)):
         assert not fact or whole.count(flat(fact)) == 1, (fact, whole)
     if shown.evidence:
         expect(stop).to_contain_text(shown.evidence)

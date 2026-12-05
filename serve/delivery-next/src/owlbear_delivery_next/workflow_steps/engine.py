@@ -368,8 +368,10 @@ _NO_GH = "; install the GitHub CLI and sign in"
 
 
 def _remedy(exc: AccountMissing | PushRefused) -> tuple[str, str]:
-    """What *exc* names to do before the rerun, in the stop notice's words, and the text of *exc* that names it;
-    both empty where it names nothing to do."""
+    """What *exc* names to do before the rerun, in the stop notice's words, and the text of *exc* naming it.
+
+    Both are empty where it names nothing to do.
+    """
     said = str(exc)
     if isinstance(exc, PushRefused):
         if not (found := _PUSH_URL.search(said)):
