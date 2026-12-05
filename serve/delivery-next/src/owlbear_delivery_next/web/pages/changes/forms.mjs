@@ -532,13 +532,15 @@ export function stopNotice(d, asked = nothing) {
   const alert = html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
     dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear)}${asked === nothing
       ? stopEvidence(d) : nothing}</p-inline-notification>`;
-  // a gate's question stays its own panel, outside the alert, between what to do and the gate's evidence
-  return asked === nothing ? alert : html`<div class="stop-group">${alert}${asked}${stopEvidence(d)}</div>`;
+  // a gate's stop is one framed group named for it: its question stays its own panel, outside the alert, between
+  // what to do and the stop's evidence, which closes the group
+  return asked === nothing ? alert : html`<div class="stop-group" role="group" aria-label="Stopped">${alert}${
+    asked}${stopEvidence(d, "Details of the stop")}</div>`;
 }
 
-// The shown stop's evidence, folded closed, last in its notice: a usage gate's too, never in its question.
-function stopEvidence(d) {
+// The shown stop's evidence, folded closed, last in its stop: a usage gate's too, never in its question.
+function stopEvidence(d, summary = "Details") {
   const r = d.reading ?? {};
-  return r.record && r.evidence ? html`<div class="stop-evidence">${toggle(`${d.key}:stop-evidence`, "Details",
+  return r.record && r.evidence ? html`<div class="stop-evidence">${toggle(`${d.key}:stop-evidence`, summary,
     text(r.evidence, { cls: "recorded" }))}</div>` : nothing;
 }

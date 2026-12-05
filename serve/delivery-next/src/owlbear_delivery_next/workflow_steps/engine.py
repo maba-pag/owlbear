@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -358,6 +359,33 @@ def rules_changed(ctx: Ctx, c: Change) -> tuple[StepResult | None, Rules]:
     return result, rules
 
 
+# The remedies the account and push failures name, as github/account.py and git/access.py word them.
+_SIGN_IN = re.compile(
+    r"gh holds no account (.+?) on .*Sign it in with: (gh auth login --hostname \S+), or name", re.DOTALL
+)
+_PUSH_URL = re.compile(r"'s remote (\S+) .*Give it (.+?): (git -C .+?)\s*$", re.DOTALL)
+
+
+def _remedy(exc: AccountMissing | PushRefused) -> str:
+    """What *exc* names to do before the rerun, in the stop notice's words; empty where it names nothing to do."""
+    said = str(exc)
+    if isinstance(exc, PushRefused):
+        if not (found := _PUSH_URL.search(said)):
+            return ""
+        remote, url, command = found.groups()
+        url = "a push URL without a password or token" if url == "one without" else url
+        return f"Give the remote {remote} {url} (`{command}`)"
+    if found := _SIGN_IN.search(said):
+        login, command = found.groups()
+        return (
+            f"Sign {login} in to gh in a terminal (`{command}`), or name another account in the project's GitHub "
+            "account setting"
+        )
+    if "gh is not installed" in said:
+        return "Install the GitHub CLI (gh) and sign in to it in a terminal (`gh auth login`)"
+    return ""
+
+
 def failed(c: Change, exc: Exception, now: datetime) -> StepResult:
     """Map provider and remote Git failures: a refused sign-in or push stops with what to do; the rest retry."""
     kind = c.step.kind
@@ -366,11 +394,7 @@ def failed(c: Change, exc: Exception, now: datetime) -> StepResult:
         why = "Delivery cannot reach GitHub as this project's account."
         said = f"{why} Once it can, run the step again"
         result = blocked(failures.cause_key(error, kind, subject), said, failure(exc), now, why)
-        if isinstance(exc, AccountMissing):  # read before the rerun; its Details name the accounts and the command
-            cast("Stop", result.stop).first = (
-                "Sign this project's account in to gh in a terminal (`gh auth login`), or name an account gh holds "
-                "in the project's GitHub account setting"
-            )
+        cast("Stop", result.stop).first = _remedy(exc)  # read before the rerun; its Details keep the whole failure
         return result
     if isinstance(exc, ProviderError) and exc.code == FailureCode.AUTHENTICATION_REQUIRED:
         first = "Sign in again in a terminal (`gh auth login`, or `gh auth refresh`)"  # read before the rerun

@@ -700,6 +700,12 @@ SAYS = {  # what pressing the stop's action does, or that it offers no rerun
     "plan-round": f"Pressing \u201c{plan_rounds.ANOTHER}\u201d clears this stop, and Delivery challenges the revised "
     "plan once more on its next pass; while this Change or Delivery is paused, the round waits for Resume.",
 }
+# What a sign-in or account stop asks first, before its rerun, as the owner reads it
+FIRST = {
+    "sign-in": "Sign in again in a terminal (`gh auth login`, or `gh auth refresh`)",
+    "account": "Sign boecht in to gh in a terminal (`gh auth login --hostname github.com`), or name another account in "
+    "the project's GitHub account setting",
+}
 DIAGNOSED = "the watcher lost a report: disk full"
 COUNTED = "1 call observed writing outside the worktree \u00b7 0 calls whose shell effects are not classified yet"
 
@@ -726,7 +732,11 @@ def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
         )
         stop = engine.failed(c.model_copy(update={"step": m.Step(kind=m.StepKind.BUILD)}), refused, NOW).stop
     if case == "account":
-        missing = AccountMissing("gh holds no account boecht on github.com; Sign it in with: gh auth login")
+        missing = AccountMissing(
+            "gh holds no account boecht on github.com, needed to write to github.com/acme/flip (the setting names it); "
+            "gh's accounts there: none. Sign it in with: gh auth login --hostname github.com, or name another account "
+            "in the project's GitHub account setting"
+        )
         stop = engine.failed(c.model_copy(update={"step": m.Step(kind=m.StepKind.BUILD)}), missing, NOW).stop
     brief = c.brief.model_copy(update={"approved_version": 2, "approved_at": NOW})
     c = c.model_copy(update={"brief": brief, "step": m.Step(kind=kind)})
@@ -816,8 +826,8 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
         lifts = " Resume lifts only your pause, not this stop." if paused else ""
         first = f"Set the {unset} unset settings on the Settings page, then run the step again"
         action = first if case == "unset" else shown.action  # the settings first, then the stop's own action
-        if shown.first:  # the sign-in or account the stop names, before its rerun
-            action = f"{shown.first}, then run the step again"
+        if case in FIRST:  # the sign-in or account the failure names, before its rerun
+            action = f"{FIRST[case]}, then run the step again"
         told = [f"What to do: {action}.{lifts}", why if why.endswith(".") else f"{why}.", says[case]]
         expect(note).to_contain_text(told[0])
         said = flat(note.text_content())
@@ -907,8 +917,8 @@ def _confirmed(store: Store, c: m.Change, case: str, again: Any, expect: Any) ->
     now = (
         "The stop clears, and the revised plan is challenged once more."
         if another
-        else f"The stop clears: you confirm you did what it asked first ({c.stop.first})."
-        if c.stop.first  # what the stop asks before its rerun, which he has not run yet
+        else f"The stop clears: you confirm you did what it asked first ({FIRST[case]})."
+        if case in FIRST  # what the stop asks before its rerun, which he has not run yet
         else f"The stop clears: you confirm you did what it asked ({c.stop.action})."
     )
     for said in [
