@@ -182,7 +182,10 @@ def ask(head: str, kept: VisualRound) -> StepResult:
         *([Part(label="Conflicts", text="; ".join(counted))] if every else []),
     ]
     said = engine.Wording(text, headline, parts, details)
-    return engine.ask(StepKind.CHECK, said, CAUSE, options, subject="product")
+    asked = engine.ask(StepKind.CHECK, said, CAUSE, options, subject="product")
+    if asked.question is not None:  # each round is a new look at new pages, not the same question once more
+        asked.question.follows = f"{CAUSE}:round-{kept.number}"
+    return asked
 
 
 def _yours(owned: Sequence[JudgeConflict]) -> str:
