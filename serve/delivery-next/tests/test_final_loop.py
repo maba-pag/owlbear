@@ -27,7 +27,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
 )
 from owlbear_delivery_next.change_contracts.permissions import Policy
-from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK, RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK, ReviewNote, RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow import loop, round_flow
 from owlbear_delivery_next.change_flow.moves import ask
 from owlbear_delivery_next.change_flow.status import Activity
@@ -111,17 +111,28 @@ def built(store: Store, clone: Path, monkeypatch, write: str, *reject: str) -> N
     step(store, clone)
 
 
-def reviewed(store: Store, clone: Path, monkeypatch, found: range = range(0), **judged: bool) -> sdk_adapter.Session:
+def reviewed(
+    store: Store, clone: Path, monkeypatch, found: range = range(0), *, note: str = "", **judged: bool
+) -> sdk_adapter.Session:
     """One final round finding a.txt:<n>, each naming t1, for each n in *found*, and judging *judged*."""
     seen = []
 
     def kept(_store, _lock, _change, path, config):
         seen.append(cfg := config(path))
         findings = [
-            {"place": f"a.txt:{n}", "problem": f"problem {n}", "fix": f"fix {n}", "tasks": ["t1"]} for n in found
+            {
+                "place": f"a.txt:{n}",
+                "problem": f"problem {n}",
+                "fix": f"fix {n}",
+                "tasks": ["t1"],
+                "case": {"source": "AC-1", "quote": "greets"},
+            }
+            for n in found
         ]
         rechecked = [{"finding": k, "upheld": u, "reason": f"{k} judged"} for k, u in judged.items()]
-        payload = tools.ReviewResult(verdict="fix" if found else "pass", findings=findings, rechecked=rechecked)
+        payload = tools.CaseReviewResult(
+            verdict="fix" if found else "pass", findings=findings, rechecked=rechecked, notes=[note] if note else []
+        )
         return Run(cfg.session_id, "result", payload, head=git(clone, "rev-parse", "HEAD"), termination=DONE)
 
     monkeypatch.setattr(runner, "_kept", kept)
@@ -191,7 +202,8 @@ def test_a_final_dispute_is_left_open_and_its_held_verdict_ends_the_loop(tmp_pat
     store.write(Lock(c.slug), c)
     reviewed(store, clone, monkeypatch, range(1, 6))
     built(store, clone, monkeypatch, "c\n", "F2")
-    reviewed(store, clone, monkeypatch, F2=True)
+    note = "The example is dense but shows how the options combine."
+    reviewed(store, clone, monkeypatch, note=note, F2=True)
     c = store.read("c1")
     assert (c.questions, [t.id for t in c.plan.tasks], at(c)) == ([], ["t1", "t2"], (K.PUBLISH, None, None))
     assert c.loops[FINAL].findings[1].state == "left-open"
@@ -202,6 +214,7 @@ def test_a_final_dispute_is_left_open_and_its_held_verdict_ends_the_loop(tmp_pat
         ("pass", git(clone, "rev-parse", "HEAD"))
     ]
     assert c.outcome.reason == "each disputed finding is settled"
+    assert c.review_notes == [ReviewNote(stage="review", text=note)]
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from owlbear_delivery_next.change_contracts import brief_review, tools
 from owlbear_delivery_next.change_contracts.models import Exit, StepKind
@@ -14,7 +14,14 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_flow.loop import StepResult
 
 ORDER = ("need", "build", "lean", "pipeline")
-type Findings = tuple[list[str], dict[str, tuple[bool, str]]]
+
+
+class Reading(NamedTuple):
+    """A complete reading's blockers, dispute judgements and notes."""
+
+    found: list[str]
+    upheld: dict[str, tuple[bool, str]]
+    notes: list[str]
 
 
 def at_once(c: Change, step: Step) -> int:
@@ -66,13 +73,15 @@ def remaining(change: Change, subject: str) -> list[str]:
     return [name for name in ORDER if name not in lp.reviewers]
 
 
-def keep(change: Change, subject: str, reviewer: str, found: list[str]) -> None:
+def keep(change: Change, subject: str, reviewer: str, reading: Reading) -> None:
     """Keep a complete result without counting any part of a round."""
-    change.loops[subject].reviewers[reviewer] = binding(change, subject).model_copy(update={"findings": found})
+    change.loops[subject].reviewers[reviewer] = binding(change, subject).model_copy(
+        update={"findings": reading.found, "notes": reading.notes}
+    )
 
 
-def merged(lp: RoundLoop) -> list[str]:
-    """Take one finding per reviewer in turn, up to the round's one allowance, and clear the kept results."""
+def merged(lp: RoundLoop) -> Reading:
+    """Take blockers in turn up to the round's allowance, keep every note and clear the kept results."""
     groups = [lp.reviewers[name].findings for name in ORDER]
     found = [
         f"{name}: {group[i]}"
@@ -80,17 +89,19 @@ def merged(lp: RoundLoop) -> list[str]:
         for name, group in zip(ORDER, groups, strict=True)
         if i < len(group)
     ][: lp.policy.max_findings]
+    notes = [note for name in ORDER for note in lp.reviewers[name].notes]
     lp.reviewers.clear()
-    return found
+    return Reading(found, {}, notes)
 
 
-def findings(verdict: StepResult, payload: object) -> Findings | None:
-    """Today's complete verdicts as finding texts; None is a session failure, not a counted verdict."""
+def findings(verdict: StepResult, payload: object) -> Reading | None:
+    """Read a complete verdict; None is a session failure, not a counted verdict."""
     if isinstance(payload, tools.ReviewResult) and verdict.cause is None and verdict.exit in {Exit.DONE, Exit.RETRY}:
         found = [" ".join(f"{f.place}: {f.problem} - fix: {f.fix}".split()) for f in payload.findings]
-        return found, {r.finding: (bool(r.upheld), r.reason) for r in payload.rechecked}
+        upheld = {r.finding: (bool(r.upheld), r.reason) for r in payload.rechecked}
+        return Reading(found, upheld, payload.notes if isinstance(payload, tools.CaseReviewResult) else [])
     if isinstance(payload, tools.WrongPremise) and verdict.exit == Exit.BACK and not verdict.operational:
-        return [" ".join(f"premise: {payload.reason} ({'; '.join(payload.evidence)})".split())], {}
+        return Reading([" ".join(f"premise: {payload.reason} ({'; '.join(payload.evidence)})".split())], {}, [])
     return None
 
 

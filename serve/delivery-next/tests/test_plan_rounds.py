@@ -24,6 +24,7 @@ from owlbear_delivery_next.change_contracts.round_records import (
     FINAL,
     PLAN,
     UNJUDGED,
+    ReviewNote,
     RoundLoop,
     RoundPolicy,
     Verdict,
@@ -33,6 +34,7 @@ from owlbear_delivery_next.change_flow import challenge_reviewers, disputes, loo
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.local_system.processes import Termination
+from owlbear_delivery_next.runtimes.results import Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.roles import UserConfig
@@ -108,8 +110,8 @@ def plan(n: int, rejected: dict[str, str] | None = None, scope: str = "src") -> 
 
 def review(*places: str, upheld: dict[str, bool] | None = None) -> tools.ReviewResult:
     judged = [{"finding": k, "upheld": u, "reason": "see t1"} for k, u in (upheld or {}).items()]
-    return tools.ReviewResult(verdict="fix" if places else "pass", findings=[finding(p) for p in places],
-                              rechecked=judged)  # fmt: skip
+    found = [finding(p) | {"case": {"source": "t1", "quote": "AC-1"}} for p in places]
+    return tools.CaseReviewResult(verdict="fix" if places else "pass", findings=found, rechecked=judged)
 
 
 def first_round(result: tools.ReviewResult) -> list[tools.ReviewResult]:
@@ -231,14 +233,25 @@ def test_a_wrong_premise_in_the_check_is_revised_for_and_the_check_never_runs_ag
     c.loops[PLAN].policy = RoundPolicy(max_rounds=3, max_findings=5, last_round_at=2, ask_owner_at=3)
     store.write(Lock("c1"), c)
     mp.plans += [plan(1), plan(1, {"F1": "no"}), plan(2)]
-    mp.reviews += [
-        *first_round(review("t1")),
-        tools.WrongPremise(stage="plan", reason="AC-1 contradicts AC-2", evidence=["brief"]),
-    ]
+    premise = tools.CasePremise(
+        stage="plan", reason="The plan cannot prove AC-1", evidence=["t1"], case={"source": "t1", "quote": "AC-1"}
+    )
+    mp.reviews += [*first_round(review("t1")), premise]
     step(store, change_repo)
     step(store, change_repo)
     c = step(store, change_repo)
     lp = c.loops[PLAN]
+    cfg = next(cfg for name, cfg in reversed(mp.told) if name == "challenge")
+    run = Run("recheck")
+    gate = Gate(cfg, run, lambda **_event: None, lambda: None)
+    assert cfg.cap == 0
+    assert tools.CASE_PREMISE in gate.specs
+    args = premise.model_dump(mode="json")
+    rejected, ok = gate.call(tools.CASE_PREMISE, args | {"case": {"source": "t1", "quote": "step 1"}})
+    assert not ok
+    assert "case.quote: quote" in rejected  # the title is not the goal
+    assert gate.call(tools.CASE_PREMISE, args)[1]
+    assert run.payload == premise
     assert [(f.state, f.judgement) for f in lp.findings] == [("standing", UNJUDGED), ("fixed", "")]
     assert (mp.kinds(), lp.round, lp.ended, c.step.kind) == (
         ["plan", *(["challenge"] * 4), "plan", "challenge", "plan"],
@@ -433,14 +446,19 @@ def test_plan_round_one_starts_four_sessions_together_and_writes_their_results_w
 
 def test_three_plan_reviewers_pass_and_an_operational_failure_keeps_their_results(store, change_repo, mp):
     mp.plans += [plan(1)]
-    mp.reviews += [review(), review(), review(), None, review()]
+    note = "The walkthrough is long but usable because each step has an example."
+    mp.reviews += [tools.CaseReviewResult(verdict="pass", notes=[note]), review(), review(), None, review()]
     c = step(store, change_repo)
     lp = c.loops[PLAN]
     assert (lp.round, lp.verdicts, lp.ended, c.step.kind, c.step.mode) == (0, [], "", K.PLAN, "challenge")
     assert list(lp.reviewers) == ["need", "build", "lean"]
+    assert lp.reviewers["need"].notes == [note]
+    assert c.review_notes == []
     assert "pipeline" in c.outcome.reason
     c = step(store, change_repo)
     assert (c.loops[PLAN].round, c.loops[PLAN].reviewers, c.step.kind) == (1, {}, K.BUILD)
+    assert c.review_notes == [ReviewNote(stage="plan", plan=c.plan.version, text=note)]
+    assert c.loops[PLAN].findings == []
     assert mp.kinds() == ["plan", *(["challenge"] * 5)]
     assert [
         cfg.message.split("Your question: ")[1].split(".")[0].split(",")[0] for k, cfg in mp.told if k == "challenge"

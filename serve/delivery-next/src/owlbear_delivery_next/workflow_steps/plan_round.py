@@ -14,7 +14,7 @@ from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Stop
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_contracts.round_records import PLAN, RECHECK
+from owlbear_delivery_next.change_contracts.round_records import PLAN, RECHECK, ReviewNote
 from owlbear_delivery_next.change_flow import amending, challenge_reviewers, loop, plan_rounds, worktree
 from owlbear_delivery_next.change_flow.moves import carry_integrations
 from owlbear_delivery_next.local_system.git_files import git_common_dir
@@ -180,7 +180,7 @@ def _first(
     for name, (verdict, run) in zip(reviewers, ran, strict=True):
         if challenge_reviewers.findings(verdict, run.payload) is None:
             return challenge_reviewers.failed(verdict, name)
-    return _counted(change, challenge_reviewers.merged(change.loops[PLAN]), {})
+    return _counted(change, challenge_reviewers.merged(change.loops[PLAN]))
 
 
 def _kept(store: Store, lock: Lock, change: Change, reviewers: list[str], runs: list[session_result.Run]) -> None:
@@ -195,7 +195,7 @@ def _kept(store: Store, lock: Lock, change: Change, reviewers: list[str], runs: 
         paid.append(run.session_id)
         premise = isinstance(run.payload, tools.WrongPremise) and run.payload.stage == "brief"
         if not premise and (said := challenge_reviewers.findings(verdict, run.payload)) is not None:
-            challenge_reviewers.keep(change, PLAN, name, said[0])
+            challenge_reviewers.keep(change, PLAN, name, said)
     try:
         store.write(lock, change)
     except (OSError, StoreError) as exc:
@@ -208,16 +208,18 @@ def judged(change: Change, verdict: Result, payload: object) -> Result:
     """A complete verdict counts one round: the planner's revision, the last round's stop, or the plan accepted."""
     if (said := challenge_reviewers.findings(verdict, payload)) is None:
         return verdict  # failed: the mode stays and the same plan is challenged again
-    return _counted(change, *said)
+    return _counted(change, said)
 
 
-def _counted(change: Change, found: list[str], upheld: dict[str, tuple[bool, str]]) -> Result:
-    then = plan_rounds.counted(change, found, upheld)
+def _counted(change: Change, reading: challenge_reviewers.Reading) -> Result:
+    then = plan_rounds.counted(change, reading.found, reading.upheld)
+    version = change.plan.version if change.plan else None
+    change.review_notes.extend(ReviewNote(stage="plan", plan=version, text=text) for text in reading.notes)
     change.step.mode = None
     if then == "ask":
         return _last(change)
     if then == "revise":
-        said = "; ".join(found)[:1500]
+        said = "; ".join(reading.found)[:1500]
         update = {"reason": f"plan challenge: {said}", "challenged": True, "ungated": True}
         return loop.StepResult(exit=Exit.RETRY, plan=change.plan, **update)
     return loop.StepResult(exit=Exit.DONE, plan=change.plan, reason="the plan challenge passed")

@@ -42,7 +42,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
-from owlbear_delivery_next.change_contracts.round_records import LeftOpen, RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import LeftOpen, ReviewNote, RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow import (
     asking,
     budgets,
@@ -1669,6 +1669,9 @@ def test_a_later_left_open_finding_changes_only_delivery_s_section_of_the_descri
     c, sent = change(StepKind.PUBLISH), []
     c.names.labelled = 7
     quoted = f"t1: the body quotes {publish.CLOSE} - fix: escape it"
+    c.review_notes = [ReviewNote(stage="review", task="t1", text="The examples are long but useful.")]
+    notes_only = publish.section(c)
+    assert notes_only == f"{publish.OPEN}\n## Review notes\n- The examples are long but useful.\n{publish.CLOSE}"
     c.left = [LeftOpen(loop="final", id="F1", text=quoted, reason="it is escaped", judgement="it is not")]
     mine = f"Mine, about {publish.OPEN} too."
     body = f"{mine}\n\n{publish.section(c)}\n\nMine as well.".replace("\n", "\r\n")
@@ -1677,9 +1680,14 @@ def test_a_later_left_open_finding_changes_only_delivery_s_section_of_the_descri
     gh.set_pull_request_body = lambda _repo, _number, text: sent.append(text)
     cx = ctx(tmp_path, gh)
     c.left.append(LeftOpen(loop="plan", attempt=1, id="F2", text="t2: later", reason="no", judgement="yes"))
+    c.review_notes.append(ReviewNote(stage="plan", plan=1, text="The walkthrough uses realistic inputs."))
     publish.pull_request(cx, c, A)
     assert sent == [f"{mine}\r\n\r\n{publish.section(c)}\r\n\r\nMine as well."]
     assert sent[0].count("- **") == 2
+    assert "## Review notes\n- The examples are long but useful.\n- The walkthrough uses realistic inputs." in sent[0]
+    assert all(
+        reason in sent[0] for reason in ("worker: it is escaped", "judge: it is not", "worker: no", "judge: yes")
+    )
     gh.pr = gh.pr.model_copy(update={"body": sent[0]})
     publish.pull_request(cx, c, A)
     assert len(sent) == 1  # nothing new: no second write
@@ -2661,9 +2669,13 @@ def test_a_task_is_measured_from_its_own_start_without_merged_target_paths(clone
 
 
 def test_findings_beyond_one_tasks_detail_limit_are_kept_whole_across_repair_tasks(clone):
-    findings = [{"place": f"a.txt:{i}", "problem": "AC-1: " + "p" * 400, "fix": "f" * 400} for i in range(10)]
+    findings = [
+        {"place": f"a.txt:{i}", "problem": "AC-1: " + "p" * 400, "fix": "f" * 400, "case": {"check": f"test_{i}"}}
+        for i in range(10)
+    ]
+    note = "The helper name is similar to another helper, so the caller is useful context."
     review_, _ = tool_schema.parse(
-        tools.ReviewResult, {"verdict": "fix", "findings": findings, "covered_paths": ["a.txt"]}
+        tools.CaseReviewResult, {"verdict": "fix", "findings": findings, "covered_paths": ["a.txt"], "notes": [note]}
     )
     c = change(StepKind.REVIEW)
     c.step.task = "t1"
@@ -2675,6 +2687,8 @@ def test_findings_beyond_one_tasks_detail_limit_are_kept_whole_across_repair_tas
     assert len(tasks) == 3
     assert all(len(t.detail) <= 4000 for t in tasks)
     assert "\n".join(t.detail for t in tasks).splitlines() == lines  # none lost, none cut
+    assert note not in "\n".join(t.detail for t in tasks)
+    assert c.review_notes == [ReviewNote(stage="review", task="t1", text=note)]
     later = Task(id="later", title="later plan work")
     c.plan.tasks.append(later)
     c = loop.apply(c, r, NOW)
