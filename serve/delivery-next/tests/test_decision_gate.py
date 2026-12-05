@@ -258,6 +258,8 @@ def test_large_set_reaches_consumers_whole(tmp_path):
     assert sum(len(line) + 1 for line in lines if line.startswith("- D-")) > 12_000
     assert all(f"- {r.id} (project, approved): {r.title}: {r.statement}" in lines for r in rules)
     c = change()
+    c.brief.non_goals = ["No  translations"]
+    c.brief.decisions = [BriefDecision(id=new_id(), question="Where?", answer="In one table.", origin="decided")]
     with step_decisions.using(section):
         build = step_input.build(c, c.plan.tasks[0], tmp_path, [])
         planned = challenge_input.plan_challenge(c, Profile(), tmp_path, {})
@@ -265,6 +267,11 @@ def test_large_set_reaches_consumers_whole(tmp_path):
         review = step_input.review(c, None, tmp_path, tree)
     assert all(line in message for line in lines for message in (build, planned.message, review.message))
     assert all(planned.sources[r.id] == review.sources[r.id] == f"{r.title}: {r.statement}" for r in rules)
+    quoted = {"NG-1": "No translations", "SD-1": "Where? -> In one table."}  # every part of the brief can be quoted
+    assert all(planned.sources[k] == review.sources[k] == text for k, text in quoted.items())
+    assert all(f"- {k}: {text}" in m for k, text in quoted.items() for m in (planned.message, review.message))
+    assert "- No translations" in build
+    assert "NG-1" not in build
 
 
 def test_approval_pins_the_baseline_and_an_unreadable_one_adopts_the_recovered_set_in_force(tmp_path, shared, ran):

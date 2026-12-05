@@ -104,9 +104,12 @@ def _brief(change: Change, *, challenged: bool = False, sources: dict[str, str] 
             if sources is not None:
                 sources[c.id] = text
             lines.append(f"- {c.id}: {text}{evidence.waived(change, c)}")
-    if change.brief.non_goals:
-        lines += ["", "Non-goals:", *(f"- {_flat(n)}" for n in change.brief.non_goals[:10])]
-    lines += step_decisions.shaped(change.brief.decisions)
+    if goals := [_flat(n) for n in change.brief.non_goals[:10]]:
+        if sources is not None:  # labelled like the criteria, so that a blocker can quote one
+            sources.update({f"NG-{i}": n for i, n in enumerate(goals, 1)})
+            goals = [f"NG-{i}: {n}" for i, n in enumerate(goals, 1)]
+        lines += ["", "Non-goals:", *(f"- {n}" for n in goals)]
+    lines += step_decisions.shaped(change.brief.decisions, sources)
     lines += step_answers.answered(change, challenged=challenged)
     return lines + step_decisions.held(sources)
 
@@ -193,13 +196,13 @@ CASE_FINISH = (
     "Call `submit_result` once: `pass` with no blockers, or `fix` with at least one blocker in `findings`. Each "
     "blocker gives its place, the problem with its consequence and evidence, the smallest fix, and `case`: "
     "`SOURCE ID: exact quote`, where the source is a label in this message (`brief-problem`, `brief-outcome`, a "
-    "criterion, a plan task's goal, a decision in force); or `check: NAME` for a deleted, skipped or weakened test, "
-    "assertion or check that the task does not name. Delivery refuses a quote that its source does not contain. "
-    "Anything else worth recording is a note in `notes`: what you observed and why it matters, without a requested "
-    "fix. Notes are listed in the pull request and never become work, so they hold no decision text and nothing "
-    "private; quote a decision only in `case`. `report_wrong_premise` at stage `brief`, `plan` or `target` takes "
-    "the same `case`. `covered_paths` may list the paths you read; Delivery covers the changed paths itself. If a "
-    "call is rejected, fix what each error names and call it again."
+    "criterion, a non-goal, a decision, a plan task's goal); or `check: NAME` for a deleted, skipped or weakened "
+    "test, assertion or check that the task does not name. Delivery refuses a quote that its source does not "
+    "contain. Anything else worth recording is a note in `notes`: what you observed and why it matters, without a "
+    "requested fix. Notes are listed in the pull request and never become work, so they hold no decision text and "
+    "nothing private; quote a decision only in `case`. `report_wrong_premise` at stage `brief`, `plan` or `target` "
+    "takes the same `case`. `covered_paths` may list the paths you read; Delivery covers the changed paths itself. "
+    "If a call is rejected, fix what each error names and call it again."
 )
 SOURCE_ONLY = (
     "Find the command, directory and URL in manifests, scripts and test-runner web-server configuration. Inspect "

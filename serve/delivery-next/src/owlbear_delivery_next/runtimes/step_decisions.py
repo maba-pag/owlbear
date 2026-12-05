@@ -34,12 +34,19 @@ class Section:
 _HELD: list[Section | None] = []
 
 
-def shaped(decisions: Sequence[BriefDecision]) -> list[str]:
-    """The brief's own decisions as the shaper recorded them, each whole on one line."""
+def shaped(decisions: Sequence[BriefDecision], sources: dict[str, str] | None = None) -> list[str]:
+    """The brief's own decisions as the shaper recorded them, each whole on one line; labelled for *sources*."""
     if not (kept := list(decisions)[:SHAPED]):
         return []
     head = "Decisions while shaping (origin: decided by the owner, approved with the brief, or autonomous):"
-    return ["", head, *(f"- {' '.join(d.question.split())} -> {' '.join(d.answer.split())} ({d.origin})" for d in kept)]
+    lines = []
+    for i, d in enumerate(kept, 1):
+        text = f"{' '.join(d.question.split())} -> {' '.join(d.answer.split())}"
+        if sources is not None:
+            sources[f"SD-{i}"] = text
+            text = f"SD-{i}: {text}"
+        lines.append(f"- {text} ({d.origin})")
+    return ["", head, *lines]
 
 
 def entry(decision: Decision, *, replaced: bool = False, sources: dict[str, str] | None = None) -> str:
