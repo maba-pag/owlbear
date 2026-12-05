@@ -1686,7 +1686,8 @@ def test_a_later_left_open_finding_changes_only_delivery_s_section_of_the_descri
     assert sent[0].count("- **") == 2
     assert "## Review notes\n- The examples are long but useful.\n- The walkthrough uses realistic inputs." in sent[0]
     assert all(
-        reason in sent[0] for reason in ("worker: it is escaped", "judge: it is not", "worker: no", "judge: yes")
+        reason in sent[0]
+        for reason in ("Builder: it is escaped", "Reviewer: it is not", "Planner: no", "Challenger: yes")
     )
     gh.pr = gh.pr.model_copy(update={"body": sent[0]})
     publish.pull_request(cx, c, A)

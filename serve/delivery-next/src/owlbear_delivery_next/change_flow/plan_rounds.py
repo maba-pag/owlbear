@@ -47,16 +47,17 @@ def _flat(text: str, limit: int = 1400) -> str:
     return " ".join(text.split())[:limit]
 
 
-def lines(plan: Plan, sources: dict[str, str]) -> list[str]:
+def lines(plan: Plan, sources: dict[str, str] | None = None) -> list[str]:
     """The whole plan, one task per line: a challenger must judge every criterion's coverage (#1361)."""
     shown = []
     for t in plan.tasks:
-        goal = " ".join(t.detail.split())
-        if t.origin == "plan":
-            sources[t.id] = goal
+        detail = " ".join(t.detail.split())
+        if sources is not None and t.origin == "plan":
+            sources[t.id] = detail
+            detail = f"goal: {detail}"
         shown.append(
-            f"- {t.id}: {' '.join(t.title.split())} | scope {', '.join(t.scope)} | "
-            f"checks {', '.join(t.checks)} | {'goal' if t.origin == 'plan' else 'details'}: {goal}"
+            f"- {t.id}: {' '.join(t.title.split())} · scope {', '.join(t.scope)} · "
+            f"checks {', '.join(t.checks)} · {detail}"
         )
     return shown
 
