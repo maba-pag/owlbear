@@ -24,10 +24,10 @@ class Finding(Args):
     kind: FindingKind | None = Field(
         default=None,
         description=(
-            "`proof`: settling the problem changes only a test, command, check, fixture or assertion; what the "
-            "owner sees and what the Change covers stay exactly as the brief says. `commitment`: everything else. "
-            "Settling it could change what the Change does or covers, how data saved before it is treated, or what "
-            "the owner does himself and when. That includes a criterion that no automated proof available to "
+            "Required. `proof`: settling the problem changes only a test, command, check, fixture or assertion; "
+            "what the owner sees and what the Change covers stay exactly as the brief says. `commitment`: everything "
+            "else. Settling it could change what the Change does or covers, how data saved before it is treated, or "
+            "what the owner does himself and when. That includes a criterion that no automated proof available to "
             "Delivery can show, a problem in a person check or in a visual state that the owner judges, and brief "
             "text that asks for more or less than an existing test or the rest of the brief allows. When unsure, "
             "`commitment`. A problem that is both is two findings."
