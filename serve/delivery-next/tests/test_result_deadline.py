@@ -14,7 +14,7 @@ from owlbear_delivery_next.runtimes import sdk_adapter, sdk_teardown
 from owlbear_delivery_next.runtimes.step_budget import Budget
 
 STEP = sdk_adapter._Step  # noqa: SLF001 - the real step and result gate are under test
-PAYLOAD = tools.BuildResult(summary="No edit was needed", checks=[])
+PAYLOAD = tools.BuildResult(summary="No edit was needed", checks=[{"command": "true", "exit_code": 0}])
 
 
 class Clock:
@@ -55,7 +55,7 @@ def configured(root, limit=0.05):
         resume=False,
         policy=Policy(root),
         observe=lambda: tools.Worktree("a" * 40, "b" * 40),
-        checks=(),
+        checks=("true",),
         model="synthetic-model",
         limit=limit,
     )

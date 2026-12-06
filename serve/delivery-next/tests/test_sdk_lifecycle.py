@@ -145,7 +145,7 @@ def world(tmp_path, monkeypatch):
         resume=False,
         policy=Policy(tmp_path),
         observe=Worktree,
-        checks=(),
+        checks=("true",),
         model="gpt-6-luna",
         journal=sdk_adapter.Journal(event=w.event),
     )
@@ -228,7 +228,8 @@ def test_a_stop_during_a_result_check_waits_on_it_for_nothing_and_counts_no_wron
                 await asyncio.sleep(0.01)
         st = world.steps[0]
         st.on_event(SimpleNamespace(type="assistant.turn_start", data=data))
-        call = SimpleNamespace(tool_call_id="result", arguments=BuildResult(summary="Done", checks=[]).model_dump())
+        result = BuildResult(summary="Done", checks=[{"command": "true", "exit_code": 0}])
+        call = SimpleNamespace(tool_call_id="result", arguments=result.model_dump())
         submitted = asyncio.create_task(st._submitted(world.cfg.submit, call))  # noqa: SLF001 - the owned worker
         assert await asyncio.to_thread(held.wait, 2)
         task.cancel()
@@ -743,7 +744,8 @@ async def _turn_started(world):
 
 
 async def _submit(world, st):
-    call = SimpleNamespace(tool_call_id="result", arguments=BuildResult(summary="Done", checks=[]).model_dump())
+    result = BuildResult(summary="Done", checks=[{"command": "true", "exit_code": 0}])
+    call = SimpleNamespace(tool_call_id="result", arguments=result.model_dump())
     return await st._submitted(world.cfg.submit, call)  # noqa: SLF001 - the owned worker
 
 
