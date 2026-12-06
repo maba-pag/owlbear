@@ -10,7 +10,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from owlbear_delivery_next.change_contracts import permissions, tools
+from owlbear_delivery_next.change_contracts import build_tools, permissions, tools
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import VISUAL, Environment, ErrorKind, Exit, StepKind, Waiting
 from owlbear_delivery_next.change_contracts.profile_record import Profile
@@ -90,6 +90,9 @@ from owlbear_delivery_next.workflow_steps import (
 from owlbear_delivery_next.workflow_steps.sessions import UsageUnreadError
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from owlbear_delivery_next.change_contracts.check_proof import Proof
     from owlbear_delivery_next.change_contracts.models import Change, Step
     from owlbear_delivery_next.github.account import Writer
     from owlbear_delivery_next.state_store.store import Lock
@@ -112,7 +115,7 @@ _kept = held.kept_session
 def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noqa: C901, PLR0915 - session lifecycle
     now, s, slug = datetime.now(UTC), change.step, change.slug
     if held.settled(store, lock, change) or (profile := project_checks.profile_for(store, lock, change, repo)) is None:
-        return  # its result is recorded already (RUN-04), or the owner settles the project's checks first (#968)
+        return  # Its result is already recorded, or the project's check needs confirmation.
     path = worktree.ensure(repo, git_common_dir(repo), slug, change.names.branch, change.names.target)
     change.names.worktree = str(path)
     if worker_questions.continued(store, lock, change, path):
@@ -147,6 +150,9 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
     asked = lookup.Asked(store, lock, lambda: change)  # the worker's lookup_decisions (TD-456)
     judged = exception_workers.Asked(store, lock, lambda: change, path)
 
+    def prove(commit: str, command: str) -> Proof:
+        return project_checks.prove(repo, commit, ".", command, lambda e: store.log(lock, slug, e))
+
     def config(at: Path) -> sdk_adapter.Session:
         parts = step_input.session(change, profile, at, others, ctx)
         told = (
@@ -170,6 +176,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             checks=parts.checks,
             lint_commands=lint_commands(profile),
             quality=lambda: quality.check(change, at, lint_commands(profile), folder=store.root),
+            check_proof=prove,
             packages=parts.packages,
             submit=parts.submit,
             case_sources=parts.case_sources or {},
@@ -247,9 +254,33 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
         before.reset(change, worktree.head(path))  # each new environment's capture gets its own "before"
     if isinstance(p := run.payload, tools.WrongPremise) and p.stage == "brief" and result.exit == Exit.BACK:
         amending.premised(change, p, run.session_id, end)  # TD-185: run before this step goes on; a stop wins
-    final = change if change.amending is not None else loop.apply(change, result, end)
+    proof = _build_proof(run, since, prove if accepted else None) if result.exit == Exit.DONE else None
+    final = _apply_agent_result(change, result, proof, datetime.now(UTC) if accepted and proof else end)
     held_writes.write_result(store, lock, change, accepted, final, post)
     sessions.announce_all(store, lock, slug, events)  # logged once the result that counts their round is durable
+
+
+def _build_proof(
+    run: session_result.Run, base: str | None, reprove: Callable[[str, str], Proof] | None
+) -> Proof | None:
+    if reprove is None:
+        return run.check_proof
+    if isinstance(run.payload, tools.BuildResult) and not run.checks and run.head and run.head != base:
+        command, _ = build_tools.proposed_check(run.payload)
+        if command:
+            return reprove(run.head, command)
+    return None
+
+
+def _apply_agent_result(change: Change, result: loop.StepResult, proof: Proof | None, now: datetime) -> Change:
+    if change.amending is not None:
+        return change
+    if proof is not None and not proof.passed:
+        return loop.apply(change, project_checks.decision(change.step.kind, proof, now), now)
+    final = loop.apply(change, result, now)
+    if proof is not None and loop.open_question(final) is None:
+        return loop.apply(final, project_checks.decision(final.step.kind, proof, now), now)
+    return final
 
 
 def _captured(change: Change, path: Path, head: str, out: Path, widths: list[int]) -> tuple[list[Any], list[Any]]:

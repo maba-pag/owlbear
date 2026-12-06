@@ -1414,7 +1414,7 @@ def handing_off(tmp_path: Path, spot: spotter.Spotter, transport: Transport | No
     """A real step and gate whose Spotter acts through its ``StepActor``, as the adapter binds it."""
     cfg = sdk_adapter.Session(
         StepKind.BUILD, tmp_path, "s1", "m", resume=False, policy=Policy(tmp_path),
-        observe=lambda: Worktree("a" * 40, "b" * 40), checks=(), model="gpt-6-luna",
+        observe=lambda: Worktree("a" * 40, "b" * 40), checks=("true",), model="gpt-6-luna",
     )  # fmt: skip
     st = sdk_adapter._Step(cfg, asyncio.get_running_loop())  # noqa: SLF001
     st.feed = SimpleNamespace(spotter=spot, watching=SimpleNamespace(slug="c1"), seen=lambda _k, ev: spot.seen(ev))
@@ -1424,7 +1424,7 @@ def handing_off(tmp_path: Path, spot: spotter.Spotter, transport: Transport | No
 
 async def submitted(st: sdk_adapter._Step, call: str) -> Any:
     (tool,) = [t for t in st.tools() if t.name == st.cfg.submit.name]
-    payload = {"summary": "Added the farewell", "checks": []}
+    payload = {"summary": "Added the farewell", "checks": [{"command": "true", "exit_code": 0}]}
     result = await tool.handler(ToolInvocation(session_id="s1", tool_call_id=call, tool_name=tool.name,
                                                arguments=payload))  # fmt: skip
     st.on_event(done(call, result.text_result_for_llm, ok=result.result_type == "success"))  # the runtime logs it

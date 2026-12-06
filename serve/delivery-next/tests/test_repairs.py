@@ -169,8 +169,11 @@ def repairing(tmp_path) -> tuple[Store, Change]:
     return store, c
 
 
-def test_the_repair_build_resumes_the_producer_and_records_only_accepted_task_paths(tmp_path, clone, monkeypatch):
+def test_the_repair_build_resumes_the_producer_and_records_only_accepted_task_paths(
+    tmp_path, clone, monkeypatch, checks_settled
+):
     store, c = repairing(tmp_path)
+    checks_settled(store)
     seen = []
     git(clone, "branch", "main")
 
@@ -184,8 +187,9 @@ def test_the_repair_build_resumes_the_producer_and_records_only_accepted_task_pa
         git(clone, "merge", "-q", "--no-edit", "main")  # a target merge: its paths are not the task's work
         save(clone, "new.txt", "n\n")
         run = Run(cfg.session_id, termination=Termination(confirmed=True))
+        checks = [{"command": command, "exit_code": 0} for command in cfg.checks]
         text, ok = Gate(cfg, run, lambda **_e: None, lambda: None).call(
-            tools.SUBMIT, {"summary": "Fixed b.", "checks": []}
+            tools.SUBMIT, {"summary": "Fixed b.", "checks": checks}
         )
         assert ok, text
         run.usage = {"models": {}}

@@ -38,7 +38,7 @@ OWNER = contextvars.ContextVar("owner", default="none")
 ROOT, CHILD = 4242, 4343
 BIRTH = {ROOT: 111.0, CHILD: 112.0}
 AT = datetime(2026, 10, 25, tzinfo=UTC)
-PAYLOAD = tools.BuildResult(summary="No edit was needed", checks=[])
+PAYLOAD = tools.BuildResult(summary="No edit was needed", checks=[{"command": "true", "exit_code": 0}])
 
 
 class Clock:
@@ -166,7 +166,7 @@ def cfg_for(root, events):
         resume=False,
         policy=Policy(root),
         observe=lambda: tools.Worktree("a" * 40, "b" * 40),
-        checks=(),
+        checks=("true",),
         model="synthetic-model",
         limit=1.0,
         journal=sdk_adapter.Journal(event=events.append),

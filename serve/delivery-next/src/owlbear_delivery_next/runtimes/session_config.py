@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from owlbear_delivery_next.change_contracts.check_proof import Proof
     from owlbear_delivery_next.change_contracts.models import ItemRef, StepKind
     from owlbear_delivery_next.change_contracts.permissions import Policy
     from owlbear_delivery_next.change_contracts.preparation import Preparing
@@ -43,6 +44,7 @@ class Session:
     checks: tuple[str, ...]
     lint_commands: tuple[tuple[str, ...], ...] = ()
     quality: Callable[[], list[str]] | None = None
+    check_proof: Callable[[str, str], Proof] | None = None
     packages: tuple[tuple[str, str], ...] = ()  # the profile's (package, check) pairs a plan's error hint names
     submit: tools.Spec = tools.SUBMIT
     scope: tuple[str, ...] = ()  # the approved brief scope a plan must keep to

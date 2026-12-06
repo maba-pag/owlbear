@@ -51,6 +51,8 @@ from owlbear_delivery_next.runtimes import missing
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from owlbear_delivery_next.change_contracts.check_proof import Proof
+
 type Ending = Literal[
     "result",
     "ask",
@@ -104,6 +106,7 @@ class Run:
     tool_calls: dict[str, dict[str, int]] = field(default_factory=dict)  # each tool's tally fields (C-28 T8)
     wrong: dict[str, int] = field(default_factory=dict)  # its wrong tool choices by kind (``tool_use.WRONG``)
     audit_rejection: str = ""  # the last refused audit submission, independent of how the session later ends
+    check_proof: Proof | None = None  # the accepted build's clean-copy check, not kept with a held run
 
     def count(self, kind: str) -> None:
         """Count one wrong tool choice of *kind*."""

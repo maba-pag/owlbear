@@ -469,6 +469,10 @@ OwlBear's pages run Changes; open them at the address `owlbear status` prints.
 4. Once the pull request's checks and your branch rules pass, OwlBear merges it and the Change
    shows as done.
 
+A Change that touches something no confirmed check command covers sets one up: its first task leaves one
+command that runs the project's tests, Delivery runs it in a clean copy and asks you to confirm it with
+the result. Until you say yes, nothing more of that Change is built.
+
 Delivery infers PR-head check names from `pull_request` workflows, not base-context `pull_request_target`
 jobs such as release or triage automation. Required checks and every check actually reported on the PR head
 still gate merging. A structured yes with no detected names covers all Changes of the same project into the
