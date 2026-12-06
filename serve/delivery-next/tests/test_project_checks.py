@@ -221,7 +221,7 @@ def test_setup_finds_one_root_check_when_a_package_is_missing_one(change_repo, s
     assert cfg.message == (
         f"Find the command that runs this project's existing tests. The repository is in `repo/` "
         f"at commit {worktree.head(change_repo)} (a detached copy; nothing you do there is kept). "
-        f"Packages without a confirmed check command: {APP}, {LIB}. Submit one command for the repository root."
+        f"Packages without a confirmed check command: `{APP}`, `{LIB}`. Submit one command for the repository root."
     )
     assert not cfg.worktree.exists()
     assert said[0].startswith(f"Check command: none detected. One agent session (the check finder, {cfg.model}) ")

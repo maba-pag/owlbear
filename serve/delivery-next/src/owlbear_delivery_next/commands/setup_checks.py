@@ -84,7 +84,7 @@ def _find(
     message = (
         f"Find the command that runs this project's existing tests. The repository is in `repo/` at commit {commit} "
         f"(a detached copy; nothing you do there is kept). Packages without a confirmed check command: "
-        f"{', '.join(packages)}. Submit one command for the repository root."
+        f"{', '.join(f'`{p}`' for p in packages)}. Submit one command for the repository root."
     )
     with project_checks.detached(repo, commit) as copy:
         folder = copy.parent
