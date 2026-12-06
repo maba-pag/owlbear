@@ -231,7 +231,7 @@ class _Step(StepTools):
     ) -> PermissionDecisionApproveOnce | PermissionDecisionReject:
         req = view(request)
         user = self.cfg.user
-        offered = frozenset(preload.tools(role_of(self.cfg)))
+        offered = frozenset(preload.tools(role_of(self.cfg), self.cfg.job))
         reason = decide(self.cfg.policy, req, offered, memory=user.memory, level=user.guard)
         if reason is None:
             for name in identities(req):  # a later allowed use supersedes an earlier denial of the same program
