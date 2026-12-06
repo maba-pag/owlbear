@@ -21,7 +21,7 @@ from owlbear_delivery_next.change_contracts.env_records import Environment, Hand
 from owlbear_delivery_next.change_contracts.held_records import HeldRecord, PendingChild
 from owlbear_delivery_next.change_contracts.merge_records import CiBasis, Episode, Pullback, QueueClaim, ReleaseLook
 from owlbear_delivery_next.change_contracts.option_records import Inputs, OptionAction, OptionProof, PendingQuestion
-from owlbear_delivery_next.change_contracts.round_records import Dispute, LeftOpen, RoundLoop
+from owlbear_delivery_next.change_contracts.round_records import Dispute, LeftOpen, ReviewNote, RoundLoop
 from owlbear_delivery_next.change_contracts.spend import Spend
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
 from owlbear_delivery_next.change_contracts.visual_records import (
@@ -529,6 +529,7 @@ class Change(Record):
     loops: dict[str, RoundLoop] = Field(default_factory=dict)  # TD-208: each subject's challenge loop
     brief_read: BriefRead | None = None
     left: list[LeftOpen] = Field(default_factory=list)  # every finding left open after approval, as it happened
+    review_notes: list[ReviewNote] = Field(default_factory=list)
     names: Names = Field(default_factory=Names)
     spend: Spend = Field(default_factory=Spend)
     tool_use: ToolUse = Field(default_factory=ToolUse)  # C-28 T8: how agents' Delivery tool calls went

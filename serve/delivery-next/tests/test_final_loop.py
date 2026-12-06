@@ -28,7 +28,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
 )
 from owlbear_delivery_next.change_contracts.permissions import Policy
-from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK, RoundLoop, RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK, ReviewNote, RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow import loop, round_flow
 from owlbear_delivery_next.change_flow.moves import ask
 from owlbear_delivery_next.change_flow.status import Activity
@@ -113,17 +113,28 @@ def built(store: Store, clone: Path, monkeypatch, write: str, *reject: str) -> N
     step(store, clone)
 
 
-def reviewed(store: Store, clone: Path, monkeypatch, found: range = range(0), **judged: bool) -> sdk_adapter.Session:
+def reviewed(
+    store: Store, clone: Path, monkeypatch, found: range = range(0), *, note: str = "", **judged: bool
+) -> sdk_adapter.Session:
     """One final round finding a.txt:<n>, each naming t1, for each n in *found*, and judging *judged*."""
     seen = []
 
     def kept(_store, _lock, _change, path, config):
         seen.append(cfg := config(path))
         findings = [
-            {"place": f"a.txt:{n}", "problem": f"problem {n}", "fix": f"fix {n}", "tasks": ["t1"]} for n in found
+            {
+                "place": f"a.txt:{n}",
+                "problem": f"problem {n}",
+                "fix": f"fix {n}",
+                "tasks": ["t1"],
+                "case": "AC-1: greets",
+            }
+            for n in found
         ]
         rechecked = [{"finding": k, "upheld": u, "reason": f"{k} judged"} for k, u in judged.items()]
-        payload = tools.ReviewResult(verdict="fix" if found else "pass", findings=findings, rechecked=rechecked)
+        payload = tools.CaseReviewResult(
+            verdict="fix" if found else "pass", findings=findings, rechecked=rechecked, notes=[note] if note else []
+        )
         return Run(cfg.session_id, "result", payload, head=git(clone, "rev-parse", "HEAD"), termination=DONE)
 
     monkeypatch.setattr(runner, "_kept", kept)
@@ -193,7 +204,8 @@ def test_a_final_dispute_is_left_open_and_its_held_verdict_ends_the_loop(tmp_pat
     store.write(Lock(c.slug), c)
     reviewed(store, clone, monkeypatch, range(1, 6))
     built(store, clone, monkeypatch, "c\n", "F2")
-    reviewed(store, clone, monkeypatch, F2=True)
+    note = "The example is dense but shows how the options combine."
+    reviewed(store, clone, monkeypatch, note=note, F2=True)
     c = store.read("c1")
     assert (c.questions, [t.id for t in c.plan.tasks], at(c)) == ([], ["t1", "t2"], (K.PUBLISH, None, None))
     assert c.loops[FINAL].findings[1].state == "left-open"
@@ -204,26 +216,32 @@ def test_a_final_dispute_is_left_open_and_its_held_verdict_ends_the_loop(tmp_pat
         ("pass", git(clone, "rev-parse", "HEAD"))
     ]
     assert c.outcome.reason == "each disputed finding is settled"
+    assert c.review_notes == [ReviewNote(stage="review", text=note)]
 
 
 @pytest.mark.parametrize(
-    ("finding", "error"),
+    ("finding", "case", "error"),
     [
-        ({"tasks": ["t1"]}, None),
-        ({"no_task": "the shared config file belongs to no task"}, None),
-        ({}, "findings[1]: name its plan tasks in `tasks`, or say in `no_task` why none fits"),
-        ({"tasks": ["t9"]}, "findings[1].tasks: t9 is no plan task - use t1"),
+        ({"tasks": ["t1"]}, 'AC-1: "show\n  the name"', None),
+        ({"no_task": "the shared config file belongs to no task"}, "check: test_shared_config", None),
+        ({}, "t1: include the name", "findings[1]: name its plan tasks in `tasks`, or say in `no_task` why none fits"),
+        ({"tasks": ["t9"]}, "t1: include the name", "findings[1].tasks: t9 is no plan task - use t1"),
+        ({"tasks": ["t1"]}, None, "findings[0].case: Input should be a valid string"),
+        ({"tasks": ["t1"]}, "t9: include the name", "findings[1].case: `t9` is no labelled source in your message"),
+        ({"tasks": ["t1"]}, "t1: another name", "findings[1].case: `t1` does not contain that quote"),
+        ({"tasks": ["t1"]}, "t1:  \n ", "findings[1].case: give `SOURCE ID: exact quote`"),
+        ({"tasks": ["t1"]}, "the name is missing", "findings[1].case: give `SOURCE ID: exact quote`"),
     ],
 )
-def test_a_final_finding_names_its_plan_tasks_or_says_why_none_fits(tmp_path, finding, error):
+def test_a_final_finding_names_its_plan_tasks_or_says_why_none_fits(tmp_path, finding, case, error):
     tree = tools.Worktree(head="b", base="a")
     cfg = sdk_adapter.Session(
         K.REVIEW, tmp_path, "s1", "m", resume=False, policy=Policy(tmp_path), observe=lambda: tree, checks=(),
-        submit=tools.REVIEW, plan_tasks=("t1",),
+        submit=tools.CASE_REVIEW, plan_tasks=("t1",), case_sources={"AC-1": "show the name", "t1": "include the name"},
     )  # fmt: skip
     g = Gate(cfg, Run("s1"), lambda **_e: None, lambda: None)
-    found = [{"place": "a.txt:1", "problem": "p", "fix": "f"} | finding]
-    text, ok = g.call(tools.REVIEW, {"verdict": "fix", "findings": found})
+    found = [{"place": "a.txt:1", "problem": "p", "fix": "f", "case": case} | finding]
+    text, ok = g.call(tools.CASE_REVIEW, {"verdict": "fix", "findings": found})
     assert (ok, text) == (True, ACCEPTED) if error is None else (not ok and error in text)
 
 

@@ -272,17 +272,17 @@ def test_a_committed_merge_survives_replanning_until_its_report_is_accepted(
     revised = tools.PlanResult(
         tasks=[{"title": "fix the premise", "goal": "AC-1", "scope": ["src"], "checks": ["true"]}]
     )
-    reviewed = tools.ReviewResult(verdict="pass", covered_paths=["src/app.ts"])
+    reviewed = tools.CaseReviewResult(verdict="pass", covered_paths=["src/app.ts"])
     replies = iter(
         [
             (tools.MERGED, "premise", premise),
             (tools.PLAN, "result", revised),
-            *([(tools.REVIEW, "result", reviewed)] * 4),
+            *([(tools.CASE_REVIEW, "result", reviewed)] * 4),
             (tools.SUBMIT, "result", tools.BuildResult(summary="premise fixed", checks=[])),
-            (tools.REVIEW, "result", reviewed),
+            (tools.CASE_REVIEW, "result", reviewed),
             (tools.MERGED, "result", told()),
             (tools.MERGED, "result", told()),
-            (tools.REVIEW, "result", reviewed),
+            (tools.CASE_REVIEW, "result", reviewed),
         ]
     )
 
@@ -290,7 +290,7 @@ def test_a_committed_merge_survives_replanning_until_its_report_is_accepted(
         expected, ending, payload = next(replies)
         assert cfg.submit is expected
         seen.append((cfg.kind, cfg.submit))
-        if cfg.submit is tools.REVIEW and seen[-2][0] == K.PLAN:
+        if cfg.submit is tools.CASE_REVIEW and seen[-2][0] == K.PLAN:
             checkpoint = store.read("c1")
             assert [(t.id, t.origin) for t in checkpoint.plan.tasks] == [("t1", "plan"), ("t2", "integration")]
             assert checkpoint.plan.tasks[1].base == start

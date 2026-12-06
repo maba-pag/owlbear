@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts import round_records, tools
 from owlbear_delivery_next.change_contracts.failures import signature
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Inputs, Review, Score, StepKind, Task
-from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK
+from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK, ReviewNote
 from owlbear_delivery_next.change_flow import disputes, loop, rebuilds, worktree
 from owlbear_delivery_next.change_flow.moves import loop_of, subject_of
 from owlbear_delivery_next.settings import rounds
@@ -108,6 +108,14 @@ def recorded(change: Change, task: Task | None, run: Run, path: Path, result: St
         return result.model_copy(update={"head": run.head})  # what a final loop's completion binds (TD-208)
     if not (isinstance(p, tools.ReviewResult) and run.head):
         return result
+    if (
+        change.step.kind == StepKind.REVIEW
+        and isinstance(p, tools.CaseReviewResult)
+        and result.cause is None
+        and not result.operational
+        and result.exit in {Exit.DONE, Exit.RETRY}
+    ):
+        change.review_notes.extend(ReviewNote(stage="review", task=change.step.task, text=text) for text in p.notes)
     criteria = {c.id: c.version for c in change.brief.criteria}
     since = task.base if task and change.step.task else None
     covered = worktree.observe(path, change.names.target, since).changed

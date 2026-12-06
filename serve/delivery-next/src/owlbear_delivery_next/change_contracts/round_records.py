@@ -107,13 +107,23 @@ class Completion(_Record):
     criteria: dict[str, int] = Field(default_factory=dict)  # the brief's criterion versions then
 
 
+class ReviewNote(_Record):
+    """A nonblocking observation retained with the review or plan revision that accepted it."""
+
+    stage: Literal["review", "plan"]
+    text: str
+    task: str | None = None
+    plan: int | None = None
+
+
 class ReviewerVerdict(_Record):
-    """One first-round reviewer's complete findings, bound to the versions and round it judged."""
+    """One first-round reviewer's verdict, bound to the versions and round it judged."""
 
     brief: int
     plan: int | None = None
     round: int
     findings: list[str]
+    notes: list[str] = Field(default_factory=list)
 
 
 class RoundLoop(_Record):

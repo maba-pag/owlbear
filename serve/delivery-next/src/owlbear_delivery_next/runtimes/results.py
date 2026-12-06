@@ -15,6 +15,7 @@ from owlbear_delivery_next.change_contracts import (
     pack_tools,
     preparation,
     project_audit_tools,
+    review_cases,
     tool_schema,
     tools,
 )
@@ -99,7 +100,8 @@ class Gate:
         ask = (tools.ASK,) if tools.asks(self.cfg.role, judging=self.cfg.judging) else ()
         role = self.cfg.role or ("builder" if self.cfg.kind == "build" else "")
         approval = (approval_tools.REQUEST,) if approval_tools.offered(role, judging=self.cfg.judging) else ()
-        return self.cfg.submit, *first, *helpers, *ask, *approval, tools.PREMISE, tools.MISSING
+        premise = tools.CASE_PREMISE if self.cfg.submit is tools.CASE_REVIEW else tools.PREMISE
+        return self.cfg.submit, *first, *helpers, *ask, *approval, premise, tools.MISSING
 
     def call(self, spec: tools.Spec, arguments: object) -> tuple[str, bool]:
         """Validate one call; return the text the agent reads and whether it was accepted."""
@@ -170,6 +172,8 @@ class Gate:
             return None, errors, None, "invalid"
         errors, tree = tools.check_question(args, self.cfg.checks) if isinstance(args, tools.AskQuestion) else [], None
         errors += amendments.check(args, self.cfg.amendable, repository=self.cfg.repository)
+        if self.cfg.submit is tools.CASE_REVIEW:
+            errors += review_cases.errors(args, self.cfg.case_sources)
         order: list[str] = []
         if spec is self.cfg.submit or spec is self.cfg.first_look:
             order = self._order(spec)

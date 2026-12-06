@@ -58,7 +58,7 @@ class Gate:
 
     change: Change
     result: StepResult | None = None
-    lines: list[str] | None = None
+    lines: step_decisions.Section | None = None
     pinned: bool = False
     refresh_error: str = ""
     adopted: list[str] = field(default_factory=list)  # what changed since approval, logged as adopted (#1062)
@@ -180,15 +180,15 @@ def waiting(store: Store, view: DataView, c: Change) -> list[Queued]:
     return [q for q in read_backs.waiting(store, view) if reaches(q.decision, c)]
 
 
-def context(seen: Snapshot, c: Change) -> list[str]:
+def context(seen: Snapshot, c: Change) -> step_decisions.Section:
     """The complete section every role reads."""
     return step_decisions.section(in_force(seen, c), {d.replaces for d in c.brief.decisions if d.replaces})
 
 
-def shaping(store: Store, c: Change, now: datetime) -> list[str] | StepResult:
+def shaping(store: Store, c: Change, now: datetime) -> step_decisions.Section | StepResult:
     """The brief readers' section, or the stop if the configured list cannot be read."""
     if store.shared is None:
-        return [step_decisions.HEAD, step_decisions.NONE]
+        return step_decisions.Section([step_decisions.HEAD, step_decisions.NONE])
     try:
         view = decision_store.load(store.shared, store.name)
     except decision_store.DecisionsUnavailable as exc:
@@ -207,7 +207,7 @@ def check_step(store: Store, c: Change, now: datetime) -> Gate:
     if c.brief.approved_version is None or c.step.kind in UNGATED:
         return Gate(c)
     if store.shared is None and c.decisions_baseline is None and c.decisions_unpinned_at is None:
-        return Gate(c, lines=[step_decisions.HEAD, step_decisions.NONE])
+        return Gate(c, lines=step_decisions.Section([step_decisions.HEAD, step_decisions.NONE]))
     stale = _refresh(store) if store.shared is not None else ""
     if stale and c.step.kind in IRREVERSIBLE:
         said = f"the decisions were not refreshed before {c.step.kind}, which cannot be undone"

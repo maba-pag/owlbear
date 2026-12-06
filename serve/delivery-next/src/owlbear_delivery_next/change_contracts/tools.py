@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from owlbear_delivery_next.change_contracts import (
     approval_tools,
@@ -180,6 +180,21 @@ class WrongPremise(Args):
         "the brief items to change; the shaper words them, a challenger judges, the owner decides most")  # fmt: skip
 
 
+CASE = (
+    "What it rests on: a source ID from your message, a colon and an exact quote from that source; or `check:` and "
+    "the name of a deleted, skipped or weakened test, assertion or check"
+)
+CASE_EXAMPLE = "AC-1: the greeting is German"
+
+
+class CasePremise(WrongPremise):
+    """``report_wrong_premise`` in a code review or a plan challenge."""
+
+    case: str = Field(
+        default="", max_length=700, examples=[CASE_EXAMPLE], description=f"For brief, plan and target reports. {CASE}"
+    )
+
+
 class MissingTool(Args):
     """``report_missing_tool``: a tool, command or capability the step needs is missing or keeps failing."""
 
@@ -236,6 +251,30 @@ class ReviewResult(Args):
         max_length=20,
         description="Only when your message lists rejected findings to judge: your verdict on each one listed",
         examples=[[{"finding": "F2", "upheld": False, "reason": "src/greet.ts:4 trims the name"}]],
+    )
+
+
+class Blocker(Finding):
+    """One blocker of a code review or a plan challenge."""
+
+    case: str = _f(700, CASE, CASE_EXAMPLE)
+
+
+class CaseReviewResult(ReviewResult):
+    """``submit_result`` for a code review or a plan challenge: blockers, and notes that never become work."""
+
+    findings: list[Blocker] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Blockers only, each with its case; empty for pass",
+        examples=[[{"place": "src/greet.ts:4", "problem": "AC-1: English", "fix": "Use Hallo", "case": CASE_EXAMPLE}]],
+    )
+    notes: list[Annotated[str, StringConstraints(min_length=1, max_length=500)]] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Concerns that are no blockers: what you observed and why it matters, a sentence or two each, "
+        "with no requested fix and nothing private; listed in the pull request. Not a report of what you checked",
+        examples=[["The helper repeats a check its caller already makes."]],
     )
 
 
@@ -374,6 +413,7 @@ PREMISE = Spec(
     WrongPremise,
     "premise",
 )
+CASE_PREMISE = Spec(PREMISE.name, PREMISE.description, CasePremise, PREMISE.ending)
 MISSING = Spec(
     "report_missing_tool",
     "Report a tool, command or capability you need that is missing or keeps failing, with the exact error. "
@@ -412,6 +452,7 @@ def results(role: str, *, ui: bool = False, judging: bool = False) -> list[str]:
 
 
 REVIEW = Spec("submit_result", "Submit your review verdict once, after reading the diff.", ReviewResult, "result")
+CASE_REVIEW = Spec(REVIEW.name, REVIEW.description, CaseReviewResult, REVIEW.ending)
 BRIEF_REVIEW = brief_review.SUBMIT
 VISUAL_REVIEW = Spec(
     "submit_result", "Submit your verdict once, after looking at each screenshot.", VisualReviewResult, "result"

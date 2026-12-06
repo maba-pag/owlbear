@@ -61,9 +61,12 @@ def test_a_rejection_only_result_needs_every_finding_rejected(tmp_path, offered,
     [(("F1", "F2"), None), (("F1",), "rechecked: missing F2"), (("F1", "F2", "F3"), "F3 is not listed")],
 )
 def test_a_review_answers_each_listed_recheck_once(tmp_path, keys, error):
-    g = gate(tmp_path, K.REVIEW, tools.Worktree(head="b", base="a"), rechecks=("F1", "F2"))
+    g = gate(tmp_path, K.REVIEW, tools.Worktree(head="b", base="a"), submit=tools.CASE_REVIEW, rechecks=("F1", "F2"))
     rechecked = [{"finding": k, "upheld": False, "reason": "it trims"} for k in keys]
-    text, ok = g.call(tools.REVIEW, {"verdict": "pass", "rechecked": rechecked})
+    text, ok = g.call(
+        tools.CASE_REVIEW,
+        {"verdict": "pass", "rechecked": rechecked, "notes": ["The trace is readable; it explains the trim."]},
+    )
     assert ok if error is None else (not ok and error in text)
 
 

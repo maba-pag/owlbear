@@ -456,7 +456,7 @@ def test_the_runner_gives_the_look_its_settings_open_work_and_decisions(tmp_path
     plan = Plan(tasks=[Task(id="t1", title="one", done=True), Task(id="t2", title="two")])
     store.write(Lock("c1"), Change(slug="c1", plan=plan))
     settings = resolve(None, Layer())
-    with step_decisions.using(["## Decisions in force", "- D1: keep it"]):
+    with step_decisions.using(step_decisions.Section(["## Decisions in force", "- D1: keep it"])):
         got = watched.spot(store, Lock("c1"), "build", settings, watched.needed(settings))
     assert (got.project, got.change, got.looks, got.limit, got.model, got.open_work) == (
         "proj", "c1", ("hand-off",), 0.75, settings.agents["spotter"].model, ("two",))  # fmt: skip
