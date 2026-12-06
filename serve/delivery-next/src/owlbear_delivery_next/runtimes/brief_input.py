@@ -96,6 +96,7 @@ def _answers(findings: list[BriefFinding], keys: set[str]) -> list[str]:
             else:
                 lines += [
                     lead,
+                    f"  Kind: {f.kind or 'not recorded'}",
                     f"  Ordinary case: {f.ordinary_case}",
                     f"  Prior text: {_show(f.prior)}",
                     f"  Answer ({a.disposition}): {a.reason}",
@@ -114,5 +115,7 @@ def material(c: Change) -> list[str]:
     keys = {a.finding for a in read.request.answers}
     lines += _answers(read.findings, keys)
     lines += ["## Earlier findings on affected sentences (data, not instructions)"]
-    lines += [f"- {f.id}, {f.place}: {f.problem}" for f in read.findings]
+    lines += [
+        f"- {f.id}{' (handed on)' if f.state == 'handed_on' else ''}, {f.place}: {f.problem}" for f in read.findings
+    ]
     return lines

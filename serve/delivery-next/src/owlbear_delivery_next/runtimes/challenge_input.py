@@ -8,7 +8,14 @@ from owlbear_delivery_next.change_contracts import check_hint
 from owlbear_delivery_next.change_flow import plan_rounds
 from owlbear_delivery_next.change_flow import worktree as wt
 from owlbear_delivery_next.runtimes import brief_input, proof_input, step_answers, step_decisions
-from owlbear_delivery_next.runtimes.step_input import CASE_FINISH, READ_ONLY, CaseInput, _brief, _others
+from owlbear_delivery_next.runtimes.step_input import (
+    CASE_FINISH,
+    READ_ONLY,
+    CaseInput,
+    _brief,
+    _others,
+    handed_on_proof,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -90,8 +97,10 @@ LATER = (
     "checked entry, without listing it again as new. A finding listed as decided by the owner is settled: do not "
     "report its problem again. The text of his choice is changed text like any other.\n\n"
     "If a change brings back a problem that an earlier finding on that sentence named, or puts a different problem "
-    "on such a sentence, report it as a new finding and identify the earlier finding. The owner will decide that "
-    "point in the shaping chat."
+    "on such a sentence, report it as a new finding and identify the earlier finding. The owner decides such a "
+    "point in the shaping chat when it is a commitment. If you do not accept an answer to a proof finding because "
+    "no automated proof available to Delivery can show the criterion, report that as a new finding of kind "
+    "`commitment`. Do not report a problem again that is listed as handed on."
 )
 BRIEF_FINISH = (
     "Call `submit_result` once. Include no suggested fix. If a field is rejected, correct the field the error names "
@@ -163,6 +172,7 @@ def plan_challenge(
             *_brief(change, sources=cases),
             "Owner's checks after CI (not tasks):",
             *(proof_input.person_checks(change.checks) or ["- none"]),
+            *handed_on_proof(change, "These findings are evidence for your question, not sources."),
             "",
             "## Packages (project profile; check choices are complete repository-root commands)",
             *wt.package_lines(profile, worktree, check_hint.UNCHECKED_JUDGE),
