@@ -469,6 +469,7 @@ OwlBear's pages run Changes; open them at the address `owlbear status` prints.
 4. Once the pull request's checks and your branch rules pass, OwlBear merges it and the Change
    shows as done.
 
+Setup [offers a proven check command](setup-guide.md#5-connect-the-projects-chats) before a Change starts.
 A Change that touches something no confirmed check command covers sets one up: its first task leaves one
 command that runs the project's tests, Delivery runs it in a clean copy and asks you to confirm it with
 the result. Until you say yes, nothing more of that Change is built.

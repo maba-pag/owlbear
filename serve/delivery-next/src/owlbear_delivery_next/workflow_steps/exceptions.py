@@ -138,7 +138,7 @@ class Judge:
             sessions.granted(JOB)
             with spend_ledger.at(where):
                 done = run(cfg) if run is not None else loop_owner.run(sdk_adapter.run(cfg))
-            verdicts = _received(done)
+            verdicts = received(done, exception_tools.ExceptionVerdicts, "quality judge")
             by_id = {v.id: v for v in verdicts.verdicts}
             rows = [
                 {
@@ -164,14 +164,18 @@ class Judge:
         return {"verdicts": rows}, done
 
 
-def _received(done: session_result.Run) -> exception_tools.ExceptionVerdicts:
+def received[T: tools.Args](done: session_result.Run, expected: type[T], job: str) -> T:
+    """Admit only a validated result from a verified model whose processes are confirmed gone."""
     if not (done.termination and done.termination.confirmed):
-        msg = f"the quality judge's processes are not confirmed gone: {session_result.unverified(done.termination)}"
+        msg = f"the {job}'s processes are not confirmed gone: {session_result.unverified(done.termination)}"
+        if done.detail:
+            msg = f"{msg}\n{done.detail}"
         raise RuntimeError(msg)
     if done.model_check != "verified":
-        msg = f"the quality judge's model is {done.model_check}: {done.usage_unread or done.detail}"
+        detail = "\n".join(dict.fromkeys(filter(None, (done.usage_unread, done.detail))))
+        msg = f"the {job}'s model is {done.model_check}" + (f": {detail}" if detail else "")
         raise RuntimeError(msg)
-    if done.ending != "result" or not isinstance(done.payload, exception_tools.ExceptionVerdicts):
-        msg = f"the quality judge ended with {done.ending}: {done.detail or done.payload or 'no result'}"
+    if done.ending != "result" or not isinstance(done.payload, expected):
+        msg = f"the {job} ended with {done.ending}: {done.detail or done.payload or 'no result'}"
         raise RuntimeError(msg)
     return done.payload

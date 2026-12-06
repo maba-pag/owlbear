@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from owlbear_delivery_next.change_contracts import approval_tools, project_audit_tools, tools
+from owlbear_delivery_next.change_contracts import approval_tools, check_proposal, project_audit_tools, tools
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.commands import mcp_server, setup
@@ -262,7 +262,7 @@ def test_a_judge_runs_as_its_labels_role(label, role, monkeypatch) -> None:
 
 @pytest.mark.parametrize("label", ["amendment-prepare", "amendment-revise"])
 def test_an_amendment_job_runs_as_the_shaper_on_its_own_role_text(label, monkeypatch) -> None:
-    """Its own file replaces the chat's prose only; the tools, skills and role stay the shaper's (TD-185)."""
+    """Its hosted file supplies the prose without changing what tools or skills the job gets."""
     built: list[sdk_adapter.Session] = []
 
     def isolated(_store, _lock, _change, source, make, _go, **_kw):
@@ -284,7 +284,7 @@ def test_an_amendment_job_runs_as_the_shaper_on_its_own_role_text(label, monkeyp
     assert own["prompt"].startswith(body.strip())  # then the delegation note while subagents are on
     assert meta["name"] == "owlbear-shaper-amendment"
     assert [ln for ln in shaper_file()[2].splitlines() if len(ln.strip()) > 20 and ln.strip() in own["prompt"]] == []
-    granted_ = [*preload.tools(CHAT), *tools.results(CHAT, judging=True)]
+    granted_ = ["view", "glob", "grep", *tools.results(CHAT, judging=True)]
     assert own["tools"] == [*granted_, *([subagents.LAUNCHER] if cfg.subagents else [])]
     assert own["skills"] == ["owlbear-acceptance-criteria"]
     assert audit([*granted_, subagents.LAUNCHER], body) == []
@@ -298,6 +298,28 @@ def test_check_preparation_runs_as_the_preparer() -> None:
     assert (role, opts["agent"], opts["custom_agents"][0]["skills"]) == ("preparer", "owlbear-preparer", [])
     assert {"create", "edit", "owlbear-memory/save_memory"} <= set(opts["custom_agents"][0]["tools"])
     assert roles.SESSIONS[StepKind.CHECK] == role  # its model is the preparer's (TD-80)
+
+
+def test_the_check_finder_runs_on_the_preparer_role_without_its_write_tools() -> None:
+    cfg = _session(
+        "find a check", kind=StepKind.CHECK, submit=check_proposal.SUBMIT, job="check-proposal", judging=True
+    )
+    role = sdk_adapter.role_of(cfg)
+    assert roles.SESSIONS["check-proposal"] == role == "preparer"
+    agent = sdk_adapter.agent(cfg.kind, role=role, job=cfg.job, judging=cfg.judging)
+    assert agent["name"] == "owlbear-check-finder"
+    gate = Gate(cfg, Run("s"), lambda **_: None, lambda: None)
+    assert set(agent["tools"]) - {spec.name for spec in gate.specs} == {
+        "bash",
+        "read_bash",
+        "list_bash",
+        "stop_bash",
+        "view",
+        "glob",
+        "grep",
+    }
+    assert tools.ASK.name not in agent["tools"]
+    assert "submit_result" in agent["tools"]
 
 
 def shaper_file() -> tuple[dict[str, str], list[str], str]:

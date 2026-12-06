@@ -35,7 +35,7 @@ from owlbear_delivery_next.change_contracts.visual_records import VisualResult
 from owlbear_delivery_next.change_flow import brief_snapshot, loop
 from owlbear_delivery_next.change_flow.shaping_capture import CAPTURING
 from owlbear_delivery_next.change_flow.status import Activity
-from owlbear_delivery_next.commands import chat_client, mcp_server, setup
+from owlbear_delivery_next.commands import chat_client, mcp_server, setup, setup_checks
 from owlbear_delivery_next.commands.chat_client import NOT_RUNNING, NOT_SERVED, OWLBEAR_DOWN, Chat, OwlBear
 from owlbear_delivery_next.git.access import Access
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -946,6 +946,7 @@ def test_yes_confirms_only_the_profile_and_local_files_need_their_own_consent(
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(readiness, "check", lambda *_a: [])
     monkeypatch.setattr(profile, "detect", lambda *_a: Profile(version=1))
+    monkeypatch.setattr(setup_checks, "discover", lambda *_a, **_k: pytest.fail("--yes must run no check"))
     written = [repo / ".mcp.json", repo / ".vscode" / "settings.json"]
     asked = []
     assert setup.run(repo, [], yes=True, ask=lambda q: asked.append(q) or "") == 0
@@ -953,6 +954,10 @@ def test_yes_confirms_only_the_profile_and_local_files_need_their_own_consent(
     assert len(asked) == 2  # the local writes were asked, never assumed; no folder-open task
     assert "chat.defaultToCopilotHarness" in asked[1]
     out = capsys.readouterr().out
+    assert (
+        "Check command: not settled, because nobody is here to answer. Run `owlbear setup` in a terminal, "
+        "or let the project's first Change set one up."
+    ) in out
     assert "run `owlbear install` and let it link the shaper" in out  # TD-335: never copied
     assert "Memory server not registered: no shared repository" in out  # it would start with no store
     assert 'under "servers" in your VS Code user MCP configuration (MCP: Open User Configuration)' in out
@@ -970,6 +975,28 @@ def test_yes_confirms_only_the_profile_and_local_files_need_their_own_consent(
     assert not (home / ".copilot").exists()
     assert not (repo / ".vscode" / "tasks.json").exists()  # TD-281: opening a window never starts Delivery
     assert json.loads(written[1].read_text()) == {"chat.defaultToCopilotHarness": True}  # TD-275: read at window start
+
+
+def test_setup_omits_unsettled_commands_from_profile_questions_and_the_hint(repo, monkeypatch, capsys):
+    entries = dict.fromkeys(
+        ("check:.", "install:.", "github:rules"), ProfileEntry(state="unknown", evidence="not found")
+    )
+    monkeypatch.setattr(readiness, "check", lambda *_a: [])
+    monkeypatch.setattr(profile, "detect", lambda *_a: Profile(entries=entries))
+    monkeypatch.setattr(setup_checks, "discover", lambda *_a, **_k: pytest.fail("no terminal is available"))
+    asked = []
+    assert (
+        setup.run(
+            repo,
+            [],
+            yes=False,
+            local_files="no",
+            ask=lambda q: asked.append(q) or ("y" if q.startswith("Confirm this profile") else ""),
+        )
+        == 0
+    )
+    assert asked == ["github:rules is unknown (not found). Value you confirm: ", "Confirm this profile? [y/N] "]
+    assert "Left unknown: github:rules. Confirm with --confirm KEY=VALUE" in capsys.readouterr().out
 
 
 def test_setup_in_a_shared_repo_replaces_an_unreadable_root_profile_the_owner_confirms(

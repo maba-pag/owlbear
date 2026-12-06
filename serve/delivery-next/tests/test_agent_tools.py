@@ -130,6 +130,18 @@ def test_a_copilot_memory_save_passes_only_with_the_switch_on_for_a_role_that_li
         assert fact not in json.dumps(denied)  # Delivery's own log never holds the fact
 
 
+def test_the_hosted_check_finder_cannot_use_the_preparers_memory_tools() -> None:
+    user = UserConfig(instructions=False, skills=False, memory=True)
+    request = PermissionRequestMemory(
+        fact="fact", action=PermissionRequestMemoryAction.STORE, subject="testing", citations="a.py:1"
+    )
+    prepare = options(kind=StepKind.CHECK, user=user)
+    find = options(kind=StepKind.CHECK, user=user, job="check-proposal", judging=True)
+    assert type(prepare["on_permission_request"](request, None)).__name__ == "PermissionDecisionApproveOnce"
+    assert type(find["on_permission_request"](request, None)).__name__ == "PermissionDecisionReject"
+    assert find["mcp_servers"] == {}
+
+
 def test_each_role_is_offered_only_its_own_agent_and_the_builtins_follow_its_setting() -> None:
     for kind, role in sdk_adapter.ROLES.items():
         off, on = options(kind=kind), options(kind=kind, subagents=True)

@@ -47,18 +47,23 @@ def render(prof: Profile) -> str:
     return "\n".join(lines)
 
 
+def settable(key: str) -> bool:
+    """Whether setup asks the owner to type a value for this entry."""
+    return key not in profile.SETTINGS and not key.startswith(("check:", "install:"))
+
+
 def confirm(prof: Profile, ask: Ask, *, yes: bool) -> tuple[Profile, list[str]]:
     """Ask for unknown entries and record the owner's confirmation; ``--yes`` never confirms an unknown entry."""
     now = datetime.now(UTC)
     for key, e in sorted(prof.entries.items()):
         if (
             e.state == "unknown"
-            and key not in profile.SETTINGS
+            and settable(key)
             and not yes
             and (value := ask(f"{key} is unknown ({e.evidence}). Value you confirm: "))
         ):
             prof = ci_consent.confirm_explicit(prof, key, value, now)
-    unknown = [k for k, e in prof.entries.items() if e.state == "unknown" and k not in profile.SETTINGS]
+    unknown = [k for k, e in prof.entries.items() if e.state == "unknown" and settable(k)]
     if not (yes or ask("Confirm this profile? [y/N] ").lower().startswith("y")):
         return prof.model_copy(update={"confirmed_at": None}), unknown
     return confirmed(prof, {}, by="--yes" if yes else "prompt"), unknown

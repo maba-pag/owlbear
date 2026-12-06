@@ -11,7 +11,7 @@ const STAGE = {
   folder: "Folder", git: "Git", commit: "First commit", repository: "GitHub repository", push: "First push",
   ci: "CI", protection: "Branch protection", labels: "Labels", shared: "Shared settings folder",
   merge_method: "Merge method", readiness: "Readiness", detect: "Profile detection", profile: "Profile",
-  files: "Chat-tool files", register: "Register", end: "Ending",
+  check: "Check command", files: "Chat-tool files", register: "Register", end: "Ending",
 };
 const DOES = {
   folder: (p) => p.entry === "E1" ? `clone ${p.repository} into ${p.folder}` : `create the folder ${p.folder}`,
@@ -22,6 +22,8 @@ const DOES = {
     ? `create the labels ${p.labels.join(", ")}` : "",
   shared: () => "claim the project's shared settings folder", readiness: () => "check readiness",
   detect: () => "detect the project's profile", profile: () => "ask you to confirm the profile",
+  check: () => "run the project's check command once; if none is detected, one agent session proposes it first, "
+    + "which uses AI credits",
   files: () => "write the chat-tool files you ticked", register: () => "register the project on this machine",
 };
 const CHANGE = {  // a ruleset change in the words of GitHub's settings
@@ -45,6 +47,9 @@ export function standing(r) {
   if (r.running) return { text: `${name}: running`, action: "Show progress" };
   if (at?.state === "waiting" && r.waiting?.kind === "profile") {
     return { text: "Waits for you to confirm its profile", action: "Confirm profile" };
+  }
+  if (at?.state === "waiting" && r.waiting?.kind === "check") {
+    return { text: "Waits for you to confirm its check command", action: "Confirm check command" };
   }
   if (at?.state === "waiting" && r.waiting?.kind === "shared_folder") {
     return { text: "Waits for you to name its shared settings folder", action: "Name the folder" };
@@ -388,11 +393,12 @@ function progressView() {
   const j = s.job, failed = j.stages.find((x) => x.state === "failed" || x.state === "held");
   const w = j.waiting;
   // a stage that found nothing to do (protection unavailable, no CI generated, no method to save) says so
-  const skipped = (x) => x.state === "done" && [x.result?.applied, x.result?.generated, x.result?.written]
-    .includes(false);
+  const skipped = (x) => x.state === "done" && (x.result?.skipped
+    || [x.result?.applied, x.result?.generated, x.result?.written].includes(false));
   const shown = (x) => (skipped(x) ? "skipped" : x.state);
   const list = html`<ol class="stages">${j.stages.map((x) => html`<li><span>${STAGE[x.name] ?? x.name}${skipped(x)
     && x.result.why ? html`<p-text size="xs">${x.result.why}</p-text>` : nothing}
+    ${x.result?.skipped ? html`<pre>${x.result.skipped}</pre>` : nothing}
     ${x.name === "shared" ? (x.result?.said ?? []).map((line) => html`<pre>${line}</pre>`) : nothing}</span>
     <p-tag compact="true" variant=${{ done: "success", failed: "error", waiting: "warning", held: "warning",
       running: "info" }[shown(x)] ?? "secondary"}>${shown(x)}</p-tag></li>`)}</ol>`;
@@ -407,6 +413,8 @@ function progressView() {
       name: "shared_folder" });
   } else if (w?.kind === "profile") {
     [body, actions] = profileView(w);
+  } else if (w?.kind === "check") {
+    [body, actions] = checkView(w);
   } else if (!j.running) {
     actions = button("Resume", resume, { variant: "primary", name: "resume" });
   }
@@ -424,14 +432,28 @@ function profileView(w) {
     <ul>${group(state).map(row)}</ul>` : nothing;
   return [html`${(w.notes ?? []).map((n) => html`<p-inline-notification state="warning" dismiss-button="false"
       heading="Before you confirm" heading-tag="h3">${n}</p-inline-notification>`)}
-    <p-text>Check what OwlBear detected; give a value for an unknown entry you know.</p-text>
+    <p-text>Check what OwlBear detected; give a value for an unknown entry you know. The check command is settled in the
+      next step.</p-text>
     ${part("known", "Known")}${part("unknown", "Unknown")}${part("unsupported", "Unsupported")}`,
   button("Confirm profile", () => answer("profile", s.values), { variant: "primary", name: "profile" })];
+}
+
+function checkView(w) {
+  return [html`<p-text>OwlBear ran this once in a clean copy of <code>${w.commit}</code>. With
+    <strong>Use this check command</strong>, every task of every Change of this project runs it and waits for it to
+    pass. With <strong>Do not use it</strong>, nothing is saved, and the project's first Change sets one up in its
+    first task and asks you with the result.</p-text>
+    <p-text>${w.source}</p-text>
+    <ul>${w.commands.map((line) => html`<li><pre>${line}</pre></li>`)}</ul>
+    <p-heading size="sm"><h3>End of its output</h3></p-heading><pre>${w.output}</pre>`,
+  html`${button("Use this check command", () => answer("check", true), { variant: "primary", name: "check" })}
+    ${button("Do not use it", () => answer("check", false))}`];
 }
 
 function endingView() {
   const r = s.job.stages.find((x) => x.name === "end")?.result ?? {};
   const shared = s.job.stages.find((x) => x.name === "shared")?.result?.said ?? [];
+  const check = s.job.stages.find((x) => x.name === "check")?.result?.said;
   const fact = (label, ok) => html`<li>${label}: <p-tag compact="true" variant=${ok ? "success" : "warning"}>${ok
     ? "yes" : "no"}</p-tag></li>`;
   const all = r.registered && r.profile && r.ready;
@@ -440,6 +462,7 @@ function endingView() {
     ${fact("Ready for Delivery", r.ready)}</ul>`}
     ${r.missing?.length && !r.local ? html`<p-text weight="semibold">Missing</p-text><ul>${r.missing.map((m) =>
       html`<li>${m}</li>`)}</ul>` : nothing}
+    ${check ? html`<p-text>${check}</p-text>` : nothing}
     ${shared.length ? html`<details><summary>Shared settings folder</summary>
       <ul>${shared.map((line) => html`<li><pre>${line}</pre></li>`)}</ul></details>` : nothing}
     ${r.files?.length ? html`<details><summary>Chat-tool files</summary><ul>${r.files.map((x) => html`<li>${x}</li>`)}

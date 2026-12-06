@@ -73,7 +73,7 @@ def agent(kind: StepKind, *, ui: bool = False, role: str = "", judging: bool = F
         "name": meta["name"],
         "description": meta["description"],
         "prompt": body.strip(),
-        "tools": [*preload.tools(role), *tools.results(role, ui=ui, judging=judging)],  # nothing else (TD-69)
+        "tools": [*preload.tools(role, job), *tools.results(role, ui=ui, judging=judging)],
         "skills": list(preload.required(role, ui=ui, job=job)),
     }
 
@@ -231,7 +231,7 @@ class _Step(StepTools):
     ) -> PermissionDecisionApproveOnce | PermissionDecisionReject:
         req = view(request)
         user = self.cfg.user
-        offered = frozenset(preload.tools(role_of(self.cfg)))
+        offered = frozenset(preload.tools(role_of(self.cfg), self.cfg.job))
         reason = decide(self.cfg.policy, req, offered, memory=user.memory, level=user.guard)
         if reason is None:
             for name in identities(req):  # a later allowed use supersedes an earlier denial of the same program

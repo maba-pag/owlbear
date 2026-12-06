@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from owlbear_delivery_next.commands import setup, setup_profile
+from owlbear_delivery_next.commands import setup, setup_checks, setup_profile
 from owlbear_delivery_next.github import branch_rules, repo_target
 from owlbear_delivery_next.github.provider import MergeMethod
 from owlbear_delivery_next.local_system import local_home, onboarding_git
@@ -297,17 +297,56 @@ def profile(job: Job) -> dict[str, Any]:
         detect(job)
     prof = job.context["profile"]
     if (values := job.answers.get("profile")) is None:
-        settings = setup_profile.profile.SETTINGS
         entries = [
-            {"key": k, "state": e.state, "value": e.value, "evidence": e.evidence, "settable": k not in settings}
+            {
+                "key": k,
+                "state": e.state,
+                "value": e.value,
+                "evidence": e.evidence,
+                "settable": setup_profile.settable(k),
+            }
             for k, e in sorted(prof.entries.items())
         ]
         kind = "profile"
         raise Waiting(kind, {"entries": entries, "notes": job.result("readiness").get("said", [])})
-    prof = setup_profile.confirmed(prof, {k: v for k, v in values.items() if v}, by="Add project")
+    prof = setup_profile.confirmed(
+        prof, {k: v for k, v in values.items() if v and setup_profile.settable(k)}, by="Add project"
+    )
     if not setup_profile.keep(_store(job), prof, job.context["saved"], said.append):  # Retry saves these answers
         raise StageError("\n".join(said))
     return {"version": prof.version}
+
+
+def check(job: Job) -> dict[str, Any]:
+    """Offer one proven candidate, keeping it in this job until the owner answers."""
+    store = _store(job)
+    if "check_candidate" not in job.context:
+        prof = store.read_profile()
+        if prof is None:
+            msg = "The profile saved in the previous stage could not be read."
+            raise StageError(msg)
+        if not setup_checks.uncovered(prof):
+            return {"said": "Check command: confirmed."}
+        candidate = setup_checks.discover(store, _folder(job), prof)
+        if isinstance(candidate, str):
+            return _check_skipped(candidate)
+        job.context["check_candidate"] = prof, candidate
+        job.answers.pop("check", None)
+    prof, candidate = job.context["check_candidate"]
+    kind = "check"
+    use = job.answers.get(kind)
+    if use is False:
+        return _check_skipped("not saved")
+    if use is not True:
+        raise Waiting(kind, candidate.view())
+    said: list[str] = []
+    if not setup_checks.save(store, prof, candidate, said.append):
+        raise StageError("\n".join(said))
+    return {"said": "Check command: confirmed."}
+
+
+def _check_skipped(reason: str) -> dict[str, str]:
+    return {"skipped": reason, "said": f"Check command: none yet ({reason}). {setup_checks.NEXT_CHANGE}"}
 
 
 def files(job: Job) -> dict[str, Any]:
@@ -341,6 +380,7 @@ STAGES: dict[str, Stage] = {
     "readiness": ready,
     "detect": detect,
     "profile": profile,
+    "check": check,
     "files": files,
     "register": register,
     "end": onboarding_end.facts,
