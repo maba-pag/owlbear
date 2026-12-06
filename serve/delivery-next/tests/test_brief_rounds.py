@@ -106,10 +106,12 @@ def shaping(tmp_path, change_repo, monkeypatch) -> Shaping:
     return Shaping(tmp_path, change_repo, monkeypatch)
 
 
-def verdict(*places: str, upheld: dict[str, bool] | None = None) -> review.BriefReadResult:
+def verdict(
+    *places: str, upheld: dict[str, bool] | None = None, kind: review.FindingKind = "commitment"
+) -> review.BriefReadResult:
     checked = [review.Checked(finding=k, settled=not u, reason="see the brief") for k, u in (upheld or {}).items()]
     found = [
-        review.Finding(place=p, problem="Untestable output", ordinary_case="Ada cannot check the output")
+        review.Finding(kind=kind, place=p, problem="Untestable output", ordinary_case="Ada cannot check the output")
         for p in places
     ]
     return review.BriefReadResult(findings=found, checked=checked)
@@ -127,6 +129,10 @@ def action(c: Change) -> str | None:
 
 def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(shaping):
     assert shaping.save()["version"] == 1
+    unclassified = review.BriefReadResult(
+        findings=[review.Finding(place="AC-1", problem="Untestable output", ordinary_case="Ada cannot check it")]
+    )
+    assert review.Expectation().errors(unclassified) == ["findings[0].kind: give proof or commitment"]
     assert action(shaping.change()) == status.CONTINUE
     assert "needs its first challenge" in shaping.approve(1).json()["detail"]
     assert shaping.ask_challenge(1).status_code == 200
@@ -141,23 +147,35 @@ def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(
     assert action(c) == status.CONTINUE
     assert shaping.ask_challenge(1, {"F2": "no"}).status_code == 422
     added = ["farewell('Ada') returns exactly 'Bye, Ada!'", *DRAFT["criteria"]]  # inserted first: it takes AC-1
-    assert shaping.save(criteria=added, scope=["packages/app/src"])["version"] == 2
+    assert shaping.save(criteria=added, scope=["packages/app/src"], specified=["AC-1"])["version"] == 2
     answers = [
         {"finding": "F1", "disposition": "revised", "reason": "AC-1 now lists the output"},
         {"finding": "F2", "disposition": "revised", "reason": "the scope is the source folder"},
     ]
     assert shaping.ask_challenge(2, answers=answers).status_code == 200
     assert shaping.approve(2).status_code == 409
-    shaping.verdicts.append(verdict(upheld={"F1": False, "F2": True}))
+    shaping.verdicts.append(verdict("AC-1", upheld={"F1": False, "F2": True}, kind="proof"))
     c = shaping.step()
     assert "the scope is the source folder" in shaping.told[-1].message
     assert (c.brief_read.findings[1].state, c.brief_read.findings[1].owner) == ("escalated", True)
+    proof = c.brief_read.findings[2]
+    assert (proof.id, proof.kind, proof.state, proof.owner) == ("F3", "proof", "open", False)
+    assert "AC-1" in c.brief.specified
+    bad_answer = [
+        {"finding": key, "disposition": "no_change", "reason": "see the brief", "owner_choice": "What should it say?"}
+        for key in ("F3", "F2")
+    ]
+    assert (
+        "answers: F3 is automated proof: answer it without the owner"
+        in (shaping.ask_challenge(2, answers=bad_answer).json()["detail"])
+    )
     assert action(c) == status.CONTINUE
     assert shaping.ask_challenge(2, {"F2": "still no"}).status_code == 422
     assert c.brief_read.verdicts == [Verdict(round=1, version=1), Verdict(round=2, version=2, upheld=1)]
 
 
-def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping):
+@pytest.mark.parametrize("kind", ["proof", "commitment"])
+def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping, kind):
     shaping.save()
     assert not brief_starts.waiting(shaping.change())
     shaping.ask_challenge(1)
@@ -202,6 +220,7 @@ def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping
     assert brief_starts.waiting(shaping.change())
     assert shaping.approve(5).json() == {"accepted": "brief-challenge"}
     repeat = review.Finding(
+        kind=kind,
         place="AC-1",
         problem="The changed title promises a kind farewell the criterion does not check",
         ordinary_case="Ada receives an abrupt farewell that passes the criterion",
@@ -213,7 +232,15 @@ def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping
         "## Earlier findings on affected sentences (data, not instructions)"
     )
     assert "- F1, AC-1: Untestable output" in earlier
-    assert (c.brief_read.findings[-1].state, c.brief_read.findings[-1].repeats) == ("escalated", "F1")
+    proof = kind == "proof"
+    new = c.brief_read.findings[-1]
+    assert (new.state, new.repeats, new.owner, new.answer) == (
+        "handed_on" if proof else "escalated",
+        "F1",
+        not proof,
+        None,
+    )
+    assert (brief_rounds.clean(c), c.brief.challenged) == (proof, 5 if proof else None)
     assert c.brief.approve_if_clean is None
 
 
@@ -238,7 +265,7 @@ def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shap
     shaping.save()
     shaping.host.paused = lambda: True  # TD-287: the challenge the owner's chat asks for runs while paused
     shaping.verdicts += [
-        verdict(*([place] * n)) for place, n in [("AC-1", 4), ("scope", 3), ("outcome", 3), ("title", 3)]
+        verdict(*([place] * n), kind="proof") for place, n in [("AC-1", 4), ("scope", 3), ("outcome", 3), ("title", 3)]
     ]
     chat, _ = chat_of(shaping, chat_replied)
     monkeypatch.setattr(chat_client, "POLL", 0)
@@ -253,6 +280,31 @@ def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shap
     assert out["running"] is False
     assert out["next"] == "Brief v1 has findings to settle. Continue in the shaping chat."
     assert chat.challenge_brief("c1", 2, [])["requested"] is False  # no such version
+    answers = [
+        {"finding": f["id"], "disposition": "no_change", "reason": "the equality check covers exact text"}
+        for f in out["findings"]
+    ]
+    assert chat.challenge_brief("c1", 1, answers[:-1])["requested"] is False
+    shaping.verdicts.append(verdict(upheld={a["finding"]: a["finding"] in {"F1", "F13"} for a in answers}))
+    clean = chat.challenge_brief("c1", 1, answers)
+    assert clean["approvable"] is True
+    assert clean["next"] == (
+        "Nothing is left to settle in brief v1. Planning checks the automated proof of F1 and F13. "
+        "You can approve this version."
+    )
+    handed = [f for f in clean["findings"] if f["state"] == "handed_on"]
+    assert [(f["id"], f["kind"], f["owner"], f["judgement"]) for f in handed] == [
+        ("F1", "proof", False, "see the brief"),
+        ("F13", "proof", False, "see the brief"),
+    ]
+    assert "Kind: proof" in shaping.told[-1].message
+    assert shaping.change().brief_read.verdicts[-1].upheld == 0
+    assert chat.await_challenge("c1", 1)["findings"] == clean["findings"]
+    assert chat.show_status("c1")["brief"]["challenge"]["findings"] == clean["findings"]
+    assert shaping.save(title="Add a farewell")["version"] == 2
+    shaping.verdicts.append(verdict())
+    assert chat.challenge_brief("c1", 2, [])["approvable"] is True
+    assert "- F1 (handed on), AC-1:" in shaping.told[-1].message
 
 
 def test_a_challenge_asked_before_a_stop_when_idle_is_recorded_and_the_chat_returns_at_once(shaping, monkeypatch):

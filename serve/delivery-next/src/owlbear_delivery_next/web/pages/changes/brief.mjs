@@ -185,13 +185,14 @@ function challengeFirst(d) {
       + "Nothing is approved yet.",
     then: `If it finds nothing: ${base.now} ${base.then} `
       + "That happens without another step from you, even while paused. "
-      + `If it finds something, the shaper settles it with you in the shaping chat and v${v} stays unapproved.`,
+      + `If it finds something, v${v} stays unapproved and this page says what is next.`,
     instead: `The read starts by itself ${startsWhen(d)}; you approve after it.` };
 }
 
 function readDetails(d) {
   const findings = d.brief.read?.findings ?? [];
-  const state = { open: "To answer", escalated: "Your choice in the shaping chat", settled: "Settled" };
+  const state = { open: "To answer", escalated: "Your choice in the shaping chat", settled: "Settled",
+    handed_on: "Goes to planning" };
   return findings.length ? part("Brief challenge findings", ...findings.map((f) => html`
     ${text(`${f.reader}, ${f.id}: ${f.place}: ${f.problem}`, { weight: "semibold" })}
     ${text(state[f.state] ?? (f.disposition === "revised" ? "Revision to read" : "No-change answer to read"))}
@@ -218,7 +219,8 @@ export function approval(d) {
     d.brief.approve_refused ? refusal(d.brief.approve_refused) : nothing,
     on ? readDetails(d) : nothing,
     versionList(d.brief.versions, "Versions", act),
-    d.brief.read?.findings.some((f) => f.state !== "settled") ? nothing : row(reviseButton(d, key)));
+    d.brief.read?.findings.some((f) => !["settled", "handed_on"].includes(f.state)) ? nothing
+      : row(reviseButton(d, key)));
 }
 
 // What approving starts (TD-151): the brief, details included, becomes the baseline; then the challenge, planning,

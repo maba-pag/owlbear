@@ -12,7 +12,8 @@ from owlbear_delivery_next.change_contracts.tool_types import Args, Spec
 
 type Reader = Literal["need", "build", "pipeline", "route"]
 READERS: tuple[Reader, ...] = ("need", "build", "pipeline", "route")
-type State = Literal["open", "escalated", "answered", "settled"]
+type State = Literal["open", "escalated", "answered", "settled", "handed_on"]
+type FindingKind = Literal["proof", "commitment"]
 type Disposition = Literal["revised", "no_change"]
 type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -20,6 +21,18 @@ type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 class Finding(Args):
     """A problem encountered by an assigned reader."""
 
+    kind: FindingKind | None = Field(
+        default=None,
+        description=(
+            "Required. `proof`: settling the problem changes only a test, command, check, fixture or assertion; "
+            "what the owner sees and what the Change covers stay exactly as the brief says. `commitment`: everything "
+            "else. Settling it could change what the Change does or covers, how data saved before it is treated, or "
+            "what the owner does himself and when. That includes a criterion that no automated proof available to "
+            "Delivery can show, a problem in a person check or in a visual state that the owner judges, and brief "
+            "text that asks for more or less than an existing test or the rest of the brief allows. When unsure, "
+            "`commitment`. A problem that is both is two findings."
+        ),
+    )
     place: Text = Field(
         description="Give the criterion ID, check key, state key or brief field. "
         "Quote the sentence if the place names more than one sentence."
@@ -61,7 +74,7 @@ class Expectation:
     earlier: tuple[str, ...] = ()
 
     def errors(self, result: BriefReadResult) -> list[str]:
-        """Check judgement coverage and the round's eligible repeat references."""
+        """Check classification, judgement coverage and the round's eligible repeat references."""
         keys = [x.finding for x in result.checked]
         errors = []
         if sorted(keys) != sorted(self.checked):
@@ -69,6 +82,8 @@ class Expectation:
                 f"checked: give one judgement with evidence for each supplied answer: {', '.join(self.checked)}"
             )
         for i, finding in enumerate(result.findings):
+            if finding.kind is None:
+                errors.append(f"findings[{i}].kind: give proof or commitment")
             if finding.repeats and finding.repeats not in self.earlier:
                 errors.append(f"findings[{i}].repeats: name an earlier finding from this Change")
         return errors

@@ -51,7 +51,24 @@ def clean(c: Change) -> bool:
         and read.verdicts
         and not read.request
         and read.snapshot.version == read.verdicts[-1].version == c.brief.version == c.brief.challenged
-        and all(f.state == "settled" for f in read.findings)
+        and all(f.state in {"settled", "handed_on"} for f in read.findings)
+    )
+
+
+def handed_on(c: Change) -> list[review.BriefFinding]:
+    """Findings left for planning to check."""
+    return [f for f in c.brief_read.findings if f.state == "handed_on"] if c.brief_read else []
+
+
+def _clean_reason(c: Change) -> str:
+    version = c.brief.version
+    ids = [f.id for f in handed_on(c)]
+    if not ids:
+        return f"No findings remain for brief v{version}. You can approve this version."
+    names = " and ".join((", ".join(ids[:-1]), ids[-1])) if len(ids) > 1 else ids[0]
+    return (
+        f"Nothing is left to settle in brief v{version}. Planning checks the automated proof of {names}. "
+        "You can approve this version."
     )
 
 
@@ -66,7 +83,7 @@ def next_reason(c: Change) -> str:
     if found:
         return f"Brief v{version} has findings to settle. Continue in the shaping chat."
     if clean(c):
-        return f"No findings remain for brief v{version}. You can approve this version."
+        return _clean_reason(c)
     if c.brief_read and c.brief_read.snapshot:
         return f"Brief v{version} changed since the last read. Route must read the changes before you can approve it."
     return f"Brief v{version} needs its first challenge. Continue in the shaping chat."
@@ -112,6 +129,8 @@ def _validate_answers(c: Change, found: dict[str, review.BriefFinding], given: d
     added = {x.after for x in edits if not x.before}
     for key, answer in given.items():
         f = found[key]
+        if f.kind == "proof" and answer.owner_choice:
+            return f"answers: {key} is automated proof: answer it without the owner"
         if (f.owner or answer.owner_choice) and answer.owner_choice not in choices:
             return f"answers: {key} needs the exact saved question the owner decided"
         before = brief_snapshot.keys_at(f.place, old.items)
@@ -157,7 +176,7 @@ def expected(c: Change) -> review.Expectation:
     )
 
 
-def _new_findings(read: review.BriefRead, active: review.Request, current: review.Snapshot) -> None:
+def _new_findings(read: review.BriefRead, active: review.Request, current: review.Snapshot) -> bool:
     readers = review.READERS if read.snapshot is None else ("route",)
     streams = [[(name, f) for f in active.readers[name].findings] for name in readers]
     for batch in zip_longest(*streams):
@@ -168,17 +187,21 @@ def _new_findings(read: review.BriefRead, active: review.Request, current: revie
             place = brief_snapshot.key_of(f.place, current.items)
             keys = brief_snapshot.keys_at(f.place, current.items)
             items = current.items["Owner-stated items"]
-            owner = bool(f.repeats or (reader == "route" and isinstance(items, list) and place in items))
+            owner = f.kind != "proof" and bool(
+                f.repeats or (reader == "route" and isinstance(items, list) and place in items)
+            )
+            state: review.State = "escalated" if owner else "handed_on" if f.repeats else "open"
             found = review.BriefFinding(
                 **f.model_dump(),
                 id=f"F{len(read.findings) + 1}",
                 reader=reader,
                 raised=active.round,
-                state="escalated" if owner else "open",
+                state=state,
                 owner=owner,
                 prior=current.items[place] if place in current.items else {key: current.items[key] for key in keys},
             )
             read.findings.append(found)
+    return any(streams)
 
 
 def complete(c: Change, active: review.Request, now: datetime) -> None:
@@ -199,19 +222,22 @@ def complete(c: Change, active: review.Request, now: datetime) -> None:
             else:
                 f.attached = False
         if (check := checks.get(f.id)) is not None:
-            f.state = "settled" if check.settled else "escalated"
-            f.owner, f.judgement = not check.settled, check.reason
-    _new_findings(read, active, current)
+            f.owner = not check.settled and f.kind != "proof"
+            f.state = "settled" if check.settled else "escalated" if f.owner else "handed_on"
+            f.judgement = check.reason
+    raised = _new_findings(read, active, current)
     read.snapshot, read.request = current, None
     read.verdicts.append(
         Verdict(
             round=active.round,
             version=active.version,
-            upheld=sum(not x.settled for x in checks.values()),
+            upheld=sum(f.id in checks and f.state == "escalated" for f in read.findings),
         )
     )
     b = c.brief
     b.requested = None
+    if raised:
+        b.approve_if_clean = None
     if addressing(c):
         b.challenged = b.approve_if_clean = None
     else:
@@ -225,6 +251,7 @@ def finding_row(f: review.BriefFinding) -> dict[str, object]:
     out: dict[str, object] = f.model_dump(
         include={
             "id",
+            "kind",
             "reader",
             "place",
             "problem",

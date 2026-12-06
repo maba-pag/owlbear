@@ -1,9 +1,24 @@
 {
   "replies": {
     "GET /changes": ["[].handle", "[].slug", "[].step", "[].line", "[].action", "[].actor"],
-    "GET /chat/brief/{slug}": ["challenge.version", "challenge.round", "problem", "person_checks[].served"],
+    "GET /chat/brief/{slug}": [
+      "challenge.version",
+      "challenge.round",
+      "challenge.findings[].kind",
+      "challenge.findings[].state",
+      "problem",
+      "person_checks[].served"
+    ],
     "GET /chat/capture/{slug}": ["running", "version"],
-    "GET /chat/challenge/{slug}": ["running", "version", "round", "findings", "approvable", "next"],
+    "GET /chat/challenge/{slug}": [
+      "running",
+      "version",
+      "round",
+      "findings[].kind",
+      "findings[].state",
+      "approvable",
+      "next"
+    ],
     "GET /chat/contract": ["supported"],
     "GET /chat/decisions": [
       "decisions_in_force[]",

@@ -69,7 +69,11 @@ def revising(c: Change) -> None:
 
 @pytest.mark.browser
 def test_details_off_then_on(c1, pds) -> None:
-    with opened(c1, pds) as page:
+    def handed_on(c: Change) -> None:
+        finding = c.brief_read.findings[-1]
+        finding.kind, finding.state, finding.repeats = "proof", "handed_on", "F5"
+
+    with opened(c1, pds, handed_on) as page:
         detail = page.locator("#detail")
         expect(detail.locator(".status")).to_contain_text("brief v4")
         expect(detail).to_contain_text(UNREVIEWED)
@@ -81,8 +85,9 @@ def test_details_off_then_on(c1, pds) -> None:
             (1, "Brief challenge, round 1: read brief v2"),
             (2, "Brief challenge, round 2: read brief v3"),
         ):
-            expect(versions.nth(n)).to_contain_text(f"v{n + 1} findings")
-            expect(versions.nth(n).locator(".dot.findings")).to_have_count(1)
+            state = "findings" if n == 1 else "clean"
+            expect(versions.nth(n)).to_contain_text(f"v{n + 1} {state}")
+            expect(versions.nth(n).locator(f".dot.{state}")).to_have_count(1)
             expect(versions.nth(n).locator("ul")).to_have_text(challenge)
         expect(versions.nth(3)).to_contain_text("v4 not challenged, current")
         expect(versions.nth(3).locator(".dot.unreviewed")).to_have_count(1)
@@ -105,6 +110,8 @@ def test_details_off_then_on(c1, pds) -> None:
         expect(detail.get_by_role("heading", name="Recent activity")).to_be_visible()
         expect(detail.get_by_text("Brief challenge findings", exact=True)).to_be_visible()
         expect(detail).to_contain_text("route, F6:")
+        expect(detail.get_by_text("Goes to planning", exact=True)).to_be_visible()
+        expect(detail.get_by_role("button", name="Revise the brief in a new chat")).to_be_visible()
         expect(detail).to_contain_text("Shaper's answer: Both decisions govern how a brief is shaped")
         expect(versions).to_have_count(4)  # what shows without the details stays
 
@@ -188,6 +195,9 @@ def test_a_version_saved_after_its_loop_ended_says_when_its_challenge_starts_and
         approve.click()
         expect(pds.modal(page)).to_contain_text("Approve brief v5 once its read is clean?")
         expect(pds.modal(page)).to_contain_text("Nothing is approved yet")
+        expect(pds.modal(page)).to_contain_text(
+            "If it finds something, v5 stays unapproved and this page says what is next."
+        )
         pds.settled(page)
         for key in ["Shift+Tab"] * 3 + ["Tab"] * 3:  # the dialog keeps focus at both ends
             page.keyboard.press(key)

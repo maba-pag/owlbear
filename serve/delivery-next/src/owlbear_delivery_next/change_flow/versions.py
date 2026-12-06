@@ -66,7 +66,14 @@ def brief(c: Change) -> dict:
     result = []
     for n in range(1, b.version + 1):
         complete = [v for v in read.verdicts if v.version == n] if read else []
-        found = [f for f in read.findings if complete and f.raised == complete[-1].round] if read else []
+        found = (
+            any(
+                f.raised == complete[-1].round and (f.state != "handed_on" or f.answer is not None)
+                for f in read.findings
+            )
+            if read and complete
+            else False
+        )
         state = "unreviewed"
         if n == b.requested and brief_rounds.shaped(c):
             state = "running"
