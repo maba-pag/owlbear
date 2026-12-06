@@ -11,13 +11,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from owlbear_delivery_next.change_contracts.check_proof import Proof
     from owlbear_delivery_next.change_contracts.models import ItemRef, StepKind
     from owlbear_delivery_next.change_contracts.permissions import Policy
     from owlbear_delivery_next.change_contracts.preparation import Preparing
     from owlbear_delivery_next.local_system import pds_skill
     from owlbear_delivery_next.local_system.processes import Pids
     from owlbear_delivery_next.runtimes import watch_feed
-    from owlbear_delivery_next.workflow_steps.project_checks import Proof
 
 
 @dataclass(frozen=True)

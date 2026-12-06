@@ -51,7 +51,7 @@ from owlbear_delivery_next.runtimes import missing
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from owlbear_delivery_next.workflow_steps.project_checks import Proof
+    from owlbear_delivery_next.change_contracts.check_proof import Proof
 
 type Ending = Literal[
     "result",

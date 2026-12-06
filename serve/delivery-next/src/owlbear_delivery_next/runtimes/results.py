@@ -29,9 +29,9 @@ from owlbear_delivery_next.runtimes import amendments
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from owlbear_delivery_next.change_contracts.check_proof import Proof
     from owlbear_delivery_next.runtimes.sdk_adapter import Session
     from owlbear_delivery_next.runtimes.session_result import Ending, Run
-    from owlbear_delivery_next.workflow_steps.project_checks import Proof
 
     # Parsed call, its errors, the tree read and what refused it: invalid arguments, failed checks or the wrong order.
     Checked = tuple[tools.Args | None, list[str], tools.Worktree | None, str]

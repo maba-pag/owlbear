@@ -92,6 +92,7 @@ from owlbear_delivery_next.workflow_steps.sessions import UsageUnreadError
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from owlbear_delivery_next.change_contracts.check_proof import Proof
     from owlbear_delivery_next.change_contracts.models import Change, Step
     from owlbear_delivery_next.github.account import Writer
     from owlbear_delivery_next.state_store.store import Lock
@@ -149,7 +150,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
     asked = lookup.Asked(store, lock, lambda: change)  # the worker's lookup_decisions (TD-456)
     judged = exception_workers.Asked(store, lock, lambda: change, path)
 
-    def prove(commit: str, command: str) -> project_checks.Proof:
+    def prove(commit: str, command: str) -> Proof:
         return project_checks.prove(repo, commit, ".", command, lambda e: store.log(lock, slug, e))
 
     def config(at: Path) -> sdk_adapter.Session:
@@ -260,8 +261,8 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
 
 
 def _build_proof(
-    run: session_result.Run, base: str | None, reprove: Callable[[str, str], project_checks.Proof] | None
-) -> project_checks.Proof | None:
+    run: session_result.Run, base: str | None, reprove: Callable[[str, str], Proof] | None
+) -> Proof | None:
     if reprove is None:
         return run.check_proof
     if isinstance(run.payload, tools.BuildResult) and not run.checks and run.head and run.head != base:
@@ -271,9 +272,7 @@ def _build_proof(
     return None
 
 
-def _apply_agent_result(
-    change: Change, result: loop.StepResult, proof: project_checks.Proof | None, now: datetime
-) -> Change:
+def _apply_agent_result(change: Change, result: loop.StepResult, proof: Proof | None, now: datetime) -> Change:
     if change.amending is not None:
         return change
     if proof is not None and not proof.passed:

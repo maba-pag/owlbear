@@ -243,7 +243,7 @@ def test_proof_installs_the_root_enclosing_and_checked_packages_in_their_own_dir
     committed(change_repo, files)
     proof = project_checks.prove(change_repo, worktree.head(change_repo), APP, COMMAND, lambda _e: None)
     assert proof.passed
-    assert proof.checked.result.output == "ci\nci\nci"
+    assert proof.checked.output == "ci\nci\nci"
     assert {run.package for run in proof.installs} == {".", "packages", APP}
 
 

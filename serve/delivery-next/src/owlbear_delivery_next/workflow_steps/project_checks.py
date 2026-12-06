@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import check_hint
+from owlbear_delivery_next.change_contracts.check_proof import Proof, Trial
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Option, Part, StepKind
 from owlbear_delivery_next.change_contracts.profile_record import Profile
@@ -31,60 +31,6 @@ RETRY_FAILED = (
 )
 
 
-@dataclass(frozen=True)
-class Trial:
-    """One install or check run in the detached worktree."""
-
-    package: str
-    command: str
-    result: check.CommandResult
-
-    def status(self) -> str:
-        """The exit and duration, or the executor's diagnosis when no exit was observed."""
-        if self.result.exit_code is None:
-            return self.result.reason.partition("; it printed: ")[0]
-        return f"exit {self.result.exit_code} after {self.result.elapsed_seconds:.0f} s"
-
-    def line(self) -> str:
-        """Identify this command and what happened when it ran."""
-        return f"`{self.command}` in {self.package}: {self.status()}"
-
-
-@dataclass(frozen=True)
-class Proof:
-    """The candidate and every command actually run, including an install that prevented the check."""
-
-    commit: str
-    command: str
-    installs: tuple[Trial, ...]
-    checked: Trial | None
-
-    @property
-    def last(self) -> Trial:
-        """The last run, which is the check unless installation failed first."""
-        return self.checked or self.installs[-1]
-
-    @property
-    def passed(self) -> bool:
-        """The check ran and exited successfully."""
-        return self.checked is not None and self.checked.result.exit_code == 0
-
-    def output(self) -> str:
-        """All the output, with the command identified when more than one ran."""
-        if not self.installs:
-            return self.last.result.output
-        runs = (*self.installs, self.checked) if self.checked is not None else self.installs
-        return "\n\n".join(f"{run.line()}\n{run.result.output}" for run in runs)
-
-    def rejection(self) -> str:
-        """Return the builder's field error for a failed proof."""
-        why = self.last.status() if self.checked is not None else f"install {self.last.line()}"
-        return (
-            f"checks[0]: Delivery ran it in a clean copy of your commit: {why} - make it pass there: "
-            f"it must install what it needs beyond the detected install commands\n{self.output()}"
-        ).rstrip()
-
-
 def prove(repo: Path, commit: str, package: str, command: str, log: Callable[[dict[str, Any]], None]) -> Proof:
     """Run a check and its detected installs in a fresh detached copy of one commit."""
     with TemporaryDirectory(prefix="owlbear-check-") as root:
@@ -104,14 +50,14 @@ def _prove(at: Path, commit: str, package: str, command: str, log: Callable[[dic
             "event": "project-check-proof", "head": commit, "package": home, "command": cmd,
             "exit_code": result.exit_code, "elapsed_seconds": result.elapsed_seconds,
         })  # fmt: skip
-        return Trial(home, cmd, result)
+        return Trial(home, cmd, result.reason, result.output, result.exit_code, result.elapsed_seconds)
 
     detected = Profile(entries=profile.package_entries(at))
     installed: list[Trial] = []
     for home, install in worktree.installs(detected, [package]):
         tried = run(home, install)
         installed.append(tried)
-        if tried.result.exit_code != 0:
+        if tried.exit_code != 0:
             return Proof(commit, command, tuple(installed), None)
     return Proof(commit, command, tuple(installed), run(package, command))
 
@@ -225,7 +171,7 @@ def decision(kind: StepKind, proof: Proof, now: datetime) -> loop.StepResult:
             *(f"Installed first: {trial.line()}" for trial in proof.installs),
         ]
     )
-    output = "\n".join(proof.last.result.output.splitlines()[-20:]) or "It printed nothing."
+    output = "\n".join(proof.last.output.splitlines()[-20:]) or "It printed nothing."
     parts = [
         Part(label="Command", text=proof.command),
         Part(label="Delivery's run", text=ran),
