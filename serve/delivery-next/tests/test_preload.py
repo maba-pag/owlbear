@@ -72,6 +72,22 @@ def test_exception_judgment_loads_its_skill() -> None:
     assert preload.missing("quality-judge", job="exception-judgment") == []
 
 
+def test_the_check_finder_uses_its_own_agent_file_and_tools() -> None:
+    meta, body = preload.agent_file("preparer", "check-proposal")
+    assert meta["name"] == "owlbear-check-finder"
+    assert "Try the command in `repo/` before you submit it." in body
+    assert preload.tools("preparer", "check-proposal") == [
+        "bash",
+        "read_bash",
+        "list_bash",
+        "stop_bash",
+        "view",
+        "glob",
+        "grep",
+    ]
+    assert preload.required("preparer", job="check-proposal") == ()
+
+
 def test_code_audit_skill_loads_only_for_the_audit_and_verification_jobs() -> None:
     jobs = {job for job, skills in preload.JOBS.items() if "owlbear-code-audit" in skills}
     assert jobs == {"code-audit", "audit-verify"}

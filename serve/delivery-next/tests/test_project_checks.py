@@ -6,14 +6,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from owlbear_delivery_next.change_contracts import check_hint, curation_tools, tools
+from owlbear_delivery_next.change_contracts import check_hint, check_proposal, curation_tools, tool_schema, tools
 from owlbear_delivery_next.change_contracts.failures import UNREAD
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, IntentItem
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Part, Question, Step, StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_flow import loop, worktree
-from owlbear_delivery_next.commands import runner
+from owlbear_delivery_next.commands import runner, setup_checks
 from owlbear_delivery_next.github.provider import MergeMethod, Repository, Rules
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import answers
@@ -22,6 +22,7 @@ from owlbear_delivery_next.runtimes import sdk_adapter, step_input
 from owlbear_delivery_next.runtimes.results import Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import profile
+from owlbear_delivery_next.state_store import spend_ledger
 from owlbear_delivery_next.state_store.store import Lock, Store, StoreError
 from owlbear_delivery_next.workflow_steps import project_checks
 
@@ -138,6 +139,150 @@ def configured(monkeypatch, scope, *, unread=False) -> Sessions:
     return fake
 
 
+def test_setup_proves_detected_commands_without_touching_other_confirmations(change_repo, store, monkeypatch):
+    committed(
+        change_repo,
+        {
+            f"{APP}/package.json": '{"name":"app","scripts":{"test":"echo app"}}',
+            f"{LIB}/package.json": '{"name":"lib","scripts":{"test":"cat verdict.txt"}}',
+            f"{LIB}/package-lock.json": '{"name":"lib","lockfileVersion":3,"packages":{"":{"name":"lib"}}}',
+            f"{LIB}/verdict.txt": "Tests passed in the committed copy\n",
+        },
+    )
+    (change_repo / LIB / "verdict.txt").write_text("Uncommitted changes\n")
+    prof = profile.detect(change_repo, GitHub(), None)
+    prof = profile.confirm(prof, f"check:{APP}", "npm test", datetime.now(UTC))
+    assert not store.write_profile(prof)
+    monkeypatch.setattr(sdk_adapter, "run", lambda _cfg: pytest.fail("there is a detected command"))
+    said = []
+    assert setup_checks.terminal(store, change_repo, prof, lambda _q: "y", said.append)
+    assert said[0] == (
+        f"Check command: detected in {LIB}/package.json scripts.test. OwlBear runs it once "
+        f"in a clean copy of {worktree.head(change_repo)}."
+    )
+    assert said[1].startswith(f"  install: `npm ci` in {LIB}: exit 0 after ")
+    assert said[2].startswith(f"  check: `npm test` in {LIB}: exit 0 after ")
+    assert "Tests passed in the committed copy" in "\n".join(said)
+    assert "Uncommitted changes" not in "\n".join(said)
+    assert said[-1] == "Check command confirmed and saved."
+    saved = store.read_profile()
+    assert saved.entries[f"check:{APP}"] == prof.entries[f"check:{APP}"]
+    assert {k for k in saved.entries if saved.entries[k] != prof.entries[k]} == {f"check:{LIB}"}
+    redetected = profile.detect(change_repo, GitHub(), saved)
+    assert profile.is_confirmed(redetected.entries[f"check:{LIB}"])
+    assert not setup_checks.uncovered(redetected)
+
+
+def setup_session(monkeypatch, store, proposal, *, verified="verified", confirmed=True):
+    sessions = []
+
+    async def run(cfg):
+        sessions.append(cfg)
+        assert cfg.judging
+        assert not cfg.policy.write
+        assert cfg.memory is None
+        booked = spend_ledger.where()
+        assert (booked.project, booked.clone, booked.job, booked.change) == (
+            store.root.name,
+            store.root.name,
+            "check-proposal",
+            "",
+        )
+        at = cfg.worktree / "repo"
+        assert git(at, "rev-parse", "--abbrev-ref", "HEAD") == "HEAD"
+        (at / "session-only").touch()
+        result = Run(cfg.session_id, model_check=verified, termination=Termination(confirmed=confirmed))
+        text, ok = Gate(cfg, result, lambda **_e: None, lambda: None).call(cfg.submit, proposal)
+        assert ok, text
+        return result
+
+    monkeypatch.setattr(sdk_adapter, "run", run)
+    return sessions
+
+
+def test_setup_finds_one_root_check_when_a_package_is_missing_one(change_repo, store, monkeypatch):
+    committed(
+        change_repo,
+        {
+            f"{APP}/package.json": '{"scripts":{"test":"echo app"}}',
+            f"{LIB}/package.json": "{}",
+            "test_slugify.py": "import pathlib, unittest\n\nclass Test(unittest.TestCase):\n"
+            "    def test_starts_clean(self):\n"
+            "        self.assertFalse(pathlib.Path('session-only').exists())\n",
+        },
+    )
+    prof = profile.detect(change_repo, GitHub(), None)
+    assert not store.write_profile(prof)
+    command, reason = "python3 -m unittest test_slugify", "The root tests use unittest."
+    sessions = setup_session(monkeypatch, store, {"check": command, "reason": reason})
+    said, answers = [], []
+    assert setup_checks.terminal(store, change_repo, prof, lambda q: answers.append(q) or "n", said.append)
+    (cfg,) = sessions
+    assert cfg.message == (
+        f"Find the command that runs this project's existing tests. The repository is in `repo/` "
+        f"at commit {worktree.head(change_repo)} (a detached copy; nothing you do there is kept). "
+        f"Packages without a confirmed check command: {APP}, {LIB}. Submit one command for the repository root."
+    )
+    assert not cfg.worktree.exists()
+    assert said[0].startswith(f"Check command: none detected. One agent session (the check finder, {cfg.model}) ")
+    assert f"  check: `{command}` in .: exit 0 after " in "\n".join(said)
+    assert "Ran 1 test" in "\n".join(said)
+    assert answers == ["Use this check command? [y/N] "]
+    assert said[-1] == "Not saved."
+    assert store.read_profile() == prof
+
+
+def test_setup_guard_reads_the_committed_script_and_never_runs_a_refused_proposal(change_repo, store, monkeypatch):
+    committed(change_repo, {"check.sh": "git -c core.hooksPath=/dev/null status\n"})
+    (change_repo / "check.sh").write_text("printf 'an uncommitted safe script\\n'\n")
+    setup_session(monkeypatch, store, {"check": "sh check.sh", "reason": "The repository's test script."})
+    monkeypatch.setattr(project_checks.check, "measured", lambda *_a: pytest.fail("the refused command ran"))
+    result = setup_checks.discover(store, change_repo, Profile())
+    assert isinstance(result, str)
+    assert result.startswith("The shell guard refused the check finder's proposal:")
+    assert "core.hooksPath" in result
+
+
+def test_setup_keeps_failed_proof_output_and_never_asks_to_save_it(change_repo, store):
+    output = "\n".join(f"line {i}" for i in range(30))
+    committed(change_repo, {"package.json": '{"scripts":{"test":"cat failures.txt; exit 7"}}', "failures.txt": output})
+    prof = profile.detect(change_repo, GitHub(), None)
+    assert not store.write_profile(prof)
+    said = []
+    assert setup_checks.terminal(store, change_repo, prof, pytest.fail, said.append)
+    assert "Check command: none confirmed. `npm test` in .: exit 7" in said[-1]
+    assert output in said[-1]
+    assert store.read_profile() == prof
+
+
+@pytest.mark.parametrize(
+    ("admission", "wording"),
+    [
+        ({}, "No tests exist."),
+        ({"verified": "unknown"}, "model is unknown"),
+        ({"confirmed": False}, "not confirmed gone"),
+    ],
+)
+def test_setup_shows_why_the_finder_has_no_admitted_command(change_repo, store, monkeypatch, admission, wording):
+    setup_session(monkeypatch, store, {"check": "", "reason": "No tests exist."}, **admission)
+    said = []
+    assert setup_checks.terminal(store, change_repo, Profile(), pytest.fail, said.append)
+    assert wording in said[-1]
+    assert "The project's first Change sets one up in its first task" in said[-1]
+
+
+def test_proposal_refuses_shell_operators_and_a_blank_reason():
+    found, errors = tool_schema.parse(check_proposal.CheckProposal, {"check": "pytest && echo done", "reason": " "})
+    assert found is None
+    assert errors == [
+        (
+            "check: not one simple command - give one program with its arguments, without shell operators, "
+            "so that Delivery can append the tests a task touches"
+        ),
+        "reason: say why this command, or why there is nothing to run",
+    ]
+
+
 def built(store, repo, monkeypatch, *, unread=False) -> Sessions:
     fake = configured(monkeypatch, "a.txt", unread=unread)
     made(store, repo, "a.txt")
@@ -215,7 +360,7 @@ def test_clean_copy_refuses_a_check_that_depends_on_an_untracked_file(change_rep
     cfg = sdk_adapter.Session(
         kind=StepKind.BUILD, worktree=change_repo, session_id="clean-copy", message="", resume=False,
         policy=Policy(change_repo, write=True), observe=lambda: worktree.observe(change_repo, "main", base), checks=(),
-        check_proof=lambda head, cmd: project_checks.prove(change_repo, head, ".", cmd, lambda _e: None),
+        check_proof=lambda head, cmd: project_checks.prove(change_repo, head, (".", cmd), lambda _e: None),
     )  # fmt: skip
     payload = tools.BuildResult(summary="Needs a marker", checks=[{"command": COMMAND, "exit_code": 0}])
     run = Run(cfg.session_id, checks=cfg.checks)
@@ -241,7 +386,7 @@ def test_proof_installs_the_root_enclosing_and_checked_packages_in_their_own_dir
     }
     files[f"{APP}/check.sh"] = "cat ../../installed ../installed installed\n"
     committed(change_repo, files)
-    proof = project_checks.prove(change_repo, worktree.head(change_repo), APP, COMMAND, lambda _e: None)
+    proof = project_checks.prove(change_repo, worktree.head(change_repo), (APP, COMMAND), lambda _e: None)
     assert proof.passed
     assert proof.checked.output == "ci\nci\nci"
     assert {run.package for run in proof.installs} == {".", "packages", APP}

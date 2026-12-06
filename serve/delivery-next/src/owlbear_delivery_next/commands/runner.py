@@ -151,7 +151,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
     judged = exception_workers.Asked(store, lock, lambda: change, path)
 
     def prove(commit: str, command: str) -> Proof:
-        return project_checks.prove(repo, commit, ".", command, lambda e: store.log(lock, slug, e))
+        return project_checks.prove(repo, commit, (".", command), lambda e: store.log(lock, slug, e))
 
     def config(at: Path) -> sdk_adapter.Session:
         parts = step_input.session(change, profile, at, others, ctx)

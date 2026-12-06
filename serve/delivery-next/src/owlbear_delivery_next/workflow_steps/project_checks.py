@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
@@ -18,7 +19,7 @@ from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.workflow_steps import check, engine
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from typing import Any
 
     from owlbear_delivery_next.change_contracts.models import Change
@@ -31,16 +32,33 @@ RETRY_FAILED = (
 )
 
 
-def prove(repo: Path, commit: str, package: str, command: str, log: Callable[[dict[str, Any]], None]) -> Proof:
-    """Run a check and its detected installs in a fresh detached copy of one commit."""
+@contextmanager
+def detached(repo: Path, commit: str) -> Iterator[Path]:
+    """Make a fresh detached copy of a commit, in a temporary folder as repo/."""
     with TemporaryDirectory(prefix="owlbear-check-") as root:
         at = Path(root) / "repo"
         worktree.git(repo, "worktree", "add", "--quiet", "--detach", str(at), commit)
         try:
-            return _prove(at, commit, package, command, log)
+            yield at
         finally:
             worktree.git(repo, "worktree", "remove", "--force", str(at))
             worktree.git(repo, "worktree", "prune")
+
+
+def prove(
+    repo: Path,
+    commit: str,
+    check_command: tuple[str, str],
+    log: Callable[[dict[str, Any]], None],
+    *,
+    admit: Callable[[Path], None] | None = None,
+) -> Proof:
+    """Run a check and its detected installs in a fresh detached copy of one commit."""
+    package, command = check_command
+    with detached(repo, commit) as at:
+        if admit is not None:
+            admit(at)
+        return _prove(at, commit, package, command, log)
 
 
 def _prove(at: Path, commit: str, package: str, command: str, log: Callable[[dict[str, Any]], None]) -> Proof:
@@ -71,7 +89,7 @@ def gates(cause: str | None) -> bool:
 def profile_for(store: Store, lock: Lock, change: Change, repo: Path) -> Profile | None:
     """Provide confirmed checks when covered; otherwise apply the latest check answer, if any."""
     prof = store.read_profile() or Profile()
-    if not _uncovered(prof, change.brief.scope):
+    if not uncovered(prof, change.brief.scope):
         return _covered(change, prof)
     latest = next((q for q in reversed(change.questions) if gates(q.cause)), None)
     command = next((p.text for p in latest.parts if p.label == "Command"), "") if latest else ""
@@ -80,7 +98,7 @@ def profile_for(store: Store, lock: Lock, change: Change, repo: Path) -> Profile
         return _covered(change, _confirm(store, lock, change, prof, command))
     if command and option == "no":
         path = Path(change.names.worktree)
-        proof = prove(repo, worktree.head(path), ROOT, command, lambda e: store.log(lock, change.slug, e))
+        proof = prove(repo, worktree.head(path), (ROOT, command), lambda e: store.log(lock, change.slug, e))
         now = datetime.now(UTC)
         store.write(lock, loop.apply(change, decision(change.step.kind, proof, now), now))
         return None
@@ -95,7 +113,7 @@ def settle(store: Store, change: Change, now: datetime) -> None:
     q = loop.open_question(change)
     if q is None or not gates(q.cause):
         return
-    if (prof := store.read_profile()) is not None and not _uncovered(prof, change.brief.scope):
+    if (prof := store.read_profile()) is not None and not uncovered(prof, change.brief.scope):
         why = "the project's check commands were confirmed on another Change"
         q.answer = Answer(option="settled", text=why, at=now)
         q.effect_observed_at, change.outcome = now, None
@@ -119,7 +137,7 @@ def _homes(prof: Profile, scope: Sequence[str]) -> set[str]:
     return homes
 
 
-def _uncovered(prof: Profile, scope: Sequence[str]) -> list[str]:
+def uncovered(prof: Profile, scope: Sequence[str]) -> list[str]:
     """Every unconfirmed package of the project once the scope touches one, with the root when the scope needs it."""
     homes, covered = _homes(prof, scope), {p for p, _ in worktree.checks(profile.vouched(prof))}
     if ROOT in covered or homes <= covered:

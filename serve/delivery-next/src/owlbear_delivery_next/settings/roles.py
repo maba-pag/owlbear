@@ -21,6 +21,7 @@ SESSIONS: dict[str, Role] = {
     StepKind.TESTS: "test-reviewer",  # a test review's shares (TD-373)
     StepKind.BUILD: "builder",
     StepKind.CHECK: "preparer",
+    "check-proposal": "preparer",
     StepKind.REVIEW: "reviewer",  # task and final review
     "visual-review": "reviewer",
     "design-review": "design-judge",
