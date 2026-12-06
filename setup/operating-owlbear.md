@@ -537,7 +537,8 @@ asking you to approve a suppression.
 An exhausted merge-check inventory stop offers **Pause or abandon the Change**, not a rerun.
 The recorded stop remains visible even while paused.
 
-A brief's findings are settled in its shaping chat, not on the Changes page. When the brief panel says that
+A brief's findings are settled in its shaping chat, not on the Changes page. A finding about automated proof
+that shaping does not settle goes to planning and needs nothing from you. When the brief panel says that
 findings wait or that your choice is needed, use **Continue in the shaping chat**. Delivery posts nothing into a
 chat for this.
 
