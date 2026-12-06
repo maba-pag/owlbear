@@ -9,6 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from owlbear_delivery_next.commands import setup_checks
 from owlbear_delivery_next.commands.setup_profile import (
     Ask,
     confirm,
@@ -287,10 +288,17 @@ def run(
         str(local_home.stable(Path(sys.executable))),
         lambda t: sys.stdout.write(t + "\n"),
     )
+
+    check_ask = ask if _check_interactive(yes=yes) else None
+    project_files = _project_files(repo, python, local_files, ask, say)
+    finish = partial(
+        _settle, store, say, project_files, partial(setup_checks.terminal, store, repo, ask=check_ask, say=say)
+    )
+
     if receipt := profile_repair.pending(store):  # an owner-confirmed replacement that was not yet published
         if not publish_repair(store, receipt, say, resumed=True):
             return 1
-        return _settle(store, receipt.profile, say, _project_files(repo, python, local_files, ask, say))
+        return finish(receipt.profile)
     found = saved(store, say)
     prev = found[0]
     writer = github_writer.of(store, repo, detecting=True)
@@ -318,7 +326,7 @@ def run(
         return 1
     if not keep(store, prof, found, say):
         return 1
-    return _settle(store, prof, say, _project_files(repo, python, local_files, ask, say))
+    return finish(prof)
 
 
 def _project_files(
@@ -328,9 +336,21 @@ def _project_files(
     return partial(write_project_files, repo, python, local_ask, say, given=given)
 
 
-def _settle(store: Store, prof: Profile, say: Callable[[str], object], project_files: Callable[[], None]) -> int:
+def _check_interactive(*, yes: bool) -> bool:
+    return not yes and sys.stdin.isatty()
+
+
+def _settle(
+    store: Store,
+    say: Callable[[str], object],
+    project_files: Callable[[], None],
+    check_command: Callable[[Profile], bool],
+    prof: Profile,
+) -> int:
     prefs_import.run(store)
     say(f"Profile v{prof.version} confirmed and saved in {store.root}")
+    if not check_command(prof):
+        return 1
     say("Delivery runs in OwlBear: run `owlbear start`, then add this project on its page.")
     project_files()
     if not readiness.shaper_path(Path.home()).exists():
