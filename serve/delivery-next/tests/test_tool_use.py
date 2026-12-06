@@ -15,7 +15,7 @@ from owlbear_delivery_next.runtimes.results import ACCEPTED, ENDED, Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 
 HEAD, BASE = "a" * 40, "b" * 40
-GOOD = {"summary": "Added greet().", "checks": []}
+GOOD = {"summary": "Added greet().", "checks": [{"command": "true", "exit_code": 0}]}
 SUBMIT = tools.SUBMIT.name
 
 
@@ -28,7 +28,7 @@ def session(base: str = BASE, **fields: object) -> sdk_adapter.Session:
         "m",
         resume=False,
         policy=Policy(Path(), write=False),
-        checks=(),
+        checks=("true",),
         journal=sdk_adapter.Journal(event=lambda _e: None),
         **fields,
     )

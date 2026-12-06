@@ -72,7 +72,7 @@ def gate(path: Path, c: Change, since: str, store: Store | None = None, *, curat
         resume=False,
         policy=Policy(path),
         observe=lambda: worktree.observe(path, c.names.target, since),
-        checks=(),
+        checks=("true",),
         lint_commands=COMMANDS,
         quality=lambda: quality.check(c, path, COMMANDS, folder=store.root),
         helpers=(judge.helper(),),
@@ -84,7 +84,7 @@ def gate(path: Path, c: Change, since: str, store: Store | None = None, *, curat
 
 
 def submit(g: Gate) -> tuple[str, bool]:
-    return g.call(tools.SUBMIT, {"summary": "Built", "checks": []})
+    return g.call(tools.SUBMIT, {"summary": "Built", "checks": [{"command": "true", "exit_code": 0}]})
 
 
 def request(path: Path, c: Change, since: str, store: Store | None = None) -> Change:

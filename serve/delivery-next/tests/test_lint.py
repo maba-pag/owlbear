@@ -54,14 +54,14 @@ def gate(work: Path, since: str, log: list[dict], commands: tuple[tuple[str, ...
         resume=False,
         policy=Policy(work),
         observe=lambda: worktree.observe(work, "main", since),
-        checks=(),
+        checks=("true",),
         lint_commands=commands,
     )
     return Gate(cfg, Run("s1"), lambda **e: log.append(e), lambda: None)
 
 
 def submit(g: Gate) -> tuple[str, bool]:
-    return g.call(tools.SUBMIT, {"summary": "Work.", "checks": []})
+    return g.call(tools.SUBMIT, {"summary": "Work.", "checks": [{"command": "true", "exit_code": 0}]})
 
 
 def tool(folder: Path, name: str, script: str) -> Path:
