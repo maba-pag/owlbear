@@ -21,6 +21,7 @@ import pytest
 import uvicorn
 from playwright.sync_api import Error, expect, sync_playwright
 
+from owlbear_delivery_next.change_contracts.check_proposal import CheckProposal
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
 from owlbear_delivery_next.commands import setup, setup_profile
 from owlbear_delivery_next.git.access import Access
@@ -28,18 +29,44 @@ from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github import branch_rules, repo_target
 from owlbear_delivery_next.github.provider import MergeMethod
 from owlbear_delivery_next.local_system import codebase, onboarding_git
+from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.machine_host import app, onboarding_job, onboarding_probe, onboarding_stages, project
 from owlbear_delivery_next.machine_host import machine as machine_module
 from owlbear_delivery_next.machine_host.machine import MachineError
 from owlbear_delivery_next.machine_host.onboarding import Onboarding, OnboardingError
 from owlbear_delivery_next.project_host.host import Host, HostRecord
-from owlbear_delivery_next.runtimes import readiness
+from owlbear_delivery_next.runtimes import readiness, sdk_adapter
+from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings.profile import DECLARED
 from owlbear_delivery_next.state_store import registry
 from owlbear_delivery_next.state_store.store import Store
 
 ALL = ("merge", "squash", "rebase")
 LIMIT = "Upgrade to GitHub Pro or make this repository public to enable this feature."
+CHECK_COMMAND = "python3 -m unittest test_start"
+CHECK_REASON = "The tests use unittest."
+
+
+def check_finder(command: str = "", reason: str = "There are no tests."):
+    async def run(cfg):
+        return Run(
+            cfg.session_id,
+            "result",
+            payload=CheckProposal(check=command, reason=reason),
+            termination=Termination(confirmed=True),
+            model_check="verified",
+        )
+
+    return run
+
+
+def add_check_test(folder: Path) -> None:
+    (folder / "test_start.py").write_text(
+        "import unittest\nfrom pathlib import Path\n\nclass Test(unittest.TestCase):\n    def test_start(self):\n"
+        "        self.assertTrue(Path('README.md').read_text().strip())\n"
+    )
+    git(folder, "add", "test_start.py")
+    git(folder, "commit", "-qm", "Add the first test")
 
 
 def git(cwd: Path, *args: str, strip: bool = True) -> str:
@@ -128,6 +155,7 @@ def hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Hub:
     monkeypatch.setattr(onboarding_git, "push_urls_name", lambda *_a, **_k: [])
     monkeypatch.setattr(readiness, "check", lambda *_a: [])
     monkeypatch.setattr(readiness, "reach", lambda _host: None)
+    monkeypatch.setattr(sdk_adapter, "run", check_finder())
     monkeypatch.setattr(setup_profile.profile, "detect", lambda *_a: Profile(version=1))
     return h
 
@@ -356,6 +384,29 @@ def test_a_run_rebuilt_from_its_receipt_resumes_without_repeating_an_effect(hub,
     assert facts(info)["registered"] is True
 
 
+def test_the_check_stage_waits_again_after_restart_and_saves_the_shown_command(hub, jobs, tmp_path, monkeypatch):
+    folder = committed_clone(hub, tmp_path, "ada/proj")
+    add_check_test(folder)
+    monkeypatch.setattr(sdk_adapter, "run", check_finder(CHECK_COMMAND, CHECK_REASON))
+    info = run(jobs, plan_for(jobs.probe({"kind": "folder", "folder": str(folder)}), protect=False))
+    proof = info["waiting"]
+    assert proof["kind"] == "check"
+    assert "Ran 1 test" in proof["output"]
+    assert proof["commands"][0].startswith(f"check: `{CHECK_COMMAND}` in .: exit 0 after ")
+    restarted = Onboarding(jobs.machine)
+    with pytest.raises(OnboardingError, match="waits for nothing"):
+        restarted.answer(info["id"], "check", value=True)
+    command = "python3 -m unittest discover"
+    monkeypatch.setattr(sdk_adapter, "run", check_finder(command, CHECK_REASON))
+    info = settle(restarted, restarted.resume(info["id"])["id"])
+    assert info["waiting"]["commands"][0].startswith(f"check: `{command}` in .: exit 0 after ")
+    monkeypatch.setattr(sdk_adapter, "run", lambda _cfg: pytest.fail("must keep the proof already shown"))
+    info = settle(restarted, restarted.answer(info["id"], "check", value=True)["id"])
+    assert Store.open(folder).read_profile().entries["check:."].value == command
+    assert stage(info, "check")["result"]["said"] == "Check command: confirmed."
+    assert facts(info)["registered"] is True
+
+
 def test_a_lost_create_answer_adopts_only_the_matching_empty_repository(hub, jobs, tmp_path, monkeypatch):
     found = jobs.probe({"kind": "new", "name": "demo", "folder": str(tmp_path / "demo")})
     real = hub.create
@@ -527,6 +578,7 @@ def test_the_dialog_takes_a_new_project_from_zero_to_new_change(hub, tmp_path, m
         expect(modal.locator(".facts")).to_contain_text("Registered: yes")
         expect(modal.locator(".facts")).to_contain_text("Profile confirmed: yes")
         expect(modal.locator(".facts")).to_contain_text("Ready for Delivery: yes")
+        expect(modal).to_contain_text("Check command: none yet (There are no tests.)")
         info = next(iter(machine.onboarding.jobs.values())).info()
         assert [s["state"] for s in info["stages"]] == ["done"] * len(info["stages"]), info
         assert git(hub.remotes / "ada/demo.git", "ls-tree", "-r", "--name-only", "main").split("\n") == [
@@ -557,6 +609,8 @@ def test_the_dialog_takes_a_new_project_from_zero_to_new_change(hub, tmp_path, m
 def test_existing_repo_onboarding_keeps_github_unchanged_by_default(hub, tmp_path, monkeypatch, pds):
     monkeypatch.setattr("owlbear_delivery_next.machine_host.onboarding._labels", lambda: (["release:minor"], ""))
     folder = committed_clone(hub, tmp_path, "ada/proj")
+    add_check_test(folder)
+    monkeypatch.setattr(sdk_adapter, "run", check_finder(CHECK_COMMAND, CHECK_REASON))
     with served(monkeypatch, pds) as (page, base, _machine):
         page.goto(f"{base}/projects#token=t")
         page.get_by_role("button", name="Add a project").click()
@@ -572,6 +626,26 @@ def test_existing_repo_onboarding_keeps_github_unchanged_by_default(hub, tmp_pat
         plan = request.value.post_data_json
         assert (plan["protect"], plan["labels"]) == (False, [])
         assert modal.get_by_role("checkbox", name="Create Global's labels: release:minor").count() == 0
+        expect(modal).to_contain_text("one agent session proposes it first, which uses AI credits")
+        before = list(hub.calls)
+        modal.get_by_role("button", name="Set up proj", exact=True).click()
+        modal.get_by_role("button", name="Confirm profile").click()
+        expect(modal).to_contain_text(f"`{CHECK_COMMAND}` in .: exit 0 after ")
+        expect(modal).to_contain_text("Proposed by the check finder")
+        expect(modal.get_by_role("heading", name="End of its output")).to_be_visible()
+        expect(modal.locator("pre", has_text="Ran 1 test")).to_be_visible()
+        use = modal.get_by_role("button", name="Use this check command")
+        skip = modal.get_by_role("button", name="Do not use it")
+        for button in (use, skip):
+            assert button.bounding_box()["height"] >= 24
+        use.focus()
+        page.keyboard.press("Tab")
+        expect(skip).to_be_focused()
+        skip.click()
+        expect(modal).to_contain_text("Check command: none yet (not saved).")
+        expect(modal.get_by_role("button", name="New Change")).to_be_visible()
+        assert "check:." not in Store.open(folder).read_profile().entries
+        assert not [call for call in hub.calls[len(before) :] if call[0] in {"ruleset", "create", "label"}]
 
 
 @pytest.mark.browser
@@ -804,8 +878,8 @@ def test_a_pending_profile_repair_is_published_on_retry(jobs, tmp_path, monkeypa
     published = []
     pending = SimpleNamespace(profile=Profile(version=4))
     monkeypatch.setattr(onboarding_stages.profile_repair, "pending", lambda _store: pending)
-    monkeypatch.setattr(setup_profile, "publish_repair", lambda _s, r, _say, *, resumed: published.append(
-        (r, resumed)) or True)  # fmt: skip
+    monkeypatch.setattr(setup_profile, "publish_repair", lambda store, r, _say, *, resumed: published.append(
+        (r, resumed)) or not store.write_profile(r.profile))  # fmt: skip
     info = run(jobs, plan_for(found, repository="ada/demo"))
     assert (stage(info, "profile")["result"], published) == ({"version": 4}, [(pending, True)])
 

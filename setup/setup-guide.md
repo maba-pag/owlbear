@@ -121,7 +121,8 @@ Adding a project here is the only way OwlBear starts serving it; opening the pro
 changes OwlBear.
 
 **Expected result:** the dialog ends with three facts, **Registered**, **Profile confirmed** and **Ready for
-Delivery**, and offers **New Change** when all three hold. A run that stopped stays on the Projects page with
+Delivery**, names the check command's result on its own line, and offers **New Change** when all three facts
+hold. A run that stopped stays on the Projects page with
 **Resume**; a project kept on this Mac only stays there with **Publish**.
 
 ### 5. Connect the project's chats
@@ -135,12 +136,16 @@ owlbear setup --repo ~/work/my-project
 ```
 
 Setup checks readiness and stops at the first problem with a `Next:` line naming the fix. Then it
-shows the detected project profile, asks for anything unknown and asks you to confirm it. Last, it
+shows the detected project profile, asks for anything unknown except commands and asks you to confirm it. Then
+it settles the project's check command, the command every task must pass: it runs the detected one once, or
+lets an agent propose one and runs that, and asks you to confirm it with the result. Nothing is typed. If you
+say no or nothing passes, the project's first Change sets one up. Last, it
 asks before each of three local writes: the Delivery chat server in `.mcp.json`, the memory server
 New Change's shaping chat recalls and saves memory with, also in `.mcp.json`, and
 `chat.defaultToCopilotHarness` in `.vscode/settings.json`.
 
-**Expected result:** `Profile vN confirmed and saved`, then one
+**Expected result:** `Profile vN confirmed and saved` and, if you use the proposed or detected check,
+`Check command confirmed and saved.` Then one
 `written: <project>/.mcp.json (kept out of git by .git/info/exclude)` line per server and the same
 line for the settings file. Reload the project's VS Code window; the **Setup required** note
 disappears.
