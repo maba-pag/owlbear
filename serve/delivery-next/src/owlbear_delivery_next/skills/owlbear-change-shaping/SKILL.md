@@ -59,9 +59,12 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
 
    Check the runtime, authentication and isolated data the witness needs. Delivery's sessions use
    the installed runtime,
-   not the Change's branch; workers get no owner token, and checks never use the live `HOME` or stores.
+   not the Change's branch; no check may touch live data or OwlBear's live home and stores, and an
+   isolated home has no Copilot sign-in.
    A real Delivery session on changed branch code is therefore not a proof a later Delivery step can
-   promise. Propose a person check or a look after release, and settle the criterion and its timing
+   promise. A task's check runs in the builder's shell with the owner's GitHub CLI sign-in, so a
+   check that reads from GitHub can run. Propose a person check or a look after release, and settle
+   the criterion and its timing
    with the owner before saving; never leave a pre-merge promise covered only after release.
    A fixture run is not that live proof. Consider how the criteria could all pass while missing the
    owner's outcome, and close a

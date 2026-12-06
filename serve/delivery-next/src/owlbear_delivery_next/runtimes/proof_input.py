@@ -12,13 +12,16 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import PersonCheck
 
 CONTEXT = (
-    "Delivery sessions execute the installed runtime, not this Change's branch code. Workers get no owner token; "
-    "checks must not use the live HOME or stores. For each criterion, verify an executable witness at its claimed "
-    "boundary with the runtime, authentication and isolated data actually available. A nominal command, a fixture "
-    "or a later ordinary Delivery session does not prove a real Delivery session on changed branch runtime code. "
-    "A feasible approved person-only check supplies its stated criterion coverage without a Delivery task. "
-    "If no available proof covers it, the criterion and its timing need the owner's choice of a person check or a "
-    "look after release, not a workaround that widens these boundaries."
+    "Delivery sessions execute the installed runtime, not this Change's branch code. No worker can run a real "
+    "Delivery or Copilot session of its own: no check may touch live data or OwlBear's live home and stores, and an "
+    "isolated home has no Copilot sign-in. A task's check runs in the builder's shell under the owner's account, "
+    "with that shell's tools and its GitHub CLI sign-in, so a check may read from GitHub. Judge a check in that "
+    "environment, not by a trial under another home or without that sign-in. For each criterion, verify an "
+    "executable witness at its claimed boundary with the runtime, authentication and isolated data actually "
+    "available. A nominal command, a fixture or a later ordinary Delivery session does not prove a real Delivery "
+    "session on changed branch runtime code. A feasible approved person-only check supplies its stated criterion "
+    "coverage without a Delivery task. If no available proof covers it, the criterion and its timing need the "
+    "owner's choice of a person check or a look after release, not a workaround that widens these boundaries."
 )
 AMENDMENT = (
     "A criterion with no executable witness under these constraints and no feasible approved person-only check "
