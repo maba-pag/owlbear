@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.local_system import pds_skill
     from owlbear_delivery_next.local_system.processes import Pids
     from owlbear_delivery_next.runtimes import watch_feed
+    from owlbear_delivery_next.workflow_steps.project_checks import Proof
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class Session:
     checks: tuple[str, ...]
     lint_commands: tuple[tuple[str, ...], ...] = ()
     quality: Callable[[], list[str]] | None = None
+    check_proof: Callable[[str, str], Proof] | None = None
     packages: tuple[tuple[str, str], ...] = ()  # the profile's (package, check) pairs a plan's error hint names
     submit: tools.Spec = tools.SUBMIT
     scope: tuple[str, ...] = ()  # the approved brief scope a plan must keep to

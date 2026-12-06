@@ -160,9 +160,30 @@ def _prepare(worktree: Path, installs: Sequence[tuple[str, str]]) -> list[str]:
     ]
 
 
+SET_UP_CHECK = """\
+No confirmed check command covers this Change yet, and this task sets one up. Leave one command that runs the
+project's tests from the repository root and exits 0 when they pass. It must be one simple command: one
+program with its arguments, without `&&`, `;`, a pipe or a redirect, and it must take test paths as further
+arguments, because Delivery appends the tests a later task touches. Use the test runner's own command where
+it can do this; where the project needs several commands, add a script to the repository and name that. It
+must use no live service or data.
+Run it on your final commit and report it as your only check. Delivery runs it again in a clean copy of your
+commit, after the install commands it detects there (`npm ci` with a lock file, `uv sync --locked` with a
+`uv.lock`); anything else the command needs it must install itself. Then Delivery asks the owner to confirm
+it for every later task."""
+
+
 def build(change: Change, task: Task, worktree: Path, installs: Sequence[tuple[str, str]]) -> str:
     """Return the first message of a build session."""
     detail = task.detail if task.origin == "person-check" else _quote(task.detail, DETAIL)
+    checks = (
+        [
+            "Run each complete command as listed from the repository root on your final commit:",
+            *(f"- `{c}`" for c in task.checks),
+        ]
+        if task.checks
+        else [SET_UP_CHECK]
+    )
     lines = [
         (
             f"You build one task of the Change `{change.slug}` in the worktree {worktree} "
@@ -179,8 +200,7 @@ def build(change: Change, task: Task, worktree: Path, installs: Sequence[tuple[s
         *_prepare(worktree, installs),
         "",
         "## Checks",
-        "Run each complete command as listed from the repository root on your final commit:",
-        *(f"- `{c}`" for c in task.checks),
+        *checks,
         "",
         *([RESPOND.format(kind=task.item.kind, no_action=NO_ACTION if task.item.notice else "")] if task.item else []),
         "## Finish",

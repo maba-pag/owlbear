@@ -21,7 +21,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change, Question
     from owlbear_delivery_next.change_flow.loop import StepResult
 
-READ_BACK = "-typed-"  # the cause infix of a project-check read-back (``project_checks``): never a question of its own
 LIMIT = 2  # questions one cause may put to the owner
 RERUN = "Run the step again"
 TWICE = "The same problem stopped this step twice"  # a repeated failure's lead (``budgets``)
@@ -48,7 +47,7 @@ def inventory_stop(c: Change) -> bool:
 
 def root(q: Question) -> str:
     """The cause *q* asks about, as the limit counts it."""
-    key = q.follows or (q.cause or "").split(READ_BACK, 1)[0] or q.id
+    key = q.follows or q.cause or q.id
     return DECLARED.rstrip("-") if key.startswith(DECLARED) else key
 
 
@@ -74,7 +73,7 @@ def scoped(c: Change, result: StepResult) -> StepResult:
 
 
 def _counted(c: Change, key: str) -> list[Question]:
-    return [q for q in c.questions if root(q) == key and READ_BACK not in (q.cause or "")]
+    return [q for q in c.questions if root(q) == key]
 
 
 def offered(c: Change, q: Question, now: datetime, said: str = "") -> Question | None:
@@ -82,7 +81,7 @@ def offered(c: Change, q: Question, now: datetime, said: str = "") -> Question |
 
     *said* states the problem of an internal question plainly, for the stop that takes its place.
     """
-    if c.brief.approved_version is None or READ_BACK in (q.cause or "") or _terminal(q):
+    if c.brief.approved_version is None or _terminal(q):
         return q
     if q.subject == "internal":
         why = said or f"{UNRESOLVED}, so it stopped this step instead of asking you."

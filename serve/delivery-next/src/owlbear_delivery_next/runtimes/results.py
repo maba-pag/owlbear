@@ -10,6 +10,7 @@ from owlbear_delivery_next.change_contracts import (
     approval_tools,
     audit_tools,
     brief_review,
+    build_tools,
     curation_tools,
     exception_tools,
     pack_tools,
@@ -30,8 +31,9 @@ if TYPE_CHECKING:
 
     from owlbear_delivery_next.runtimes.sdk_adapter import Session
     from owlbear_delivery_next.runtimes.session_result import Ending, Run
+    from owlbear_delivery_next.workflow_steps.project_checks import Proof
 
-    # parsed call, its errors, the tree read and what refused it: invalid arguments, failed checks or the wrong order
+    # Parsed call, its errors, the tree read and what refused it: invalid arguments, failed checks or the wrong order.
     Checked = tuple[tools.Args | None, list[str], tools.Worktree | None, str]
 
 ENDED = "The step has already ended. Stop now."
@@ -147,19 +149,31 @@ class Gate:
             return "Rejected. Fix each field, then call again:\n" + "\n".join(f"- {e}" for e in errors), False
         return helper(args), True
 
-    def _checked(self, spec: tools.Spec, arguments: object) -> Checked | None:
-        """Validate under the lock, then lint outside it, so no ending or revocation waits on a linter (TD-87)."""
+    def _checked(self, spec: tools.Spec, arguments: object) -> tuple[Checked, Proof | None] | None:
+        """Validate under the lock, then run external checks outside it so an ending never waits on them."""
         with self._lock:
             if self._closed():  # before any check: a late call never touches the accepted head
                 return None
             args, errors, tree, kind = self._check(spec, arguments)
+        proof = None
         if tree is not None and not errors and isinstance(args, tools.BuildResult | curation_tools.TestCurationResult):
             with self._linting:
                 if isinstance(args, tools.BuildResult):  # the test curator's result is not linted (TD-87)
                     errors = self.lint.check(self.cfg.worktree, tree.changed)
                 if not errors and self.cfg.quality is not None:
                     errors = self.cfg.quality()
-        return args, errors, tree, kind
+                if (
+                    not errors
+                    and isinstance(args, tools.BuildResult)
+                    and tree.head != tree.base
+                    and not self.cfg.checks
+                    and self.cfg.check_proof is not None
+                ):
+                    command, _ = build_tools.proposed_check(args)
+                    proof = self.cfg.check_proof(tree.head, command)
+                    if not proof.passed:
+                        errors = [proof.rejection()]
+        return (args, errors, tree, kind), proof
 
     def _check(self, spec: tools.Spec, arguments: object) -> Checked:
         args, errors = tool_schema.parse(spec.model, arguments)
@@ -203,9 +217,8 @@ class Gate:
         else:
             self._refused.discard(name)
 
-    def _settle(
-        self, spec: tools.Spec, args: tools.Args | None, errors: list[str], tree: tools.Worktree | None, kind: str
-    ) -> tuple[str, bool]:
+    def _settle(self, spec: tools.Spec, checked: Checked, proof: Proof | None) -> tuple[str, bool]:
+        args, errors, tree, kind = checked
         read = list(args.covered_paths) if isinstance(args, tools.ReviewResult) else []  # evidence, not coverage
         self.log(event="tool", tool=spec.name, accepted=not errors, errors=errors, **({"read": read} if read else {}))
         if self._closed():
@@ -225,6 +238,7 @@ class Gate:
         if spec is self.cfg.first_look:  # recorded, and the turn goes on with what it releases
             self.run.first = args
             return f"Recorded. {self.cfg.reveal}".strip(), True
+        self.run.check_proof = proof
         self._finish(spec.ending, args, "")
         return SUBMITTED if isinstance(args, tools.AskQuestion) else ACCEPTED, True
 
