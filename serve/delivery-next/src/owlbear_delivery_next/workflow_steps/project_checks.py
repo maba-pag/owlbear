@@ -233,7 +233,7 @@ def decision(kind: StepKind, proof: Proof, now: datetime) -> loop.StepResult:
         Part(
             label="Before a task counts as done",
             text="A builder runs this command on the task's commit, and every task of every Change of this project "
-            "waits for it to pass.",
+            "waits for it to pass. What it leaves out is tested only in CI before merge.",
         ),
     ]
     options = [
