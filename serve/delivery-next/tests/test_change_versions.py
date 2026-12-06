@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts.brief_review import BriefFinding, BriefRead
+from owlbear_delivery_next.change_contracts.brief_review import Answer, BriefFinding, BriefRead
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_contracts.round_records import (
     PLAN,
@@ -58,7 +58,12 @@ def test_c1_lists_v2_and_v3_challenged_and_v4_not(c1):
 
 
 def test_a_clean_verdict_is_green():
-    c = briefed(2, Verdict(round=1, version=1), Verdict(round=2, version=2), findings=[found(1)])
+    answered = found(1, "handed_on")
+    answered.kind = "proof"
+    answered.answer = Answer(finding="F1", disposition="no_change", reason="The test checks the output")
+    repeated = found(2, "handed_on")
+    repeated.id, repeated.kind, repeated.repeats = "F2", "proof", "F1"
+    c = briefed(2, Verdict(round=1, version=1), Verdict(round=2, version=2), findings=[answered, repeated])
 
     assert shown(versions.brief(c)) == [
         (1, "findings", ["Brief challenge, round 1: read brief v1"], []),
