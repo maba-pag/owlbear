@@ -6,7 +6,7 @@ import functools
 import subprocess
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import APIRouter
 from owlbear_quality import ledger
@@ -14,7 +14,7 @@ from owlbear_quality.inspect import added
 
 from owlbear_delivery_next.change_flow import exception_gate, loop, quality, worktree
 from owlbear_delivery_next.change_flow.progress import progress
-from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told, waited
+from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told, unpublished
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import brief_view, release_look, stop_routes
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from owlbear_quality.inspect import Addition
 
     from owlbear_delivery_next.change_contracts.models import Change, Question
-    from owlbear_delivery_next.change_flow.status import Activity, Told
+    from owlbear_delivery_next.change_flow.status import Activity
     from owlbear_delivery_next.state_store.store import Store
 
 
@@ -38,11 +38,14 @@ def row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool = F
     With *page*, ``reading`` holds the parts the Changes page reads in their order (``Told.parts``); a chat's row
     never has them.
     """
-    return _row(store, c, act, now, page=page)[0]
+    return _row(store, c, act, now, view="detail" if page else "chat")
 
 
-def _row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool) -> tuple[dict[str, Any], Told]:
-    """`row`, and what the page reads of its status, whose wait start only the list's row shows (`summary`)."""
+def _row(
+    store: Store, c: Change, act: Activity, now: datetime, *, view: Literal["chat", "detail", "list"]
+) -> dict[str, Any]:
+    """`row` for a chat, the detail or the list; only the list's row holds ``waiting`` (`summary`)."""
+    page = view != "chat"
     slug, tool = c.slug, store.now(c.slug)
     s, said = told(c, act, now, tool)
     if (kept := handover.kept(c, s.line)) != s.line and c.outcome:  # a pause replaced the hand-over's wait
@@ -55,12 +58,13 @@ def _row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool) -
         if first := stop_routes.settings_first(c, store, said.record):
             out["reading"]["settings"] = first
     out["title"] = c.brief.title
-    out |= card(c, act, act.events, now, tool, pending=store.shared.pending if store.shared else None)
+    out |= card(c, act, now, tool, waiting_since=said.since if view == "list" else None)
+    out["decisions"] = unpublished(c, store.shared.pending if store.shared else None)
     out["progress"] = asdict(progress(c))
     out["spend"] = c.spend.model_dump()
     out["pullback"] = c.pullback.model_dump(mode="json") if c.pullback else None
     out["release_look"] = release_look.shown(store, c)
-    return out, said
+    return out
 
 
 def _overlaps(store: Store, c: Change) -> dict[str, list[str]]:
@@ -93,9 +97,7 @@ def summary(store: Store, slug: str, act: Activity, now: datetime, *, chat: bool
         if page:
             out["reading"] = unloadable_told(stop).parts() | {"handle": store.raw_handle(slug)}
         return out
-    out, said = _row(store, c, act, now, page=page)
-    if page and said.since:
-        out["waiting"] = waited(now - said.since)
+    out = _row(store, c, act, now, view="list" if page else "chat")
     if chat:
         out["tool_use"] = tool_use(store, slug)
     out["watcher"] = watch_reports.counts(store.db, slug)  # observed calls writing outside, unresolved ones apart

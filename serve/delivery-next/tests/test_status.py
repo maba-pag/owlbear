@@ -21,7 +21,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.spend import ModelSpend, Spend
-from owlbear_delivery_next.change_flow.status import Activity, Status, card, status, told, waited
+from owlbear_delivery_next.change_flow.status import Activity, Status, card, status, told
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 PLAN = Plan(tasks=[Task(id="t1", title="parser"), Task(id="t2", title="rate limiter")])
@@ -322,13 +322,13 @@ def test_pause_wins_over_a_question():
     assert said.parts() == {"happened": "Build 2/2 · paused by you 2 days ago", "do": ["Resume"]}
     assert said.since is None  # Resume, not the question, waits for him: no recorded wait start
 
-    def waiting(c: Change, activity: Activity) -> str | None:  # from the moment the rule shown records
-        since = told(c, activity, NOW)[1].since
-        return waited(NOW - since) if since else None
+    def waiting(c: Change, activity: Activity) -> str | None:  # the card's, from the moment the rule shown records
+        return card(c, activity, NOW, waiting_since=told(c, activity, NOW)[1].since).get("waiting")
 
     asked = ASKING.model_copy(update={"outcome": ASKING.outcome.model_copy(update={"at": NOW - timedelta(hours=25)})})
     up = Activity(host_up=True)
-    assert waiting(asked, up) == "1 day 1 h"
+    out = card(asked, up, NOW, waiting_since=told(asked, up, NOW)[1].since)
+    assert (out["step_time"], out["waiting"]) == ("1 h", "1 day 1 h")  # the step's own time stays beside the wait
     assert waiting(HELD, up) == "1 day 22 h"  # the blocker's, never the older stop's it displaces
     assert waiting(asked, Activity(host_up=False)) is None  # Delivery not running: nothing records that wait
 
@@ -383,15 +383,14 @@ def test_card_shows_the_last_event_step_time_and_credits():
         {"at": (NOW - timedelta(minutes=3)).isoformat(), "event": "step", "usage": {"credits": 0.75}},
         {"at": (NOW - timedelta(seconds=40)).isoformat(), "event": "tool", "tool": "submit_result", "accepted": True},
     ]
-    alive = Activity(host_up=True, runner_alive=True, last_event_at=NOW - timedelta(seconds=40))
-    out = card(running(NOW - timedelta(minutes=5)), alive, events, NOW)
+    alive = Activity(host_up=True, runner_alive=True, last_event_at=NOW - timedelta(seconds=40), events=tuple(events))
+    out = card(running(NOW - timedelta(minutes=5)), alive, NOW)
     assert out == {
         "now": "Build 2/2 · submitted its result 40 s ago",
         "step_time": "5 min",
         "quiet": False,
         "credits": {"change": 3.0, "step": 0.75, "unknown": 0},
         "overlaps": [],
-        "decisions": [],
     }
 
 
@@ -408,7 +407,7 @@ def test_card_shows_the_last_event_step_time_and_credits():
 def test_the_card_names_its_last_event_in_plain_words(event, tool, said):
     at = (NOW - timedelta(seconds=40)).isoformat()
     events, live = ([event | {"at": at}] if event else []), (tool | {"at": at} if tool else None)
-    out = card(running(NOW - timedelta(minutes=5)), Activity(host_up=True), events, NOW, live)
+    out = card(running(NOW - timedelta(minutes=5)), Activity(host_up=True, events=tuple(events)), NOW, live)
     assert out["now"] == f"Build 2/2 · {said} 40 s ago"
 
 
@@ -417,9 +416,9 @@ def test_a_recent_now_line_of_the_current_step_keeps_the_card_from_turning_quiet
     alive = Activity(host_up=True, runner_alive=True, last_event_at=NOW - timedelta(minutes=30))
     recent = {"tool": "bash", "summary": "ran uv", "at": (NOW - timedelta(minutes=1)).isoformat()}
     stale = recent | {"at": (NOW - timedelta(hours=2)).isoformat()}
-    assert card(c, alive, [], NOW, recent)["quiet"] is False
-    assert card(c, alive, [], NOW, stale)["quiet"] is True
-    assert card(c, alive, [], NOW)["quiet"] is True
+    assert card(c, alive, NOW, recent)["quiet"] is False
+    assert card(c, alive, NOW, stale)["quiet"] is True
+    assert card(c, alive, NOW)["quiet"] is True
 
 
 @pytest.mark.parametrize(
@@ -428,9 +427,9 @@ def test_a_recent_now_line_of_the_current_step_keeps_the_card_from_turning_quiet
 def test_card_is_quiet_only_past_the_step_kind_threshold_while_running(silent, quiet):
     c = running(NOW - timedelta(hours=1))
     alive = Activity(host_up=True, runner_alive=True, last_event_at=NOW - silent)
-    assert card(c, alive, [], NOW)["quiet"] is quiet
-    assert card(c, Activity(host_up=True, last_event_at=NOW - silent), [], NOW)["quiet"] is False
-    assert card(PUBLISHING, Activity(host_up=True), [], NOW)["quiet"] is False
+    assert card(c, alive, NOW)["quiet"] is quiet
+    assert card(c, Activity(host_up=True, last_event_at=NOW - silent), NOW)["quiet"] is False
+    assert card(PUBLISHING, Activity(host_up=True), NOW)["quiet"] is False
 
 
 TRIED, FAILED = "tooling:build:sdk", " · last try failed: "

@@ -136,7 +136,7 @@ class Told:
     already shows. *resume*: the owner's pause holds beside the record shown; Resume is his own control and lifts
     only the pause. *since*: when the owner's wait began, as the Change records it (a question's or owned wait's
     ``Outcome.at``, a stored stop's ``Stop.at``); None where nothing records it. It is no part: the list's row
-    holds it as its waiting age (`waited`).
+    holds it as its waiting age (`card`).
     """
 
     happened: str
@@ -200,7 +200,7 @@ def _age(delta: timedelta) -> str:
     return f"{n} s"
 
 
-def waited(delta: timedelta) -> str:
+def _waited(delta: timedelta) -> str:
     """How long the owner has waited: as `_age` under a day, from one day on with its hours kept."""
     n = int(delta.total_seconds())
     if n < _DAY:
@@ -317,20 +317,20 @@ def _episode(c: Change, now: datetime) -> tuple[str, bool]:
     return f"{kind} failing for {_age(now - b.since)}, attempt {b.attempts}", now - b.since >= EPISODE_QUIET
 
 
-def card(  # noqa: PLR0913 - the data repository's push state is observed apart from the Change
+def card(
     c: Change,
     activity: Activity,
-    events: Sequence[dict[str, Any]],
     now: datetime,
     tool: dict[str, Any] | None = None,
     *,
-    pending: Callable[[], str] | None = None,
+    waiting_since: datetime | None = None,
 ) -> dict[str, Any]:
     """The Change card: the step and its latest tool call or logged event, step time, quiet flag and credits.
 
-    *pending* says what the shared data repository has not pushed yet, if anything.
+    *activity* holds the Change's events. *waiting_since*, when the owner's wait began as the status rule shown
+    records it (``Told.since``), adds ``waiting``: how long he has waited.
     """
-    line, since = stage(c), c.step.started_at
+    events, line, since = activity.events, stage(c), c.step.started_at
     last = next((e for e in reversed(events) if "at" in e and "event" in e), None)
     shown = _tool_at(c, tool)
     if shown and tool and (not last or shown > datetime.fromisoformat(last["at"])):
@@ -354,8 +354,7 @@ def card(  # noqa: PLR0913 - the data repository's push state is observed apart 
         "quiet": quiet or silent(c, activity, now, tool) is not None,
         "credits": {"change": round(c.spend.credits, 2), "step": round(step, 2), "unknown": len(c.spend.unread)},
         "overlaps": [f"overlaps with {o.other}: {', '.join(o.paths[:5])}" for o in c.overlaps],
-        "decisions": unpublished(c, pending),
-    }
+    } | ({"waiting": _waited(now - waiting_since)} if waiting_since else {})
 
 
 def unpublished(c: Change, pending: Callable[[], str] | None = None) -> list[str]:

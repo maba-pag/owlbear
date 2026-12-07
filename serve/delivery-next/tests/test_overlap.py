@@ -145,7 +145,7 @@ def test_overlapping_plans_are_recorded_as_information_on_the_card():
     assert (c.step.kind, loop.open_question(c)) == (K.BUILD, None)  # planning continues
     c.overlaps = [Overlap(other="c3", paths=["src/app.ts"])]
     alive = Activity(host_up=True, runner_alive=True, last_event_at=NOW)
-    assert card(c, alive, [], NOW)["overlaps"] == ["overlaps with c3: src/app.ts"]
+    assert card(c, alive, NOW)["overlaps"] == ["overlaps with c3: src/app.ts"]
 
 
 @pytest.mark.parametrize(
