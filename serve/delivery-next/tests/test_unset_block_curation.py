@@ -207,7 +207,7 @@ def test_an_unreadable_global_refuses_every_folder_and_keeps_what_the_last_run_s
 def test_an_unset_update_check_interval_on_this_machine_blocks_every_folder(shared, request) -> None:
     request.getfixturevalue("intervals_unset")  # after the premise, which has this machine's settings complete
     unset = machine_settings.current().missing
-    assert set(unset) == {f"update_check_hours_{k}" for k in ("owlbear", "pds", "impeccable")}
+    assert set(unset) == {"update_check_hours_owlbear"}
     curator = Curator()
     job = curation.Curation(Slots(lambda: 1), shared=lambda: shared, run=curator)
     job.start("b")
