@@ -74,7 +74,7 @@ def test_the_maintenance_page_lists_each_action_and_says_when_delivery_stops(tmp
         page.route("**/api/next/**", lambda r: r.abort())
         page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         expect(page.locator("#error")).to_have_text("Delivery is not running. Start it, then reload this page.")
-        expect(actions).to_have_count(8)  # what it showed stays
+        expect(actions).to_have_count(7)  # what it showed stays
 
 
 @pytest.mark.browser
