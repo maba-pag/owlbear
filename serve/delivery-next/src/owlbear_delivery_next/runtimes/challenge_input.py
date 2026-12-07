@@ -97,10 +97,9 @@ LATER = (
     "checked entry, without listing it again as new. A finding listed as decided by the owner is settled: do not "
     "report its problem again. The text of his choice is changed text like any other.\n\n"
     "If a change brings back a problem that an earlier finding on that sentence named, or puts a different problem "
-    "on such a sentence, report it as a new finding and identify the earlier finding. The owner decides such a "
-    "point in the shaping chat when it is a commitment. If you do not accept an answer to a proof finding because "
-    "no automated proof available to Delivery can show the criterion, report that as a new finding of kind "
-    "`commitment`. Do not report a problem again that is listed as handed on."
+    "on such a sentence, report it as a new finding and identify the earlier finding. If you do not accept an "
+    "answer to a proof finding because no automated proof available to Delivery can show the criterion, report "
+    "that as a new finding of kind `commitment`. Do not report a problem again that is listed as handed on."
 )
 BRIEF_FINISH = (
     "Call `submit_result` once. Include no suggested fix. If a field is rejected, correct the field the error names "
