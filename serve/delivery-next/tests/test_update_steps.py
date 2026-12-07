@@ -219,14 +219,14 @@ def test_start_update_now_is_refused_with_its_reason_while_a_step_runs(stepping)
 
 def test_work_starting_after_start_update_now_was_admitted_makes_it_wait_before_it_switches(stepping):
     m = stepping.machine
-    stepping.busy = [[], ["p: c1: an Impeccable update"]]  # free at admission, busy at the update's own look
+    stepping.busy = [[], ["p: c1: a running step"]]  # free at admission, busy at the update's own look
 
     started = client(m).post("/api/next/update/start")
     m.updater.thread.join(10)
 
     assert started.status_code == 200
     report = m.updater.report()
-    assert "waits for p: c1: an Impeccable update" in [e["line"] for e in report["log"]]
+    assert "waits for p: c1: a running step" in [e["line"] for e in report["log"]]
     assert (report["phase"], len(stepping.activated)) == ("handing over", 1)
 
 

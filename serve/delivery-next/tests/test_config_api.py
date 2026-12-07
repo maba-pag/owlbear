@@ -13,12 +13,11 @@ from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github import account
-from owlbear_delivery_next.impeccable import pack_files
 from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api, config_routes
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.runtimes import model_choices
+from owlbear_delivery_next.runtimes import model_choices, settings_read
 from owlbear_delivery_next.settings import carried, config, roles
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT as F
 from owlbear_delivery_next.settings.config import Layer
@@ -83,8 +82,8 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
         "agents.shaper.max_findings", "agents.shaper.last_round_at", "agents.shaper.ask_owner_at",
         "agents.shaper.challenge_wait", "final_review",
         "agents.planner.minutes", "agents.builder.minutes", "agents.reviewer.minutes", "agents.challenger.minutes",
-        "agents.design-judge.minutes", "agents.preparer.minutes", "agents.updater.minutes", "agents.picker.minutes",
-        "agents.auditor.minutes", "agents.project-auditor.minutes", "agents.audit-verifier.minutes",
+        "agents.design-judge.minutes", "agents.preparer.minutes", "agents.picker.minutes",
+        "agents.project-auditor.minutes", "agents.audit-verifier.minutes",
         "agents.quality-judge.minutes",
         "pr_labels", "pr_marker", "load_user_instructions", "load_user_skills", "load_user_memory", "guard_level",
         "github_account", "prefs.merge_method",
@@ -92,7 +91,7 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
         "prefs.ci_start_window_seconds", "prefs.ask_before_merge",
         "agents.planner.subagents", "agents.builder.subagents", "agents.reviewer.subagents",
         "agents.challenger.subagents", "agents.design-judge.subagents", "agents.preparer.subagents",
-        "agents.updater.subagents", "agents.auditor.subagents", "agents.project-auditor.subagents",
+        "agents.project-auditor.subagents",
         "agents.audit-verifier.subagents", "agents.quality-judge.subagents", "sessions",
     ]  # fmt: skip
     assert len(got["project_rev"]) == 64
@@ -175,9 +174,12 @@ def test_the_account_row_shares_its_deadline_with_the_settings_read(store, monke
     clock, seen = SimpleNamespace(now=100.0), []
     real_resolve = account.resolve
 
-    def agreement(_store):
-        clock.now += state_seconds
-        return []
+    original = config_routes.read_layer_bytes
+
+    def layer(path, model):
+        if path == store.config_path:
+            clock.now += state_seconds
+        return original(path, model)
 
     def origin(_repo, *, timeout=account.TIMEOUT):
         seen.append(("origin", timeout))
@@ -194,7 +196,7 @@ def test_the_account_row_shares_its_deadline_with_the_settings_read(store, monke
 
     monkeypatch.setattr(config_routes, "time", SimpleNamespace(monotonic=lambda: clock.now))
     monkeypatch.setattr(account, "time", SimpleNamespace(monotonic=lambda: clock.now))
-    monkeypatch.setattr(config_routes, "_agreement", agreement)
+    monkeypatch.setattr(config_routes, "read_layer_bytes", layer)
     monkeypatch.setattr(account.Origin, "of", origin)
     monkeypatch.setattr(account, "resolve", resolve)
     monkeypatch.setattr(account.subprocess, "run", gh)
@@ -590,21 +592,28 @@ def test_unreadable_models_leave_typing_and_are_read_again_next_time(store):
 
 
 def counted(monkeypatch: pytest.MonkeyPatch, *models: str) -> list[str]:
-    """Every outside source answers; the list records each model and release read."""
+    """The model source answers; the list records each read."""
     calls: list[str] = []
     monkeypatch.setattr(
         model_choices, "_read", lambda: calls.append("models") or [offered_model(m, None) for m in models]
     )
-    monkeypatch.setattr(pack_files, "fetch", lambda _url, *_a: calls.append("releases") or b"[]")
     return calls
 
 
 def test_post_read_reads_at_once_even_when_the_last_read_is_fresh(store, monkeypatch):
     calls = counted(monkeypatch, "m1")
+    read_layer = settings_read.read_layer
+
+    def layer(path, model):
+        if model is config.MachineLayer:
+            calls.append("machine settings")
+        return read_layer(path, model)
+
+    monkeypatch.setattr(settings_read, "read_layer", layer)
     c = client(store, headers=AUTH)
     one = c.post("/api/next/config/read").json()["reads"]
     two = c.post("/api/next/config/read").json()["reads"]
-    assert calls == ["models", "releases", "models", "releases"]
+    assert calls == ["models", "machine settings", "models", "machine settings"]
     assert (one["failures"], one["unshared"], one["succeeded_at"]) == ([], True, one["read_at"])
     assert two["read_at"] > one["read_at"]
     assert client(store).post("/api/next/config/read").status_code == 401

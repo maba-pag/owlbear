@@ -15,7 +15,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import ItemRef, StepKind
     from owlbear_delivery_next.change_contracts.permissions import Policy
     from owlbear_delivery_next.change_contracts.preparation import Preparing
-    from owlbear_delivery_next.local_system import pds_skill
     from owlbear_delivery_next.local_system.processes import Pids
     from owlbear_delivery_next.runtimes import watch_feed
 
@@ -55,13 +54,10 @@ class Session:
     brief_expectation: brief_review.Expectation = field(default_factory=brief_review.Expectation)
     plan_tasks: tuple[str, ...] = ()  # the plan tasks each final-review finding names (TD-216)
     case_sources: dict[str, str] = field(default_factory=dict)
-    changed: tuple[str, ...] = ()  # the files an Impeccable challenger judges one by one (TD-194)
     settled: tuple[str, ...] = ()  # finding keys the owner decided to fix: never rejected (TD-193)
     amendable: tuple[str, ...] = ()  # the brief items a premise may name in an amendment, as field:key (TD-185)
     repository: str = ""  # the host's confirmed project identity for project-scoped result admission
     targets: tuple[str, ...] = ()  # what a design judge's conflict may depart from: its round's states and criteria
-    skills: Path | None = None  # the skill folder this session loads instead of the package's: a pack candidate's
-    pds: pds_skill.Choice | None = None  # the project's PDS knowledge skill; when None, chosen from the worktree (#777)
     subagents: bool = False  # its role's setting: it may start built-in subagents (TD-374, TD-376)
     user: user_config.UserConfig = user_config.USER_OFF  # the owner's switches; off where a site sets none
     credit_limit: float | None = None  # the runtime's hard session limit; an experiment's ledger sets it (TD-178)

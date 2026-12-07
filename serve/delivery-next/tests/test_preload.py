@@ -157,15 +157,6 @@ def test_the_runtimes_user_folder_is_copilot_home_else_the_home_s_copilot(tmp_pa
     assert preload.user_skills(tmp_path / ".copilot") == []  # no folder: no skills, no error
 
 
-def test_a_pack_candidate_s_skill_names_are_reserved_too(tmp_path):
-    home, candidate = tmp_path / "copilot", tmp_path / "candidate"
-    (home / "skills" / "new-pack-skill").mkdir(parents=True)
-    (home / "skills" / "new-pack-skill" / "SKILL.md").write_text("---\nname: new-pack-skill\n---\n")
-    (candidate / "new-pack-skill").mkdir(parents=True)
-    assert preload.user_skills(home) == [str(home / "skills" / "new-pack-skill")]
-    assert preload.user_skills(home, folder=candidate) == []
-
-
 @pytest.mark.usefixtures("gap")
 def test_a_step_whose_skills_are_missing_never_starts_a_runtime(monkeypatch) -> None:
     monkeypatch.setattr(sdk_adapter, "CopilotClient", lambda **_: pytest.fail("no runtime may start"))

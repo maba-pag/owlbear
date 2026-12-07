@@ -126,7 +126,6 @@ def test_anything_but_a_builtin_still_voids_the_step(tmp_path, events, detail):
         (StepKind.REVIEW, ""),
         (StepKind.REVIEW, "challenger"),
         (StepKind.CHECK, ""),
-        (StepKind.BUILD, "updater"),
     ],
 )
 def test_a_role_whose_setting_is_off_may_start_none(tmp_path, kind, role):
@@ -177,7 +176,7 @@ def test_every_role_s_switch_is_on_by_default_and_a_project_off_overrides_a_glob
     assert (roles.subagents(resolved, StepKind.BUILD), resolved.sources["agents.builder.subagents"]) == (
         False, "project"
     )  # fmt: skip
-    assert roles.subagents(resolved, "pack-update")  # another role keeps its own value
+    assert roles.subagents(resolved, StepKind.PLAN)  # another role keeps its own value
 
 
 def test_the_experiment_switch_of_format_5_is_dropped_on_read(tmp_path):

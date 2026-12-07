@@ -87,13 +87,13 @@ def test_giving_back_what_a_key_never_held_keeps_its_wait_and_only_cancel_ends_i
     assert s.waiting == {}
 
 
-def test_changes_no_longer_ready_stop_waiting_but_a_pack_update_keeps_its_place():
+def test_changes_no_longer_ready_stop_waiting_but_an_audit_keeps_its_place():
     s = Slots(lambda: 1)
     assert s.take("a", "a0", 1, 1) == 1
     assert (s.take("b", "b1", 1, 1), s.take("b", f"{PACK}run", 1, 1), s.take("c", "c1", 1, 1)) == (0, 0, 0)
     s.keep("b", set())  # b1 is paused now
     s.give("a", "a0")
-    assert (s.take("c", "c1", 1, 1), s.take("b", f"{PACK}run", 1, 1)) == (0, 1)  # b's pack session kept its turn
+    assert (s.take("c", "c1", 1, 1), s.take("b", f"{PACK}run", 1, 1)) == (0, 1)  # b's audit session kept its turn
 
 
 def test_forgetting_a_change_that_held_the_turn_wakes_the_next():

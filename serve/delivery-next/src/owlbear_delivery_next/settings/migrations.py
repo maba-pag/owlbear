@@ -44,6 +44,8 @@ def with_roles(layer: Layer, found: dict[Role, RoleModel]) -> Layer:
     """The layer with old role overrides filling only the model and effort fields it leaves empty."""
     agents = dict(layer.agents)
     for role, old in found.items():
+        if role in {"updater", "auditor"}:
+            continue
         own = agents.get(role, Agent())
         agents[role] = own.model_copy(update={"model": own.model or old.model, "effort": own.effort or old.effort})
     return layer.model_copy(update={"agents": agents})

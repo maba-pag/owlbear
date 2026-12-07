@@ -1,4 +1,4 @@
-// Outside data (#810): one read of the shared settings, the offered models, Impeccable's releases and this machine's
+// Outside data (#810): one read of the shared settings, the offered models and this machine's
 // settings, run when the page opens, when the host starts, every hour and by Read again; and the Global settings
 // changed elsewhere, each kept until dismissed here or on Changes.
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
@@ -172,7 +172,7 @@ export function readsView() {
   const notices = reads?.notices ?? [];
   return html`<section class="panel" id="reads" aria-labelledby="reads-title">
     <p-heading size="lg"><h2 id="reads-title" tabindex="-1">Outside data</h2></p-heading>
-    <p-text>The shared settings, the models this machine's Copilot offers, Impeccable's releases and this machine's
+    <p-text>The shared settings, the models this machine's Copilot offers and this machine's
       settings are read when this page opens, when OwlBear starts and every hour.</p-text>
     <div class="row">${button("Read again", readAgain, { id: "read-again", icon: "refresh", busy: state.reading,
       disabled: state.reading })}</div>

@@ -12,7 +12,7 @@ import pytest
 from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.commands import cli
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.impeccable import pack_files, pack_update
+from owlbear_delivery_next.impeccable import pack_files
 from owlbear_delivery_next.local_system import data_place, data_repo, local_home
 
 if TYPE_CHECKING:
@@ -50,15 +50,6 @@ def test_recording_a_repository_writes_the_pointer_there(machine) -> None:
     data_place.point(other)
     assert json.loads((machine / ".owlbear" / "data.json").read_text()) == {"repository": str(other)}
     assert data_repo.locate() == data_repo.DataRepo(other)
-
-
-def test_an_offline_check_records_its_notice_there(machine) -> None:
-    def offline(_url: str) -> bytes:
-        msg = "offline"
-        raise OSError(msg)
-
-    assert pack_update.notice(refresh=True, fetch=offline)["behind"] is None
-    assert (machine / ".owlbear" / "design-pack" / "notice.json").exists()
 
 
 def test_a_process_a_test_starts_never_reaches_the_machines_folder(machine_home) -> None:

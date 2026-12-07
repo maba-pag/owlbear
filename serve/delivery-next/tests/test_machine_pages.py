@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
-import os
 import re
 import shlex
 import shutil
@@ -70,7 +69,6 @@ from owlbear_delivery_next.change_contracts.visual_records import (
     DetectorScan,
     JudgeFinding,
     JudgeVerdict,
-    OwnerDecision,
     VisualResult,
     VisualRound,
 )
@@ -81,9 +79,8 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github.gh import GhProvider
 from owlbear_delivery_next.github.provider import PullRequest
-from owlbear_delivery_next.impeccable import calibration, pack_files
+from owlbear_delivery_next.impeccable import pack_files
 from owlbear_delivery_next.impeccable.detector import DetectorError
-from owlbear_delivery_next.impeccable_runs import machine_lock, pack_job, pack_rounds, pack_state, visual_settled
 from owlbear_delivery_next.local_system import (
     codebase,
     data_place,
@@ -97,7 +94,6 @@ from owlbear_delivery_next.machine_host import impeccable as machine_impeccable
 from owlbear_delivery_next.machine_host import serve as host_start
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.update import Updater
-from owlbear_delivery_next.pds_runs import job as pds_job
 from owlbear_delivery_next.project_host import api, pack_routes, release_look, runner_end
 from owlbear_delivery_next.project_host import host as host_module
 from owlbear_delivery_next.project_host import leftovers as host_leftovers
@@ -107,10 +103,7 @@ from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import carried, config, profile
 from owlbear_delivery_next.state_store import (
     curation_runs,
-    pds_run_record,
-    project_home,
     registry,
-    update_home,
     watch_reports,
 )
 from owlbear_delivery_next.state_store.store import Store, StoreError
@@ -1276,55 +1269,8 @@ def test_every_page_shows_the_impeccable_banners_and_install_says_refused_runnin
 
 
 @pytest.mark.browser
-def test_updates_impeccable_with_no_project_offers_start_and_then_shows_the_waiting_run(
-    tmp_path: Path, monkeypatch, pds
-) -> None:
-    """All projects offers the machine's start action and shows its waiting run."""
-    monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
-    monkeypatch.setattr(Host, "_launch", lambda _self, _slug: False)
-    path = clone(tmp_path / "alpha")
-    old = registry.register(path)
-    question = pack_rounds.question("r1:end:1", "end", "The rounds ended.", ["activate", "discard"])
-    old_run = pack_job.Job(SimpleNamespace(root=project_home.home(old.id)))
-    old_run.state |= {
-        "state": "waiting", "started_at": datetime.now(UTC).isoformat(),
-        "published": {"number": 17, "url": "https://github.com/o/r/pull/17"},
-    }  # fmt: skip
-    old_run._save()  # noqa: SLF001 - an old project's saved run
-    with serve() as (machine, _server, base):
-        failed = {"state": "failed", "version": "v0.3", "pack": "", "detail": "cannot download", "at": None}
-        unread = {
-            "state": "unknown", "version": "", "pack": "", "running_pack": "impeccable-4.8.0.1",
-            "checked_at": None, "detail": "GitHub did not answer",
-        }  # fmt: skip
-        machine.impeccable.read = lambda: {"install": failed, "release": unread}  # a newer version's pack
-        with page_at(base, pds) as page:
-            page.goto(f"{base}/updates/impeccable#token=t")
-            assert "project=" not in page.url  # no project picked for the owner
-            expect(page.get_by_role("button", name="Update Impeccable")).to_be_enabled()
-            advisory = page.locator("#pack-old-waiting li")
-            expect(advisory).to_contain_text("alpha: This update started before updates belonged to the machine")
-            expect(advisory.get_by_role("link", name="pull request #17")).to_have_attribute(
-                "href", "https://github.com/o/r/pull/17"
-            )
-            job = machine.updates.pack
-            job.state = pack_job._blank() | {  # noqa: SLF001 - a run waiting for the owner
-                "state": "waiting", "started_at": datetime.now(UTC).isoformat(), "run": "r1", "questions": [question],
-            }  # fmt: skip
-            job._save()  # noqa: SLF001
-            page.reload()
-            expect(page.locator("#pack-questions .pack-question")).to_have_count(1)  # shown,
-            expect(page.locator("#pack p-button", has_text="Activate")).to_have_count(1)  # and answerable here
-            expect(page.get_by_role("button", name="Update Impeccable")).to_be_disabled()
-            expect(page.locator("#pack-install-state")).to_have_text(
-                "Impeccable of OwlBear v0.3 failed to install on this machine: cannot download."
-            )
-            expect(page.locator("#pack-release")).to_have_text("Not known yet: GitHub did not answer.")
-
-
-@pytest.mark.browser
 @pytest.mark.parametrize("fails", ["write", "removal"])
-def test_updates_impeccable_says_an_install_failure_it_could_not_keep_whole(
+def test_the_shared_banner_says_an_install_failure_it_could_not_keep_whole(
     monkeypatch, capsys, pds, whole_error, fails
 ) -> None:
     """#951: a failed install's record that could not be written, or an ended one that could not be removed, says why
@@ -1362,11 +1308,10 @@ def test_updates_impeccable_says_an_install_failure_it_could_not_keep_whole(
         logged = capsys.readouterr().out
         with page_at(base, pds) as page:
             said = errors(page)
-            page.goto(f"{base}/updates/impeccable#token=t")
-            expect(page.locator("#pack-install-state")).to_be_visible()
-            shown = page.locator("#pack-unkept")
+            page.goto(f"{base}/updates/owlbear#token=t")
+            shown = page.locator("#pack-install-unkept")
             expect(shown).to_be_visible()
-            assert shown.text_content() == f"{unkept[0].upper()}{unkept[1:]}."
+            assert shown.text_content().strip() == f"Impeccable: {unkept}"
             assert said == []
     line = r"^\d\d:\d\d:\d\dZ Impeccable: (.*?)\n(?=\d\d:\d\d:\d\dZ |\Z)"  # up to the host log's next line
     assert re.findall(line, logged, re.MULTILINE | re.DOTALL) == [unkept]
@@ -1378,7 +1323,7 @@ def test_updates_say_a_release_look_that_could_not_read_the_versions_whole(
     monkeypatch, capsys, pds, whole_error, unread
 ) -> None:
     """#971: the OwlBear check's look whose versions or newer pack could not be read says why whole on Updates ▸
-    Impeccable and Updates ▸ OwlBear, and in the host's log."""
+    OwlBear and in the host's log."""
     error = versions.VersionError(whole_error)
     error.add_note("a note on the failure")
 
@@ -1400,23 +1345,12 @@ def test_updates_say_a_release_look_that_could_not_read_the_versions_whole(
         logged = capsys.readouterr().out
         with page_at(base, pds) as page:
             said = errors(page)
-            page.goto(f"{base}/updates/impeccable#token=t")
-            shown = page.locator("#pack-release")
-            expect(shown).to_be_visible()
-            assert shown.text_content() == f"Not known yet: {detail}."
             page.goto(f"{base}/updates/owlbear#token=t")
             if unread == "versions":
                 shown = page.locator("#check-failure")
                 expect(shown).to_be_visible()
                 told = r"The last\s+2 checks failed; the latest at [^\n]*?: "
                 assert re.fullmatch(told + re.escape(f"{detail}."), shown.text_content())
-                before = next(u for u in machine.checks.read()["updates"] if u["name"] == "owlbear")
-                for prefix in ("/impeccable", pack_routes.OLD):
-                    response = page.request.post(f"{base}/api/next{prefix}/look", headers={"Authorization": "Bearer t"})
-                    assert response.ok, response.text()
-                    assert response.json()["release"]["state"] == "unknown"
-                    assert response.json()["release"]["detail"] == detail
-                assert next(u for u in machine.checks.read()["updates"] if u["name"] == "owlbear") == before
             else:
                 shown = page.locator("#check-latest")
                 expect(shown).to_be_visible()
@@ -1527,8 +1461,8 @@ def test_updates_say_update_checks_that_could_not_be_kept_set_or_looked_at_whole
     def raising(*_args, **_kwargs):
         raise error
 
-    newer = {"newer": True, "current": "3.0.0", "latest": "999.0.0", "detail": ""}
-    monkeypatch.setitem(update_checks.CHECKS, "pds", lambda: newer)
+    newer = {"newer": True, "current": "v3.0", "latest": "v999.0", "detail": "", "channel": "minor"}
+    monkeypatch.setitem(update_checks.CHECKS, "owlbear", lambda: newer)
     monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
     released = threading.Event()
     with serve() as (machine, _server, base):
@@ -1536,7 +1470,7 @@ def test_updates_say_update_checks_that_could_not_be_kept_set_or_looked_at_whole
             whole = f"OSError: {whole_error}\na note on the failure"
             if failing == "unkept":
                 monkeypatch.setattr(update_checks, "atomic_write", raising)
-                assert machine.checks.start("pds")
+                assert machine.checks.start("owlbear")
                 assert machine.checks.drain(10)
                 told = f"The check results are not kept: {machine.checks.path} could not be written: {whole}."
                 logged = f"update checks: {machine.checks.path} could not be written: {whole}"
@@ -1570,41 +1504,6 @@ def test_updates_say_update_checks_that_could_not_be_kept_set_or_looked_at_whole
     line = r"^\d\d:\d\d:\d\dZ (update checks.*?)\n(?=\d\d:\d\d:\d\dZ |\Z)"
     lines = re.findall(line, capsys.readouterr().out, re.MULTILINE | re.DOTALL)
     assert set(lines) == {logged}
-
-
-@pytest.mark.browser
-def test_updates_pds_says_a_newer_release_whose_machine_run_could_not_be_read_whole(
-    monkeypatch, capsys, pds, whole_error
-) -> None:
-    """#971: a newer PDS whose machine update could not be read says why whole beside it on Updates ▸ PDS and in
-    the host's log."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
-    error = OSError(whole_error)
-    error.add_note("a note on the failure")
-
-    def raising(*_args, **_kwargs):
-        raise error
-
-    newer = {"newer": True, "current": "3.0.0", "latest": "999.0.0", "detail": ""}
-    monkeypatch.setitem(update_checks.CHECKS, "pds", lambda: newer)
-    monkeypatch.setattr(update_checks, "_pds_runs", raising)  # the PDS page reads the last run separately
-    monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
-    with serve() as (machine, _server, base):
-        assert machine.checks.start("pds")
-        assert machine.checks.drain(10)
-        with page_at(base, pds) as page:
-            said = errors(page)
-            page.goto(f"{base}/updates/pds#token=t")
-            shown = page.locator("#check-latest")
-            expect(shown).to_be_visible()
-            text = shown.text_content()
-    whole = f"OSError: {whole_error}\na note on the failure"
-    assert text == f"999.0.0 (the machine's last update could not be read: {whole})"
-    assert said == []
-    line = r"^\d\d:\d\d:\d\dZ (update checks.*?)\n(?=\d\d:\d\d:\d\dZ |\Z)"
-    lines = re.findall(line, capsys.readouterr().out, re.MULTILINE | re.DOTALL)
-    assert set(lines) == {f"update checks: the PDS updates could not be read: {whole}"}
 
 
 @pytest.mark.browser
@@ -1869,7 +1768,7 @@ def test_the_menu_reaches_every_page_moves_focus_into_each_level_and_back_to_the
         expect(overview).to_be_focused()
         expect(overview).to_have_attribute("aria-current", "page")
         served = ["/", "/backlog", "/memory", "/decisions", "/improvement", "/projects", "/maintenance"]
-        served += ["/updates/owlbear", "/updates/pds", "/updates/impeccable"]
+        served += ["/updates/owlbear"]
         groups = ["overview", "agents", "guardrails", "memory", "checks", "project", "this-machine"]
         hrefs = menu.locator("a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
         assert sorted(hrefs) == sorted([f"{path}?project={a.id}" for path in served]
@@ -2046,8 +1945,6 @@ def test_projects_lists_a_detection_read_failure_from_the_real_readiness_pass(
     monkeypatch.setattr(profile, "detect", detect)
     monkeypatch.setattr(readiness, "reach", lambda *_args: "fixture network unavailable")
     monkeypatch.setattr(readiness, "probe_in", lambda _repo: lambda _cmd: (1, "fixture probe not checked"))
-    monkeypatch.setattr(readiness.pack_update, "notice", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(readiness.pack_update, "said", lambda _notice: "fixture packs not checked")
     monkeypatch.setattr(Host, "_launch", lambda *_args: False)
     with serve() as (_machine, _server, base), page_at(base, pds, (1280, 800), required=True) as page:
         said = errors(page)
@@ -2451,9 +2348,7 @@ def test_updates_owlbear_marks_the_menu_refuses_start_while_work_runs_and_the_ma
     read; a check's failure shows once two came in a row; the mark clears once the update is applied."""
     from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
 
-    found = {"updates": [checked("owlbear", "newer", "v0.2", "v0.3"),
-                         checked("pds", "failed", "4.10.1", "4.11.0", failures=2, reason="npm did not answer"),
-                         checked("impeccable", "current", "4.8.0.1")], "available": 1}  # fmt: skip
+    found = {"updates": [checked("owlbear", "newer", "v0.2", "v0.3")], "available": 1}
     work, searched, started = [""], [], []
     steps = [{"key": k, "label": label, "state": "done" if k == "looking" else "pending", "started_at": None,
               "ended_at": None, "line": ""} for k, label in update_steps.STEPS]  # fmt: skip
@@ -2516,8 +2411,6 @@ def test_updates_owlbear_marks_the_menu_refuses_start_while_work_runs_and_the_ma
             "label", "Updates, 1 available"
         )
         expect(menu.get_by_role("link", name="OwlBear").locator("p-tag")).to_have_text(["Available"])
-        expect(menu.get_by_role("link", name="Porsche Design System").locator("p-tag")).to_have_text(["Failed"])
-        expect(menu.get_by_role("link", name="Impeccable").locator("p-tag")).to_have_count(0)
         page.keyboard.press("Escape")
         expect(burger).to_be_focused()  # back on the burger
 
@@ -2526,27 +2419,31 @@ def test_updates_owlbear_marks_the_menu_refuses_start_while_work_runs_and_the_ma
         expect(page.locator("#menu-dot")).to_have_count(0, timeout=12000)  # the next poll
         expect(page.get_by_role("button", name="Menu", exact=True)).to_be_visible()
         expect(page.locator("#check-state")).to_have_text("up to date")
-        page.goto(f"{base}/updates/pds")
+        found["updates"][0] = checked("owlbear", "failed", "v0.3", "v0.4", failures=2, reason="source did not answer")
+        page.goto(f"{base}/updates/owlbear")
         expect(page.locator("#check-failure")).to_contain_text("The last 2 checks failed")
-        expect(page.locator("#check-failure")).to_contain_text("npm did not answer.")
-        expect(page.locator("#check-latest")).to_have_text("4.11.0, last known available")
-        found["updates"][2] = checked("impeccable", "current", "4.8.0.1", failures=2, reason="GitHub answered 503")
-        page.goto(f"{base}/updates/impeccable")
-        expect(page.locator("#check-failure")).to_contain_text("GitHub answered 503")
+        expect(page.locator("#check-failure")).to_contain_text("source did not answer.")
+        expect(page.locator("#check-latest")).to_have_text("v0.4, last known available")
+        found["updates"][0] = checked("owlbear", "current", "v0.3", failures=2, reason="source answered 503")
+        page.reload()
+        expect(page.locator("#check-failure")).to_contain_text("source answered 503")
         expect(page.locator("#check-state")).to_have_text("check failed")  # a shown failure is never up to date
         expect(page.locator("#check-latest")).to_have_text("not known yet")
 
 
 @pytest.mark.browser
-def test_updates_owlbear_and_impeccable_show_a_failed_updates_and_installs_whole_error(
+def test_updates_owlbear_and_the_shared_banner_show_failed_updates_and_installs_whole(
     monkeypatch, pds, whole_error
 ) -> None:
     """#921: the update note, its state, its failed step and log line, the check's warning and the Impeccable banner
-    and state each show the whole error, as long as it is, with its type."""
+    each show the whole error, as long as it is, with its type."""
     from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
 
     line = f"CalledProcessError: Command '[python, selfcheck]' returned non-zero exit status 3.\n{whole_error}"
-    detail, reason = f"v0.3 failed its selfcheck: {line}", f"npm was not reached: PermissionError: {whole_error}"
+    detail, reason = (
+        f"v0.3 failed its selfcheck: {line}",
+        f"the versions could not be read: PermissionError: {whole_error}",
+    )
     packed = f"v0.3's Impeccable could not be installed: RuntimeError: {whole_error}"
     state = {"phase": "failed", "detail": detail, "version": "v0.3", "at": None}
     steps = [{"key": "selfcheck", "label": "Self-check", "state": "failed", "started_at": None, "ended_at": None,
@@ -2574,311 +2471,14 @@ def test_updates_owlbear_and_impeccable_show_a_failed_updates_and_installs_whole
         assert page.locator("#check-failure").text_content().endswith(f": {reason}.")
         banner = f"Installing Impeccable for OwlBear v0.3 failed: {packed}"
         assert banner in page.locator("#pack-install-banner").text_content()
-        page.goto(f"{base}/updates/impeccable#token=t")
-        expect(page.locator("#pack-install-state")).to_be_visible()
-        installed = f"Impeccable of OwlBear v0.3 failed to install on this machine: {packed}."
-        assert page.locator("#pack-install-state").text_content() == installed
         assert said == []
-
-
-def scroll_pds_diagnostic(page, label: str, reason: str) -> None:
-    detail = page.get_by_role("region", name=label)
-    expect(detail).to_be_visible()
-    assert detail.text_content() == reason
-    assert detail.evaluate("(el) => el.scrollHeight > el.clientHeight")
-    assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
-    height, viewport = page.evaluate("[document.documentElement.scrollHeight, window.innerHeight]")
-    assert height < 4 * viewport, (height, viewport)
-    detail.focus()
-    expect(detail).to_be_focused()
-    page.keyboard.press("PageDown")
-    until(page, lambda: detail.evaluate("(el) => el.scrollTop > 0"))
-
-
-def retry_stopped_pds(page, url: str, reason: str, resume) -> None:
-    """The page shows the whole multi-line stop and asks the run that stopped to resume."""
-    answers = []
-    refusal = pack_job.Job.BUSY.format(who="The check for deprecations")
-
-    def answering(route) -> None:
-        answers.append((route.request.url, route.request.post_data_json))
-        if len(answers) == 1:
-            route.fulfill(status=409, json={"detail": refusal})
-            return
-        resume()
-        route.fulfill(json={})
-
-    page.route("**/pds/update/answer", answering)
-    viewport = page.viewport_size
-    page.set_viewport_size({"width": 390, "height": 800})
-    question = page.get_by_role("article", name="The update stopped")
-    expect(page.locator("#pack-todo")).to_have_text("Choose an answer under 'The update stopped'.")
-    scroll_pds_diagnostic(page, "Why the update stopped", reason)
-    page.evaluate("window.scrollTo({top: 0, behavior: 'instant'})")
-    expect(page.locator("#pack ~ #check")).to_have_count(1)
-    retry = question.get_by_role("button", name="Try again")
-    guidance = question.get_by_text("Try again repeats: Browser tests on the candidate. Earlier work is kept.")
-    expect(guidance).to_be_in_viewport(ratio=1)
-    assert guidance.evaluate("(el) => el.getBoundingClientRect().bottom") <= retry.bounding_box()["y"]
-    box = retry.bounding_box()
-    assert box is not None
-    assert min(box["width"], box["height"]) >= 24
-    assert box["y"] >= 0
-    assert box["y"] + box["height"] <= 800
-    retry.click()
-    notification = question.locator("#pack-error")
-    expect(notification).to_have_text(refusal)
-    expect(notification).to_be_in_viewport(ratio=1)
-    expect(retry).to_be_in_viewport(ratio=1)
-    expect(page.locator("#pack-error")).to_have_count(1)
-    retry.click()
-    expect(question).to_have_count(0)
-    expect(page.locator("#pack-state")).to_contain_text("Running since")
-    assert answers == [(url, {"question": "r1-stop", "option": "retry", "note": ""})] * 2
-    expect(page.locator("#pack-error")).to_have_count(0)
-    page.set_viewport_size(viewport)
-
-
-def discard_pds(page, pds, url: str) -> None:
-    sent = []
-
-    def discarding(route) -> None:
-        sent.append((route.request.url, route.request.post_data_json))
-        route.fulfill(json={})
-
-    page.route("**/pds/update/answer", discarding)
-    button = page.locator("#pack-discard")
-    expect(button).to_be_visible()
-    label = button.inner_text()
-    button.click()
-    pds.answer(page, label)
-    until(page, lambda: sent)
-    assert sent == [(url, {"question": "r1-stop", "option": "discard", "note": ""})]
-    page.unroute("**/pds/update/answer", discarding)
-
-
-def pds_menu_state(page, level, tags) -> None:
-    expect(page.locator("#menu-dot")).to_have_count(1 if "available" in level else 0)
-    page.get_by_role("button", name=re.compile(r"^Menu")).click()
-    expect(page.locator('p-drilldown-item[identifier="updates"]')).to_have_attribute("label", level)
-    link = page.locator("p-drilldown").get_by_role("link", name="Porsche Design System")
-    expect(link.locator("p-tag")).to_have_text(tags)
-    dialog = page.get_by_role("dialog")
-    expect(dialog).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(dialog).to_be_hidden()
-
-
-def pds_update_actions(page, pds, base: str, phase: str, stopped) -> None:
-    if phase == "idle":
-        start = page.get_by_role("button", name="Start update", exact=True)
-        expect(start).to_be_enabled()
-        for holder in ("check for deprecations", "calibration replay", "Impeccable update"):
-            fd = machine_lock.take(local_home.root() / pack_state.MACHINE_LOCK, holder, lambda: None)
-            try:
-                page.reload()
-                notice = page.locator("#pack-lock")
-                expect(notice).to_have_text(f"The {holder} runs; one runs at a time on this machine.")
-                expect(start).to_be_disabled()
-                link = notice.get_by_role("link")
-                if holder == "Impeccable update":
-                    expect(link).to_have_attribute("href", "/updates/impeccable")
-                else:
-                    expect(link).to_have_count(0)
-            finally:
-                os.close(fd)
-    elif phase == "running":
-        page.goto(f"{base}/updates/impeccable#token=t")
-        notice = page.locator("#pack-lock")
-        expect(notice).to_have_text("The PDS update runs; one runs at a time on this machine.")
-        expect(notice.get_by_role("link", name="PDS update")).to_have_attribute("href", "/updates/pds")
-        expect(page.get_by_role("button", name="Update Impeccable")).to_be_disabled()
-    elif phase == "waiting":
-        url = f"{base}/api/next/pds/update/answer"
-        discard_pds(page, pds, url)
-        retry_stopped_pds(page, url, *stopped)
-    elif phase == "failed":
-        viewport = page.viewport_size
-        page.set_viewport_size({"width": 390, "height": 800})
-        scroll_pds_diagnostic(page, "Why the update failed", stopped[0])
-        page.set_viewport_size(viewport)
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(150)  # a real browser through five run states with the menu opened in each
-def test_updates_pds_and_the_menu_follow_its_update_from_available_to_running_waiting_failed_merged_and_current(
-    monkeypatch, pds
-) -> None:
-    """#777: a newer PDS release counts until an update takes it; the page and the menu say its run's state; a merged
-    one is not counted and waits for OwlBear's release; the installed pin reaching it is up to date."""
-    found = {"success": {"at": "2026-10-17T04:00:00+00:00", "newer": True, "current": "4.9.0", "latest": "4.10.1",
-                         "detail": ""}, "failures": 0, "attempt_at": "2026-10-17T04:00:00+00:00"}  # fmt: skip
-    monkeypatch.setattr(update_checks.Checks, "_restored", lambda _self: {"pds": found})
-    monkeypatch.setattr(update_checks.Checks, "start", lambda _self, _name: False)  # no check overwrites it
-    installed = ["4.9.0"]
-    monkeypatch.setitem(update_checks.INSTALLED, "pds", lambda: installed[0])
-    stages = [{"name": n, "label": label, "result": "pending", "detail": ""} for n, label in pds_job.STAGES]
-
-    def ran(state: str, **more) -> None:
-        record = pack_state.blank() | {
-            "stages": stages, "invocations": [], "state": state, "run": "r1", "release": "4.10.1",
-            "started_at": datetime.now(UTC).isoformat(),
-        } | more  # fmt: skip
-        update_home.root().mkdir(parents=True, exist_ok=True)
-        (update_home.root() / pds_run_record.FILE).write_text(json.dumps(record))
-
-    held = None
-    lead = (
-        "The browser rerun on main did not clear the failures. Try again if the machine was busy; "
-        "if main is broken, fix it, discard this update and start a new one."
-    )
-    reason = f"{lead}\npytest output:\n" + "\n".join(f"Failure {n}: " + "x" * 220 for n in range(35))
-    asked = pack_rounds.question("r1-stop", "stopped", reason, ["retry", "discard"], lead=lead)
-
-    def resume() -> None:
-        nonlocal held
-        held = machine_lock.take(local_home.root() / pack_state.MACHINE_LOCK, "PDS update", lambda: None)
-        ran("running", stage="browser")
-
-    merged = {"commit": "a" * 40, "branch": "pds/r1", "url": "https://github.com/o/r/pull/9", "number": 9,
-              "merged": "b" * 40}  # fmt: skip
-    journey = [
-        (None, "newer version", "Updates, 1 available", ["Available"], "This machine has not run a PDS update yet"),
-        ({"state": "running"}, "update running", "Updates", ["Running"], "Running since"),
-        ({"state": "waiting", "questions": [asked], "reason": reason, "context": {"next": "browser"}},
-         "update waiting for you", "Updates",
-         ["Waiting for you"], "waits for your answers"),
-        ({"state": "failed", "reason": reason}, "newer version",
-         "Updates, 1 available", ["Failed", "Available"], "Last run failed"),
-        ({"state": "passed", "published": merged}, "merged, not released yet", "Updates", [], "Last run passed"),
-    ]  # fmt: skip
-    try:
-        with browsing(monkeypatch, pds) as (page, base):
-            for record, state, level, tags, run in journey:
-                if record:
-                    ran(**record)
-                if record and record["state"] == "running":
-                    held = machine_lock.take(local_home.root() / pack_state.MACHINE_LOCK, "PDS update", lambda: None)
-                if record and record["state"] != "running" and held is not None:
-                    os.close(held)
-                    held = None
-                page.goto(f"{base}/updates/pds#token=t")
-                expect(page.locator("#check-state")).to_have_text(state)
-                expect(page.locator("#pack-state")).to_contain_text(run)
-                pds_menu_state(page, level, tags)
-                pds_update_actions(page, pds, base, record["state"] if record else "idle", (reason, resume))
-            expect(page.locator("#pack-summary")).to_have_css("display", "grid")  # the run view's shared styles
-            expect(page.locator(".pack-facts")).to_have_css("display", "grid")
-            expect(page.locator("#check-latest")).to_contain_text(f"4.10.1 ({update_checks.MERGED})")
-            installed[0] = "4.10.1"  # this machine took the OwlBear version that carries it
-            page.goto(f"{base}/updates/pds#token=t")
-            expect(page.locator("#check-state")).to_have_text("up to date")
-            expect(page.locator("#check-current")).to_have_text("4.10.1")
-    finally:
-        if held is not None:
-            os.close(held)
-
-
-@pytest.mark.browser
-def test_the_machine_run_is_answerable_from_any_project_and_from_all_projects(tmp_path: Path, monkeypatch, pds) -> None:
-    """The owner can answer the machine's update from a project, a replaced project or All projects."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
-    beta = registry.register(clone(tmp_path / "beta"))
-    old = replaced(tmp_path / "delta")  # not loaded: its own API answers nothing
-    job = pack_job.Job(SimpleNamespace(root=update_home.root()), pack_job.Live())
-    question = pack_rounds.question("r1:end:1", "end", "The rounds ended.", ["activate", "discard"])
-    job.state = pack_job._blank() | {  # noqa: SLF001 - a run waiting for the owner
-        "state": "waiting", "started_at": datetime.now(UTC).isoformat(), "run": "r1", "questions": [question],
-        "invocations": [],
-    }  # fmt: skip
-    job._save()  # noqa: SLF001
-    answered: list[tuple[str, dict]] = []
-
-    def answering(route) -> None:
-        answered.append((route.request.url, route.request.post_data_json))
-        route.fulfill(json={})
-
-    with browsing(monkeypatch, pds) as (page, base):
-        page.route("**/impeccable/update/answer", answering)
-        for shown in (f"?project={beta.id}", f"?project={old.id}", ""):
-            answered.clear()
-            page.goto(f"{base}/updates/impeccable{shown}#token=t")
-            expect(page.locator("#pack-state")).to_contain_text("waits for your answers")
-            page.get_by_role("button", name="Menu").click()
-            impeccable = page.locator("p-drilldown").get_by_role("link", name="Impeccable")
-            expect(impeccable.locator("p-tag")).to_have_text(["Waiting for you"])
-            expect(impeccable).to_have_accessible_name("Impeccable Waiting for you")
-            text = "a => [...a.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('')"
-            assert impeccable.evaluate(text) == "Impeccable"  # no space after it for the current item's underline
-            page.keyboard.press("Escape")
-            page.locator("#pack").get_by_role("button", name="Activate").click()
-            pds.answer(page, "Activate")
-            until(page, lambda: answered)
-            [(url, body)] = answered
-            assert url == f"{base}/api/next/impeccable/update/answer"
-            assert body == {"question": "r1:end:1", "option": "activate", "note": ""}
-
-        def stopped(route) -> None:  # the machine host stopped while it ran
-            run = route.fetch().json()["run"] | {"state": "running", "interrupted": True}
-            route.fulfill(json={"run": run})
-
-        page.route("**/maintenance/pack/runs", stopped)
-        page.get_by_role("button", name="Menu").click()
-        impeccable = page.locator("p-drilldown").get_by_role("link", name="Impeccable")
-        expect(impeccable.locator("p-tag")).to_have_text(["Host stopped"])
-
-
-@pytest.mark.browser
-@pytest.mark.parametrize("options", [["retry", "discard"], None], ids=["answered", "alone"])
-def test_a_discard_from_all_projects_goes_to_the_machine(monkeypatch, pds, options) -> None:
-    """Both a question's discard and the standalone discard go to the machine."""
-    job = pack_job.Job(SimpleNamespace(root=update_home.root()), pack_job.Live())
-    reason = "The golden pages did not finish.\n" + "x" * 430
-    questions = [pack_rounds.question("r1-stop", "stopped", reason, options)] if options else []
-    job.state = pack_job._blank() | {  # noqa: SLF001 - a run waiting for the owner
-        "state": "waiting", "started_at": datetime.now(UTC).isoformat(), "run": "r1", "questions": questions,
-        "invocations": [],
-    }  # fmt: skip
-    job._save()  # noqa: SLF001
-    sent: list[str] = []
-
-    def sending(route) -> None:
-        sent.append(route.request.url)
-        route.fulfill(json={})
-
-    with browsing(monkeypatch, pds, width=390) as (page, base):
-        page.route(re.compile(r".*/impeccable/update/(answer|discard)$"), sending)
-        page.goto(f"{base}/updates/impeccable#token=t")
-        if options:
-            expect(page.locator("#pack ~ #check")).to_be_visible()
-            retry = page.get_by_role("button", name="Try again")
-            expect(retry).to_be_in_viewport(ratio=1)
-            box = retry.bounding_box()
-            assert box is not None
-            assert min(box["width"], box["height"]) >= 24
-        discard = page.locator("#pack-discard")
-        page.wait_for_function("() => document.querySelector('#pack-discard')?.innerText.trim()")
-        label = discard.inner_text()
-        discard.click()
-        pds.modal(page).wait_for()
-        page.keyboard.press("Escape")
-        expect(page.get_by_role("dialog")).to_have_count(0)
-        page.wait_for_function("document.activeElement?.id === 'pack-discard'")
-        discard.click()
-        pds.answer(page, label)
-        until(page, lambda: sent)
-    end = "answer" if options else "discard"
-    assert sent == [f"{base}/api/next/impeccable/update/{end}"]
 
 
 @pytest.mark.browser
 def test_old_update_addresses_open_the_updates_pages_and_back_and_reload_keep_them(
     tmp_path: Path, monkeypatch, pds
 ) -> None:
-    """D-01M63C5VGFWJ709X2GA0CE8Q5B: Maintenance's OwlBear section and Settings' Impeccable section moved to Menu ▸
-    Updates; their old addresses open the new pages, with the project kept, and replace themselves in the history.
-    A page whose checks cannot be read says so and still shows the rest."""
+    """The old OwlBear address keeps the project and replaces itself in history. A failed read shows its warning."""
     a = registry.register(clone(tmp_path / "alpha"))
     with browsing(monkeypatch, pds) as (page, base):
         page.goto(f"{base}/memory?project={a.id}#token=t")
@@ -2892,25 +2492,18 @@ def test_old_update_addresses_open_the_updates_pages_and_back_and_reload_keep_th
         expect(page).to_have_url(f"{base}/memory?project={a.id}")  # the old address left no entry
         page.go_forward()
         expect(page).to_have_url(f"{base}/updates/owlbear?project={a.id}")
-        page.goto(f"{base}/config#pack")
-        expect(page).to_have_url(f"{base}/updates/impeccable")
-        expect(page.get_by_role("heading", level=1)).to_have_text("Impeccable update")
-        page.goto(f"{base}/config?project={a.id}#pack")
-        expect(page).to_have_url(f"{base}/updates/impeccable?project={a.id}")
-        page.goto(f"{base}/config#machine-title")  # a project page names its project; the section opens its group
+        page.goto(f"{base}/config#machine-title")
         expect(page).to_have_url(f"{base}/config?project={a.id}#this-machine")
         expect(page.locator("#machine-title")).to_be_focused()
-        page.evaluate("location.hash = 'pack'")  # only the fragment changes: the page is not loaded again
-        expect(page).to_have_url(f"{base}/updates/impeccable?project={a.id}")
         page.goto(f"{base}/maintenance?project={a.id}")
         expect(page.get_by_role("heading", level=1)).to_have_text("Maintenance")
         page.evaluate("location.hash = 'owlbear'")
         expect(page).to_have_url(f"{base}/updates/owlbear?project={a.id}")
 
         page.route("**/api/next/updates", lambda route: route.abort())
-        page.goto(f"{base}/updates/pds?project={a.id}")
+        page.goto(f"{base}/updates/owlbear?project={a.id}")
         expect(page.locator("#check-unread")).to_contain_text("Could not read the update checks")
-        expect(page.locator("#pack-update")).to_be_visible()  # the update is offered without the checks
+        expect(page.locator("#owlbear-start")).to_be_visible()
 
 
 def decided(shared: Path, folder: str, *statements: str, **more) -> None:
@@ -3040,25 +2633,6 @@ def test_a_view_that_cannot_be_read_says_why_without_widening_a_phone(tmp_path: 
             "available": False, "reason": reason, "decisions": [], "topics": [], "total": 0}))  # fmt: skip
         page.goto(f"{base}/decisions?view=global#token=t")
         expect(page.locator("#unavailable")).to_contain_text(reason)
-        assert page.evaluate("document.documentElement.scrollWidth") <= 390
-
-
-@pytest.mark.browser
-def test_an_audit_report_s_long_paths_wrap_without_widening_a_phone(tmp_path: Path, monkeypatch, pds) -> None:
-    """#777: a finding's and a follow-up's file paths wrap; the report never scrolls sideways at 390 pixels."""
-    alpha = registry.register(clone(tmp_path / "alpha"))
-    path = "serve/delivery-next/src/owlbear_delivery_next/web/pages/updates/pds.mjs"
-    report = {"state": "passed", "outcome": "findings", "ended_at": "2026-11-01T13:25:20+00:00", "version": "4.9.0",
-              "commit": "a" * 40, "report": {"scope": {"includedPaths": [path], "excludedPaths": []}},
-              "findings": [{"title": "p-text size x-small", "path": path, "line": 12, "snippet": "size=x-small",
-                            "replacement": {"from": "x-small", "to": "xs"}, "fix": "Use xs."}],
-              "follow_ups": [{"subject": "the size the theme picks", "reason": "set at run time",
-                              "evidence": [{"path": path, "line": 30, "snippet": "size=${s}"}]}]}  # fmt: skip
-    with browsing(monkeypatch, pds, 390) as (page, base):
-        page.route("**/pds/audit", lambda route: route.fulfill(json=report))
-        page.goto(f"{base}/updates/pds?project={alpha.id}#token=t")
-        expect(page.locator("#audit-findings li")).to_have_count(1)
-        expect(page.locator("#audit-follow-ups li")).to_have_count(1)
         assert page.evaluate("document.documentElement.scrollWidth") <= 390
 
 
@@ -3722,30 +3296,3 @@ def test_a_failed_shot_and_the_watchers_failures_show_whole_on_the_changes_page(
         page.locator("#machine").get_by_role("button", name="Resume").click()
         expect(page.locator("#detail .row.status")).to_contain_text(f"capture failed: Error: {whole_error}")
         assert said == []
-
-
-@pytest.mark.browser
-def test_a_failed_calibration_shows_in_recent_activity(tmp_path: Path, monkeypatch, pds, capsys, whole_error) -> None:
-    # imported here, so this test only appends to the file
-    def unkept(*_args: object) -> str:
-        raise RuntimeError(whole_error)
-
-    monkeypatch.setattr(calibration, "keep", unkept)
-    alpha = registry.register(clone(tmp_path / "alpha", "same"))
-    head, tree, now = "a" * 40, "b" * 40, datetime.now(UTC)
-    verdicts = [JudgeVerdict(lens=lens, verdict="pass", usage_verified=True) for lens in ("correctness", "design")]
-    asked = VisualRound(number=1, head=head, tree=tree, states={}, widths=[1280], pack="p", verdicts=verdicts,
-                        decision=OwnerDecision(outcome="pass", at=now), outcome="ask", at=now)  # fmt: skip
-    store = Store(Store.open(Path(alpha.path)).root, data_repo.DataRepo(tmp_path / "shared"), "alpha")
-    with store.lock("same") as lock:
-        change = store.read("same").model_copy(update={"step": Step(kind=StepKind.CHECK), "visual_rounds": [asked]})
-        change.visual = VisualResult(head=head, tree="t", files=[], at=now)
-        assert visual_settled.settled(store, lock, change, (head, tree, [1280]), tmp_path / "out")
-    reason = f"RuntimeError: {whole_error}"
-    assert f"calibration: {reason}\n" in capsys.readouterr().out
-    [kept] = [e for e in store.events("same") if e["event"] == "calibration-not-kept"]
-    assert kept["reason"] == reason
-    with browsing(monkeypatch, pds, details=True) as (page, base):
-        opened(page, base, alpha.id)
-        line = page.locator("#detail ol.log > li > span", has_text="Calibration not kept")
-        expect(line).to_have_text(f"Calibration not kept: RuntimeError: {' '.join(whole_error.split())}")

@@ -1,1 +1,1 @@
-"""Impeccable: its pins, detector, calibration and updates."""
+"""The pinned Impeccable pack, its detector and design tools."""

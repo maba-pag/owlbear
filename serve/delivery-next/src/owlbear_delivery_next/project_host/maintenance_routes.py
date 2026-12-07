@@ -1,8 +1,4 @@
-"""The Maintenance sessions: unknown work and its owner's explicit reboot recovery (OPS-03, OPS-06).
-
-Beside them, the machine's Impeccable and PDS updates as the Updates pages show them, the same in every project
-(``pack_overview``): the machine host serves them without a project, so the pages read them with none chosen.
-"""
+"""The Maintenance sessions: unknown work and its owner's explicit reboot recovery (OPS-03, OPS-06)."""
 
 from __future__ import annotations
 
@@ -11,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from owlbear_delivery_next.project_host import decision_routes, pack_overview
+from owlbear_delivery_next.project_host import decision_routes
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.local_system import maintenance
@@ -32,12 +28,8 @@ class RecoverBody(BaseModel):
 
 
 def router(host: Holder | None) -> APIRouter:
-    """Read the pinned pack and held sessions. Only the owner can recover a session."""
+    """Read held sessions. Only the owner can recover a session."""
     routes = APIRouter()
-
-    @routes.get("/maintenance/pack")
-    def pack() -> dict[str, Any]:
-        return pack_overview.pinned()
 
     @routes.get("/maintenance/sessions")
     def sessions() -> dict[str, list[dict[str, Any]]]:

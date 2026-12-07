@@ -299,7 +299,7 @@ def _visual(store: Store, lock: Lock, change: Change, repo: Path) -> None:
         head = worktree.head(path)
         tree, out = visual.tree(path, head), store.visual_dir(change.slug, head)
         widths = (change.before.widths if change.before else None) or settings.widths  # pairs with before
-        if visual_settled.settled(store, lock, change, (head, tree, widths or []), out):
+        if visual_settled.settled(store, lock, change, (head, tree, widths or [])):
             return  # the owner's decision on a captured round needs no judge
         settings.need(*(() if widths else ("widths",)), "design_failures", "agents.reviewer", "agents.design-judge")
         prepare.stepped(change, prepared=prepare.read(store, change.slug, VISUAL) is not None)  # TD-96
@@ -336,7 +336,6 @@ def _visual(store: Store, lock: Lock, change: Change, repo: Path) -> None:
             result = result or next(failed, None)
             judgement = None if result else judges.merged([run.payload for _, run in reviewed])
             runs = ([run for _, run in reviewed], [run for _, run in designed])
-            inputs = [judges.given(cfg) for _, cfg in theirs]  # kept, so a calibration replay judges the same
             kept = judges.recorded(
                 change,
                 head,
@@ -347,7 +346,6 @@ def _visual(store: Store, lock: Lock, change: Change, repo: Path) -> None:
                 images=images,
                 settings=settings,
                 now=datetime.now(UTC),
-                inputs=inputs,
             )
             change.visual_rounds.append(kept)
         if judgement is not None or result is None:

@@ -20,7 +20,6 @@ import pytest
 from owlbear_delivery_next.change_contracts.models import Change, Step, StepKind
 from owlbear_delivery_next.change_contracts.spend import Spend
 from owlbear_delivery_next.commands import runner
-from owlbear_delivery_next.impeccable_runs import pack_job, pack_replay
 from owlbear_delivery_next.improvement import cases, chatlogs, spotter
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.machine_host import project as machine_project
@@ -54,24 +53,6 @@ def test_a_runner_spends_for_its_project_change_and_step(change_repo, monkeypatc
     contextvars.copy_context().run(runner.main, ["c1", "--repo", str(change_repo)])
     clone = store.root.name
     assert seen == [Where(project=clone, name=change_repo.name, clone=clone, change="c1", step="build")]
-
-
-def test_impeccable_work_spends_under_its_machine_job_name(tmp_path, monkeypatch) -> None:
-    store = SimpleNamespace(root=tmp_path / "updates", name="owlbear", shared=SimpleNamespace())
-    written = recorded(monkeypatch)
-
-    def session(*_args):
-        run = spend_ledger.where().job
-        spend_ledger.started(run, run, agent="design-review", job="sdk-job-id", model="m1", before={})
-        spend_ledger.ended(run, run, usage=used(0.3), ending="finished")
-
-    monkeypatch.setattr(pack_replay, "_replay", session)
-    pack_replay.replay(store)
-    job = pack_job.Job(store)
-    monkeypatch.setattr(job, "_steps", session)
-    job._run(lambda: None)  # noqa: SLF001 - the job thread's own entry
-    spent = {(p["project"], p["job"], p["credits"]) for p in spend_shares.derive(written)}
-    assert spent == {("", "Impeccable replay", 0.3), ("", "Impeccable update", 0.3)}
 
 
 @pytest.fixture

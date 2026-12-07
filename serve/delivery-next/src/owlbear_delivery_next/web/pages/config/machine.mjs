@@ -16,7 +16,7 @@ const CHOICES = { channel: CHANNELS, update_when_idle: SWITCH, update_while_paus
   curate_after_merge: CURATE, curate_when_idle: CURATE, retro_after_change: CURATE, retro_when_idle: CURATE };
 // Typed, not chosen.
 const TYPED = ["sessions", "retro_run_credit_limit", "replay_run_credit_limit", "enrolled_chats",
-  "update_check_hours_owlbear", "update_check_hours_pds", "update_check_hours_impeccable"];
+  "update_check_hours_owlbear"];
 
 // A machine setting's value in words; "unset" where none is set.
 function said(key, v) {
@@ -227,10 +227,8 @@ function machineBody(m) {
     <p-text id="machine-note" size="xs" color="contrast-medium">OwlBear updates itself after 15 minutes without
       use while nothing runs, announced on open pages 2 minutes ahead; Run updates now on a paused page or
       <code>owlbear update</code> updates at once.</p-text>
-    <p-text id="machine-owlbear" size="sm">The updates themselves, with their steps and Search for updates, are in
-      Menu → Updates: <a href=${here({}, "/updates/owlbear")}>OwlBear</a>,
-      <a href=${here({}, "/updates/pds")}>Porsche Design System</a> and
-      <a href=${here({}, "/updates/impeccable")}>Impeccable</a>.</p-text>`;
+    <p-text id="machine-owlbear" size="sm">Find the update steps and Search for updates under
+      Menu → Updates: <a href=${here({}, "/updates/owlbear")}>OwlBear</a>.</p-text>`;
 }
 
 async function removeLegacy() {

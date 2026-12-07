@@ -98,7 +98,7 @@ class DetectorScan(_Strict):
 
 
 class DesignInput(_Strict):
-    """One design judge session's inputs, kept so a calibration replay judges exactly the same (§3.5)."""
+    """One design judge session's message and images."""
 
     message: str
     reveal: str
@@ -132,7 +132,7 @@ class VisualRound(_Strict):
     widths: list[int] = Field(default_factory=list)
     pack: str = ""  # Impeccable's identity
     blind: dict[str, Literal["before", "after"]] = Field(default_factory=dict)  # the design judge's image names
-    design_inputs: list[DesignInput] = Field(default_factory=list)  # each design session's message and images
+    design_inputs: list[DesignInput] = Field(default_factory=list)  # historical replay inputs
     design_failures: DesignFailures = "ask"  # the setting in force when the round began
     verdicts: list[JudgeVerdict] = Field(default_factory=list)
     detector: list[DetectorScan] = Field(default_factory=list)

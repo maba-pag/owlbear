@@ -90,24 +90,26 @@ def test_each_setting_is_this_machine_s_else_global_s_else_unset():
     assert (got.sources, got.shared["sessions"]) == ({"channel": "global", "sessions": "machine"}, 6)
     assert got.missing == ["update_when_idle", "update_while_paused", "curate_after_merge", "curate_when_idle",
                            "retro_run_credit_limit", "replay_run_credit_limit", "retro_after_change",
-                           "retro_when_idle", "enrolled_chats", "update_check_hours_owlbear", "update_check_hours_pds",
-                           "update_check_hours_impeccable"]  # fmt: skip
+                           "retro_when_idle", "enrolled_chats", "update_check_hours_owlbear"]  # fmt: skip
     chats = machine_settings.resolve(registry.Settings(enrolled_chats=[]), None)
     assert (chats.enrolled_chats, "enrolled_chats" in chats.missing) == ([], False)  # none enrolled is set, not unset
     assert machine_settings.resolve(registry.Settings(), None).missing == list(machine_settings.FIELDS)
 
 
 @pytest.mark.usefixtures("no_base")
-def test_each_update_check_interval_resolves_on_its_own_and_an_unset_one_is_listed():
-    """D-01M63CCVRK8ZKFENY9F4A2K11A: three intervals, each this machine's else Global's; none set is unset."""
-    hours = ("update_check_hours_owlbear", "update_check_hours_pds", "update_check_hours_impeccable")
-    glob = MachineValues(update_check_hours_owlbear=6, update_check_hours_pds=12, update_check_hours_impeccable=24)
-    got = machine_settings.resolve(registry.Settings(update_check_hours_pds=3), glob)
-    assert [getattr(got, h) for h in hours] == [6, 3, 24]
-    assert [got.sources[h] for h in hours] == ["global", "machine", "global"]
-    assert not set(hours) & set(got.missing)
-    partial = machine_settings.resolve(registry.Settings(), MachineValues(update_check_hours_pds=12))
-    assert ([h for h in hours if h in partial.missing], partial.update_check_hours_pds) == ([hours[0], hours[2]], 12)
+def test_update_check_interval_resolves_from_the_machine_then_global_or_is_listed_unset():
+    """D-01M63CCVRK8ZKFENY9F4A2K11A: this machine's interval, else Global's; none set is unset."""
+    key = "update_check_hours_owlbear"
+    glob = MachineValues(update_check_hours_owlbear=6)
+    got = machine_settings.resolve(registry.Settings(update_check_hours_owlbear=3), glob)
+    assert (got.update_check_hours_owlbear, got.sources[key]) == (3, "machine")
+    inherited = machine_settings.resolve(registry.Settings(), glob)
+    assert (inherited.update_check_hours_owlbear, inherited.sources[key]) == (6, "global")
+    assert key not in got.missing
+    assert key not in inherited.missing
+    unset = machine_settings.resolve(registry.Settings(), MachineValues())
+    assert key in unset.missing
+    assert unset.update_check_hours_owlbear is None
 
 
 @pytest.mark.usefixtures("no_base")

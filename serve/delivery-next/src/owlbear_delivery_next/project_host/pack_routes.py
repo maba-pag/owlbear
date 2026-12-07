@@ -11,18 +11,16 @@ import subprocess
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter
 
 from owlbear_delivery_next.audit_runs import record as audit_record
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.project_host import maintenance_routes
 from owlbear_delivery_next.settings import roles
-from owlbear_delivery_next.state_store import curation_runs, pack_run_record, update_home
+from owlbear_delivery_next.state_store import curation_runs
 
 EARLIEST = datetime.min.replace(tzinfo=UTC)
-OLD = "/design-pack"  # the routes' prefix before the Impeccable rename
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.project_host.host import Host
@@ -100,10 +98,6 @@ def overview(store: Store) -> list[dict[str, Any]]:
     return [
         {"name": "Memory curation", "where": "Memory", "href": "/memory", "built": True, "recorded": True,
          "last": memory_last(store), "note": "Approve, edit, resolve or delete agent memory entries."},
-        {"name": "Impeccable update", "where": "Updates", "href": "/updates/impeccable", "built": True,
-         "recorded": True, "last": pack_run_record.last(update_home.root()),
-         "note": "Detector and design skills together: diff, golden pages, replay, challenger, then commit and push. "
-                 "One runs at a time on this machine; Updates, Impeccable shows it in every project."},
         {"name": "Engine update", "where": "Updates", "href": "/updates/owlbear", "built": True,
          "recorded": False, "last": None,
          "note": "OwlBear updates itself when idle, announced on open pages; Start update now on Updates, OwlBear "
@@ -190,21 +184,6 @@ def subagent_use(store: Store) -> list[dict[str, Any]]:
             else:
                 r["unknown"] += 1
     return sorted(use.values(), key=lambda r: r["role"])
-
-
-def moved(routes: APIRouter, *paths: str) -> None:
-    """Redirect each read under the old ``/design-pack`` to ``/impeccable``, for pages and links from before the rename.
-
-    The redirect is temporary (307), so a browser that remembers it still reaches a version rolled back to the old
-    routes (D-01M63CAZTX2N496K1GFQY6N87Y); the old changing routes run the same handlers instead.
-    """
-    for path in paths:
-        routes.add_api_route(OLD + path, _moved, methods=["GET"], include_in_schema=False)
-
-
-def _moved(request: Request) -> RedirectResponse:
-    head, _, tail = request.url.path.rpartition(OLD)
-    return RedirectResponse(str(request.url.replace(path=f"{head}/impeccable{tail}")), 307)
 
 
 def router(store: Store, host: Host | None = None) -> APIRouter:

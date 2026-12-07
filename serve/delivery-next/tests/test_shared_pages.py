@@ -550,10 +550,12 @@ def improvement_s_machine_settings_are_typed_and_saved(page, pds) -> None:
     chats = page.get_by_role("textbox", name="Enrolled chats: workspace folders")
     chats.press_sequentially("/w, /p")  # keystrokes: a comma and a space are kept
     expect(chats).to_have_value("/w, /p")
-    pds_hours = "Hours between checks for a newer Porsche Design System (it also checks at launch)"
-    named = page.locator("#set-machine-update_check_hours_pds > p-text").first  # GW8RT6: an unset setting's name is red
+    owlbear_hours = "Hours between checks for a newer OwlBear (it also checks at launch)"
+    named = page.locator(
+        "#set-machine-update_check_hours_owlbear > p-text"
+    ).first  # GW8RT6: an unset setting's name is red
     expect(named).to_have_attribute("color", "error")
-    page.get_by_label(pds_hours, exact=True).fill("3")
+    page.get_by_label(owlbear_hours, exact=True).fill("3")
     page.get_by_role("region", name="This machine").get_by_role("button", name="Save machine settings").click()
     with page.expect_response(lambda r: r.request.method == "PUT"):  # the status says Saved from before already
         pds.answer(page, "Save machine settings")
@@ -561,7 +563,7 @@ def improvement_s_machine_settings_are_typed_and_saved(page, pds) -> None:
     mine = registry.load().settings
     folders = ["/w", "/p"]
     assert (mine.retro_run_credit_limit, mine.retro_after_change, mine.enrolled_chats) == (20.0, "off", folders)
-    assert (mine.update_check_hours_pds, mine.update_check_hours_owlbear) == (3, None)
+    assert mine.update_check_hours_owlbear == 3
     expect(named).not_to_have_attribute("color", "error")
     chats.fill("/w,/p")  # the saved list again, written differently: no edit
     save = page.get_by_role("region", name="This machine").get_by_role("button", name="Save machine settings")
@@ -915,7 +917,7 @@ def every_name_is_what_its_row_shows(page, pds) -> None:
     expect(page.get_by_role("button", name="Dismiss the change of machine.spotter_budget")).to_have_count(1)
     page.evaluate(RETIRED_NOTICE, [])
     keys = page.evaluate(OVERVIEW_KEYS)
-    assert (len(keys), sum(k["unset"] for k in keys)) == (155, 151)
+    assert (len(keys), sum(k["unset"] for k in keys)) == (139, 135)
     for group in dict.fromkeys(k["group"] for k in keys):
         pds.group(page, group)
         for shown in page.evaluate(ROW_WORDS, [k["key"] for k in keys if k["group"] == group]):
@@ -930,7 +932,7 @@ def every_name_is_what_its_row_shows(page, pds) -> None:
                 assert shown["column"], f"{key}: no column"
     pds.group(page, "agents")
     nothing = page.evaluate(NO_ROW)
-    assert (nothing["count"], nothing["wrong"]) == (56, [])
+    assert (nothing["count"], nothing["wrong"]) == (52, [])
     assert "agents.planner.bogus" in nothing["unknown"]
 
 
@@ -986,10 +988,10 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_
         page.goto(f"{base}/config?project={DOCS}#token=t")
         listed = page.locator("#unset-this-machine")  # D-01M66B6GS0HKACV9C4R4QKFX7T: its count, its first three
         expect(listed).to_have_text(
-            "This machine, 14 unset: Versions this machine takes, Update itself when idle, "
-            "Update itself while paused and 11 more"
+            "This machine, 12 unset: Versions this machine takes, Update itself when idle, "
+            "Update itself while paused and 9 more"
         )
-        expect(listed.get_by_role("link", name="and 11 more")).to_have_attribute("href", "#this-machine")
+        expect(listed.get_by_role("link", name="and 9 more")).to_have_attribute("href", "#this-machine")
         every_name_is_what_its_row_shows(page, pds)
         pds.group(page, "this-machine")
         region = page.get_by_role("region", name="This machine")
@@ -999,8 +1001,8 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_
             "      this machine keeps its own values."
         )
         red = region.locator(".field > p-text[color='error']")  # GW8RT6: each unset setting's name is red
-        expect(red).to_have_count(14)  # 3 update checks
-        expect(region.locator("p-select[disabled], p-input-text[disabled]")).to_have_count(14)  # #809: a project
+        expect(red).to_have_count(12)
+        expect(region.locator("p-select[disabled], p-input-text[disabled]")).to_have_count(12)  # #809: a project
         expect(region.get_by_role("button", name="Save machine settings")).to_have_count(0)
         pds.pick(page, "Layer", "machine")
         expect(region).not_to_contain_text("must then set its own")
@@ -1008,16 +1010,16 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_
         region.get_by_role("button", name="Save machine settings").click()
         pds.answer(page, "Save machine settings")
         expect(region).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from this machine")
-        expect(red).to_have_count(13)
+        expect(red).to_have_count(11)
         pds.pick(page, "Layer", "global")  # D-01M61SEXPFT9MXZGQHYVYFQ77C: Global sets none of them
         warned = region.get_by_text("Unset: every machine must then set its own", exact=True)
-        expect(warned).to_have_count(14)
+        expect(warned).to_have_count(12)
         channel = "Every machine: Versions this machine takes"
         expect(pds.select(page, channel).locator('p-select-option[value="inherit"]')).to_have_text("Unset")
         pds.pick(page, channel, "major")  # the warning follows the edit, before any save
-        expect(warned).to_have_count(13)
+        expect(warned).to_have_count(11)
         pds.pick(page, channel, "inherit")
-        expect(warned).to_have_count(14)
+        expect(warned).to_have_count(12)
         a_machine_s_draft_never_shows_on_global(page, pds, region)
         a_machine_s_clear_shows_global_s_saved_value_and_global_ignores_its_draft(page, pds, region)
         browser.close()

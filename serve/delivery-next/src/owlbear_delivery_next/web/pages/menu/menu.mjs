@@ -4,7 +4,7 @@
 // available, running or failed (D-01M63CDFXCN5SSCNNYWV2FVFVA). Settings' groups have theirs too.
 
 import { html, nothing, render } from "/assets/lit-html/3.3.3/lit-html.js";
-import { call, defined, here, machineState } from "/assets/ui.mjs";
+import { defined, here, machineState } from "/assets/ui.mjs";
 import { checks, listen, update } from "/assets/page/updates/checks.mjs";
 import { GROUPS } from "/assets/page/config/groups.mjs";
 
@@ -12,30 +12,24 @@ import { GROUPS } from "/assets/page/config/groups.mjs";
 const MENU = [
   { id: "work", label: "Work", links: [["/", "Changes"], ["/backlog", "Backlog"], ["/memory", "Memory"],
     ["/decisions", "Decisions"], ["/improvement", "Improvement"]] },
-  { id: "updates", label: "Updates", links: [["/updates/owlbear", "OwlBear"],
-    ["/updates/pds", "Porsche Design System"], ["/updates/impeccable", "Impeccable"]] },
+  { id: "updates", label: "Updates", links: [["/updates/owlbear", "OwlBear"]] },
   ["/projects", "Projects"],
   { id: "settings", label: "Settings", links: GROUPS.map(([id, said]) => [`/config#${id}`, said]) },
   ["/maintenance", "Maintenance"],
 ];
 const LEVELS = MENU.filter((entry) => !Array.isArray(entry));
 
-const menu = { open: false, level: undefined, runs: {} };
-const RUNS = { impeccable: "/maintenance/pack/runs", pds: "/maintenance/pds/runs" };
+const menu = { open: false, level: undefined };
 const root = document.getElementById("menu");
 const ENDED = ["idle", "current", "failed", "refused"];  // the OwlBear update's phases once it is not running
-const TONES = { Running: "secondary", "Waiting for you": "warning", "Host stopped": "warning", Failed: "error",
+const TONES = { Running: "secondary", Failed: "error",
   Available: "info" };
 
-// What the menu says of an update, in words: running (or waiting for the owner, or its host stopped), failed,
-// available.
+// What the menu says of the OwlBear update: running, failed or available.
 function words(name) {
-  const u = update(name), phase = machineState()?.update?.phase, run = menu.runs[name];
+  const u = update(name), phase = machineState()?.update?.phase;
   if (name === "owlbear" && phase && !ENDED.includes(phase)) return ["Running"];
-  if (run?.interrupted) return ["Host stopped"];
-  if (run?.state === "running") return ["Running"];
-  if (run?.state === "waiting") return ["Waiting for you"];
-  const failed = (name === "owlbear" && phase === "failed") || run?.state === "failed" || Boolean(u?.reason);
+  const failed = (name === "owlbear" && phase === "failed") || Boolean(u?.reason);
   return [failed && "Failed", u?.available && "Available"].filter(Boolean);
 }
 
@@ -57,19 +51,6 @@ function label(l) {
   return n ? `${l.label}, ${n} available` : l.label;
 }
 
-// Whether the Impeccable and PDS updates run, wait or failed: read when the menu opens, so no page polls them for it.
-async function readRun() {
-  if (!machineState()) return;
-  await Promise.all(Object.entries(RUNS).map(async ([name, path]) => {
-    try {
-      menu.runs[name] = (await call(path, { timeout: 15000, machine: true })).run;
-    } catch {
-      menu.runs[name] = null;  // unknown: the entry says nothing of a run rather than something stale
-    }
-  }));
-  if (menu.open) show();
-}
-
 const item = (id) => root.querySelector(`p-drilldown-item[identifier="${id}"]`);
 
 // PDS shows a level on its own schedule and its dialog focuses the dismiss button, so focus waits until the target
@@ -89,7 +70,6 @@ function open() {
   menu.open = true;
   menu.level = LEVELS.find((l) => l.links.some(([path]) => isHere(path)))?.id;
   show();
-  readRun();
   focus(() => root.querySelector("p-drilldown a[aria-current]") ?? root.querySelector("p-drilldown a[href]"));
 }
 

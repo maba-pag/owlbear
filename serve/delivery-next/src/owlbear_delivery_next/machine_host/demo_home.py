@@ -99,12 +99,12 @@ def _global() -> GlobalLayer:
     base = carried.layer()
     agents = base.agents | {
         role: base.agents["curator"].model_copy(update={"model": "gpt-6.1-sol", "effort": "medium"})
-        for role in ("retro", "retro-review", "auditor", "project-auditor", "audit-verifier", "quality-judge")
+        for role in ("retro", "retro-review", "project-auditor", "audit-verifier", "quality-judge")
     }
     agents["shaper"] = base.agents["shaper"].model_copy(update={"challenge_wait": 15})
     machine = carried.MACHINE.model_copy(update={
         "retro_after_change": "on", "retro_when_idle": "on", "enrolled_chats": [],
-        "update_check_hours_owlbear": 24, "update_check_hours_pds": 24, "update_check_hours_impeccable": 24,
+        "update_check_hours_owlbear": 24,
     })  # fmt: skip
     return base.model_copy(update={
         "agents": agents, "machine": machine, "machine_moved": True, "guard_level": "strict",

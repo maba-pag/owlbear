@@ -1,6 +1,6 @@
-"""Update checks (D-01M63CCVRK8ZKFENY9F4A2K11A): whether OwlBear, PDS and Impeccable have a newer version.
+"""Update checks (D-01M63CCVRK8ZKFENY9F4A2K11A): whether OwlBear has a newer version.
 
-Each is checked when the host starts, then every so many hours, its own machine setting. While that setting is unset,
+OwlBear is checked when the host starts, then at the configured interval. While that setting is unset,
 only the start's check and the owner's "Search for updates" run (D-01M63CD5PR0D5Q5BJS9KTZHVY9). A check only looks:
 it never installs, and runs whether updating by itself is on and whether the machine is busy.
 
@@ -9,14 +9,11 @@ failure shows only once two come in a row; until then the last success stands, e
 current. What is shown is read against the version installed now, so an update applied since is no longer offered;
 a newer version stays available through failed checks until a check finds it withdrawn.
 
-Idle-update, updater and legacy pack lookups publish their release observations here too, before announcing or
+Idle-update and updater lookups publish their release observations here too, before announcing or
 preparing a version. They do not change scheduled/manual check history or cadence. The page, menu and bundled-pack
 banner all read this knowledge; a running update keeps its own selected target.
 Successful lookups replace this knowledge under the same lock in completion order; display timestamps never
 arbitrate freshness. A failed look retains the offer and supplies the pack's unknown-state diagnostic.
-
-A newer PDS release is the Updates page's to take (#777): while a project's update of it runs or waits for the owner,
-or once one merged it, it is shown so and not counted; a failed update leaves it available.
 
 State polls reuse unchanged settings inputs; edits are seen on the next read. Each scheduler tick resolves again,
 so a transient settings-read failure can recover without an edit, even when all intervals are unset.
@@ -25,21 +22,16 @@ so a transient settings-read failure can recover without an edit, even when all 
 from __future__ import annotations
 
 import json
-import re
 import threading
 import time
 from datetime import UTC, datetime, timedelta
-from http.client import HTTPException
 from typing import TYPE_CHECKING, Any
-from urllib.error import HTTPError
 
 from owlbear_delivery_next.git import command_failure
-from owlbear_delivery_next.impeccable import pack_files, pack_update
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write
 from owlbear_delivery_next.machine_host import impeccable, versions
-from owlbear_delivery_next.project_host import pages
-from owlbear_delivery_next.state_store import machine_settings, pds_run_record, registry, update_home
+from owlbear_delivery_next.state_store import machine_settings, registry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -48,15 +40,11 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.machine_host.machine import Machine
 
 STATE = "update-checks.json"  # in ~/.owlbear: each update's last success, attempt and failures; no history
-TITLES = {"owlbear": "OwlBear", "pds": "Porsche Design System", "impeccable": "Impeccable"}
-MERGED = "merged into main; it arrives with OwlBear's next release"
+TITLES = {"owlbear": "OwlBear"}
 SHOWN = 2  # failures in a row before a failure shows
 RETRY = timedelta(hours=1)  # after a failure, the next timed check comes this soon, unless the interval is shorter
 TICK = 60.0  # seconds between the loop's looks whether a check is due
 DRAIN = 5.0  # seconds the host's stop waits for the checks still running
-PDS = "https://registry.npmjs.org/@porsche-design-system/components-js/latest"  # npm's latest release
-SECONDS = 10.0  # the PDS request's limit
-VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 
 class Failed(Exception):  # noqa: N818 - it names the outcome
@@ -96,56 +84,12 @@ def owlbear() -> dict[str, Any]:
             "detail": found["detail"], "channel": channel, "release": found}  # fmt: skip
 
 
-def pds(fetch: Callable[[str, float], bytes] | None = None) -> dict[str, Any]:
-    """The latest ``@porsche-design-system/components-js`` on npm against the release ``pds.json`` pins.
-
-    Raises:
-        Failed: npm was not reached, refused, or named no version.
-    """
-    current = pages.pds_version()
-    try:
-        latest = json.loads((fetch or pack_files.fetch)(PDS, SECONDS))["version"]
-    except HTTPError as exc:
-        msg = f"npm answered {exc.code} {exc.reason}: {command_failure.failure(exc)}"
-        raise Failed(msg) from exc
-    except (OSError, HTTPException) as exc:
-        msg = f"npm was not reached: {command_failure.failure(exc)}"
-        raise Failed(msg, offline=True) from exc
-    except (ValueError, KeyError, TypeError) as exc:
-        msg = f"npm's answer names no version: {command_failure.failure(exc)}"
-        raise Failed(msg) from exc
-    if not isinstance(latest, str) or not VERSION.fullmatch(latest):
-        msg = f"npm's answer names no version: {latest}"
-        raise Failed(msg)
-    newer = _number(latest) > _number(current)
-    return {"newer": newer, "current": current, "latest": latest, "detail": ""}
-
-
-def _number(version: str) -> tuple[int, ...]:
-    return tuple(int(n) for n in re.findall(r"\d+", version))
-
-
-def impeccable_skill() -> dict[str, Any]:
-    """Upstream's skill releases against the pinned tag, kept in ``notice.json`` for the other pages too.
-
-    Raises:
-        Failed: GitHub was not reached, refused, or answered with no list of releases.
-    """
-    said, pinned = pack_update.notice(refresh=False, force=True), pack_files.manifest()["upstream"]["tag"]
-    if said["state"] != "known":
-        raise Failed(said["detail"] or "the releases could not be read", offline=said["state"] == "unknown")
-    behind = said["behind"]
-    detail = f"{behind} newer release{'s' if behind != 1 else ''}" if behind else ""
-    return {"newer": behind > 0, "current": pinned, "latest": said["latest"] or pinned, "detail": detail}
-
-
-CHECKS: dict[str, Callable[[], dict[str, Any]]] = {"owlbear": owlbear, "pds": pds, "impeccable": impeccable_skill}
+CHECKS: dict[str, Callable[[], dict[str, Any]]] = {"owlbear": owlbear}
 INSTALLED: dict[str, Callable[[], str]] = {
-    "owlbear": versions.running, "pds": pages.pds_version,
-    "impeccable": lambda: pack_files.manifest()["upstream"]["tag"],
+    "owlbear": versions.running,
 }  # fmt: skip
 ORDER: dict[str, Callable[[str], tuple[int, ...] | None]] = {
-    "owlbear": versions.number, "pds": lambda v: _number(v) or None, "impeccable": lambda v: _number(v) or None,
+    "owlbear": versions.number,
 }  # fmt: skip
 
 
@@ -155,14 +99,6 @@ def _installed(name: str) -> str:
         return INSTALLED[name]()
     except Exception:  # noqa: BLE001 - a hint for the shown state; the check itself reads it again
         return ""
-
-
-def _pds_runs() -> dict[str, str]:
-    """What the machine's last PDS update did: running, waiting or merged."""
-    record = pds_run_record.read_only(update_home.root()) or {}
-    version = str(record.get("release") or "")
-    state = "merged" if (record.get("published") or {}).get("merged") else str(record.get("state") or "")
-    return {version: state} if version and state in {"running", "waiting", "merged"} else {}
 
 
 def _ahead(name: str, latest: str, current: str) -> bool:
@@ -378,24 +314,14 @@ class Checks:
 
         ``unrestored`` says why the results kept before the host started were lost, if they were; ``unkept`` why the
         last results could not be written, ``unsettled`` why the machine settings could not be read and ``unticked``
-        why the last look whether a check is due failed; ``runs_unread`` why the machine's PDS update could not be read.
+        why the last look whether a check is due failed.
         """
         (hours, channel), installed = self._settings(), {n: _installed(n) for n in CHECKS}
-        runs_unread = ""
-        try:
-            taken = _pds_runs()
-        except Exception as exc:  # noqa: BLE001 - the checks still show; the page names the runs it cannot read
-            runs_unread = command_failure.failure(exc)
-            self.machine.say(f"update checks: the PDS updates could not be read: {runs_unread}")
-            taken = {}
         with self.lock:
             shown = [self._shown(n, hours[n], installed[n], channel) for n in CHECKS]
-        for u in shown:
-            if u["name"] == "pds" and u["available"] and (state := taken.get(u["latest"])):
-                u.update({"state": state, "available": False} | ({"detail": MERGED} if state == "merged" else {}))
         available = sum(1 for u in shown if u["available"])
         return {"updates": shown, "available": available, "unrestored": self.unrestored, "unkept": self.unkept,
-                "unsettled": self.unsettled, "unticked": self.unticked, "runs_unread": runs_unread}  # fmt: skip
+                "unsettled": self.unsettled, "unticked": self.unticked}  # fmt: skip
 
     def _shown(self, name: str, hours: int | None, installed: str, channel: str | None) -> dict[str, Any]:
         kept = self.kept.get(name, {})

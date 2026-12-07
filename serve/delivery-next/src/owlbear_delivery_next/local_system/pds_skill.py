@@ -46,9 +46,9 @@ def pinned(root: Path | None = None) -> str:
     return str(json.loads(((root or package()) / PIN).read_text(encoding="utf-8"))["version"])
 
 
-def wanted(role: str, *, ui: bool, skills: Path | None) -> bool:
-    """Whether a session of *role* preloads a project's PDS skill; a pack candidate's sessions load only its own."""
-    return skills is None and (role in ROLES or (role == "builder" and ui))
+def wanted(role: str, *, ui: bool) -> bool:
+    """Whether a session of *role* preloads a project's PDS skill."""
+    return role in ROLES or (role == "builder" and ui)
 
 
 def choose(worktree: Path, root: Path | None = None) -> Choice | None:

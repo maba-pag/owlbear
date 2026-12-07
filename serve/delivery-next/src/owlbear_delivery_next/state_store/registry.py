@@ -26,6 +26,7 @@ from owlbear_delivery_next.settings.config import MachineValues
 from owlbear_delivery_next.state_store import fd_tree, project_home
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, StoreError
 from owlbear_delivery_next.state_store.git_images import GitImages
+from owlbear_delivery_next.state_store.layers import PARKED_MACHINE_KEYS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -100,16 +101,19 @@ class Machine(Record):
 
     @model_validator(mode="before")
     @classmethod
-    def _no_daily_budgets(cls, data: object) -> object:
-        """Before format 8, the daily budgets leave the machine's settings and a move's kept values.
+    def _stored_settings(cls, data: object) -> object:
+        """Drop parked keys on read and remove daily budgets from pre-format-8 settings.
 
         From format 8 on, a budget is an unknown field and refused.
         """
-        if isinstance(data, dict) and isinstance(found := data.get("format", 1), int) and found < BUDGETS_GONE:
-            data = dict(data)
-            for key in ("settings", "settings_moving"):
-                if key in data:
-                    data[key] = _budgets_dropped(data[key])
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        old = isinstance(found := data.get("format", 1), int) and found < BUDGETS_GONE
+        for section in ("settings", "settings_moving"):
+            if isinstance(values := data.get(section), dict):
+                kept = {key: value for key, value in values.items() if key not in PARKED_MACHINE_KEYS}
+                data[section] = _budgets_dropped(kept) if old else kept
         return data
 
 

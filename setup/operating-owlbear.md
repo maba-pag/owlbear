@@ -73,7 +73,6 @@ project's Changes while that project's VS Code window is closed.
 | `owlbear update` | Runs updates now |
 | `owlbear versions [--prepare]` | The version it runs and the one it would take next; `--prepare` installs and checks that one without switching |
 | `owlbear impeccable [--install]` | Shows the Impeccable this version pins; `--install` downloads and verifies what is missing. `owlbear design-pack` is its old name, kept so versions from before the rename can install it |
-| `owlbear impeccable --replay` | Replays OwlBear's decided Impeccable rounds on the running machine host. It uses AI credits and does not require a project |
 | `owlbear audit-replay` | Replays the private fixed audit corpus locally against historical commits available in the current clone. Prints a pass/fail report without writing into shared data, contacting a model or starting the host. Scripted judgment does not prove live audit quality |
 | `owlbear autostart on` or `off` | Starts OwlBear at login, or not; `on` saves this shell's PATH and `COPILOT_CLI_PATH` as they are now, so run it again after adding or removing a tool or Node version |
 | `owlbear setup --repo PATH` | Checks a project's readiness, confirms its profile and registers its chat server; the **Add a project** dialog does the same from the Projects page, and repairs use this command |
@@ -289,13 +288,13 @@ instruction files and Delivery's skills. A plugin's instructions, any other inst
 outside the worktree and your agents stay off either way.
 
 **Copilot Memory in Delivery sessions** on lets every Delivery session recall the memories Copilot keeps for the
-repository, and lets the planner, preparer, builder and updater save a new one or vote on one; other
+repository, and lets the planner, preparer and builder save a new one or vote on one; other
 roles are refused a save. The Spotter and Retro never use it. A memory a step saves this way skips OwlBear's memory
 curation and reaches your later hand-run chats in that repository, so off is recommended: steps still have OwlBear's
 own memory either way.
 
 None of the three has a default: while one is unset, the project's work waits as described above, and
-an Impeccable update or automatic memory curation ends without starting one; the Spotter does not need
+automatic memory curation ends without starting one; the Spotter does not need
 them. Right after the first install of a version that adds one, choose the Global layer, set it (off
 for Copilot Memory, as recommended), and save.
 
@@ -306,7 +305,7 @@ a git alias or a `rebase --exec` text, and warns on weak signs such as inline Py
 and refuses none; **off** checks none of them. A warning reaches the agent and shows in the step's journal. At every
 level a read-only step's writes stay refused, and so do the step's folder, tool and file rules. A step takes the level
 when it starts. Like those three, it has no default and the Spotter does not need it: while it is unset, the project's
-work waits, and an Impeccable update or automatic memory curation ends without starting one. Set it on the Global layer
+work waits, and automatic memory curation ends without starting one. Set it on the Global layer
 right after the first install of the version that adds it.
 
 **Memory**, in **Settings → Memory**, holds the numbers memory management uses. Each is Global's alone, one value for
@@ -336,8 +335,7 @@ edit there with the Global layer chosen, unless it sets its own, which you set w
 machine layer chosen; with a project chosen they show read-only, as in use. Each start of OwlBear first
 brings the shared repository up to date, so a machine follows what another one saved. With one unset in both, the
 machine does not update by itself, curate automatically or start agent sessions, and no project's work starts. That
-includes the three update-check intervals (hours between checks for OwlBear, Porsche Design System and
-Impeccable). The first start after this change moves the values in `machine.json` into the global
+includes the hours between checks for OwlBear updates. The first start after this change moves the values in `machine.json` into the global
 settings where those have none, then clears them, so every machine follows Global; a later machine copies nothing. Until
 that is published (the shared repository is offline, or Global has an edit you have not saved),
 **Settings → This machine** says why, the machine keeps its own values, and the next start tries
@@ -345,12 +343,6 @@ again. If another machine changed the global settings meanwhile, nothing is undo
 page names the shared repository, where you publish or undo this machine's change by hand.
 
 ## Upgrading OwlBear
-
-On **Updates**, start or continue a Porsche Design System or Impeccable update without choosing a
-project. **Check for deprecations** on the Porsche Design System page also runs on the machine.
-These jobs use the machine's settings and count toward its AI spend. Older project updates that
-still wait for an answer appear as notices; they cannot continue here. Close their pull requests
-on GitHub if they have one.
 
 OwlBear's versions are Git tags such as `v1.0`. OwlBear installs a new version beside the running
 one, checks it, and switches only while nothing runs; it never moves to an older version.
@@ -519,8 +511,7 @@ linter's result and exits 1 for problems or 2 when a tool cannot run.
 
 Delivery stops when it cannot set up a step or when the same cause blocks a plan, build, review or check step twice.
 The Changes page shows the whole error. After you resolve it, use **Run the step again**. Existing pauses stay in force.
-Earlier repair records remain visible. Design-pack CI repairs are separate and show the whole candidate before
-asking you to approve a suppression.
+Earlier repair records remain visible.
 
 An exhausted merge-check inventory stop offers **Pause or abandon the Change**, not a rerun.
 The recorded stop remains visible even while paused.

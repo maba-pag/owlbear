@@ -100,9 +100,9 @@ class _Step(StepTools):
         self.created = False  # this invocation created its session, so the runtime preloads the role's skills
         self.preloaded: set[str] = set()  # skills the runtime loaded from Delivery's folder before the first turn
         self.checked = False  # the preload was checked at the first turn
-        self.skills = cfg.skills or preload.directory()  # the folder its skills load from
-        wanted = pds_skill.wanted(role_of(cfg), ui=cfg.ui, skills=cfg.skills)
-        self.pds = cfg.pds or (pds_skill.choose(cfg.worktree) if wanted else None)  # the project's PDS skill (#777)
+        self.skills = preload.directory()  # the folder its skills load from
+        wanted = pds_skill.wanted(role_of(cfg), ui=cfg.ui)
+        self.pds = pds_skill.choose(cfg.worktree) if wanted else None  # the project's PDS skill (#777)
         self.watch = subagents.Watch(allowed=cfg.subagents)
         self.feed: watch_feed.Feed | None = None  # its watcher, for the run only
         self.requests: set[asyncio.Task[None]] = set()
@@ -289,7 +289,7 @@ class _Step(StepTools):
             "excluded_builtin_agents": [] if self.watch.allowed else list(subagents.BUILTINS),
             "excluded_tools": ["ask_user"],  # autopilot: the owner is asked only through ask_question (N4, N10)
             "skill_directories": preload.folders(  # plus the owner's own when on (D-01M5YE505DY18G63VH483CNZZ4)
-                role_of(cfg), ui=cfg.ui, job=cfg.job, folder=self.skills, user=cfg.user.skills, pds=self.pds
+                role_of(cfg), ui=cfg.ui, job=cfg.job, user=cfg.user.skills, pds=self.pds
             ),
             "mcp_servers": {preload.MEMORY: {"type": "local", **m}} if (m := preload.memory(self.cfg.memory)) else {},
             "enable_file_hooks": False,  # a project's agent hooks never run in a step (TD-142)
@@ -378,7 +378,7 @@ def _refused(cfg: Session) -> str:
     """Why the step cannot start: it names no model (TD-32), or Delivery's skills for its role are missing."""
     if not cfg.model:
         return "wrong model: the step names no model (TD-32)"
-    if gaps := preload.missing(role_of(cfg), ui=cfg.ui, job=cfg.job, folder=cfg.skills):
+    if gaps := preload.missing(role_of(cfg), ui=cfg.ui, job=cfg.job):
         return f"Delivery's worker skills are missing: {', '.join(gaps)}"
     return ""
 

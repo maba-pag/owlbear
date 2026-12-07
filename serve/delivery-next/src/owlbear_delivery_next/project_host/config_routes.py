@@ -21,7 +21,6 @@ from pydantic import BaseModel, ValidationError
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.github import account
-from owlbear_delivery_next.impeccable import calibration, pack_update
 from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.local_system.data_repo import DataRepoError
 from owlbear_delivery_next.project_host import memory_routes
@@ -64,9 +63,7 @@ APPLIED = [
     "final_review",
     *(f"agents.{role}.minutes" for role in ("planner", "builder", "reviewer", "challenger", "design-judge")),
     "agents.preparer.minutes",
-    "agents.updater.minutes",
     "agents.picker.minutes",
-    "agents.auditor.minutes",
     "agents.project-auditor.minutes",
     "agents.audit-verifier.minutes",
     "agents.quality-judge.minutes",
@@ -84,8 +81,6 @@ APPLIED = [
     "prefs.ask_before_merge",
     *(f"agents.{role}.subagents" for role in ("planner", "builder", "reviewer", "challenger", "design-judge")),
     "agents.preparer.subagents",
-    "agents.updater.subagents",  # TD-376; the shaper's chat runs in VS Code, not as a step
-    "agents.auditor.subagents",
     "agents.project-auditor.subagents",
     "agents.audit-verifier.subagents",
     "agents.quality-judge.subagents",
@@ -167,8 +162,6 @@ def _state(store: Store, notice: str = "") -> dict[str, Any]:
             "global": resolve(None, Layer()).page(),
         },
         "applied": APPLIED,
-        "agreement": _agreement(store),
-        "impeccable": pack_update.said(pack_update.notice(refresh=False)),  # never online; setup refreshes it
     }
 
 
@@ -204,16 +197,6 @@ def _unrounded[T: Layer](layer: T | None) -> T | None:
         return None
     agents = {role: a.model_copy(update=dict.fromkeys(RoundPolicy.model_fields)) for role, a in layer.agents.items()}
     return layer.model_copy(update={"agents": agents, "final_review": None})
-
-
-def _agreement(store: Store) -> list[dict[str, Any]]:
-    """Each judge's agreement with the owner's visual decisions; none without a shared repository, or while busy."""
-    if store.shared is None:
-        return []
-    try:
-        return calibration.agreement([r for r, _ in calibration.cases(store.shared, store.name, wait=2.0)])
-    except DataRepoError, OSError, ValueError:
-        return []
 
 
 def _others(store: Store) -> list[Layer]:

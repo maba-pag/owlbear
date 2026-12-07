@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from subprocess import CalledProcessError, TimeoutExpired
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.audit_runs import replay as audit_replay
@@ -29,12 +28,10 @@ from owlbear_delivery_next.change_contracts.profile_record import (
 )
 from owlbear_delivery_next.change_flow import amend_apply
 from owlbear_delivery_next.change_flow.status import status, unloadable
-from owlbear_delivery_next.commands import cases_cli, project_commands, quality_cli, replay_client, setup
+from owlbear_delivery_next.commands import cases_cli, project_commands, quality_cli, setup
 from owlbear_delivery_next.commands.answer_console import answer, describe
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.impeccable import pack_files, pack_update
-from owlbear_delivery_next.impeccable.detector import DetectorError
-from owlbear_delivery_next.impeccable_runs import pack_replay
+from owlbear_delivery_next.impeccable import pack_files
 from owlbear_delivery_next.local_system import data_place, data_repo, local_home
 from owlbear_delivery_next.project_host import host
 from owlbear_delivery_next.settings import ci_consent, profile, roles
@@ -114,47 +111,6 @@ def show_pack(*, install: bool) -> int:
             return 1
     sys.stdout.write(pack_files.status() + "\n")
     return 0
-
-
-def update_pack(a: argparse.Namespace) -> int:
-    """The update tooling (design skill research §3.5): notice, rule diff, golden pages, calibration replay."""
-    try:
-        if a.diff:
-            sys.stdout.write(pack_update.diff(a.diff.resolve(), a.to) + "\n")
-            return 0
-        if a.golden:
-            return _golden()
-        if a.replay:
-            ok, text = replay_client.replay()
-            sys.stdout.write(text + "\n")
-            return 0 if ok else 1
-        sys.stdout.write(pack_update.said(pack_update.notice(refresh=True)) + "\n")
-    except (
-        pack_files.PackError,
-        pack_replay.ReplayError,
-        DetectorError,
-        data_repo.DataRepoError,
-        CalledProcessError,
-        TimeoutExpired,
-        OSError,
-        ValueError,
-    ) as exc:
-        sys.stdout.write(f"Impeccable: {failure(exc)}\n")
-        return 1
-    return 0
-
-
-def _golden() -> int:
-    pack = pack_files.installed()
-    if pack is None:
-        sys.stdout.write("Impeccable not installed: run `owlbear-next impeccable --install`\n")
-        return 1
-    wrong = pack_update.golden(pack)
-    for page, w in wrong.items():
-        missing, unexpected = ", ".join(w["missing"]) or "none", ", ".join(w["unexpected"]) or "none"
-        sys.stdout.write(f"golden page {page}: missing {missing}; unexpected {unexpected}\n")
-    sys.stdout.write("golden pages: " + ("differ" if wrong else "as expected") + "\n")
-    return 1 if wrong else 0
 
 
 def seed(store: Store, a: argparse.Namespace) -> None:
@@ -295,8 +251,7 @@ def run(a: argparse.Namespace) -> int:  # noqa: PLR0911 - one branch per command
         sys.stdout.write(said + "\n")
         return code
     if a.command == "impeccable":
-        updating = a.check or a.diff or a.golden or a.replay
-        return update_pack(a) if updating else show_pack(install=a.install)
+        return show_pack(install=a.install)
     if a.command == "setup":
         say, repo = lambda t: sys.stdout.write(t + "\n"), a.repo.resolve()
         found = setup.project_folder(repo, a.folder, setup.ask_tty, say)

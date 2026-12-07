@@ -28,12 +28,10 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "challenger": ("owlbear-acceptance-criteria", "owlbear-module-design", "owlbear-review-judgment"),
     "design-judge": ("owlbear-interface-design", "owlbear-design-review"),
     "preparer": (),  # its discovery order lives in its agent file, its only consumer (reuse study v2, 3.3)
-    "updater": (),  # it edits the pack's skills as files; preloading their old text would argue with its edits
     "curator": (),  # its automatic workflow lives in its agent file; it judges memory, not code
     "spotter": (),  # one look at an agent's work, no code to design
     "retro": (),  # whole finished tasks with hindsight, no code to design
     "retro-review": ("owlbear-review-judgment",),  # challenges Retro's proposals
-    "auditor": (),  # its one job's skill comes from the PDS candidate (JOBS)
     "project-auditor": (),  # the audit job selects its procedure
     "quality-judge": (),
     "audit-verifier": (),  # audit-verify selects the shared audit and verification procedure
@@ -42,7 +40,6 @@ UI: dict[str, tuple[str, ...]] = {"builder": ("owlbear-interface-design",)}  # a
 JUDGED = ("owlbear-acceptance-criteria", "owlbear-review-judgment")  # no code to judge: no module design (TD-166)
 JOBS: dict[str, tuple[str, ...]] = (
     dict.fromkeys(("visual-review", "brief-challenge", "amendment-challenge", "amendment-reconsider"), JUDGED)
-    | {"pds-audit": ("pds-audit-deprecations-js",), "pds-update": ("pds-knowledge-js",)}  # a PDS candidate's (#777)
     | {"doc-audit": ("owlbear-doc-audit",), "agent-audit": ("owlbear-agent-audit",)}
     | {"exception-judgment": ("owlbear-exception-judgment",)}
     | dict.fromkeys(("code-audit", "audit-verify"), ("owlbear-code-audit",))
@@ -131,13 +128,13 @@ def directory() -> Path:
 
 
 def text(name: str, folder: Path | None = None) -> str:
-    """One skill's ``SKILL.md``, from *folder* (a pack candidate's) or the package's."""
+    """One skill's ``SKILL.md``, from *folder* or the package."""
     return ((folder or directory()) / name / "SKILL.md").read_text(encoding="utf-8")
 
 
-def _named(name: str, folder: Path | None = None) -> bool:
+def _named(name: str) -> bool:
     try:
-        return front_matter(text(name, folder))[0].get("name") == name
+        return front_matter(text(name))[0].get("name") == name
     except OSError, ValueError, yaml.YAMLError:
         return False
 
@@ -148,12 +145,11 @@ def required(role: str, *, ui: bool = False, job: str = "", pds: Choice | None =
     return (*JOBS.get(job, REQUIRED.get(role, ())), *(UI.get(role, ()) if ui else ()), *chosen)
 
 
-def folders(  # noqa: PLR0913 - the session's skill inputs, each keyword-only
+def folders(
     role: str,
     *,
     ui: bool = False,
     job: str = "",
-    folder: Path | None = None,
     user: bool = False,
     pds: Choice | None = None,
 ) -> list[str]:
@@ -162,9 +158,9 @@ def folders(  # noqa: PLR0913 - the session's skill inputs, each keyword-only
     The owner's are offered, not preloaded: the role's agent names only its required skills
     (D-01M5YE505DY18G63VH483CNZZ4). A chosen PDS skill loads from its own folder.
     """
-    own = [str((folder or directory()) / name) for name in required(role, ui=ui, job=job)]
+    own = [str(directory() / name) for name in required(role, ui=ui, job=job)]
     chosen = [str(pds.folder)] if pds and pds.folder else []
-    return own + chosen + (user_skills(copilot_home(), folder=folder) if user else [])
+    return own + chosen + (user_skills(copilot_home()) if user else [])
 
 
 def loaded(path: str, folder: Path, pds: Choice | None = None) -> bool:
@@ -175,9 +171,9 @@ def loaded(path: str, folder: Path, pds: Choice | None = None) -> bool:
     )
 
 
-def missing(role: str, *, ui: bool = False, job: str = "", folder: Path | None = None) -> list[str]:
-    """The role's skills Delivery cannot preload from *folder*: absent, or named otherwise in their front matter."""
-    return [name for name in required(role, ui=ui, job=job) if not _named(name, folder)]
+def missing(role: str, *, ui: bool = False, job: str = "") -> list[str]:
+    """The role's skills Delivery cannot preload: absent, or named otherwise in their front matter."""
+    return [name for name in required(role, ui=ui, job=job) if not _named(name)]
 
 
 def copilot_home() -> Path:
@@ -185,19 +181,16 @@ def copilot_home() -> Path:
     return Path(found) if (found := os.environ.get(COPILOT_HOME)) else Path.home() / ".copilot"
 
 
-def shipped(folder: Path | None = None) -> set[str]:
-    """The names of the skills Delivery ships, in the package and in *folder* (a pack candidate's), and CHAT."""
-    names = {CHAT}
-    for root in {directory(), *((folder,) if folder else ())}:
-        try:
-            entries = [e for e in root.iterdir() if e.is_dir()]
-        except OSError:
-            continue
-        names |= {e.name for e in entries} | {skill_name(e) for e in entries}
-    return names
+def shipped() -> set[str]:
+    """The names of the skills Delivery ships, including the chat skill."""
+    try:
+        entries = [e for e in directory().iterdir() if e.is_dir()]
+    except OSError:
+        return {CHAT}
+    return {CHAT, *(e.name for e in entries), *(skill_name(e) for e in entries)}
 
 
-def user_skills(home: Path, *, folder: Path | None = None) -> list[str]:
+def user_skills(home: Path) -> list[str]:
     """The owner's own skill folders, ``<home>/skills/*`` with a ``SKILL.md``, by their link path, links unfollowed.
 
     D-01M5YE505DY18G63VH483CNZZ4: a skill named as one Delivery ships (``shipped``) is left out, so his never stands in
@@ -207,7 +200,7 @@ def user_skills(home: Path, *, folder: Path | None = None) -> list[str]:
         entries = sorted((home / "skills").iterdir())
     except OSError:
         return []
-    taken = shipped(folder)
+    taken = shipped()
     return [str(e) for e in entries if (e / "SKILL.md").is_file() and skill_name(e) not in taken]
 
 

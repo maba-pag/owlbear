@@ -33,7 +33,7 @@ from owlbear_delivery_next.state_store.store import Store
 
 GAP = "prefs.ci_poll_seconds"
 UNSET = f"settings unset: {GAP}; fill them in on the Settings page"
-UNSET_PDS = "settings unset: machine.update_check_hours_pds; fill them in on the Settings page"
+UNSET_INTERVAL = "settings unset: machine.update_check_hours_owlbear; fill them in on the Settings page"
 RECORDS = "records-2026-01-01.jsonl"
 
 
@@ -297,9 +297,9 @@ def test_units_of_an_unloaded_or_unknown_project_wait_and_others_follow_this_mac
     assert blocked("chg:pz:fix-it").text == "its project is not registered"
     assert (blocked("chat:cx").text, blocked("syn:large").text) == ("", "")
     assert blocked("chat:unknown").text.startswith("settings can't be read: ")
-    update = {"update_check_hours_pds": None}
+    update = {"update_check_hours_owlbear": None}
     monkeypatch.setattr(machine_settings, "BASE", machine_settings.BASE.model_copy(update=update))
-    assert blocked("chat:cx").text == blocked("syn:large").text == UNSET_PDS
+    assert blocked("chat:cx").text == blocked("syn:large").text == UNSET_INTERVAL
 
 
 @pytest.mark.usefixtures("gap")

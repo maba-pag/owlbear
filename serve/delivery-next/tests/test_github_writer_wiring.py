@@ -20,11 +20,8 @@ from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github import gh_client
 from owlbear_delivery_next.github.owlbear_issues import OwlbearIssues
 from owlbear_delivery_next.github.provider import ProviderError
-from owlbear_delivery_next.impeccable import pack_git
-from owlbear_delivery_next.impeccable_runs import pack_live
 from owlbear_delivery_next.local_system import data_place, data_repo, git_files
 from owlbear_delivery_next.local_system.data_repo import DataRepo
-from owlbear_delivery_next.pds_runs import job
 from owlbear_delivery_next.project_host import host
 from owlbear_delivery_next.runtimes import readiness
 from owlbear_delivery_next.settings import config, profile
@@ -114,16 +111,6 @@ def _profile_share(tmp_path, monkeypatch):
     profile_share.checked(store, repo)
 
 
-def _pack(tmp_path, _monkeypatch):
-    with contextlib.suppress(ProviderError):
-        pack_live.Live().github(_clone(tmp_path / "pack", "https://github.com/acme/pack.git")).read_repository()
-
-
-def _pds(tmp_path, _monkeypatch):
-    with contextlib.suppress(ProviderError):
-        job.Live(package=tmp_path).github(_clone(tmp_path / "pds", "https://github.com/acme/pds.git")).read_repository()
-
-
 def _backlog(tmp_path, monkeypatch):
     monkeypatch.setattr(backlog_issues, "RUNNER", gh_client.run)
     shared = DataRepo(_clone(tmp_path / "data", "https://github.com/acme/owlbear-data.git"))
@@ -145,8 +132,6 @@ CASES = {  # entry, the project's setting, the active account, whose token the l
     "setup's detection, setting unset": (_setup, None, "maba-pag", "boecht"),
     "the CLI's detection, setting unset": (_cli, None, "maba-pag", "boecht"),
     "the profile's detection, setting unset": (_profile_share, None, "maba-pag", "boecht"),
-    "the design pack": (_pack, "boecht", "boecht", "maba-pag"),
-    "the PDS update": (_pds, "boecht", "boecht", "maba-pag"),
     "a backlog issue": (_backlog, "octo-writer", "boecht", "maba-pag"),
     "an OwlBear issue": (_owlbear_issues, "octo-writer", "boecht", "maba-pag"),
 }
@@ -294,16 +279,9 @@ def _data_clone(_tmp_path):
         data_place.provision("https://github.com/maba-pag/owlbear-data.git")
 
 
-def _pack_push(tmp_path):
-    root = _mirrored(tmp_path, "owlbear", "https://github.com/maba-pag/owlbear.git")
-    made = _git(root, "commit-tree", "-m", "update", "HEAD^{tree}", "-p", "HEAD").strip()
-    pack_git.push(pack_git.Source(root, "maba-pag/owlbear", made), made, "owlbear/pack-update")
-
-
 NOT_A_PROJECTS = {  # each reaches its own repository's account by TD-402's rule, never the project's or the active one
     "a data push": (_data_push, {"push"}),
     "the data clone": (_data_clone, {"clone"}),
-    "a pack push": (_pack_push, {"ls-remote", "push"}),
 }
 
 
