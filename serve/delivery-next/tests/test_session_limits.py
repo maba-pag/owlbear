@@ -238,6 +238,8 @@ def test_the_card_shows_the_judges_left_while_a_round_runs_in_waves():
     c = Change(slug="c1", step=Step(kind=StepKind.CHECK, task="visual", started_at=NOW))
     wave = {"event": "wave", "at": NOW.isoformat(), "left": 3}
     later = {"event": "tool", "at": NOW.isoformat(), "tool": tools.VISUAL_REVIEW.name}
-    assert card(c, Activity(host_up=True, runner_alive=True), [wave, later], NOW)["now"].endswith(" · 3 judges left")
+    assert card(c, Activity(host_up=True, runner_alive=True, events=(wave, later)), NOW)["now"].endswith(
+        " · 3 judges left"
+    )
     old = c.model_copy(update={"step": c.step.model_copy(update={"started_at": NOW.replace(hour=13)})})
-    assert "judges left" not in card(old, Activity(host_up=True, runner_alive=True), [wave], NOW)["now"]
+    assert "judges left" not in card(old, Activity(host_up=True, runner_alive=True, events=(wave,)), NOW)["now"]

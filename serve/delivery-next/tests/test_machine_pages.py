@@ -709,6 +709,7 @@ def test_a_blocked_or_unreadable_changes_card_shows_its_whole_error(
             expect(card.locator("[data-part=evidence]")).to_have_count(0)  # its diagnostic whole, never folded
             expect(why).to_be_visible()
             assert unclipped(why)
+            expect(card).not_to_contain_text("waiting")  # its stop is made as it is read: no wait start
         assert said == []
 
 
@@ -744,6 +745,10 @@ EXPLAINED, ACTION = "GitHub refused the push.", "Grant the token push rights"
 EARLIER = "local main is behind: main was checked out elsewhere"  # an earlier pull-back's reason
 CLEAN = BriefRead(policy=RoundPolicy(), snapshot=Snapshot(version=1, items={}), verdicts=[Verdict(round=1, version=1)])
 AGO = r"\d+ \S+ ago"
+# the kinds whose card shows how long the owner has waited, from the wait start its Change records; two exactly
+WAITS = {"asked", "exhausted", "consent", "stopped", "blocker", "usage-gate", "approve-brief", "shaping-chat",
+         "report-result", "act-in-github"}  # fmt: skip
+WAITED = {"stopped": "1 day 22 h", "usage-gate": "2 h"}
 
 
 def rest(said: str) -> re.Pattern[str]:
@@ -772,7 +777,9 @@ def _waits(waiting: Waiting, who: str, reason: str, now: datetime) -> dict[str, 
 def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """The Change of *kind*: its fields, the parts its card reads (a pattern or text each; absent parts are not
     named), and what the host's activity read says of it beyond what it observes (runner-only states)."""
-    stopped = {"outcome": Outcome(exit=Exit.STOP, who="you", at=now), "stop": _stop(reason, now)}
+    # stopped long before its outcome's moment: the card's wait counts from the stop
+    stop = _stop(reason, now).model_copy(update={"at": now - timedelta(hours=46, minutes=30)})
+    stopped = {"outcome": Outcome(exit=Exit.STOP, who="you", at=now - timedelta(minutes=20)), "stop": stop}
     # its tag says it stopped, and its step line which step: nothing else happened, so that part is absent
     told = {"do": f"Next: {ACTION}", "why": EXPLAINED, "evidence": reason}
     wake = now + timedelta(hours=1)
@@ -786,7 +793,12 @@ def _erring(kind: str, reason: str, now: datetime) -> tuple[dict[str, Any], dict
         cause=cause_key(ErrorKind.LIVENESS, StepKind.SHAPE, USAGE_UNREAD),
     )
     gated = Outcome(
-        exit=Exit.ASK, cause=question.cause, question="q1", reason=question.text, evidence_apart=True, at=now
+        exit=Exit.ASK,
+        cause=question.cause,
+        question="q1",
+        reason=question.text,
+        evidence_apart=True,
+        at=now - timedelta(hours=2, minutes=30),
     )
     alive = {"runner_alive": True}
     capacity = cause_key(ErrorKind.CAPACITY, StepKind.BUILD, "rate-limit")
@@ -1095,6 +1107,10 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
             assert why.text_content() == told["why"]
             expect(why).to_be_visible()
             assert unclipped(why) or not (path in told["why"] or "evidence" in told)  # an error or a stop, whole
+        waiting = card.locator("p.meta", has_text=re.compile(r"\bwaiting \d"))
+        expect(waiting).to_have_count(1 if kind in WAITS else 0)
+        if kind in WAITED:
+            expect(waiting).to_contain_text(re.compile(rf"\bwaiting {WAITED[kind]}(?: \u00b7|$)"))
         _beyond(card, parts, told, kind, reason)
         assert said == []
 

@@ -46,6 +46,7 @@ function card([c, label, variant]) {
   };
   const bits = [], now = nowLine(c);
   if (now && groupOf(label) === "working" && (!step || now.includes(" \u00b7 "))) bits.push(split(short(now))[1]);
+  if (c.waiting && groupOf(label) === "you") bits.push(`waiting ${c.waiting}`);  // since his wait began, as recorded
   if (c.step_time) bits.push(`step ${c.step_time}`);
   if (c.credits?.change || c.credits?.unknown) {
     const now = c.credits.step ? ` (this step ${c.credits.step.toFixed(2)})` : "";

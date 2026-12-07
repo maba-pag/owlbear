@@ -67,8 +67,8 @@ def test_network_episodes_wait_reset_on_a_new_failure_and_stop_after_a_day():
     c = loop.apply(c, retry(ErrorKind.NETWORK, "connection reset by peer"), changed)
     assert c.outcome.exit == Exit.PENDING
     assert (budgets.episode(c).since, budgets.episode(c).attempts) == (changed, 1)
-    early = card(c, Activity(host_up=True), [], changed + timedelta(minutes=1))
-    late = card(c, Activity(host_up=True), [], changed + timedelta(hours=2))
+    early = card(c, Activity(host_up=True), changed + timedelta(minutes=1))
+    late = card(c, Activity(host_up=True), changed + timedelta(hours=2))
     assert "network failing for" in early["now"]
     assert "attempt 1" in early["now"]
     assert (early["quiet"], late["quiet"]) == (False, True)
@@ -214,5 +214,10 @@ def test_the_card_shows_the_latest_tool_call_only_when_newer_than_the_last_event
     c, event = change(), {"event": "step", "at": (NOW + timedelta(seconds=10)).isoformat()}
     tool = {"tool": "bash", "summary": "ran uv run pytest", "at": (NOW + timedelta(seconds=20)).isoformat()}
     stale = tool | {"at": (NOW + timedelta(seconds=5)).isoformat()}
-    assert "ran uv run pytest" in card(c, Activity(host_up=True), [event], NOW + timedelta(minutes=1), tool)["now"]
-    assert "ran uv run pytest" not in card(c, Activity(host_up=True), [event], NOW + timedelta(minutes=1), stale)["now"]
+    assert (
+        "ran uv run pytest" in card(c, Activity(host_up=True, events=(event,)), NOW + timedelta(minutes=1), tool)["now"]
+    )
+    assert (
+        "ran uv run pytest"
+        not in card(c, Activity(host_up=True, events=(event,)), NOW + timedelta(minutes=1), stale)["now"]
+    )
