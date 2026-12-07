@@ -235,9 +235,9 @@ def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping
     proof = kind == "proof"
     new = c.brief_read.findings[-1]
     assert (new.state, new.repeats, new.owner, new.answer) == (
-        "handed_on" if proof else "escalated",
+        "handed_on" if proof else "open",
         "F1",
-        not proof,
+        False,
         None,
     )
     assert (brief_rounds.clean(c), c.brief.challenged) == (proof, 5 if proof else None)
