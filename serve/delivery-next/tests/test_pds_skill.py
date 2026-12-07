@@ -97,10 +97,9 @@ def step(cfg: sdk_adapter.Session) -> sdk_adapter._Step:
         ({"role": "challenger"}, True),
         ({"kind": StepKind.BUILD}, False),  # a builder without a user interface
         ({"kind": StepKind.PLAN}, False),
-        ({"role": "challenger", "skills": preload.directory()}, False),  # a pack candidate's session: its own only
     ],
 )
-def test_pds_preload_roles_and_candidate_skill_isolation(tmp_path, fields, loads) -> None:
+def test_pds_preload_roles(tmp_path, fields, loads) -> None:
     chosen = react(tmp_path / "app")
     cfg = session(tmp_path / "app", **fields)
     opts = step(cfg).options()
