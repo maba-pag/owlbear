@@ -9,6 +9,7 @@ import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -447,6 +448,19 @@ def linked_verifier_survives_model_arrival(page):
     }""")
     assert page.evaluate("window.heldFocus.isConnected") is False
     expect(page.locator("#set-agents-audit-verifier :focus")).not_to_have_count(0)
+
+
+@pytest.mark.browser
+def test_no_way_leads_from_settings_to_metrics_whatever_back_the_address_names(local_store, pds) -> None:
+    """Metrics is parked: Agents and runs links no agent to it, and an old address's way back to it is not offered."""
+    old = quote("/metrics?from=2026-11-01&to=2026-12-01&in=&agent=builder#compaction", safe="")
+    with pytest.MonkeyPatch.context() as mp, browsing(mp, pds) as (page, base):
+        for back in ("", "&back=/metrics", f"&back={old}"):
+            page.goto(f"{base}/config?project={local_store.root.name}{back}#token=t")
+            opened(page, pds)
+            expect(page.locator("#set-agents-builder")).to_be_visible()
+            expect(page.locator('a[href^="/metrics"]')).to_have_count(0)
+            expect(page.get_by_text("Compaction on Metrics")).to_have_count(0)
 
 
 @pytest.mark.browser

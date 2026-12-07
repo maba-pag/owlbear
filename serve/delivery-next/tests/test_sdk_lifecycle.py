@@ -519,13 +519,16 @@ def test_escaped_teardown_failure_still_forces_and_observes_unconfirmed(world, m
     assert [e["reason"] for e in world.events if e["event"] == "force-stop"] == [why]
 
 
-def _metered(world, monkeypatch, *, hold=False):
+def _metered(world, monkeypatch, *, hold=False, reports_usage=False):
     """The session opens and its run is metered, as ``_open`` does just before its first send; *hold* never sends."""
 
     async def opened(client, st):
         world.steps.append(st)
         st.session, st.billed = world.session, {}
+        st.created = reports_usage
         await sdk_spend.meter(client, st, "synthetic", "builder")
+        if reports_usage:
+            st.on_event(SimpleNamespace(type="assistant.usage", data=SimpleNamespace(model=st.cfg.model)))
         if hold:
             await asyncio.Event().wait()
 
@@ -538,7 +541,7 @@ def _spend():
 
 
 def test_a_finished_run_records_its_start_and_end_where_it_ran(world, monkeypatch):
-    _metered(world, monkeypatch)
+    _metered(world, monkeypatch, reports_usage=True)
     used = {"credits": 1.25, "models": {"gpt-6-luna": {"credits": 1.25, "input": 9, "output": 1}}}
 
     async def usage(_session, _model):
@@ -549,7 +552,9 @@ def test_a_finished_run_records_its_start_and_end_where_it_ran(world, monkeypatc
     place = spend_ledger.Where(project="owlbear", name="owlbear", clone="c1", change="fix-it", step="build")
     with spend_ledger.at(place):
         run = asyncio.run(sdk_adapter.run(world.cfg))
-    start, end = _spend()
+    lines = _spend()
+    assert [line["type"] for line in lines] == ["start", "end"]
+    start, end = lines
     assert (start["type"], start["agent"], start["model"], start["before"], start["change"]) == (
         "start", "builder", "gpt-6-luna", {}, "fix-it"
     )  # fmt: skip

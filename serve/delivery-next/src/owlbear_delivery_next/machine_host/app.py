@@ -37,7 +37,6 @@ from owlbear_delivery_next.project_host import (
     chat_routes,
     decision_routes,
     maintenance_routes,
-    metrics_routes,
     pages,
     token_guard,
 )
@@ -284,7 +283,6 @@ def _routes(machine: Machine) -> APIRouter:
     routes.add_api_route("/chat/contract", chat_routes.contract, methods=["GET"])  # what a chat server asks first
     _machine_routes(routes, machine)
     routes.include_router(maintenance_routes.router(machine))  # machine-wide: every project's held sessions
-    routes.include_router(metrics_routes.router(lambda: _stores(machine), lambda: _loaded(machine)))  # all spend
     routes.include_router(improvement_routes.router(machine, _shared))  # the Spotter, Retro, cases and proposals
     _curation_routes(routes, machine)
     _update_routes(routes, machine)
@@ -292,16 +290,6 @@ def _routes(machine: Machine) -> APIRouter:
     _pack_routes(routes, machine)
     routes.include_router(onboarding_routes.router(machine))  # Add project (item 15)
     return routes
-
-
-def _stores(machine: Machine) -> list[tuple[Any, Path | None]]:
-    """Each served project's store and clone, for the spend metrics' reconciling pass."""
-    return [(p.store, Path(p.entry.path)) for p in list(machine.projects.values()) if p.store is not None]
-
-
-def _loaded(machine: Machine) -> list[tuple[str, Any]]:
-    """Each loaded project's id and store, for the links from Metrics to its settings."""
-    return [(pid, p.store) for pid, p in list(machine.projects.items()) if p.store is not None and p.state == "loaded"]
 
 
 def _shared() -> data_repo.DataRepo | None:

@@ -65,16 +65,6 @@ export const state = {
   layered: false,  // whether a read of the layers has ended; until then the page shows only the loading indicator
 };
 export const drafts = { project: {}, machine: {}, global: {} };
-// The way back a Metrics compaction row's link gave: kept only when it is this host's own Metrics page
-// (D-01M69M8E5TF2H6W6P78Y9VPJJB), so a crafted address never sends the owner elsewhere.
-export const back = (() => {
-  try {
-    const to = new URL(asked.get("back") ?? "", location.origin);
-    return to.origin === location.origin && to.pathname === "/metrics" ? `${to.pathname}${to.search}${to.hash}` : "";
-  } catch {
-    return "";
-  }
-})();
 // arrived: models read while a setting held the focus, applied once it leaves; target: a selector of the element an
 // address named (a row, a heading), focused once it shows; an object since a module cannot reassign another's binding
 export const page = { arrived: null, target: null };

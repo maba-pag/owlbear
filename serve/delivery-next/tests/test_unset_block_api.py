@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,7 +30,7 @@ from owlbear_delivery_next.runtimes import chat_contact, spend_reconcile
 from owlbear_delivery_next.runtimes.vscode_contract import Outcome
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import Layer, Prefs
-from owlbear_delivery_next.state_store import machine_settings, registry, spend_ledger, spend_metrics, spend_shares
+from owlbear_delivery_next.state_store import machine_settings, registry, spend_ledger, spend_shares
 from owlbear_delivery_next.state_store.backlog import Backlog
 from owlbear_delivery_next.state_store.store import Store
 
@@ -207,9 +206,9 @@ def test_new_change_records_its_bound_shapers_spend_under_the_launching_project(
     checkpoint(shaper, 16, 2_500_000_000)
     assert spend_reconcile.run([])["imported"]["logs"] == 1
     assert spend_reconcile.run([])["imported"]["logs"] == 0
-    report = spend_metrics.query(spend_shares.derive(spend_ledger.lines()), tz=ZoneInfo("UTC"), project="shop")
-    assert [(row["key"], row["credits"]) for row in report["rows"]] == [("shaper", 2.5)]
-    assert report["totals"]["credits"] == 2.5
+    pieces = [p for p in spend_shares.derive(spend_ledger.lines()) if p["project"] == "shop"]
+    assert {p["agent"] for p in pieces} == {"shaper"}
+    assert sum(p["credits"] for p in pieces) == 2.5
 
 
 @pytest.mark.usefixtures("github")

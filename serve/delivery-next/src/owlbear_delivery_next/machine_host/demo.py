@@ -2,10 +2,10 @@
 
 It serves the projects ``demo_home.seed`` registered without their schedulers or readiness checks, so no step,
 runner or AI session starts; every request that is not a GET or HEAD is refused before any route runs, with one plain
-sentence. A Metrics read never finds a spend reconciliation due, so none runs or writes. Settings' outside reads
-answer from example state: no Copilot runtime starts. Metrics and Backlog show the scenarios of ``demo_metrics`` and
-``demo_backlog`` under the same example projects. Only the demo's pages carry the token's bootstrap, so its addresses
-open without ``#token=``, and only its Backlog page the script that unfolds ``?reviews=open``.
+sentence. It starts no spend reconciliation pass, so none writes. Settings' outside reads answer from example state:
+no Copilot runtime starts. Backlog shows the scenarios of ``demo_backlog`` under the same example projects. Only the
+demo's pages carry the token's bootstrap, so its addresses open without ``#token=``, and only its Backlog page the
+script that unfolds ``?reviews=open``.
 """
 
 from __future__ import annotations
@@ -22,12 +22,12 @@ import uvicorn
 from starlette.responses import JSONResponse
 
 from owlbear_delivery_next.local_system import codebase
-from owlbear_delivery_next.machine_host import app, demo_backlog, demo_home, demo_metrics
+from owlbear_delivery_next.machine_host import app, demo_backlog, demo_home
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.project import Project
 from owlbear_delivery_next.project_host import pages
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.runtimes import model_choices, spend_reconcile
+from owlbear_delivery_next.runtimes import model_choices
 from owlbear_delivery_next.state_store import registry
 
 if TYPE_CHECKING:
@@ -86,12 +86,6 @@ class Browse:
         await self.inner(scope, receive, send)
 
 
-def _never(now: datetime | None = None) -> bool:
-    """``spend_reconcile.due`` in the demo: a pass is never due, so none writes state or the ledger."""
-    del now
-    return False
-
-
 def _seeded(token: str) -> None:
     """Each page the demo serves gets the token's bootstrap right after ``<head>``, before the page's own modules.
 
@@ -136,7 +130,6 @@ def run(home: Path, port: int, say: Callable[[str], None]) -> int:
 
     try:
         shared = demo_home.seed(home)
-        demo_metrics.seed()
         demo_backlog.seed(shared, demo_home.PROJECTS[0][0])
         sock = socket.socket()
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -147,7 +140,6 @@ def run(home: Path, port: int, say: Callable[[str], None]) -> int:
         record = HostRecord(url=f"{base}/", token=token, pid=os.getpid(), started_at=now, code=codebase.CURRENT)
         machine = Machine(record, paused=False)
         machine.reads.offered = Offered()
-        spend_reconcile.due = _never  # Metrics reads start no reconciliation pass in the demo
         machine.reads.ledger.finish({}, [], unshared=False, at=now.astimezone())  # Settings shows a read, not none
         _load(machine)
         say(f"OwlBear demo on example data: {base}/#token={token}")
