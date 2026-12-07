@@ -28,4 +28,4 @@ REQUEST = Spec(
 
 def offered(role: str, *, judging: bool = False) -> bool:
     """Only code-producing workers request configuration approval."""
-    return role in {"builder", "test-curator"} and not judging
+    return role == "builder" and not judging

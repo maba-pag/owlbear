@@ -22,7 +22,6 @@ from owlbear_decisions import (
     write,
 )
 from owlbear_delivery_next.change_contracts import brief_review, tools
-from owlbear_delivery_next.change_contracts.curation_records import TestReview
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
@@ -149,7 +148,7 @@ def approved_binding(c, root, choice, answer):
     return rule
 
 
-@pytest.mark.parametrize("ending", ["merged", "unchanged", "abandoned"])
+@pytest.mark.parametrize("ending", ["merged", "abandoned"])
 def test_approved_rule_is_visible_replaced_and_retained_at_end(picking, shared_repo, monkeypatch, ending):
     root, remote = shared_repo
     answer = (
@@ -204,8 +203,6 @@ def test_approved_rule_is_visible_replaced_and_retained_at_end(picking, shared_r
     assert {p.id: p.state for p in a.decisions_published} == {lasting.id: "replaced", later.id: "in_force"}
     assert lasting.id not in a.decisions_baseline.revisions
     published = (root / rel(later.id)).read_bytes()
-    if ending == "unchanged":
-        a.tests = TestReview(commit="c" * 40, packages=[], shares=[], unchanged=True)
     assert change_record.save(picking.store, a, MERGED if ending == "merged" else None) == ""
     assert ((root / rel(later.id)).read_bytes(), read(root / rel(later.id))) == (published, new)
     assert len(commits(remote, rel(later.id))) == 1

@@ -25,7 +25,6 @@ from owlbear_delivery_next.change_flow import (
     shaping_capture,
     worktree,
 )
-from owlbear_delivery_next.change_flow.curation_flow import CURATE
 from owlbear_delivery_next.commands import worker_input
 from owlbear_delivery_next.commands.cli import describe
 from owlbear_delivery_next.git.command_failure import failure
@@ -58,8 +57,6 @@ from owlbear_delivery_next.workflow_steps import (
     clarification,
     cleanup,
     conversation,
-    curation,
-    curation_build,
     decision_publication,
     decisions_gate,
     design,
@@ -121,8 +118,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
     if worker_questions.continued(store, lock, change, path):
         return
     task = next((t for t in change.plan.tasks if t.id == s.task), None) if change.plan else None
-    curated = change.tests is not None and s.kind == StepKind.BUILD and s.task == CURATE  # the curator's (TD-339)
-    role = roles.chosen(settings := store.settings(), session := curation_build.LABEL if curated else s.kind)
+    role = roles.chosen(settings := store.settings(), session := s.kind)
     if stopped := overlap.starting(change, task) or engine.completed_integration(change, path):
         store.write(lock, loop.apply(change, stopped, now))
         return
@@ -205,12 +201,10 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             watch=watched.watching(store, lock, session, settings, at, _out, look_limit, asked),  # W1a's switch
         )
 
-    made = (lambda at: curation_build.curator(config(at), change, settings)) if curated else config
-    run = accepted or asked.settled(lambda: judged.settled(partial(_kept, store, lock, change, path, made)))
+    run = accepted or asked.settled(lambda: judged.settled(partial(_kept, store, lock, change, path, config)))
     end = datetime.now(UTC)
     # The session's callbacks replace ``change``; objects taken from it before the session are stale.
     task = next((t for t in change.plan.tasks if t.id == s.task), None) if change.plan else None
-    curation_build.recorded(change, run, path)
     post = held_writes.Deferred(store, slug) if accepted else store  # an accepted hold's writes wait for its receipt
     result = approvals.Requests(post, lint_commands(profile)).requested(
         change, run, path, session_result.to_result(run, s.kind, end)
@@ -486,7 +480,7 @@ def _step(store: Store, lock: Lock, change: Change, step: Step | None, repo: Pat
 
 
 def _run(store: Store, lock: Lock, change: Change, step: Step | None, repo: Path) -> None:  # noqa: C901, PLR0912
-    """The step's phase: a test copy's end, a capture, a test review, an agent, a brief challenge or an engine step."""
+    """The step's phase: a test copy's end, a capture, an agent, a brief challenge or an engine step."""
     try:
         if prepare.ran(store, lock, change, repo, runnable=step is not None):  # a gone check's end; a test copy
             _out(f"{change.slug}: test preparation ran")
@@ -496,8 +490,8 @@ def _run(store: Store, lock: Lock, change: Change, step: Step | None, repo: Path
             _out(captures.at_merge_base(store, lock, change, repo))
         elif step is None or change.env is not None:
             _out("nothing to run; the host owns a check environment" if change.env else "nothing to run")
-        elif step.kind == StepKind.TESTS or change.amending is not None:
-            (curation.run if step.kind == StepKind.TESTS else amendment.run)(store, lock, change, repo)
+        elif change.amending is not None:
+            amendment.run(store, lock, change, repo)
         elif step.kind in AGENT:
             agent = handover.handed(store, lock, change, repo) or _reused(store, lock, change)
             agent = agent or prepare.refused(store, lock, change) or review.completed(store, lock, change, repo)

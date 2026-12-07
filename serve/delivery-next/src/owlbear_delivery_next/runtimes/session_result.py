@@ -10,7 +10,6 @@ from owlbear_delivery_next.change_contracts import (
     amend_tools,
     approval_tools,
     brief_review,
-    curation_tools,
     dispute_tools,
     permissions,
     pick_tools,
@@ -350,10 +349,6 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
             return StepResult(exit=Exit.DONE, reason=getattr(p, "verdict", "amendment candidate"))
         case "result" if isinstance(p, dispute_tools.ReconsiderResult):  # the disputes record each verdict
             return StepResult(exit=Exit.DONE, reason=f"{len(p.reconsidered)} finding(s) reconsidered")
-        case "result" if isinstance(p, curation_tools.TestReviewResult):  # the share records its verdicts
-            return StepResult(exit=Exit.DONE, reason=f"{len(p.verdicts)} verdict(s), {p.kept} test(s) kept")
-        case "result" if isinstance(p, curation_tools.TestCurationResult):
-            return StepResult(exit=Exit.DONE, reason=p.summary[:200])
         case "premise" if isinstance(p, tools.WrongPremise) and (p.stage == "setup" or (kind, p.stage) == PLAN_TARGET):
             said = " ".join(f"{p.reason} ({'; '.join(p.evidence)})".split())
             subject = f"{SETUP}-{signature(SETUP, str(kind), p.reason)[:8]}"  # one obstruction, not every premise
@@ -361,10 +356,6 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
             return missing.setup(cause_key(ErrorKind.PROJECT_ENV, kind, subject), said, told)
         case "result" if isinstance(p, pick_tools.QuestionJudgment):
             return StepResult(exit=Exit.DONE, reason="option judgment returned")
-        case "premise" | "missing-tool" if kind == StepKind.TESTS:  # a share retries; its plan is fixed (TD-390)
-            said = p.reason if isinstance(p, tools.WrongPremise) else run.detail
-            said = f"missing {p.tool}: {p.error}" if isinstance(p, tools.MissingTool) else said
-            return StepResult(exit=Exit.RETRY, cause=cause_key(ErrorKind.SCOPE, kind, run.ending), reason=said[:200])
         case "result" if isinstance(p, tools.CheckRecipe):
             reason = f"starting `{p.command}` for the check"
             return StepResult(exit=Exit.PENDING, waiting=Waiting.PERSON_CHECK, reason=reason)

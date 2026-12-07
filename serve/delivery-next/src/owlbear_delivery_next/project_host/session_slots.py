@@ -70,7 +70,7 @@ def wanted(c: Change, step: Step | None) -> int:
         return 0  # the draft's capture runs no agent, and its runner does nothing else
     if step.kind in NO_AGENT or (handover.person(c) and clarification.due(c) is None):
         return 0  # a not-served check is handed over with no agent; a due clarification is checked by one first
-    return ALL if check.capturing(c) or step.kind == StepKind.TESTS else challenge_reviewers.at_once(c, step)
+    return ALL if check.capturing(c) else challenge_reviewers.at_once(c, step)
 
 
 def project(host: Host) -> str:

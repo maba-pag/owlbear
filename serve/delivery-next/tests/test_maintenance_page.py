@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import subprocess
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
 from playwright.sync_api import expect
 
-from owlbear_delivery_next.change_contracts.models import Brief, Change, StepKind
+from owlbear_delivery_next.change_contracts.models import Brief, Change
 from owlbear_delivery_next.local_system import data_place, local_home
 from owlbear_delivery_next.machine_host import curation
 from owlbear_delivery_next.project_host import pack_routes
@@ -133,38 +132,3 @@ def test_unreadable_curation_runs_show_whole_on_memory_curation(
             "memory curation's runs could not be read, so they are not counted: "
             f"ValueError: {whole_error}\na note added on the way up"
         )
-
-
-@pytest.mark.browser
-def test_the_test_review_starts_from_the_chosen_packages_once_confirmed(tmp_path: Path, pds, monkeypatch) -> None:
-    """TD-370, TD-390: every package is chosen, the dialog says what runs, and the Start opens one Change."""
-    work = tmp_path / "work"
-    for name in ("pyproject.toml", "tests/test_a.py", "web/package.json", "web/src/b.test.ts"):
-        (work / name).parent.mkdir(parents=True, exist_ok=True)
-        (work / name).write_text("x\n")
-    who = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
-    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "base"]):
-        subprocess.run([*who, *args], cwd=work, check=True, capture_output=True)  # noqa: S603
-    store = Store.open(work)
-    entry = registry.register(work)
-    with browsing(monkeypatch, pds) as (page, base):
-        page.set_viewport_size({"width": 1280, "height": 720})
-        page.goto(f"{base}/maintenance?project={entry.id}#token=t")
-        tests = page.locator("#tests")
-        expect(tests.get_by_role("checkbox")).to_have_count(2)
-        expect(page.locator("#tests-runs")).to_contain_text("2 reviewer sessions on gpt-6.1-sol at medium effort")
-        tests.get_by_label("the repository's root: 1 files, 1 lines, 1 share").uncheck()
-        expect(page.locator("#tests-runs")).to_contain_text("1 reviewer session on")
-        page.get_by_role("button", name="Review tests").click()
-        expect(page.get_by_role("dialog", name="Review the tests?")).to_be_visible()
-        expect(pds.modal(page)).to_contain_text("which your Start approves")
-        pds.answer(page, "Cancel")
-        expect(page.get_by_role("dialog")).to_be_hidden()
-        assert store.slugs() == []  # declined: nothing starts
-        page.get_by_role("button", name="Review tests").click()
-        pds.answer(page, "Start the test review")
-        expect(page.locator("#status")).to_contain_text("Started test review c1")
-        expect(tests).to_contain_text("Test review c1 has not finished")
-        assert len(store.slugs()) == 1
-        c = store.read(store.slugs()[0])
-        assert (c.step.kind, c.tests.packages) == (StepKind.TESTS, ["web"])

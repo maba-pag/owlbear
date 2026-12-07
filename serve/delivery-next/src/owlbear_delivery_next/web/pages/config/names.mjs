@@ -16,7 +16,7 @@ export const COLUMN = { model: "Model", effort: "Effort", context: "Context", su
 const AGENT_NAMES = {
   planner: "planner", builder: "builder", reviewer: "reviewer", challenger: "challenger",
   "design-judge": "design-judge", preparer: "preparer", shaper: "shaper (a recommendation)", updater: "updater",
-  "test-reviewer": "test-reviewer", "test-curator": "test-curator", picker: "picker", curator: "curator",
+  picker: "picker", curator: "curator",
   spotter: "spotter", retro: "retro", "retro-review": "retro-review", auditor: "PDS auditor",
   "project-auditor": "project auditor",
   "audit-verifier": "audit verifier",

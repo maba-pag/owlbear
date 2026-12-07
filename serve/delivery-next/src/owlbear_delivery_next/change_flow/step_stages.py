@@ -29,7 +29,6 @@ _HANDING = {
 }  # fmt: skip
 _WORKING = {
     "builder": "implementing", "reviewer": "reviewing", "planner": "planning", "preparer": "preparing",
-    "test-curator": "curating the tests",
 }  # fmt: skip
 
 
@@ -62,16 +61,14 @@ def _runs(events: Sequence[dict[str, Any]], since: datetime) -> list[_Run]:
 
 
 def _judge(c: Change, role: str) -> bool:
-    return role in {"design-judge", "test-reviewer"} or (role == "reviewer" and c.step.kind == StepKind.CHECK)
+    return role == "design-judge" or (role == "reviewer" and c.step.kind == StepKind.CHECK)
 
 
 def _judging(c: Change, runs: list[_Run]) -> str | None:
-    """Parallel judges or test-review shares: how many ended and how many still run, while any runs."""
+    """Parallel judges: how many ended and how many still run, while any runs."""
     running = sum(1 for r in runs if r.open and _judge(c, r.role))
     if not running:
         return None
-    if c.step.kind == StepKind.TESTS:
-        return f"reviewing tests: {running} running"
     return f"judging: {sum(1 for r in runs if not r.open and _judge(c, r.role))} done, {running} running"
 
 

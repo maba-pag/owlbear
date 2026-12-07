@@ -20,9 +20,9 @@ from owlbear_delivery_next.runtimes import lessons, sdk_adapter, sdk_usage, step
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.state_store.layers import read_layer
 
-PRODUCING = ("builder", "planner", "preparer", "updater", "test-curator")
+PRODUCING = ("builder", "planner", "preparer", "updater")
 BUDGET = 2000  # the characters the tests' settings layer gives the pre-flight recall (conftest's complete_layer)
-RECALLING = (*PRODUCING, "reviewer", "challenger", "design-judge", "test-reviewer", "quality-judge")
+RECALLING = (*PRODUCING, "reviewer", "challenger", "design-judge", "quality-judge")
 NEVER = ("picker", "curator")  # the picker has no memory; the curator curates it and never recalls
 
 
@@ -293,9 +293,7 @@ def test_role_tool_grants_match_recall_eligibility_and_judges_never_assess(memor
     for role in (*RECALLING, *NEVER):
         meta, _ = preload.agent_file(role)
         assert (f"{preload.MEMORY}/recall_memory" in meta["tools"]) == (role in RECALLING), role
-        assert (f"{preload.MEMORY}/assess_memories" in meta["tools"]) == (
-            role in ("builder", "updater", "test-curator")
-        ), role
+        assert (f"{preload.MEMORY}/assess_memories" in meta["tools"]) == (role in ("builder", "updater")), role
 
 
 # --- once per newly created conversation: the SDK's fresh and replacement sessions, never its resumes ---

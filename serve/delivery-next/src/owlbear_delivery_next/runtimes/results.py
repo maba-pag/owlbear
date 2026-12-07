@@ -11,7 +11,6 @@ from owlbear_delivery_next.change_contracts import (
     audit_tools,
     brief_review,
     build_tools,
-    curation_tools,
     exception_tools,
     pack_tools,
     preparation,
@@ -156,19 +155,12 @@ class Gate:
                 return None
             args, errors, tree, kind = self._check(spec, arguments)
         proof = None
-        if tree is not None and not errors and isinstance(args, tools.BuildResult | curation_tools.TestCurationResult):
+        if tree is not None and not errors and isinstance(args, tools.BuildResult):
             with self._linting:
-                if isinstance(args, tools.BuildResult):  # the test curator's result is not linted (TD-87)
-                    errors = self.lint.check(self.cfg.worktree, tree.changed)
+                errors = self.lint.check(self.cfg.worktree, tree.changed)
                 if not errors and self.cfg.quality is not None:
                     errors = self.cfg.quality()
-                if (
-                    not errors
-                    and isinstance(args, tools.BuildResult)
-                    and tree.head != tree.base
-                    and not self.cfg.checks
-                    and self.cfg.check_proof is not None
-                ):
+                if not errors and tree.head != tree.base and not self.cfg.checks and self.cfg.check_proof is not None:
                     command, _ = build_tools.proposed_check(args)
                     proof = self.cfg.check_proof(tree.head, command)
                     if not proof.passed:
@@ -268,8 +260,6 @@ class Gate:
             return errors, tree
         if isinstance(args, tools.CheckRecipe):  # TD-96, TD-107: a declared, permitted option and setup edits only
             return preparation.check(args, tree, cfg.policy.root, cfg.preparing or preparation.Preparing()), tree
-        if isinstance(args, curation_tools.TestCurationResult):  # TD-339: committed, clean, only tests
-            return curation_tools.check(args, tree), tree
         if isinstance(
             args, audit_tools.AuditResult | project_audit_tools.AuditFindings | project_audit_tools.AuditVerdicts
         ):

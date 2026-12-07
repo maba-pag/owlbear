@@ -6,21 +6,12 @@ import pytest
 from playwright.sync_api import expect
 from tests.maintenance_page import opened
 
-OFFER = {
-    "packages": [{"path": ".", "files": 1, "lines": 1, "shares": 1}],
-    "roles": {
-        "test-reviewer": {"model": "reviewer", "effort": "medium"},
-        "test-curator": {"model": "curator", "effort": "medium", "context": "default"},
-    },
-    "sessions": 1,
-    "open": None,
-}
 pytestmark = pytest.mark.browser
 
 
 @pytest.fixture
 def maintenance(tmp_path, pds):
-    state = {"curation": 200, "tests": 200, "post": 409, "detail": "refused by host", "reads": 0}
+    state = {"curation": 200, "post": 409, "detail": "refused by host", "reads": 0}
     with opened(tmp_path, pds, startup=10) as (page, base):
 
         def curation(route):
@@ -49,28 +40,16 @@ def maintenance(tmp_path, pds):
             }
             route.fulfill(status=code, json=data if code == 200 else {"detail": "curation read failed"})
 
-        def tests(route):
-            code = state["tests"] if route.request.method == "GET" else state["post"]
-            data = OFFER if route.request.method == "GET" else {"handle": "c9"}
-            detail = "tests read failed" if route.request.method == "GET" else state["detail"]
-            route.fulfill(status=code, json=data if code == 200 else {"detail": detail})
-
         page.route("**/api/next/curation", curation)
-        page.route("**/api/next/maintenance/test-review", tests)
         yield page, base, state
 
 
-def start(page, pds, kind, folder="shop"):
-    if kind == "curation":
-        page.get_by_role("button", name=f"Curate {folder} now", exact=True).click()
-        yes = "Curate now"
-    else:
-        page.get_by_role("button", name="Review tests", exact=True).click()
-        yes = "Start the test review"
+def start(page, pds, folder="shop"):
+    page.get_by_role("button", name=f"Curate {folder} now", exact=True).click()
     with page.expect_response(
         lambda r: r.request.method == "GET" and r.url.endswith("/api/next/curation"),
     ) as refreshed:
-        pds.modal(page).get_by_role("button", name=yes, exact=True).click()
+        pds.modal(page).get_by_role("button", name="Curate now", exact=True).click()
     return refreshed.value.json()["folders"][0]["summary"]
 
 
@@ -82,21 +61,14 @@ def refresh(page):
     return refreshed.value
 
 
-@pytest.mark.parametrize(
-    ("kind", "status", "detail"),
-    [
-        ("curation", 409, "a curation is already running"),
-        ("tests", 409, "Delivery is stopping"),
-    ],
-)
-def test_post_refusals_survive_the_action_refresh_and_later_reads(maintenance, pds, kind, status, detail):
+def test_post_refusals_survive_the_action_refresh_and_later_reads(maintenance, pds):
     page, base, state = maintenance
-    state.update(post=status, detail=detail)
+    state.update(post=409, detail="a curation is already running")
     page.goto(f"{base}/maintenance#token=tok")
-    marker = start(page, pds, kind)
+    marker = start(page, pds)
     expect(page.locator("#curation")).to_contain_text(marker)
-    notice = page.locator(f"#{kind}-refused")
-    expect(notice).to_contain_text(detail[0].upper() + detail[1:])
+    notice = page.locator("#curation-refused")
+    expect(notice).to_contain_text("A curation is already running")
     marker = refresh(page).json()["folders"][0]["summary"]
     expect(page.locator("#curation")).to_contain_text(marker)
     expect(notice).to_be_visible()
@@ -104,21 +76,19 @@ def test_post_refusals_survive_the_action_refresh_and_later_reads(maintenance, p
     expect(notice).to_have_count(0)
 
 
-@pytest.mark.parametrize(("kind", "status"), [("curation", 500), ("curation", 404), ("tests", 500)])
-def test_failed_reads_retain_last_good_data_and_offer_a_working_retry(maintenance, kind, status):
+@pytest.mark.parametrize("status", [500, 404])
+def test_failed_reads_retain_last_good_data_and_offer_a_working_retry(maintenance, status):
     page, base, state = maintenance
     page.goto(f"{base}/maintenance#token=tok")
-    expect(page.get_by_role("button", name="Review tests", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Curate shop now", exact=True)).to_be_visible()
-    state[kind] = status
+    state["curation"] = status
     refresh(page)
-    notice = page.locator(f"#{kind}-error")
+    notice = page.locator("#curation-error")
     expect(notice).to_contain_text("read failed")
     expect(notice).to_contain_text("last")
-    expect(page.get_by_role("button", name="Review tests", exact=True)).to_be_visible()
     expect(page.get_by_role("button", name="Curate shop now", exact=True)).to_be_visible()
-    state[kind] = 200
-    page.locator(f"#{kind}-retry").click()
+    state["curation"] = 200
+    page.locator("#curation-retry").click()
     expect(notice).to_have_count(0)
 
 
@@ -134,31 +104,29 @@ def test_a_clone_without_the_curation_route_does_not_offer_the_capability(mainte
     page, base, state = maintenance
     state["curation"] = 404
     page.goto(f"{base}/maintenance#token=tok")
-    expect(page.get_by_role("button", name="Review tests", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Memory curation", exact=True)).to_be_visible()
     expect(page.locator("#curation-title")).to_have_count(0)
     expect(page.locator("#curation-error")).to_have_count(0)
 
 
-@pytest.mark.parametrize("next_kind", ["tests", "curation"])
-def test_an_unrelated_success_does_not_acknowledge_another_folders_refusal(maintenance, pds, next_kind):
+def test_an_unrelated_success_does_not_acknowledge_another_folders_refusal(maintenance, pds):
     page, base, state = maintenance
     page.goto(f"{base}/maintenance#token=tok")
-    expect(page.locator("#curation")).to_contain_text(start(page, pds, "curation"))
+    expect(page.locator("#curation")).to_contain_text(start(page, pds))
     expect(page.locator("#curation-refused")).to_be_visible()
     state["post"] = 200
-    expect(page.locator("#curation")).to_contain_text(start(page, pds, next_kind, folder="other"))
+    expect(page.locator("#curation")).to_contain_text(start(page, pds, folder="other"))
     expect(page.locator("#curation-refused")).to_contain_text("Refused by host")
 
 
-@pytest.mark.parametrize("kind", ["curation", "tests"])
-def test_a_relevant_success_acknowledges_its_own_refusal(maintenance, pds, kind):
+def test_a_relevant_success_acknowledges_its_own_refusal(maintenance, pds):
     page, base, state = maintenance
     page.goto(f"{base}/maintenance#token=tok")
-    expect(page.locator("#curation")).to_contain_text(start(page, pds, kind))
-    expect(page.locator(f"#{kind}-refused")).to_be_visible()
+    expect(page.locator("#curation")).to_contain_text(start(page, pds))
+    expect(page.locator("#curation-refused")).to_be_visible()
     state["post"] = 200
-    expect(page.locator("#curation")).to_contain_text(start(page, pds, kind))
-    expect(page.locator(f"#{kind}-refused")).to_have_count(0)
+    expect(page.locator("#curation")).to_contain_text(start(page, pds))
+    expect(page.locator("#curation-refused")).to_have_count(0)
 
 
 def test_an_older_failed_refresh_cannot_replace_a_newer_success(maintenance):

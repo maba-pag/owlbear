@@ -9,7 +9,7 @@ guard's decisions. The agent is the event's ``agent_id``, else the subagent its 
 for a call under no parent (the step's own agent, as the model check counts it), else "unknown".
 
 Watched: every Change-owned session, each in its own folder: the runner's steps, the brief and plan rounds,
-reconsideration, the amendment challenge, the visual and design judges and a test review's shares. Not watched: the
+reconsideration, the amendment challenge, the visual and design judges. Not watched: the
 decision picker and lookups (read-only, no Change worktree), memory curation and Impeccable runs (machine sessions).
 
 The Spotter takes every event in. When ``state-change`` is among its looks, a call the feed saw start that completes

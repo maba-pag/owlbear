@@ -109,9 +109,11 @@ def test_a_two_size_model_switches_between_exactly_its_sizes_and_the_rates_follo
     assert store.read_config().agents["builder"].effort == "high"
     before = store.config_path.read_bytes()
     judge = config.BASE.agents["design-judge"].model_copy(update={"effort": None})
-    monkeypatch.setattr(
-        config, "BASE", config.BASE.model_copy(update={"agents": {**config.BASE.agents, "design-judge": judge}})
+    preparer = config.BASE.agents["preparer"].model_copy(
+        update={"model": "claude-opus-5.5", "effort": "high", "context": "long"}
     )
+    agents = {**config.BASE.agents, "design-judge": judge, "preparer": preparer}
+    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"agents": agents}))
     with settings_page(store, pds) as page:
         shows(page, "builder", DEFAULT, caption("high"))
         pds.pick(page, "Effort for builder", "low")
@@ -131,18 +133,18 @@ def test_a_two_size_model_switches_between_exactly_its_sizes_and_the_rates_follo
         items.nth(0).click()
         shows(page, "builder", DEFAULT, caption("medium"))
         expect(page.locator("#pending")).to_contain_text("builder · Context: inherited \u2192 default")
-        shows(page, "test-curator", LONG, caption("high"))  # inherits the long tier
-        expect(switch(page, "test-curator")).to_have_count(1)
-        pds.pick(page, "Model for test-curator", "gpt-6.1-sol")
-        context = cells(page, "test-curator").nth(3)
-        expect(switch(page, "test-curator")).to_have_count(0)
+        shows(page, "preparer", LONG, caption("high"))  # inherits the long tier
+        expect(switch(page, "preparer")).to_have_count(1)
+        pds.pick(page, "Model for preparer", "gpt-6.1-sol")
+        context = cells(page, "preparer").nth(3)
+        expect(switch(page, "preparer")).to_have_count(0)
         expect(context).to_contain_text("272k \u00b7 only tier")
         wrong = "gpt-6.1-sol has no long context (inherited); choose its default"
         expect(context).to_contain_text(wrong)
-        shows(page, "test-curator", ONE, caption("high"))
+        shows(page, "preparer", ONE, caption("high"))
         context.get_by_role("button", name="Use the default tier").click()
         expect(context).not_to_contain_text(wrong)
-        shows(page, "test-curator", ONE, caption("high"))
+        shows(page, "preparer", ONE, caption("high"))
         expect(switch(page, "reviewer")).to_have_count(0)
         pds.pick(page, "Model for reviewer", "claude-opus-5.5")
         expect(switch(page, "reviewer").locator("p-segmented-control-item")).to_have_count(2)

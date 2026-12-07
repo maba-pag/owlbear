@@ -18,7 +18,6 @@ if TYPE_CHECKING:
 EFFORTS: tuple[str, ...] = get_args(Effort.__value__)
 SESSIONS: dict[str, Role] = {
     StepKind.PLAN: "planner",
-    StepKind.TESTS: "test-reviewer",  # a test review's shares (TD-373)
     StepKind.BUILD: "builder",
     StepKind.CHECK: "preparer",
     "check-proposal": "preparer",
@@ -34,8 +33,6 @@ SESSIONS: dict[str, Role] = {
     "pack-challenge": "challenger",  # an Impeccable update, before it is activated (TD-101)
     "pack-reconsider": "challenger",  # a pack finding the owner sent back with a note (TD-220)
     "pack-update": "updater",  # the Impeccable update's writing session (TD-125)
-    "test-review": "test-reviewer",  # one share of a test review (TD-373)
-    "test-curation": "test-curator",  # a test review's build (TD-339)
     "memory-curation": "curator",  # one memory folder's automatic curation (item 5 slice 4)
     "decision-pick": "picker",  # the explicit decision lookup's session limit
     "clarification-check": "picker",  # an owner's clarification against the approved brief (TD-461)

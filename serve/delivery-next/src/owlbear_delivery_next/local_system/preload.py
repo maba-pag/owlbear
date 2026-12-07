@@ -29,8 +29,6 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "design-judge": ("owlbear-interface-design", "owlbear-design-review"),
     "preparer": (),  # its discovery order lives in its agent file, its only consumer (reuse study v2, 3.3)
     "updater": (),  # it edits the pack's skills as files; preloading their old text would argue with its edits
-    "test-reviewer": ("owlbear-review-judgment",),  # evidence and operating context; no code to design
-    "test-curator": ("owlbear-review-judgment",),
     "curator": (),  # its automatic workflow lives in its agent file; it judges memory, not code
     "spotter": (),  # one look at an agent's work, no code to design
     "retro": (),  # whole finished tasks with hindsight, no code to design

@@ -17,7 +17,6 @@ from owlbear_delivery_next.change_flow import (
 )
 from owlbear_delivery_next.change_flow import worktree as wt
 from owlbear_delivery_next.runtimes import integration_input, proof_input, step_answers, step_decisions
-from owlbear_delivery_next.settings import profile as project_profile
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -512,7 +511,7 @@ def session(
         person = next((p for p in change.checks if p.id == s.task), None) or _visual_check(change)
         message = check(change, person, path, pairs, preparing)
         return Parts(message, write=True, checks=(), submit=tools.RECIPE, task=task)
-    checks = wt.build_checks(project_profile.vouched(profile), change, task, path)
+    checks = wt.task_checks(task, path, change.names.target)
     message = build(change, task.model_copy(update={"checks": checks}), path, pairs)
     message, submit = integration_input.result(change, task, message)
     return Parts(message, write=True, checks=tuple(checks), submit=submit, task=task)

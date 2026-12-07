@@ -28,7 +28,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.round_records import FINAL
-from owlbear_delivery_next.change_flow import asking, curation_flow
+from owlbear_delivery_next.change_flow import asking
 from owlbear_delivery_next.change_flow.moves import ask, enter, fix_task, go
 from owlbear_delivery_next.change_flow.round_marks import problem, some
 
@@ -56,8 +56,6 @@ EFFECTS = {  # what picking each of these options does, for the questions of thi
     "revise": "The shaper reshapes what this Change delivers with you.",
     "narrow": "Delivery plans again for a narrower scope.",
     "retry": "The step runs again.",
-    "without": "The test review goes on with the shares that ended; the others are not reviewed.",
-    "abandon": "The test review ends here.",
 }
 
 
@@ -245,15 +243,14 @@ def _internal(c: Change, text: str, cause: str, headline: str, said: tuple[Part,
         headline=f"{headline} {WAITS}",
         parts=[part],
         details=f"{diagnostic}\n\nCause: {cause}" if diagnostic else f"Cause: {cause}",
-        options=_said(_resolve_or_pause(c)),
+        options=_said(_resolve_or_pause()),
         cause=cause,
         subject="internal",
     )
 
 
-def _resolve_or_pause(c: Change) -> list[Option]:
-    resolved = [Option(id="done", label="Done, continue"), Option(id="pause", label="Pause", next="pause")]
-    return [*resolved, *curation_flow.without(c)]
+def _resolve_or_pause() -> list[Option]:
+    return [Option(id="done", label="Done, continue"), Option(id="pause", label="Pause", next="pause")]
 
 
 def _said(options: list[Option]) -> list[Option]:
@@ -276,25 +273,20 @@ def _exhausted(c: Change, r: StepResult, now: datetime) -> None:
         )
         c.outcome = Outcome(exit=Exit.STOP, cause=cause, reason=r.reason, who="you", at=now)
         return
-    if c.tests is None and _alternative(c, r, now):
+    if _alternative(c, r, now):
         return
     options = [
         Option(id="revise", label="Change what this Change delivers", next=StepKind.SHAPE),
         Option(id="narrow", label="Deliver less: narrow the scope", next=StepKind.PLAN),
         Option(id="pause", label="Pause this Change", next="pause"),
     ]
-    options = _said(curation_flow.options(c) if c.tests else options)  # a test review is never revised or re-planned
     task = next((t.title for t in c.plan.tasks if t.id == c.step.task), "") if c.plan else ""
     split = (b := c.budgets.causes.get(cause)) is not None and b.alternative
     what = f"{task!r}" if task else f"the {c.step.kind} step"
     named = f"task {c.step.task}" if task else what
     text = (  # the product consequence in plain words; the worker's evidence stays in the outcome (#1062)
         f"Delivery could not finish {what} after several tries{', and a smaller plan did not help' if split else ''}."
-        + (
-            " How should it go on?"
-            if c.tests
-            else " It goes on only with a smaller or different goal, or after a pause."
-        )
+        " It goes on only with a smaller or different goal, or after a pause."
     )
     detail = f"{r.reason} keeps failing ({cause})"
     question = Question(
@@ -302,15 +294,14 @@ def _exhausted(c: Change, r: StepResult, now: datetime) -> None:
         text=text,
         headline=(
             f"Delivery could not finish {named} after several tries: "
-            + ("how should the test review go on? " if c.tests else "change what it delivers, deliver less, or pause? ")
-            + WAITS
+            "change what it delivers, deliver less, or pause? " + WAITS
         ),
         parts=[
             Part(label="The work", text=f"Task {c.step.task}: {task}" if task else f"The {c.step.kind} step"),
             *([Part(label="Tried", text="A smaller plan did not help.")] if split else []),
         ],
         details=detail,
-        options=options,
+        options=_said(options),
         cause=cause,
         subject="product",
     )
@@ -379,7 +370,7 @@ def _round(c: Change, r: StepResult, now: datetime) -> None:
 
 
 def _stop_repeated(c: Change, r: StepResult, count: int, now: datetime) -> bool:
-    if count < STOP_AT or c.step.kind not in COUNTED_STEPS or c.tests is not None:
+    if count < STOP_AT or c.step.kind not in COUNTED_STEPS:
         return False
     asking.stop_naming(c, r.cause or "", asking.TWICE, r.evidence(), now)
     return True
@@ -435,9 +426,6 @@ def back(c: Change, r: StepResult, now: datetime) -> None:
     if r.cause is None:
         msg = f"{c.step.kind} back needs a cause"
         raise ValueError(msg)
-    if c.tests is not None and target in curation_flow.FIXED:  # never counted, never a re-plan (TD-390)
-        curation_flow.stop(c, r.reason or f"it would go back to {target}", r.cause, now)
-        return
     count = _count(c, r.cause, now, r.score, r.classified or r.reason)
     if _stop_repeated(c, r, count, now):
         return

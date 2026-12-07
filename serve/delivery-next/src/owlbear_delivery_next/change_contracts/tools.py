@@ -19,10 +19,10 @@ from owlbear_delivery_next.change_contracts import (
     tool_types,
 )
 
-JUDGES = frozenset({"challenger", "design-judge", "test-reviewer", "picker", "curator"}) | frozenset(
+JUDGES = frozenset({"challenger", "design-judge", "picker", "curator"}) | frozenset(
     {"auditor", "project-auditor", "audit-verifier", "quality-judge"}
 )
-LOOKERS = frozenset({"planner", "builder", "reviewer", "preparer", "test-curator"})
+LOOKERS = frozenset({"planner", "builder", "reviewer", "preparer"})
 Args = tool_types.Args
 Spec = tool_types.Spec
 bounded = tool_types.bounded

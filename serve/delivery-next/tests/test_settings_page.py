@@ -495,9 +495,9 @@ def test_an_address_opens_its_group_and_an_unset_setting_s_link_its_row(local_st
             ("rounds-title", "agents", page.locator("#rounds-title")),
             ("set-limits-builder", "agents", page.get_by_label("Minutes per session, builder")),  # rows that were
             (
-                "set-subagents-test-curator",
+                "set-subagents-builder",
                 "agents",
-                pds.select(page, "Built-in subagents, test-curator").get_by_role("combobox"),
+                pds.select(page, "Built-in subagents, builder").get_by_role("combobox"),
             ),
             ("limits-title", "agents", page.locator("#agents-title")),  # sections that were
             ("subagents-title", "agents", page.locator("#agents-title")),

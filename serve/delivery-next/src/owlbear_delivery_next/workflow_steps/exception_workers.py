@@ -1,4 +1,4 @@
-"""The builder's and test curator's nonterminal, committed-only exception helper."""
+"""The builder's nonterminal, committed-only exception helper."""
 
 from __future__ import annotations
 
