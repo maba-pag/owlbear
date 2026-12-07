@@ -592,12 +592,19 @@ def test_unreadable_models_leave_typing_and_are_read_again_next_time(store):
 
 
 def counted(monkeypatch: pytest.MonkeyPatch, *models: str) -> list[str]:
-    """Every outside source answers; the list records each model and machine settings read."""
+    """The model source answers; count model and machine settings reads."""
     calls: list[str] = []
+    read_layer = settings_read.read_layer
+
+    def layer(path, model):
+        if model is config.MachineLayer:
+            calls.append("machine settings")
+        return read_layer(path, model)
+
     monkeypatch.setattr(
         model_choices, "_read", lambda: calls.append("models") or [offered_model(m, None) for m in models]
     )
-    monkeypatch.setattr(settings_read.Reader, "_machine", lambda _self: calls.append("machine settings") or [])
+    monkeypatch.setattr(settings_read, "read_layer", layer)
     return calls
 
 
