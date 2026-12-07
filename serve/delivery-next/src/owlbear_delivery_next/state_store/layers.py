@@ -37,6 +37,11 @@ _PARKED_KEYS = (
 )
 
 
+def parked(key: str) -> bool:
+    """Whether a settings key as the Settings page names it (``agents.updater.model``) belongs to a parked set."""
+    return any(key == name or key.startswith(f"{name}.") for name in _PARKED_KEYS)
+
+
 def _validate[T: Record](model: type[T], data: dict) -> T:
     if issubclass(model, Layer):
         for key in _PARKED_KEYS:

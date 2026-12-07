@@ -20,6 +20,7 @@ from pydantic import Field, ValidationError
 from owlbear_delivery_next.change_contracts.models import Record
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system.storage_io import atomic_write
+from owlbear_delivery_next.state_store.layers import parked
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
@@ -128,10 +129,12 @@ class Ledger:
             if broken:
                 self.say(f"settings read: {STATE} failed at {self.path}: {broken}; it is rebuilt")
                 failures = [Failure(source=STATE, at=at, error=broken), *failures]
+            seen.notices = [n for n in seen.notices if not parked(n.key)]  # a parked set's settings went with it
             if glob is not None and seen.seen is not None:
                 seen.notices += [
                     Notice(id=secrets.token_hex(8), key=k, old=seen.seen.get(k), new=glob.get(k), at=at)
                     for k in changed(seen.seen, glob)
+                    if not parked(k)
                 ]
             seen.succeeded_at = seen.succeeded_at if failures else at
             seen.read_at, seen.failures, seen.unshared = at, failures, unshared
