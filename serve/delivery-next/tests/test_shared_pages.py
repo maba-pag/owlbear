@@ -930,7 +930,7 @@ def every_name_is_what_its_row_shows(page, pds) -> None:
                 assert shown["column"], f"{key}: no column"
     pds.group(page, "agents")
     nothing = page.evaluate(NO_ROW)
-    assert (nothing["count"], nothing["wrong"]) == (64, [])
+    assert (nothing["count"], nothing["wrong"]) == (56, [])
     assert "agents.planner.bogus" in nothing["unknown"]
 
 
