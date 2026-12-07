@@ -345,9 +345,21 @@ def a_clone_whose_change_spent(path: Path) -> Path:
     return repo
 
 
+def host_answers(url: str) -> bool:
+    try:
+        httpx.get(url)
+    except httpx.TransportError:
+        return False
+    return True
+
+
 def stop(host: threading.Thread) -> None:
     """The host's stop route, as ``owlbear stop``'s signal ends in the same shutdown; this process is not signalled."""
-    if host.is_alive() and (record := serve.running()) is not None:
+
+    def ready() -> bool:
+        return not host.is_alive() or ((record := serve.running()) is not None and host_answers(record.url))
+
+    if wait_for(ready) and host.is_alive() and (record := serve.running()) is not None:
         with contextlib.suppress(httpx.HTTPError):
             httpx.post(f"{record.url}api/next/stop", headers={"authorization": f"Bearer {record.token}"}, timeout=10)
         host.join(30)
@@ -373,6 +385,7 @@ def test_the_host_completes_the_ledger_at_its_start_and_after_each_pass_and_its_
         logged("killed", checkpoint("2026-10-27T01:05:00Z", 2e9))
         record = serve.running()
         assert record is not None
+        assert wait_for(lambda: host_answers(record.url))
         shop, auth = a_clone_whose_change_spent(tmp_path / "shop"), {"authorization": f"Bearer {record.token}"}
         added = httpx.post(f"{record.url}api/next/projects", json={"path": str(shop)}, headers=auth, timeout=30)
         assert added.status_code == 200, added.text
