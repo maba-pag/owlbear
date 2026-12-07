@@ -175,7 +175,8 @@ it for every later task."""
 
 def build(change: Change, task: Task, worktree: Path, installs: Sequence[tuple[str, str]]) -> str:
     """Return the first message of a build session."""
-    detail = task.detail if task.origin == "person-check" else _quote(task.detail, DETAIL)
+    limit = None if task.origin == "plan" else DETAIL  # the plan gate bounds a goal; the builder gets it whole
+    detail = task.detail if task.origin == "person-check" else _quote(task.detail, limit)
     checks = (
         [
             "Run each complete command as listed from the repository root on your final commit:",
