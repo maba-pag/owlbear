@@ -1,9 +1,10 @@
 """Spend the ledger lacks, taken from OwlBear's other records: earlier work, lost lines and killed runs.
 
-One pass, on the machine host's own thread, never under the ledger's lock while it reads; it appends what it found
-per source, each line with a deterministic id, so a pass cut short and run again adds nothing twice, and
-``spend_shares`` takes a session's highest totals, so a line that repeats what the ledger holds adds nothing either.
-Its progress and what it could not read are in ``reconcile.json`` beside the ledger, which the Metrics page shows.
+The machine host runs a pass on its own thread at every start and again ``AGAIN`` after each pass finished
+(``Schedule``), never under the ledger's lock while it reads; it appends what it found per source, each line with a
+deterministic id, so a pass cut short and run again adds nothing twice, and ``spend_shares`` takes a session's highest
+totals, so a line that repeats what the ledger holds adds nothing either. Its progress and what it could not read are
+in ``reconcile.json`` beside the ledger.
 
 What it reads, for each project this machine serves and for this machine:
 - each Change's step events (their session, kind, time and cumulative usage; the activity log keeps the last 200);
@@ -47,16 +48,17 @@ from owlbear_delivery_next.state_store import spend_ledger, spend_shares
 from owlbear_delivery_next.state_store.spend_ledger import Where
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable
     from pathlib import Path
 
     from owlbear_delivery_next.change_contracts.models import Change
     from owlbear_delivery_next.state_store.store import Store
 
-AGAIN = timedelta(minutes=10)  # a page read starts another pass at most this often
+AGAIN = timedelta(minutes=10)  # the host's next pass starts this long after the last one finished
+DRAIN = 30.0  # seconds the host's end waits for a pass in flight
 ESTIMATE = 0.5  # what a legacy Spotter look booked when its spend was not reported
 EPS = 1e-6
-_log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 _running = threading.Lock()
 
 
@@ -74,12 +76,6 @@ def state() -> dict[str, Any]:
     return found if isinstance(found, dict) else {"state": "never"}
 
 
-def status() -> dict[str, Any]:
-    """The last pass's progress, "running" from the moment ``start`` took this process's pass, before it says so."""
-    said = state()
-    return said | {"state": "running"} if _running.locked() else said
-
-
 def _save(said: dict[str, Any]) -> None:
     with contextlib.suppress(OSError):
         spend_ledger.folder().mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -90,35 +86,49 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def due(now: datetime | None = None) -> bool:
-    """Whether a page read should start a pass: none ran, or the last ended ``AGAIN`` ago."""
-    said, now = state(), now or _now()
-    if _running.locked():
-        return False
-    try:
-        return now - datetime.fromisoformat(said["finished"]) >= AGAIN
-    except KeyError, TypeError, ValueError:
-        return True
+class Schedule:
+    """The host's passes on a thread of their own: one at its start, then one ``AGAIN`` after each finished.
+
+    *projects* lists the served projects' stores and clones, read afresh for each pass.
+    """
+
+    def __init__(self, projects: Callable[[], list[tuple[Store, Path | None]]]) -> None:
+        """Passes over *projects*, none started yet."""
+        self.projects = projects
+        self.thread: threading.Thread | None = None
+
+    def start(self, stopping: threading.Event) -> None:
+        """Run the passes until *stopping* is set."""
+        self.thread = threading.Thread(target=self.loop, args=(stopping,), daemon=True, name="spend-reconcile")
+        self.thread.start()
+
+    def loop(self, stopping: threading.Event) -> None:
+        """A pass at once, whatever the last one's age, then one ``AGAIN`` after each finished, until *stopping*."""
+        while not stopping.is_set():
+            with _running:
+                try:
+                    run(self.projects())
+                except Exception:  # a failed pass is logged whole; the next one reads again
+                    logger.exception("spend reconcile: the pass failed")
+            if pause(stopping, AGAIN.total_seconds()):
+                return
+
+    def drain(self, timeout: float = DRAIN) -> bool:
+        """The host ends, its stop set: wait up to *timeout* for a pass in flight; whether none runs."""
+        thread = self.thread
+        if thread is None or thread is threading.current_thread():
+            return True
+        thread.join(timeout)
+        return not thread.is_alive()
 
 
-def start(projects: Iterable[tuple[Store, Path | None]]) -> bool:
-    """Run a pass on a daemon thread unless one runs; whether one started."""
-    if not _running.acquire(blocking=False):
-        return False
-    listed = list(projects)
-
-    def work() -> None:
-        try:
-            run(listed)
-        finally:
-            _running.release()
-
-    threading.Thread(target=work, name="spend-reconcile", daemon=True).start()
-    return True
+def pause(stopping: threading.Event, seconds: float) -> bool:
+    """Wait for the next pass; whether the host is stopping."""
+    return stopping.wait(seconds)
 
 
 def settled(seconds: float) -> bool:
-    """Wait at most *seconds* until no pass runs in this process; whether none does."""
+    """Wait at most *seconds* until no pass of a ``Schedule`` runs in this process; whether none does."""
     if not _running.acquire(timeout=seconds):
         return False
     _running.release()
@@ -187,7 +197,7 @@ def _pass(projects: list[tuple[Store, Path | None]]) -> dict[str, Any]:
             commit("changes", _changes(store, repo, high, live))
         except Exception as exc:  # noqa: BLE001 - one project's records never stop the others'
             said["errors"].append(f"{store.name or store.root.name}: {type(exc).__name__}: {exc}")
-            _log.warning("spend reconcile: %s", said["errors"][-1])
+            logger.warning("spend reconcile: %s", said["errors"][-1])
             said["done"] += 1
     for source, read in (
         ("spotter", lambda: _looks(known, places)),
@@ -197,7 +207,7 @@ def _pass(projects: list[tuple[Store, Path | None]]) -> dict[str, Any]:
             commit(source, read())
         except Exception as exc:  # noqa: BLE001 - a source that cannot be read is said, never fatal
             said["errors"].append(f"{source}: {type(exc).__name__}: {exc}")
-            _log.warning("spend reconcile: %s", said["errors"][-1])
+            logger.warning("spend reconcile: %s", said["errors"][-1])
             said["done"] += 1
     said |= {"state": "done", "finished": _now().isoformat(timespec="seconds")}
     _save(said)

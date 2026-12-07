@@ -485,6 +485,7 @@ def test_a_look_is_one_toolless_session_noted_in_the_chatlogs_manifest(look_runt
 
         async def send_and_wait(self, message: str, **kw: Any) -> None:
             made["message"], made["timeout"] = message, kw["timeout"]
+            made["on_event"](usage(nano))
             made["on_event"](said('{"category": "none"}'))
 
         async def disconnect(self) -> None:
@@ -516,7 +517,9 @@ def test_a_look_is_one_toolless_session_noted_in_the_chatlogs_manifest(look_runt
     assert [(x["event"], x["session"], x.get("kind")) for x in lines] == [
         ("started", sid, "spotter"), ("ended", sid, None)]  # fmt: skip
     assert spend_ledger.WRITER.settled(5)
-    start, end = spend_ledger.lines()  # the look's own spend, as read, in the spend ledger
+    recorded = spend_ledger.lines()
+    assert [line["type"] for line in recorded] == ["start", "end"]
+    start, end = recorded
     assert (start["session"], start["agent"], start["job"], start["model"], start["before"]) == (
         sid, "spotter", "look", "gpt-6-luna", {}
     )  # fmt: skip

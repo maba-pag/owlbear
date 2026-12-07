@@ -1860,7 +1860,7 @@ def test_the_menu_reaches_every_page_moves_focus_into_each_level_and_back_to_the
     with browsing(monkeypatch, pds) as (page, base):
         page.goto(f"{base}/config?project={a.id}#token=t")
         burger, menu = page.get_by_role("button", name="Menu"), page.locator("p-drilldown")
-        work = ["Changes", "Backlog", "Memory", "Decisions", "Metrics"]
+        work = ["Changes", "Backlog", "Memory", "Decisions"]
         expect(page.locator("#top nav a")).to_have_text(work)
         expect(burger).to_have_attribute("aria-haspopup", "dialog")
         assert targets(page.locator("#top nav a, #top .brand, #menu > p-button-pure, #controls > *")) == []
@@ -1868,7 +1868,7 @@ def test_the_menu_reaches_every_page_moves_focus_into_each_level_and_back_to_the
         overview = menu.get_by_role("link", name="Overview")  # Settings' group shown, in Settings' level
         expect(overview).to_be_focused()
         expect(overview).to_have_attribute("aria-current", "page")
-        served = ["/", "/backlog", "/memory", "/decisions", "/metrics", "/improvement", "/projects", "/maintenance"]
+        served = ["/", "/backlog", "/memory", "/decisions", "/improvement", "/projects", "/maintenance"]
         served += ["/updates/owlbear", "/updates/pds", "/updates/impeccable"]
         groups = ["overview", "agents", "guardrails", "memory", "checks", "project", "this-machine"]
         hrefs = menu.locator("a").evaluate_all("as => as.map(a => a.getAttribute('href'))")

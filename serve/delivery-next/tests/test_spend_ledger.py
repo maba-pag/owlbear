@@ -6,7 +6,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from owlbear_delivery_next.state_store import spend_ledger
+from owlbear_delivery_next.state_store import spend_ledger, spend_shares, tool_metrics
 from owlbear_delivery_next.state_store.spend_ledger import Where
 from owlbear_delivery_next.state_store.store import Store
 
@@ -71,3 +71,34 @@ def test_reading_skips_damaged_lines_and_repeated_ids() -> None:
     line = json.dumps({"id": "look:1", "type": "look"})
     (spend_ledger.folder() / "spend-2026-10.jsonl").write_text(f"{line}\nnot json\n{line}\n[1]\n")
     assert spend_ledger.lines() == [{"id": "look:1", "type": "look"}]
+
+
+def test_legacy_context_lines_are_readable_and_count_as_neither_runs_nor_spend() -> None:
+    place = {"project": "shop", "name": "Shop", "clone": "c1", "change": "fix-it", "step": "build", "job": ""}
+    run = {"run": "r1", "session": "s1", "at": "2026-10-01T10:00:00+00:00"} | place
+    start = run | {"id": "start:r1", "type": "start", "agent": "builder", "model": "m1", "before": {}}
+    end = run | {
+        "id": "end:r1",
+        "type": "end",
+        "usage": {"credits": 2.5},
+        "ending": "result",
+        "tools": {"bash": {"calls": 2}},
+        "wrong": {"denied": 1},
+    }
+    old = run | {"id": "context:r1", "type": "context", "agent": "builder", "model": "m1", "tier": "default"}
+    measured = old | {"measured": True, "window": 272000, "total": 101, "parts": {"messages": 101}, "kept": ""}
+    unread = old | {"id": "context:r2", "run": "r2", "session": "s2", "measured": False, "error": "unread"}
+    spend_ledger.append([start, end])
+    baseline = spend_ledger.lines()
+    uses = tool_metrics.of_change("c1", "fix-it")
+    assert (uses.tools["bash"].calls, uses.wrong) == (2, {"denied": 1})
+
+    spend_ledger.append([measured, unread])
+    lines = spend_ledger.lines()
+    assert [line for line in lines if line["type"] == "context"] == [measured, unread]
+    assert spend_shares.runs([measured, unread]) == []
+    assert spend_shares.runs(lines) == spend_shares.runs(baseline)
+    assert tool_metrics.of_change("c1", "fix-it") == uses
+    pieces = spend_shares.derive(lines)
+    assert pieces == spend_shares.derive(baseline)
+    assert sum(p["credits"] for p in pieces if (p["clone"], p["change"]) == ("c1", "fix-it")) == 2.5

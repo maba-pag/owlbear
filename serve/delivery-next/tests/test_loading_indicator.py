@@ -6,7 +6,6 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -15,10 +14,9 @@ from playwright.sync_api import expect
 from owlbear_delivery_next.machine_host import project
 from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.project_host.pages import PAGES
-from owlbear_delivery_next.state_store import registry, spend_ledger
+from owlbear_delivery_next.state_store import registry
 
 from .test_machine_pages import clone, page_at, serve, until
-from .test_metrics_page import run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -123,7 +121,7 @@ def test_the_headline_never_shows_bare_while_the_spinner_s_chunk_is_on_its_way(m
         listing, chunk = Held(), Held()
         page.route(LISTING, listing)
         page.route(SPINNER, chunk)
-        page.goto(f"{base}/metrics#token=t", wait_until="commit")  # the held chunk holds the page's load event
+        page.goto(f"{base}/decisions#token=t", wait_until="commit")  # the held chunk holds the page's load event
         until(page, lambda: chunk.routes)
         page.wait_for_timeout(500)  # PDS has defined the heading meanwhile
         expect(page.locator("main > header p-heading")).to_have_class("hydrated")
@@ -260,48 +258,3 @@ def test_maintenance_shows_its_actions_without_waiting_for_the_held_sections(tmp
         expect(page.locator("#page p-spinner")).to_have_count(0)
         assert sessions.routes
         sessions.release()
-
-
-def spent_in_clone() -> None:
-    spent = {"credits": 1.0, "models": {"m1": {"credits": 1.0, "input": 10, "output": 1}}}
-    shop = {"project": "shop", "name": "shop", "clone": "c-shop", "change": "c1", "agent": "builder"}
-    owlbear = {"project": "owlbear", "name": "owlbear", "clone": "c-owl", "change": "c2", "agent": "reviewer"}
-    now = datetime.now(UTC) - timedelta(hours=1)
-    spend_ledger.append([*run("a", now, spent, shop), *run("b", now, spent, owlbear)])
-
-
-def listing_clone(route: Any) -> None:
-    """The bar serves the clone c-shop, so Metrics keeps ?project= and takes the clone's project from its first read."""
-    answer = route.fetch()
-    shop = {"id": "c-shop", "name": "shop", "path": "/clones/shop", "state": "loaded"}
-    route.fulfill(response=answer, json=answer.json() | {"projects": [shop]})
-
-
-@pytest.mark.browser
-def test_metrics_keeps_the_indicator_through_the_read_of_the_clones_project(monkeypatch, pds) -> None:
-    """AC-1, AC-3, AC-2: the first answer only names the bar's clone's project; the indicator stays alone until the
-    totals of that project's read render, with no 'Reading the spend…'."""
-    spent_in_clone()
-    with opened(monkeypatch, pds) as (page, base):
-        page.route("**/api/next/projects", listing_clone)
-        held = Held()
-        page.route(re.compile(r"/api/next/metrics\?.*project=shop"), held)
-        page.goto(f"{base}/metrics?project=c-shop#token=t")
-        until(page, lambda: held.routes)
-        alone(page)
-        expect(page.get_by_text("Reading the spend")).to_have_count(0)
-        held.release()
-        expect(page.locator("#total-credits")).to_contain_text("1.00 credits")
-        expect(page.locator("#page p-spinner")).to_have_count(0)
-
-
-@pytest.mark.browser
-def test_metrics_whose_first_read_fails_shows_its_error_and_filters_without_the_indicator(monkeypatch, pds) -> None:
-    """AC-3: a failed first read renders today's error with the filters, and no indicator."""
-    with opened(monkeypatch, pds) as (page, base):
-        page.route("**/api/next/metrics?*", lambda route: route.fulfill(status=503, json={"detail": "ledger busy"}))
-        page.goto(f"{base}/metrics#token=t")
-        expect(page.locator("#error")).to_have_attribute("description", re.compile("ledger busy"))
-        expect(page.locator("#filters")).to_be_visible()
-        expect(page.locator("#page p-spinner")).to_have_count(0)
-        expect(page.get_by_text("Reading the spend")).to_have_count(0)

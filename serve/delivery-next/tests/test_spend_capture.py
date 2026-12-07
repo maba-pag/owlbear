@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
+import itertools
 import json
+import logging
 import threading
+import time
 from dataclasses import asdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.change_contracts.models import Change, Step, StepKind
 from owlbear_delivery_next.change_contracts.spend import Spend
@@ -21,14 +23,17 @@ from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.impeccable_runs import pack_job, pack_replay
 from owlbear_delivery_next.improvement import cases, chatlogs, spotter
 from owlbear_delivery_next.local_system import local_home
-from owlbear_delivery_next.project_host import metrics_routes
+from owlbear_delivery_next.machine_host import project as machine_project
+from owlbear_delivery_next.machine_host import serve
+from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.runtimes import sdk_spend, spend_logs, spend_reconcile, subagents
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.state_store import spend_ledger, spend_metrics, spend_shares
+from owlbear_delivery_next.state_store import spend_ledger, spend_shares
 from owlbear_delivery_next.state_store.spend_ledger import Where
 from owlbear_delivery_next.state_store.store import Lock, Store
 
-UTC_ZONE = ZoneInfo("UTC")
+from .test_machine_host import clone
+from .test_update_steps import wait_for
 
 
 def used(spent: float, model: str = "m1") -> dict:
@@ -187,7 +192,7 @@ def test_a_skipped_looks_line_an_earlier_pass_imported_is_taken_back_once(projec
     found = {p["run"]: (p["kind"], p["credits"]) for p in spend_shares.derive(spend_ledger.lines())
              if p["session"].startswith("look:")}  # fmt: skip
     assert found == {"look:lost": ("unknown", None)}  # only the record that ran no look is taken back
-    assert spend_metrics.query(spend_metrics.pieces(), tz=UTC_ZONE)["coverage"]["unknown"] == 1
+    assert {p["run"] for p in spend_shares.derive(spend_ledger.lines()) if p["kind"] == "unknown"} == {"look:lost"}
 
 
 def checkpoint(at: str, nano: float) -> str:
@@ -261,22 +266,152 @@ def test_a_killed_run_and_sessions_the_ledger_never_saw_are_read_from_the_runtim
     assert spend_reconcile.run([(project, None)])["imported"]["logs"] == 0
 
 
-def test_the_route_answers_the_page_validates_its_filters_and_reconciles_in_the_background(project) -> None:
-    app = FastAPI()
-    app.include_router(metrics_routes.router(lambda: [(project, None)]), prefix="/api/next")
-    http = TestClient(app)
-    for bad in ("tz=Mars/Base", "from=yesterday", "from=2026-10-02&to=2026-10-01", "by=colour", "cursor=-1"):
-        assert http.get(f"/api/next/metrics?{bad}").status_code == 422, bad
-    first = http.get("/api/next/metrics?tz=Europe/Berlin&by=project").json()
-    assert first["coverage"]["reconcile"]["state"] in {"never", "running", "done"}
-    assert spend_reconcile.settled(10)
-    assert spend_ledger.WRITER.settled(5)
-    done = http.get("/api/next/metrics?tz=Europe/Berlin&by=project").json()
-    assert done["coverage"]["reconcile"]["state"] == "done"
-    assert [(r["label"], r["credits"]) for r in done["rows"]] == [("shop", 5.5)]
-    assert spend_reconcile.settled(10)
-    assert done["choices"]["clones"] == {"0123456789abcdef": "shop"}
-    assert spend_metrics.query([], tz=UTC_ZONE)["totals"]["credits"] == 0
+def test_a_reconcile_error_keeps_its_whole_text(tmp_path, monkeypatch, caplog, whole_error) -> None:
+    """#895: a project's records and a source that fail are said in the pass's state, logged with their whole text."""
+
+    def fails(*_args: object) -> None:
+        raise RuntimeError(whole_error)
+
+    monkeypatch.setattr(spend_reconcile, "_changes", fails)
+    monkeypatch.setattr(spend_reconcile, "_looks", fails)
+    store = Store(tmp_path / "projects" / "0123456789abcdef", None, "shop")
+    with caplog.at_level(logging.WARNING, spend_reconcile.__name__):
+        spend_reconcile.run([(store, None)])
+    errors = spend_reconcile.state()["errors"]
+    assert errors == [f"shop: RuntimeError: {whole_error}", f"spotter: RuntimeError: {whole_error}"]
+    assert [r.getMessage() for r in caplog.records] == [f"spend reconcile: {e}" for e in errors]
+
+
+class Paced:
+    """The host's passes and waits as ``spend_reconcile`` runs them, each pass's begin and end kept, with two holds:
+    the first wait until ``unheld`` (then every wait takes *short*), and a pass ``hold`` asks for until ``go``."""
+
+    def __init__(self, monkeypatch, short: float) -> None:
+        self.short, self.passes, self.waits = short, list[tuple[float, float]](), list[float]()
+        self.hold, self.held, self.go, self.waiting, self.unheld = (threading.Event() for _ in range(5))
+        real_run, real_pause = spend_reconcile.run, spend_reconcile.pause
+
+        def run(projects: list) -> dict:
+            begin = time.monotonic()
+            if self.hold.is_set():
+                self.hold.clear()
+                self.held.set()
+                self.go.wait(60)
+            try:
+                return real_run(projects)
+            finally:
+                self.passes.append((begin, time.monotonic()))
+
+        def pause(stopping: threading.Event, seconds: float) -> bool:
+            self.waits.append(seconds)
+            if not self.unheld.is_set():
+                self.waiting.set()
+                self.unheld.wait(60)
+            return real_pause(stopping, short)
+
+        monkeypatch.setattr(spend_reconcile, "run", run)
+        monkeypatch.setattr(spend_reconcile, "pause", pause)
+
+    def held_pass(self) -> None:
+        """The next pass, held until ``go``."""
+        self.held.clear()
+        self.go.clear()
+        self.hold.set()
+        assert self.held.wait(10)
+
+    def release(self) -> None:
+        self.unheld.set()
+        self.go.set()
+
+
+def a_start_only_run_with_its_log_and_a_pass_just_finished() -> None:
+    """The ledger's start of run k over 3 hours ago, its runtime's log at 1.5 credits, and a pass that just ended."""
+    spend_ledger.folder().mkdir(parents=True, exist_ok=True)
+    just_now = datetime.now(UTC).isoformat(timespec="seconds")
+    spend_reconcile.state_path().write_text(json.dumps({"state": "done", "finished": just_now}))
+    long_ago = (datetime.now(UTC) - timedelta(hours=4)).isoformat(timespec="seconds")
+    row = {"id": "start:k", "type": "start", "run": "k", "at": long_ago, "session": "killed"}
+    spend_ledger.append([row | {"agent": "builder", "before": {}}])
+    runtime_log("killed", checkpoint("2026-10-27T01:00:00Z", 1.5e9))
+
+
+def a_clone_whose_change_spent(path: Path) -> Path:
+    """A clone whose Change saved 5.5 credits the ledger lacks, as the ``project`` fixture's."""
+    repo = clone(path)
+    store = Store.open(repo)
+    with store.lock("c1") as lock:
+        spend = Spend().plus(used(3.0), "s1").plus(used(2.0, "m2"), "s2").plus({"credits": 0.5}, "")
+        store.write(lock, Change(slug="c1", spend=spend))
+    return repo
+
+
+def host_answers(url: str) -> bool:
+    try:
+        httpx.get(url)
+    except httpx.TransportError:
+        return False
+    return True
+
+
+def stop(host: threading.Thread) -> None:
+    """The host's stop route, as ``owlbear stop``'s signal ends in the same shutdown; this process is not signalled."""
+
+    def ready() -> bool:
+        return not host.is_alive() or ((record := serve.running()) is not None and host_answers(record.url))
+
+    if wait_for(ready) and host.is_alive() and (record := serve.running()) is not None:
+        with contextlib.suppress(httpx.HTTPError):
+            httpx.post(f"{record.url}api/next/stop", headers={"authorization": f"Bearer {record.token}"}, timeout=10)
+        host.join(30)
+
+
+@pytest.mark.timeout(120)  # a real host starts, passes several times and stops
+def test_the_host_completes_the_ledger_at_its_start_and_after_each_pass_and_its_stop_waits_for_one(
+    tmp_path, monkeypatch
+) -> None:
+    """AC-5: a host start alone imports a start-only run's log whatever the last pass's age; the next pass, an
+    interval after the last one finished, imports what came since, a project registered meanwhile included; a stop
+    waits for a pass in flight before the host's record goes."""
+    monkeypatch.setattr(machine_project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
+    monkeypatch.setattr(Host, "_launch", lambda _self, _slug: False)
+    a_start_only_run_with_its_log_and_a_pass_just_finished()
+    paced = Paced(monkeypatch, short=0.2)
+    host = threading.Thread(target=serve.serve, kwargs={"run": True}, daemon=True)
+    host.start()
+    try:
+        assert paced.waiting.wait(30)  # the start's pass ended; its wait is held
+        assert (len(paced.passes), paced.waits) == (1, [spend_reconcile.AGAIN.total_seconds()])
+        assert run_piece("k") == (1.5, True, "run")
+        logged("killed", checkpoint("2026-10-27T01:05:00Z", 2e9))
+        record = serve.running()
+        assert record is not None
+        assert wait_for(lambda: host_answers(record.url))
+        shop, auth = a_clone_whose_change_spent(tmp_path / "shop"), {"authorization": f"Bearer {record.token}"}
+        added = httpx.post(f"{record.url}api/next/projects", json={"path": str(shop)}, headers=auth, timeout=30)
+        assert added.status_code == 200, added.text
+        paced.unheld.set()
+        assert wait_for(lambda: len(paced.passes) >= 2)
+        assert (run_piece("k"), total()) == ((2.0, True, "run"), 7.5)  # the log's growth and the shop's 5.5
+        paced.held_pass()
+        time.sleep(3 * paced.short)  # a pass longer than the interval
+        before = len(paced.passes)
+        paced.go.set()
+        assert wait_for(lambda: len(paced.passes) >= before + 3)
+        gaps = [b - e for (_, e), (b, _) in itertools.pairwise(paced.passes)]
+        assert [gap for gap in gaps if gap < paced.short] == []
+        paced.held_pass()
+        logged("killed", shutdown("2026-10-27T01:10:00Z", 2.5e9))
+        stopping = threading.Thread(target=stop, args=(host,))
+        stopping.start()
+        host.join(1)
+        assert (host.is_alive(), (local_home.root() / "host.json").exists()) == (True, True)
+        paced.go.set()
+        stopping.join(40)
+        assert (host.is_alive(), (local_home.root() / "host.json").exists()) == (False, False)
+        assert run_piece("k") == (2.5, False, "run")
+    finally:
+        paced.release()
+        stop(host)
 
 
 @pytest.mark.parametrize("arrival", ["before scan", "during scan"])
@@ -549,34 +684,6 @@ def test_a_pass_during_a_looks_teardown_stays_provisional_until_its_runtime_stop
     assert [(p["run"], p["credits"]) for p in looks] == [("L", 0.25)]
 
 
-def test_a_pass_whose_worker_starts_late_is_said_running_and_its_imports_follow(project, monkeypatch) -> None:
-    """Sol's counterexample: the answer said the last pass's "done" while the new one had not begun, so the page
-    never read again and showed what was there before the pass."""
-    spend_ledger.folder().mkdir(parents=True, exist_ok=True)
-    long_ago = (datetime.now(UTC) - timedelta(hours=1)).isoformat(timespec="seconds")
-    spend_reconcile.state_path().write_text(json.dumps({"state": "done", "finished": long_ago}))
-    real, began, go = spend_reconcile.run, threading.Event(), threading.Event()
-
-    def late(projects: list) -> dict:
-        began.set()
-        go.wait(5)  # the worker thread is slow to begin its pass
-        return real(projects)
-
-    monkeypatch.setattr(spend_reconcile, "run", late)
-    app = FastAPI()
-    app.include_router(metrics_routes.router(lambda: [(project, None)]), prefix="/api/next")
-    http = TestClient(app)
-    first = http.get("/api/next/metrics?by=project").json()
-    assert (first["coverage"]["reconcile"]["state"], first["rows"]) == ("running", [])
-    assert began.wait(5)
-    assert http.get("/api/next/metrics?by=project").json()["coverage"]["reconcile"]["state"] == "running"
-    go.set()
-    assert spend_reconcile.settled(10)
-    after = http.get("/api/next/metrics?by=project").json()
-    assert after["coverage"]["reconcile"]["state"] == "done"
-    assert [(r["label"], r["credits"]) for r in after["rows"]] == [("shop", 5.5)]
-
-
 @pytest.mark.parametrize("reads", ["once", "as it grew"])
 def test_a_logged_sessions_growth_across_midnight_is_dated_between_its_checkpoints(reads) -> None:
     """First reading a finished log and reading it as it grows must date the same high-water increments."""
@@ -591,19 +698,6 @@ def test_a_logged_sessions_growth_across_midnight_is_dated_between_its_checkpoin
         ("2026-10-01T22:00:00+00:00", "2026-10-01T22:00:00+00:00", 1.0, [], False),
         ("2026-10-01T22:00:00+00:00", "2026-10-02T09:00:00+00:00", 2.0, ["at"], False),
     ]  # fmt: skip
-    found = spend_metrics.pieces()
-
-    def on(start: str, end: str) -> dict:
-        totals = spend_metrics.query(found, tz=UTC_ZONE, start=date.fromisoformat(start), end=date.fromisoformat(end),
-                                     agent="curator")["totals"]  # fmt: skip
-        return {k: totals[k] for k in ("credits", "runs", "incomplete")}
-
-    everything = spend_metrics.query(found, tz=UTC_ZONE, agent="curator")
-    assert (everything["totals"]["credits"], everything["totals"]["runs"]) == (3.0, 1)
-    assert everything["totals"]["uncertain_time"] == 2.0
-    assert on("2026-10-01", "2026-10-02") == {"credits": 1.0, "runs": 1, "incomplete": 0}  # its first checkpoint
-    assert on("2026-10-02", "2026-10-03")["credits"] == 0  # the growth may lie on Oct 1: never pinned to Oct 2
-    assert on("2026-10-01", "2026-10-03")["credits"] == 3.0  # both days: all of it
 
 
 def test_a_recorded_ending_keeps_its_time_whatever_the_logs_checkpoint_says(project) -> None:
@@ -624,12 +718,17 @@ def look_session(sid: str, look: str, *checkpoints: str) -> None:
     runtime_log(sid, *checkpoints)
 
 
-def spotter_spend(found: list[dict] | None = None, by: str = "project") -> tuple[list[tuple], int, float]:
-    """The Spotter's spend as the Metrics page shows it: its rows (label, credits, runs), runs and credits."""
+def spotter_spend(found: list[dict] | None = None) -> tuple[set[tuple[str, str]], int, float]:
+    """The Spotter's project attribution, distinct runs and credits from the ledger."""
     assert spend_ledger.WRITER.settled(5)
-    said = spend_metrics.query(spend_metrics.pieces() if found is None else found, tz=UTC_ZONE, agent="spotter", by=by)
-    rows = [(r["label"], r["credits"], r["runs"]) for r in said["rows"]]
-    return rows, said["totals"]["runs"], said["totals"]["credits"]
+    if found is None:
+        found = spend_shares.derive(spend_ledger.lines())
+    pieces = [p for p in found if p["agent"] == "spotter"]
+    return (
+        {(p["project"], p["name"]) for p in pieces},
+        len({p["run"] for p in pieces}),
+        sum((p["credits"] or 0) for p in pieces),
+    )
 
 
 def test_a_replay_look_only_the_manifest_names_is_recovered_once_under_an_unknown_project(project) -> None:
@@ -637,14 +736,14 @@ def test_a_replay_look_only_the_manifest_names_is_recovered_once_under_an_unknow
     look_session("spotter-a", "L1", checkpoint("2026-10-28T09:00:00Z", 0.1e9))
     look_session("spotter-b", "L1", checkpoint("2026-10-28T09:01:00Z", 0.2e9))
     assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 3, "spotter": 0, "logs": 2}
-    assert spotter_spend() == ([("Project unknown", 0.3, 2)], 2, 0.3)
+    assert spotter_spend() == ({("(unknown)", "Project unknown")}, 2, pytest.approx(0.3))
     [piece] = [p for p in spend_shares.derive(spend_ledger.lines()) if p["session"] == "spotter-a"]
     assert (piece["run"], piece["look"], piece["job"], piece["incomplete"]) == ("log:spotter-a", "L1", "look", True)
     looks = {(p["run"], p["look"], p["incomplete"]) for p in spend_shares.derive(spend_ledger.lines())
              if p["role"] == "spotter"}  # fmt: skip
     assert looks == {("log:spotter-a", "L1", True), ("log:spotter-b", "L1", True)}
     assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 0, "spotter": 0, "logs": 0}
-    assert spotter_spend() == ([("Project unknown", 0.3, 2)], 2, 0.3)
+    assert spotter_spend() == ({("(unknown)", "Project unknown")}, 2, pytest.approx(0.3))
 
 
 @pytest.mark.parametrize("order", ["start, end", "end, start"])
@@ -662,18 +761,18 @@ def test_a_recovered_look_sessions_own_lines_arriving_later_join_its_run(project
 
     for write in (start, end) if order == "start, end" else (end, start):
         write()
-    assert spotter_spend() == ([("No project (this machine)", 0.3, 1)], 1, 0.3)  # where its own lines say it ran
+    assert spotter_spend() == ({("", "")}, 1, 0.3)  # where its own lines say it ran
     assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 0, "spotter": 0, "logs": 0}
     assert spotter_spend()[1:] == (1, 0.3)
 
 
-@pytest.mark.parametrize(("owner", "when", "label"), [
-    ("record", "before recovery", "shop"),
-    ("record", "after recovery", "shop"),
-    ("cases run", "after recovery", "No project (this machine)"),
+@pytest.mark.parametrize(("owner", "when", "place"), [
+    ("record", "before recovery", ("shop", "shop")),
+    ("record", "after recovery", ("shop", "shop")),
+    ("cases run", "after recovery", ("", "")),
 ])  # fmt: skip
-def test_a_known_owner_places_recovered_spend_through_the_metrics_cache(project, owner, when, label) -> None:
-    """A record known before recovery owns its log; a later record or cases run must move cached spend."""
+def test_a_known_owner_places_recovered_spend_after_reconciliation(project, owner, when, place) -> None:
+    """A record known before recovery owns its log; a later record or cases run must move the spend."""
 
     def write_owner() -> None:
         if owner == "record":
@@ -688,10 +787,10 @@ def test_a_known_owner_places_recovered_spend_through_the_metrics_cache(project,
     look_session("spotter-a", "L1", checkpoint("2026-10-28T09:00:00Z", 0.3e9))
     spend_reconcile.run([(project, None)])
     if when == "after recovery":
-        assert spotter_spend() == ([("Project unknown", 0.3, 1)], 1, 0.3)
+        assert spotter_spend() == ({("(unknown)", "Project unknown")}, 1, 0.3)
         write_owner()
         assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 0, "spotter": 0, "logs": 1}
-    assert spotter_spend() == ([(label, 0.3, 1)], 1, 0.3)
+    assert spotter_spend() == ({place}, 1, 0.3)
     assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 0, "spotter": 0, "logs": 0}
 
 
@@ -747,13 +846,13 @@ def test_a_looks_delayed_start_after_two_recovered_checkpoints_is_one_run(shop, 
 @pytest.mark.parametrize("order", ["recovered, end", "end, recovered"])
 def test_a_looks_own_end_alone_keeps_the_agent_its_recovery_named(shop, monkeypatch, order) -> None:
     """Sol's counterexample: an own end line names no agent, and the recovered line's was dropped with its place, so
-    the look's 0.3 credits fell out of the spotter agent's metrics."""
+    the look's 0.3 credits were no longer attributed to the Spotter."""
     written, place = recorded(monkeypatch), Where.of(shop)
     look_session("spotter-a", "L1", checkpoint("2026-10-28T09:00:00Z", 0.3e9))
     recovered = spend_logs.found([], {shop.root.name: place}, {}, {})
     spend_ledger.ended("R", "spotter-a", usage=used(0.3), ending="finished", place=place, look="L1")  # its start lost
     lines = [*recovered, *written] if order == "recovered, end" else [*written, *recovered]
-    assert spotter_spend(spend_shares.derive(lines)) == ([("shop", 0.3, 1)], 1, 0.3)
+    assert spotter_spend(spend_shares.derive(lines)) == ({("shop", "shop")}, 1, 0.3)
 
 
 @pytest.mark.parametrize("order", ["start first", "start last"])
@@ -793,8 +892,7 @@ def test_a_step_stopped_at_its_credit_limit_before_the_ledger_is_a_reached_stop(
     assert spend_ledger.WRITER.settled(5)
     [piece] = spend_shares.derive(spend_ledger.lines())
     assert (piece["stopped"], piece["stopped_by"], piece["limit"]) == ("reached", "session", None)
-    stopped = spend_metrics.query(spend_metrics.pieces(), tz=UTC_ZONE, stopped=True)["totals"]
-    assert (stopped["credits"], stopped["runs"]) == (2.0, 1)
+    assert piece["credits"] == 2.0
 
 
 def test_a_changes_unread_sessions_are_unknown_or_lower_bounds_until_their_logs_complete_them(tmp_path) -> None:
@@ -839,10 +937,6 @@ def test_a_plateau_keeps_its_spend_on_the_day_it_was_first_reached(reads) -> Non
     logged("solo", shutdown("2026-10-02T09:00:00Z", 3e9))
     spend_reconcile.run([])
     assert solo_pieces() == [("2026-10-01T22:00:00+00:00", "2026-10-01T22:00:00+00:00", 3.0, [], False)]
-    found = spend_metrics.pieces()
-    days = [spend_metrics.query(found, tz=UTC_ZONE, start=date(2026, 10, d), end=date(2026, 10, d + 1))["totals"]
-            for d in (1, 2)]  # fmt: skip
-    assert [d["credits"] for d in days] == [3.0, 0]
 
 
 def test_a_shutdown_lower_than_a_checkpoint_keeps_the_higher_as_a_lower_bound() -> None:
