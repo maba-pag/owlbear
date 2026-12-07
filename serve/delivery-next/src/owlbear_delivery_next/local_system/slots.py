@@ -1,10 +1,9 @@
 """Session slots (TD-336, TD-105): how many agent sessions run at once on this machine and in each project.
 
-One arbiter serves the machine host's process: every project host and every Impeccable update in it. A project host
-reserves a step's sessions before it launches the step's runner and gives them back once the runner's processes are
-confirmed gone; a pack update takes one for each of its sessions. The machine's total and each project's limit hold
-together. A free slot goes round-robin across projects (by project id), first-ready within one. A lowered limit
-never stops what runs; it only shapes the next grant.
+One arbiter serves all project hosts in the machine host's process. A project host reserves a step's sessions before
+launching the runner and gives them back once its processes are confirmed gone. The machine's total and each project's
+limit hold together. A free slot goes round-robin across projects (by project id), first-ready within one. A lowered
+limit never stops what runs; it only shapes the next grant.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 type Key = tuple[str, str]  # (project, what holds or waits: a Change's slug, or a pack update's session)
-PACK = "pack:"  # the prefix of a pack update's keys, which a project host's pass never prunes
+PACK = "pack:"  # maintenance reservations a project host's pass never prunes
 
 
 @dataclass

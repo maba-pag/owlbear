@@ -1255,7 +1255,7 @@ def test_a_returned_unconfirmed_pack_session_keeps_the_machine_update_and_stop_w
 def test_a_returned_unconfirmed_pds_session_keeps_the_update_and_the_stop_waiting_until_its_processes_are_gone(
     tmp_path, machine, http
 ):
-    """#777: a PDS update's sessions are held as the machine's ``pds`` maintenance, as an Impeccable update's are."""
+    """A historical ``pds`` lease still holds the machine's maintenance slots."""
     machine.maintenance.observe = lambda _pid, _created: True  # synthetic: the session's process is still there
     machine.slots.total = lambda: 2
     machine.load_all()
