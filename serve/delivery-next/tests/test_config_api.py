@@ -592,8 +592,16 @@ def test_unreadable_models_leave_typing_and_are_read_again_next_time(store):
 
 
 def counted(monkeypatch: pytest.MonkeyPatch, *models: str) -> list[str]:
-    """The model source answers; count model and machine settings reads."""
+    """The model source answers; the list records each read."""
     calls: list[str] = []
+    monkeypatch.setattr(
+        model_choices, "_read", lambda: calls.append("models") or [offered_model(m, None) for m in models]
+    )
+    return calls
+
+
+def test_post_read_reads_at_once_even_when_the_last_read_is_fresh(store, monkeypatch):
+    calls = counted(monkeypatch, "m1")
     read_layer = settings_read.read_layer
 
     def layer(path, model):
@@ -601,15 +609,7 @@ def counted(monkeypatch: pytest.MonkeyPatch, *models: str) -> list[str]:
             calls.append("machine settings")
         return read_layer(path, model)
 
-    monkeypatch.setattr(
-        model_choices, "_read", lambda: calls.append("models") or [offered_model(m, None) for m in models]
-    )
     monkeypatch.setattr(settings_read, "read_layer", layer)
-    return calls
-
-
-def test_post_read_reads_at_once_even_when_the_last_read_is_fresh(store, monkeypatch):
-    calls = counted(monkeypatch, "m1")
     c = client(store, headers=AUTH)
     one = c.post("/api/next/config/read").json()["reads"]
     two = c.post("/api/next/config/read").json()["reads"]
