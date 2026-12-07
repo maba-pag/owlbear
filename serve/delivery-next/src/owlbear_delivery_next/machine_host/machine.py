@@ -29,7 +29,7 @@ from owlbear_delivery_next.machine_host.retro_job import DRAIN, RetroJob
 from owlbear_delivery_next.machine_host.update import Updater
 from owlbear_delivery_next.machine_host.update_checks import Checks
 from owlbear_delivery_next.project_host import session_slots
-from owlbear_delivery_next.runtimes import settings_read
+from owlbear_delivery_next.runtimes import settings_read, spend_reconcile
 from owlbear_delivery_next.state_store import machine_settings, registry, settings_carry, update_home
 from owlbear_delivery_next.state_store.store import StoreError
 
@@ -81,6 +81,9 @@ class Machine:
         self.maintenance = maintenance.Maintenance(self.slots)
         self.updates = update_jobs.Updates(self)
         self.reads = settings_read.Reader(self.say, lambda: [o.store for o in list(self.projects.values()) if o.store])
+        self.spend = spend_reconcile.Schedule(  # started by ``serve``; drained when the host ends
+            lambda: [(p.store, Path(p.entry.path)) for p in list(self.projects.values()) if p.store is not None]
+        )
         self.updater = Updater(self)
         self.auto = Auto(self)
         self.impeccable = Impeccable(self)
@@ -405,6 +408,8 @@ class Machine:
             self.say(f"the Spotter cases job did not end within {cases_job.DRAIN:.0f} s")
         if not self.retro.drain():
             self.say(f"Retro did not end within {DRAIN:.0f} s")
+        if not self.spend.drain():  # a pass in flight writes what it found before the host's record goes
+            self.say(f"the spend reconciliation pass did not end within {spend_reconcile.DRAIN:.0f} s")
         if not self.chats.join(chats.CLOSE):  # outside the lock; the follower keeps its own lock until it ends
             self.say("the chats follower is still ending; no other follower starts until it has")
         self.checks.drain()  # says itself when a check did not end

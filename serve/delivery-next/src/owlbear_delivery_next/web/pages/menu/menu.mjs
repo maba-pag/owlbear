@@ -11,7 +11,7 @@ import { GROUPS } from "/assets/page/config/groups.mjs";
 // The menu in its order: levels, each with its links, and links to a page beside them.
 const MENU = [
   { id: "work", label: "Work", links: [["/", "Changes"], ["/backlog", "Backlog"], ["/memory", "Memory"],
-    ["/decisions", "Decisions"], ["/metrics", "Metrics"], ["/improvement", "Improvement"]] },
+    ["/decisions", "Decisions"], ["/improvement", "Improvement"]] },
   { id: "updates", label: "Updates", links: [["/updates/owlbear", "OwlBear"],
     ["/updates/pds", "Porsche Design System"], ["/updates/impeccable", "Impeccable"]] },
   ["/projects", "Projects"],

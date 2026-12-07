@@ -11,7 +11,6 @@ PAGES = [
     ("/backlog", "Backlog"),
     ("/memory", "Memory"),
     ("/decisions", "Decisions"),
-    ("/metrics", "Metrics"),
     ("/improvement", "Improvement"),
     ("/projects", "Projects"),
     ("/config", "Settings"),
@@ -20,9 +19,9 @@ PAGES = [
     ("/updates/pds", "Porsche Design System"),
     ("/updates/impeccable", "Impeccable"),
 ]
-WORK = PAGES[:5]  # the top row's links; every page is in the menu (D-01M63C8375KV9WA6NH8K2MB8PN)
-WORK_LEVEL = PAGES[:6]  # the menu's Work level: the top row's pages and Improvement (#716)
-UPDATES = PAGES[9:]  # the menu's Updates level (D-01M63C5VGFWJ709X2GA0CE8Q5B), each page titled as an update
+WORK = PAGES[:4]  # the top row's links; every page is in the menu (D-01M63C8375KV9WA6NH8K2MB8PN)
+WORK_LEVEL = PAGES[:5]  # the menu's Work level: the top row's pages and Improvement (#716)
+UPDATES = PAGES[8:]  # the menu's Updates level (D-01M63C5VGFWJ709X2GA0CE8Q5B), each page titled as an update
 LINKED = r'\["(/[a-z/]*)", "([A-Za-z ]+)"\]'  # a menu link as menu.mjs lists it: path and label
 
 

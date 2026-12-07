@@ -176,6 +176,7 @@ def serve(*, run: bool = False, handing: bool = False) -> int:
     _retired_index(machine, home)
     cloning = _provisioned(machine)
     _load(machine, given)
+    machine.spend.start(machine.stopping)  # completes the spend ledger; drained when the host ends
     _fill(machine, cloning=cloning)
     threading.Thread(target=machine.retry_loop, daemon=True, name="projects").start()
     threading.Thread(target=idle_loops.stop, args=(machine, IDLE), daemon=True, name="idle-stop").start()

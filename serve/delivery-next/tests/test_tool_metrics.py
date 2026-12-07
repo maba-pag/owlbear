@@ -6,11 +6,7 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.project_host import metrics_routes
-from owlbear_delivery_next.runtimes import spend_reconcile
 from owlbear_delivery_next.state_store import spend_ledger, spend_shares, tool_metrics
 
 UTC = ZoneInfo("UTC")
@@ -141,21 +137,3 @@ def test_each_filter_picks_the_runs_main_agent_model_place_stop_and_local_period
     day = {"start": date(2026, 10, 2), "end": date(2026, 10, 3)}
     assert (calls(**day), calls(tz=BERLIN, **day)) == (4, 6)  # 22:30 UTC is already 2 October in Berlin
     assert used(lines, project="p")["choices"] == {"agents": ["?", "builder", "reviewer"], "models": ["?", "m1", "m2"]}
-
-
-def test_the_route_answers_tool_use_and_offers_a_main_agent_seen_only_as_an_unsplit_subagent() -> None:
-    split = {"credits": 2.0, "models": {}, "agents": {"x": {"agent": "explore", "models": {"m1": {"credits": 2.0}}}}}
-    spend_ledger.append([
-        start("r", "2026-10-01T10:00:00+00:00", agent="designer"),
-        end("r", "2026-10-01T10:00:00+00:00", {"submit_result": {"calls": 2, "rejected": 1, "invalid": 1}},
-            {"missing_pointless": 1}, usage=split),
-    ])  # fmt: skip
-    assert spend_ledger.WRITER.settled(5)
-    app = FastAPI()
-    app.include_router(metrics_routes.router(list), prefix="/api/next")
-    found = TestClient(app).get("/api/next/metrics?from=2026-10-01&to=2026-10-02&by=day&cursor=0").json()
-    assert spend_reconcile.settled(10)
-    assert "designer" in found["choices"]["agents"]
-    use = found["tool_use"]
-    assert (use["runs"], use["tools"][0]["tool"], use["tools"][0]["success"]) == (1, "submit_result", 50)
-    assert use["wrong"]["missing_pointless"] == 1

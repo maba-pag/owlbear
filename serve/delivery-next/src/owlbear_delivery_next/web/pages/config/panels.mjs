@@ -1,9 +1,8 @@
 // The layered groups' panels: Agents and runs, Guardrails, Memory, and Checks and merge. Each setting's row carries
 // the id the unset list links to (GW8RT6).
 
-import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
-import { held, here, project } from "/assets/ui.mjs";
-import { back, state } from "./state.mjs";
+import { html } from "/assets/lit-html/3.3.3/lit-html.js";
+import { state } from "./state.mjs";
 import {
   cell, row, setting, table, numberCell, designFailures, widths, sessionsAtOnce, prLabels, prMarker, subagentsCell,
   curatorThreshold, memoryValue, spotterCell, prefRows, USER_KEYS, userConfig, contextCell, editable,
@@ -13,22 +12,6 @@ import {
   COLUMN, LOOPS, PLAIN_NAMES, PURGE, RATINGS, RECALLS, ROUNDS, SPOTTER, USER_NAMES, WAIT, agentName,
 } from "./names.mjs";
 
-// The way to the role's compaction on Metrics: back to the filters a compaction row's link came from, else the
-// role's on this project, or on every project from This machine or Global; unsaved edits keep the page.
-function toMetrics(role) {
-  if (!project) return nothing;
-  let href = back;
-  if (!href) {
-    const to = new URL(here({ in: state.layer === "project" ? state.loaded.folder || project : "", agent: role },
-      "/metrics#compaction"), location.href);
-    if (!to.searchParams.get("in")) to.searchParams.set("in", "");  // all projects, not the bar's clone's
-    href = `${to.pathname}${to.search}${to.hash}`;
-  }
-  const leave = (e) => {
-    if (e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && held()) e.preventDefault();
-  };
-  return html`<br><a class="compaction-link" href=${href} @click=${leave}>Compaction on Metrics</a>`;
-}
 const none = () => cell(html`<p-text color="contrast-medium">n/a</p-text>`);  // the shaper's chat and a Spotter look
 
 export function agentsGroup() {
@@ -41,7 +24,7 @@ export function agentsGroup() {
         ["Agent", ...Object.values(COLUMN)],
         "agents-rows", Object.keys(state.loaded.settings.agents).map((role) => {
           const timed = role !== "spotter";  // the shaper's apply to its amendment sessions (TD-185)
-          return setting(`set-agents-${role}`, html`${agentName(role)}${toMetrics(role)}`,
+          return setting(`set-agents-${role}`, agentName(role),
           ["model", "effort", "context", ...(timed ? ["subagents", "minutes"] : [])].map((f) => `agents.${role}.${f}`),
           editable(role, "model"), editable(role, "effort"), contextCell(role),
           timed ? subagentsCell(role) : none(),

@@ -24,7 +24,7 @@ from owlbear_delivery_next.change_contracts.models import Change
 from owlbear_delivery_next.commands.chat_client import Chat
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import local_home
-from owlbear_delivery_next.machine_host import command, demo, demo_backlog, demo_changes, demo_home, demo_metrics
+from owlbear_delivery_next.machine_host import command, demo, demo_backlog, demo_changes, demo_home
 from owlbear_delivery_next.state_store import project_home, registry
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import worker_questions
@@ -183,12 +183,9 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
             [_get(f"{base}/p/{ids[p]}/api/next/changes/{s}", token) for p, s in demo_changes.CHANGES],
             _show_status(base, ids[demo_changes.SHOP], token, tmp_path / "chat-home"),
         )
-        spend = _files(ran / ".owlbear" / "spend")
-        metrics = {by: _get(f"{base}/api/next/metrics?by={by}", token) for by in ("agent", "model", "step", "day")}
         backlogs = [_get(f"{base}/p/{p['id']}/api/next/backlog", token) for p in projects]
-        links = [_get(f"{base}/metrics?period=all&by=agent"), _get(f"{base}/backlog?reviews=open")]  # no token
-        reconciled = [json.loads(m)["coverage"]["reconcile"]["state"] for m in metrics.values()]
-        spent = _files(ran / ".owlbear" / "spend")
+        links = [_get(f"{base}/config?layer=machine"), _get(f"{base}/backlog?reviews=open")]  # no token
+        spent = [p for p in (ran / ".owlbear" / "spend").rglob("*") if p.is_file()]  # no pass ran: no spend
         refused = httpx.post(
             f"{base}/p/{projects[0]['id']}/api/next/config/read", headers={"authorization": f"Bearer {token}"}
         )
@@ -200,21 +197,21 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     finally:
         demo_run.stop()
     assert [str(p) for p, b in stored.items() if TRAP.encode() in b] == []
-    shown = [*answers, *configs, *metrics.values(), *backlogs, *links, *details, "".join(said)]
+    shown = [*answers, *configs, *backlogs, *links, *details, "".join(said)]
     assert [a for a in shown if TRAP in a] == []
     _changes(details, [json.loads(a) for a in answers[2::3]], status)  # each project's /changes
     after = _files(home, data, copilot)
     assert [str(p) for p in sorted(before.keys() | after.keys()) if before.get(p) != after.get(p)] == []
     assert any(p.name == "lock" and p.parent.name == f"{TRAP}-change" for p in before), "the writer lock is compared"
     assert (marker.exists(), offline.stdout.startswith(demo_home.OFFLINE), ran.exists()) == (False, True, False)
-    assert ("running" in reconciled, spent) == (False, spend)
+    assert spent == []
     assert [(p["name"], p["unset"], p["blocked"]) for p in projects] == [
         (name, [], "") for name, _ in demo_home.PROJECTS
     ]
     assert [json.loads(c)["notice"] for c in configs] == ["", ""]
     assert (refused.status_code, refused.json()["detail"]) == (403, demo.REFUSED)
     assert answers[0].index("sessionStorage.setItem") < answers[0].index('type="module"')
-    _scenarios({by: json.loads(m) for by, m in metrics.items()}, projects, json.loads(backlogs[0]), links, token)
+    _scenarios(json.loads(backlogs[0]), links, token)
 
 
 def _show_status(base: str, project: str, token: str, home: Path) -> dict:
@@ -267,8 +264,8 @@ def _changes(details: list[str], lists: list[list[dict]], status: dict) -> None:
     assert [o for o in asked["question"]["options"] if o["label"].startswith("Autonomous")] == [autonomous]
 
 
-def _scenarios(found: dict[str, dict], projects: list[dict], backlog: dict, links: list[str], token: str) -> None:
-    """Both deep links' scripts in order, and the scenarios' rows under the served example projects."""
+def _scenarios(backlog: dict, links: list[str], token: str) -> None:
+    """Both deep links' scripts in order, and the Backlog scenarios' rows under the served example shop."""
     page, unfolding = links
     seed = f'sessionStorage.setItem("token", "{token}")'  # the printed token, under the key the pages read
     assert page.index(seed) < page.index('type="module"')  # before the page asks the host
@@ -278,26 +275,3 @@ def _scenarios(found: dict[str, dict], projects: list[dict], backlog: dict, link
     assert (reviews.count("inbox") >= 3, set(reviews)) == (True, {"inbox", "open", "dropped"})
     assert {e["origin"] for e in entries} == {demo_home.PROJECTS[0][0]}  # every review links to the example shop
     assert [e for e in entries if e["status"] == "inbox" and not e["suppression_review"]] != []
-    assert {row["key"] for row in found["agent"]["rows"]} == {agent for agent, _, _ in demo_metrics.AGENTS}
-    least = {"model": 3, "step": 3, "day": 14}
-    assert [by for by, n in least.items() if len(found[by]["rows"]) < n] == []
-    choices = found["agent"]["choices"]
-    assert (choices["projects"], choices["clones"]) == (
-        sorted([[p["name"], p["name"]] for p in projects]),
-        {p["id"]: p["name"] for p in projects},
-    )
-    tools = found["agent"]["tool_use"]
-    outcomes = ("accepted", "invalid", "checks", "order", "unsplit", "lint", "late")
-    assert len(tools["tools"]) >= 6
-    assert [k for k in outcomes if not tools["totals"][k]] == []
-    compaction = found["agent"]["compaction"]["rows"]
-    assert len({r["agent"] for r in compaction if r["shares"]}) >= 3
-    assert [r["agent"] for r in compaction if r["unshared"] and r["project"]] == ["builder"]
-    assert [r["agent"] for r in compaction if r["logs"] and not r["compacted"] and r["project"]] != []
-    context = {r["role"]: r for r in found["agent"]["context"]["roles"]}
-    assert [r for r, x in context.items() if not x["latest"]] == ["updater"]
-    assert {(x["latest"]["project"], x["latest"]["tier"]) for x in context.values() if x["latest"]} == {
-        (p["name"], demo_metrics.TIER) for p in projects
-    }
-    assert [r for r, x in context.items() if x["errors"]] == ["preparer"]
-    assert [r for r, x in context.items() if (x["latest"] or {}).get("kept") == demo_metrics.KEPT] == ["reviewer"]
