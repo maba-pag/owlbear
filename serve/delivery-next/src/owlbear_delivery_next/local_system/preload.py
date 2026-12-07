@@ -32,17 +32,13 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "spotter": (),  # one look at an agent's work, no code to design
     "retro": (),  # whole finished tasks with hindsight, no code to design
     "retro-review": ("owlbear-review-judgment",),  # challenges Retro's proposals
-    "project-auditor": (),  # the audit job selects its procedure
     "quality-judge": (),
-    "audit-verifier": (),  # audit-verify selects the shared audit and verification procedure
 }
 UI: dict[str, tuple[str, ...]] = {"builder": ("owlbear-interface-design",)}  # added when the brief has a UI (TD-76)
 JUDGED = ("owlbear-acceptance-criteria", "owlbear-review-judgment")  # no code to judge: no module design (TD-166)
 JOBS: dict[str, tuple[str, ...]] = (
     dict.fromkeys(("visual-review", "brief-challenge", "amendment-challenge", "amendment-reconsider"), JUDGED)
-    | {"doc-audit": ("owlbear-doc-audit",), "agent-audit": ("owlbear-agent-audit",)}
     | {"exception-judgment": ("owlbear-exception-judgment",)}
-    | dict.fromkeys(("code-audit", "audit-verify"), ("owlbear-code-audit",))
     | dict.fromkeys(("amendment-prepare", "amendment-revise"), ("owlbear-acceptance-criteria",))  # TD-185
 )
 HOSTED = frozenset({"view", "glob", "grep"})  # a chat role's tools when Delivery hosts it: the shaper's candidate

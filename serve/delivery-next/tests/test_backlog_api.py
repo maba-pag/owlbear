@@ -496,14 +496,6 @@ def test_untriaged_suppression_reviews_fold_below_open_and_are_triaged_there(sto
         page.keyboard.press("Enter")
         expect(section).not_to_have_attribute("open", "")
         page.keyboard.press("Enter")
-        link = section.get_by_role("link", name="Maintenance page")
-        expect(link).to_have_attribute("href", "/maintenance")  # a project host alone knows no clone by id
-        expect(section.locator(".maintenance")).to_have_text(
-            "Suppression review of shop-site: open the Maintenance page and choose a project there."
-        )
-        page.keyboard.press("Tab")
-        expect(link).to_be_focused()
-
         rows = page.locator("#reviews > li.entry")
         expect(rows).to_have_count(2)
         expect(rows.first.get_by_role("button", name=f"Drop {review[1]}")).to_be_visible()  # the Inbox's controls

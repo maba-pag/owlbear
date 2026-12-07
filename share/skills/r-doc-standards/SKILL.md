@@ -1,6 +1,6 @@
 ---
 name: r-doc-standards
-description: "Rules: Documentation quality standards — cross-references, audience fitness, and audit dimensions"
+description: "Rules: Documentation quality standards — cross-references, audience fitness, and review dimensions"
 user-invocable: false
 ---
 
@@ -8,8 +8,7 @@ user-invocable: false
 
 Shared documentation quality rules for any project. Project-specific doc-type and placement mappings are loaded from a local companion instruction.
 
-Companion wiring: the matching project instruction applies this standard and routes audits through
-the repository's documentation-audit workflow.
+The matching project instruction applies this standard.
 
 ## Citation Format
 
@@ -21,9 +20,9 @@ Rules use **`{SECTION}-{N}`** IDs (for example, `STR-1`, `PLC-1`, `AUD-2`). The 
 | `PLC` | Placement (project-defined companion instruction + shared placement rules below) |
 | `XREF` | Cross-Reference Integrity |
 | `AUD` | Audience Fitness |
-| `DIM` | Audit Dimensions |
+| `DIM` | Review Dimensions |
 
-Audit findings cite rule IDs so every finding is traceable to a specific rule.
+Review findings cite rule IDs so every finding is traceable to a specific rule.
 
 ## 1. Shared Placement Rules
 
@@ -56,9 +55,9 @@ Discipline`) use the pattern `{skill-name} § {section-heading}`. Section headin
 
 `AUD-4` A doc that mixes audiences within a single section is a fitness violation. If content is needed for both audiences, split into clearly labeled subsections.
 
-## 4. Audit Dimensions
+## 4. Review Dimensions
 
-Delivery's documentation audit on the Maintenance page applies these eight dimensions. Each maps to one or more rule sections.
+Each review dimension maps to one or more rule sections.
 
 `DIM-1` **D1 — Structural**: Does the doc contain all required sections for its type? (`STR-*` rules from project-defined doc-type instructions)
 

@@ -19,9 +19,7 @@ from owlbear_delivery_next.change_contracts import (
     tool_types,
 )
 
-JUDGES = frozenset({"challenger", "design-judge", "picker", "curator"}) | frozenset(
-    {"project-auditor", "audit-verifier", "quality-judge"}
-)
+JUDGES = frozenset({"challenger", "design-judge", "picker", "curator", "quality-judge"})
 LOOKERS = frozenset({"planner", "builder", "reviewer", "preparer"})
 Args = tool_types.Args
 Spec = tool_types.Spec
@@ -441,9 +439,8 @@ def asks(role: str, *, judging: bool = False) -> bool:
 
 def results(role: str, *, ui: bool = False, judging: bool = False) -> list[str]:
     """Delivery's tools a role's agent is offered: every step's own, the first look, the UI scan, the lookup."""
-    extra = ["set_target"] if role == "project-auditor" else []
-    if role in {PICKER, CURATOR, "project-auditor", "audit-verifier", "quality-judge"}:
-        return [SUBMIT.name, *extra]
+    if role in {PICKER, CURATOR, "quality-judge"}:
+        return [SUBMIT.name]
     extra = [FIRST_LOOK] if role == "design-judge" else [SCAN_DESIGN] if role == "builder" and ui else []
     extra += [LOOKUP] if role in LOOKERS and not judging else []
     extra += [approval_tools.REQUEST.name, "judge_exceptions"] if approval_tools.offered(role, judging=judging) else []

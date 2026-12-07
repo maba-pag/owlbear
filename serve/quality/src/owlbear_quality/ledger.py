@@ -70,22 +70,6 @@ def add(root: Path, verdicts: Sequence[dict]) -> None:
         _write(root / FILE, rows)
 
 
-def set_aside(root: Path, members: Sequence[dict]) -> None:
-    """Set aside a snapshot's members (identity and index), preserving history in one write."""
-    with _locked(root) as rows:
-        for member in members:
-            rows[member["identity"]][member["index"]]["aside"] = True
-        _write(root / FILE, rows)
-
-
-def published(root: Path, members: Sequence[dict], number: int) -> None:
-    """Receipt a refused copy's Backlog entry without replacing its verdict or history."""
-    with _locked(root) as rows:
-        for member in members:
-            rows[member["identity"]][member["index"]]["backlog"] = str(number)
-        _write(root / FILE, rows)
-
-
 def current(root: Path) -> dict[str, list[dict]]:
     """One consistent read of every counting verdict, with indexes for history-preserving actions."""
     with _locked(root) as rows:

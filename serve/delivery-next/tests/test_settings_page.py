@@ -414,9 +414,9 @@ def test_a_save_refused_by_a_newer_save_keeps_the_edits_and_the_next_save_lands(
     assert saved["spotter"]["steer_share"] == 10
 
 
-def hold_linked_verifier_control(page):
+def hold_linked_judge_control(page):
     page.add_init_script("""window.focusReady = (into) => {
-        if (!window.heldFocus && into.closest("#set-agents-audit-verifier")) {
+        if (!window.heldFocus && into.closest("#set-agents-quality-judge")) {
             window.heldFocus = into;
             return new Promise(() => {});
         }
@@ -432,14 +432,14 @@ def hold_linked_verifier_control(page):
     page.route("**/assets/page/config/state.mjs", held)
 
 
-def linked_verifier_survives_model_arrival(page):
+def linked_judge_survives_model_arrival(page):
     page.evaluate("""async () => {
         const m = await import("/assets/page/config/state.mjs");
         window.offeredBeforeFocus = m.state.offered;
         m.state.offered = null;
         m.show();
     }""")
-    page.goto(page.url.split("#")[0] + "#set-agents-audit-verifier")
+    page.goto(page.url.split("#")[0] + "#set-agents-quality-judge")
     page.wait_for_function("window.heldFocus")
     page.evaluate("""async () => {
         const m = await import("/assets/page/config/state.mjs");
@@ -447,7 +447,7 @@ def linked_verifier_survives_model_arrival(page):
         m.showIdle();
     }""")
     assert page.evaluate("window.heldFocus.isConnected") is False
-    expect(page.locator("#set-agents-audit-verifier :focus")).not_to_have_count(0)
+    expect(page.locator("#set-agents-quality-judge :focus")).not_to_have_count(0)
 
 
 @pytest.mark.browser
@@ -469,8 +469,8 @@ def test_an_address_opens_its_group_and_an_unset_setting_s_link_its_row(local_st
     Runs group, opens its group there, and the overview's unset list links each setting's row (GW8RT6); a group with
     three or fewer unset names them all (D-01M66B6GS0HKACV9C4R4QKFX7T)."""
     monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"sessions": None}))
-    with settings_page(local_store, pds, before_goto=hold_linked_verifier_control) as page:
-        linked_verifier_survives_model_arrival(page)
+    with settings_page(local_store, pds, before_goto=hold_linked_judge_control) as page:
+        linked_judge_survives_model_arrival(page)
         url = page.url.split("#")[0]
         pds.group(page, "overview")
         expect(page.locator("#unset-agents")).to_have_text(f"Agents and runs, 1 unset: {SESSIONS}")
@@ -967,7 +967,7 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
         expect(page.locator("#status")).to_contain_text("nothing has been saved")
         expect(page.get_by_label("Agent sessions at once in one project")).to_have_value("")
         expect(page.get_by_label("Minutes per session, builder")).to_have_value("66")
-        expect(page.get_by_label("Minutes per session, project-auditor")).to_have_value("40")
+        expect(page.get_by_label("Minutes per session, quality-judge")).to_have_value("15")
         pending = page.locator("#pending").inner_text()
         recommended.click()
         expect(page.locator("#pending")).to_have_text(pending)
@@ -989,14 +989,14 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
         pds.answer(page, "Keep editing")
         assert {name: path.read_bytes() for name, path in paths.items()} == before
         pds.group(page, "agents")
-        page.get_by_label("Minutes per session, project-auditor").fill("")
+        page.get_by_label("Minutes per session, quality-judge").fill("")
         recommended.click()
-        expect(page.get_by_label("Minutes per session, project-auditor")).to_have_value("")
+        expect(page.get_by_label("Minutes per session, quality-judge")).to_have_value("")
         assert {name: path.read_bytes() for name, path in paths.items()} == before
         _saved(page, pds, "Save global defaults", "the global")
     written = json.loads(paths["global"].read_text())
     assert written["memory"]["outstanding_boost"] == 0.1
-    assert (written["agents"]["builder"]["minutes"], written["agents"]["project-auditor"]["minutes"]) == (66, None)
+    assert (written["agents"]["builder"]["minutes"], written["agents"]["quality-judge"]["minutes"]) == (66, None)
     assert (written["sessions"], written["load_user_memory"]) == (None, False)
     assert (written["pr_marker"], written["pr_labels"], written["spotter"]["steer_share"]) == (False, [], 0)
     assert all(paths[name].read_bytes() == before[name] for name in ("project", "machine"))

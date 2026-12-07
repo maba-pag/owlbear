@@ -36,7 +36,7 @@ applyTo: "**"
   can act on the work, what reaches it from outside, and what failure costs. Review findings are
   claims to weigh against that context, not work orders; follow `r-challenger-protocol` when
   handling them.
-- **Goal-driven.** Delivery work traces to a Change and its approved brief. Audits, research,
+- **Goal-driven.** Delivery work traces to a Change and its approved brief. Research,
   ideation, and exploration need no Change until they produce Delivery work.
 
 ## 2. System Awareness

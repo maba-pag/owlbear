@@ -99,7 +99,7 @@ def _global() -> GlobalLayer:
     base = carried.layer()
     agents = base.agents | {
         role: base.agents["curator"].model_copy(update={"model": "gpt-6.1-sol", "effort": "medium"})
-        for role in ("retro", "retro-review", "project-auditor", "audit-verifier", "quality-judge")
+        for role in ("retro", "retro-review", "quality-judge")
     }
     agents["shaper"] = base.agents["shaper"].model_copy(update={"challenge_wait": 15})
     machine = carried.MACHINE.model_copy(update={

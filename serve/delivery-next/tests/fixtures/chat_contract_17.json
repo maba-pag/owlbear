@@ -790,27 +790,6 @@
         }
       ]
     },
-    "POST /chat/audits/code": {
-      "body": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "additionalProperties": false,
-              "properties": {
-                "note": {
-                  "default": "",
-                  "maxLength": 2000,
-                  "type": "string"
-                }
-              },
-              "type": "object"
-            }
-          }
-        },
-        "required": true
-      },
-      "parameters": []
-    },
     "POST /chat/exceptions": {
       "body": {
         "content": {
@@ -2076,22 +2055,6 @@
           "include_decisions": {
             "default": false,
             "type": "boolean"
-          }
-        },
-        "type": "object"
-      },
-      "output": {
-        "additionalProperties": true,
-        "type": "object"
-      }
-    },
-    "start_code_audit": {
-      "input": {
-        "properties": {
-          "note": {
-            "default": "",
-            "maxLength": 2000,
-            "type": "string"
           }
         },
         "type": "object"

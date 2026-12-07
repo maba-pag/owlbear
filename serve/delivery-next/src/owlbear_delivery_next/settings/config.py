@@ -43,7 +43,9 @@ CONFIG_FORMAT = 23  # 3 renamed the designer to design-judge (TD-169); 4 minutes
 # 23 the shaper's wait before Delivery starts a missing brief challenge (D-01M6P1685N1R5W2PPV5SHKR2H0)
 CARRIED_FORMAT = 10  # a Global layer below it has not had the built-in values carried in (``settings_carry.carry``)
 ROLES: tuple[Role, ...] = tuple(
-    role for role in get_args(Role.__value__) if role not in {"repairer", "updater", "auditor"}
+    role
+    for role in get_args(Role.__value__)
+    if role not in {"repairer", "updater", "auditor", "project-auditor", "audit-verifier"}
 )
 type SettingsRole = Literal[*ROLES]
 type Source = Literal["default", "global", "machine", "project", "builder"]

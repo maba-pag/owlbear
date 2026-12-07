@@ -248,12 +248,6 @@ def home() -> Namespace:
 
 
 @app.command
-def audit_replay() -> Namespace:
-    """Replay the private fixed audit corpus locally, using fixture transport and no AI credits."""
-    return Namespace(command="audit-replay")
-
-
-@app.command
 def impeccable(*, install: bool = False) -> Namespace:
     """Show or install the pinned Impeccable pack (TD-76).
 

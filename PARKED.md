@@ -315,3 +315,55 @@ Under `serve/delivery-next/tests/`:
 - `test_pds_run.py`
 
 Read the tag for the former wiring in `machine_host/app.py`, `machine_host/machine.py`, `machine_host/update_checks.py`, `project_host/session_slots.py`, `project_host/pack_routes.py`, `commands/cli.py`, `commands/project_commands.py`, Settings, SDK result dispatch, and visual settlement and judges. Recover the old schema and route code from the tag before deciding what old records to resume; parking did not delete them or change them into a new state.
+
+## audits
+
+The documentation, code and agent audits and suppression review: their Maintenance actions, reports,
+publication and replay, the chat start tool, and the two audit workers and their settings. Ordinary Change
+and chat exception judgment, the Backlog and its already filed issues, memory curation and OwlBear's update remain.
+
+Tag: `parked/audits`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/audits -- <paths>` with their full repository-relative paths. Read the tag for the old code
+in surviving callers and mixed test files rather than overwriting them.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `agents/owlbear-audit-verifier.agent.md`
+- `agents/owlbear-project-auditor.agent.md`
+- `audit_runs/__init__.py`
+- `audit_runs/context.py`
+- `audit_runs/job.py`
+- `audit_runs/publish.py`
+- `audit_runs/record.py`
+- `audit_runs/replay.py`
+- `audit_runs/replay_transport.py`
+- `audit_runs/report_publish.py`
+- `audit_runs/sessions.py`
+- `audit_runs/suppression_items.py`
+- `audit_runs/suppression_publish.py`
+- `audit_runs/suppression_review.py`
+- `audit_runs/suppression_verdicts.py`
+- `audit_runs/workspace.py`
+- `change_contracts/project_audit_tools.py`
+- `project_host/audit_routes.py`
+- `skills/owlbear-agent-audit/SKILL.md`
+- `skills/owlbear-code-audit/SKILL.md`
+- `skills/owlbear-doc-audit/SKILL.md`
+- `web/pages/maintenance/audits.mjs`
+- `web/pages/maintenance/suppressions.mjs`
+
+Under `serve/delivery-next/tests/`:
+
+- `test_audit_contracts.py`
+- `test_audit_report_publish.py`
+- `test_audit_runs.py`
+- `test_suppression_review.py`
+- `test_suppression_review_page.py`
+
+Read the tag for the old Maintenance, Backlog, worker, Settings, chat and CLI wiring, and for the old version
+16 chat fixture. Do not overwrite the current chat contract; a restored chat tool needs its own new contract.
+Audit reports stay on disk without a reader. Audit role settings are dropped on read; historical audit leases
+and suppression verdicts stay in their shared ledgers. Existing Backlog issues keep their provenance and use the
+same Backlog groups, including the folded Suppression reviews section.

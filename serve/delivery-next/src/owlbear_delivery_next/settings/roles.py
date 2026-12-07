@@ -34,10 +34,6 @@ SESSIONS: dict[str, Role] = {
     "decision-pick": "picker",  # the explicit decision lookup's session limit
     "clarification-check": "picker",  # an owner's clarification against the approved brief (TD-461)
     "question-admission": "picker",  # exact executable options and checked recommendations (#1063)
-    "doc-audit": "project-auditor",
-    "agent-audit": "project-auditor",
-    "code-audit": "project-auditor",
-    "audit-verify": "audit-verifier",
     "exception-judgment": "quality-judge",
 }
 

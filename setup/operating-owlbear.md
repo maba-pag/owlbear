@@ -73,7 +73,6 @@ project's Changes while that project's VS Code window is closed.
 | `owlbear update` | Runs updates now |
 | `owlbear versions [--prepare]` | The version it runs and the one it would take next; `--prepare` installs and checks that one without switching |
 | `owlbear impeccable [--install]` | Shows the Impeccable this version pins; `--install` downloads and verifies what is missing. `owlbear design-pack` is its old name, kept so versions from before the rename can install it |
-| `owlbear audit-replay` | Replays the private fixed audit corpus locally against historical commits available in the current clone. Prints a pass/fail report without writing into shared data, contacting a model or starting the host. Scripted judgment does not prove live audit quality |
 | `owlbear autostart on` or `off` | Starts OwlBear at login, or not; `on` saves this shell's PATH and `COPILOT_CLI_PATH` as they are now, so run it again after adding or removing a tool or Node version |
 | `owlbear setup --repo PATH` | Checks a project's readiness, confirms its profile and registers its chat server; the **Add a project** dialog does the same from the Projects page, and repairs use this command |
 | `owlbear data` | Shows the shared settings repository and what only this Mac's checkout of it holds |
@@ -102,48 +101,8 @@ to move the old store or finish the move before opening the project here.
 after a merge and when idle each has its own setting in **Settings → This machine**: off, on, or on
 even while paused; **Curate now** on the Maintenance page always runs.
 
-On a project's **Maintenance** page, **Doc audit** checks its documentation and **Code audit** checks defects and
-lean code. OwlBear's own project also offers **Agent audit**, for its instructions, agents and skills. Type an
-optional note, press **Start audit** and confirm once. The note can change scope, lenses, commit or strictness;
-to send issues outside the Backlog, name the destination literally as `owner/name`. Audits read a pinned commit,
-never edit code and ask no questions. They run while Delivery is paused and use AI credits.
-
-An auditor reports findings, then a separate verifier checks each against the code and supplied decisions and
-plans. Accepted findings become Backlog entries by default. Each run also opens one summary issue, linked both
-ways with its finding issues. Larger reports continue in comments on that same issue, retaining all reasons.
-**Results of the last run** shows the commit, changed defaults, accepted findings,
-rejected and unsure findings with reasons, lens coverage and context limits. Older reports remain explicitly
-unverified. **Finish publishing** retries unfinished findings or the summary without running another agent.
-Starting again with unpublished results requires explicit consent to drop that report's remaining publication.
-
-Set both **project auditor** and **audit verifier** on **Settings** before starting. The code audit also requires
-the project auditor's subagents switch on: a context helper precedes one worker per lens part. The chat tool
-`start_code_audit` takes the same optional note and returns the initial pinned commit and Maintenance address.
-In an OwlBear developer checkout it targets the registered OwlBear project, not that developer checkout; it
-never drops unpublished results from chat. Live audit quality is separate from the scripted `audit-replay` proof.
-
-**Suppression review** is another Maintenance action, without a note. **Start review** fetches and pins the target
-branch and sends existing suppression directives and lint configuration to the quality judge, read-only. Set the
-**quality judge** role in Settings and connect a shared repository for the Backlog first. Only one project audit
-runs at a time. The confirmation names the branch, role and model; the run asks nothing and uses AI credits.
-
-Each run judges at most 10 batches of 60 items, saving each completed batch before the next starts. Verdicts from
-Changes, chats, reviews and the owner count; advice on a proposed suppression is not recorded. The row shows the time, branch and commit, how many
-items the pinned tree holds, accepted, refused and not yet judged, and links to the Backlog entries. Start again
-to continue when items remain. A failed or interrupted run keeps its completed verdicts.
-
-Refused copies still present at the pinned commit become Backlog improvements, grouped by directive and rules,
-package or top folder, and tests or source. Each entry's comments preserve every member's place and the judge's
-whole reason. Fix the code, or accept the suppression on Maintenance. There is no summary issue. If publication
-stops part-way, **Finish publishing** completes the saved entries and comments without judging again or opening
-them twice. Finish it before starting another run.
-
-**Verdicts** opens the recorded verdicts in the row, one line per rule, place, verdict and who ruled (the judge
-or you), with the count; each copy's place and whole reason are listed in the line.
-**Judge again** asks for confirmation, then sets those counting verdicts aside: history stays, no session starts,
-and the next review judges those copies afresh. **Accept**, on a refused line, asks for confirmation and replaces
-those refusals with your acceptance, keeping history. Neither action closes existing Backlog entries; triage them
-on Backlog. You can later set an owner acceptance aside with Judge again.
+Existing audit findings remain in Backlog. Entries filed by the suppression review still have their own folded
+**Suppression reviews** section while untriaged.
 
 The Spotter looks at agents' work beside them, in Delivery's steps and in the VS Code chats of the folders listed in
 `enrolled_chats`, and acts on each finding as its settings in **Settings → Spotter** say: it records it, steers the

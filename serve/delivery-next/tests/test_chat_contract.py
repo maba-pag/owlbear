@@ -7,7 +7,6 @@ import itertools
 import json
 import os
 import subprocess
-import threading
 import urllib.error
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -17,26 +16,21 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from mcp import ClientSession
 from mcp.shared.memory import create_client_server_memory_streams
 
-from owlbear_delivery_next.audit_runs import job as audit_job
-from owlbear_delivery_next.audit_runs import record as audit_record
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_flow import brief_tools, worktree
+from owlbear_delivery_next.change_flow import brief_tools
 from owlbear_delivery_next.commands import chat_client, mcp_server
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import codebase
 from owlbear_delivery_next.machine_host import app, project
 from owlbear_delivery_next.machine_host.machine import Machine
-from owlbear_delivery_next.project_host import api, session_slots
+from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import Host, HostRecord
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import lookup
-
-from .test_audit_runs import _report
 
 FIXTURES = Path(__file__).parent / "fixtures"
 WORDING = {"description", "examples", "title"}  # what a tool says to the model; its shape is the contract
@@ -54,7 +48,6 @@ ROUTES = [  # what chat_client calls, under a project and (the decisions) under 
     *(("post", f"/decisions/{{decision_id}}/{w}") for w in ("retire", "read-back", "correct-origin")),
     ("post", "/decisions/{decision_id}/queue-read-back"),
     ("post", "/decisions/{decision_id}/complete"),
-    ("post", "/chat/audits/code"),
     ("post", "/chat/exceptions"), ("get", "/chat/exceptions/{run_id}"),
 ]  # fmt: skip
 
@@ -95,7 +88,7 @@ def frozen() -> dict[str, object]:
 
 def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
     """A change a server of this contract could notice raises ``chat_contract.CHAT``, with its own fixture."""
-    assert sorted(chat_contract.SUPPORTED) == [16]
+    assert sorted(chat_contract.SUPPORTED) == [17]
     contract = frozen()
     assert tools() == contract["tools"]
     effect = brief_tools.Replacement.model_json_schema()["properties"]["effect"]["description"]
@@ -205,8 +198,8 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
 
 def test_a_chat_writes_nothing_to_a_host_older_than_its_contract_and_asks_again_after_a_restart(monkeypatch):
     rec = record()
-    chat, host = hosted(monkeypatch, {"GET /chat/contract": {"supported": [12]}}, rec)
-    refused = chat_contract.UNSUPPORTED.format(sent=chat_contract.CHAT, served="12")
+    chat, host = hosted(monkeypatch, {"GET /chat/contract": {"supported": [16]}}, rec)
+    refused = chat_contract.UNSUPPORTED.format(sent=chat_contract.CHAT, served="16")
     assert chat.call("POST", "/briefs", {}) == (chat_client.STALE, {"error": refused})
     host.answers = {"GET /chat/contract": SERVES}
     assert chat.call("POST", "/briefs", {}) == (200, {})
@@ -344,89 +337,6 @@ def clone(path: Path) -> Path:
     return path.resolve()
 
 
-def test_a_developer_chat_keeps_the_fixed_projects_unpublished_audit_and_never_opens_its_checkout(
-    tmp_path, monkeypatch
-):
-    developer = clone(tmp_path / "developer")
-    worktree.git(developer, "remote", "add", "origin", codebase.URL)
-    before = sorted(p.relative_to(developer) for p in developer.rglob("*"))
-    store = Store(tmp_path / "fixed-store", name="owlbear")
-    audit_record.save(store, "code", _report())
-    saved = (store.root / audit_record.FILE).read_bytes()
-    pid = "0123456789abcdef"
-    rec = record(project=pid)
-    host = SimpleNamespace(
-        maintenance=None,
-        repo=tmp_path / "fixed-clone",
-        record=rec,
-        launching=threading.Lock(),
-        closed=lambda: False,
-        updating=lambda: "",
-        draining=lambda: False,
-    )
-    bound, factory = [], session_slots.audits
-
-    def audits(h, s):
-        bound.append(factory(h, s))
-        return bound[-1]
-
-    monkeypatch.setattr(session_slots, "audits", audits)
-    monkeypatch.setattr(audit_job.Audits, "refusal", lambda *_args: "")
-    project_app = api.create_app(store, "t", host)
-    fixed = SimpleNamespace(
-        store=store,
-        state="loaded",
-        host=host,
-        app=project_app,
-        gate=project.Gate(),
-        entry=SimpleNamespace(id=pid),
-        name="owlbear",
-        reason="",
-    )
-    machine = SimpleNamespace(
-        record=record(),
-        projects={pid: fixed},
-        stopping=threading.Event(),
-        updating="",
-        auto=SimpleNamespace(use=lambda: None),
-    )
-    fallback = FastAPI()
-    fallback.add_api_route(chat_contract.CAPABILITY, lambda: SERVES)
-    http = TestClient(app.Dispatcher(fallback, machine, b"Bearer t"), base_url="http://127.0.0.1")
-    monkeypatch.setattr(Store, "open", lambda *_a, **_k: pytest.fail("the developer checkout must not be opened"))
-    chat = chat_client.workspace(developer)
-    assert isinstance(chat, chat_client.OwlBear)
-    monkeypatch.setattr(chat, "record", record)
-
-    def send(_rec, method, url, body, _timeout, *, headers=None):
-        response = http.request(
-            method,
-            url,
-            json=body,
-            headers=(headers or {}) | AUTH | {"X-OwlBear-Use": "chat", chat_contract.HEADER: str(chat_contract.CHAT)},
-        )
-        return response.status_code, response.json()
-
-    monkeypatch.setattr(chat, "send", send)
-    said = chat.start_code_audit("Read the fixed project's code.")
-    assert said == {
-        "started": False,
-        "error": "the last audit has unpublished findings or summary; finish publishing or explicitly drop them",
-        "maintenance_page": f"{rec.url}maintenance?project={pid}#token=t",
-    }
-    assert len(bound) == 1
-    assert bound[0].store is store
-    assert (store.root / audit_record.FILE).read_bytes() == saved
-    assert sorted(p.relative_to(developer) for p in developer.rglob("*")) == before
-    refused = http.post(
-        "/api/next/owlbear/chat/audits/code",
-        json={"note": "", "discard_report": "run-one"},
-        headers=AUTH | {"X-OwlBear-Use": "chat", chat_contract.HEADER: str(chat_contract.CHAT)},
-    )
-    assert refused.status_code == 422
-    assert (store.root / audit_record.FILE).read_bytes() == saved
-
-
 @pytest.fixture
 def http(monkeypatch):
     monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
@@ -436,7 +346,7 @@ def http(monkeypatch):
     m.stop_all()
 
 
-@pytest.mark.parametrize("sent", ["12", "", "01", "²", "1" * 5000, None])
+@pytest.mark.parametrize("sent", ["16", "", "01", "²", "1" * 5000, None])
 def test_a_host_refuses_a_contract_it_does_not_serve_before_any_route_runs(tmp_path, http, shared_repo, monkeypatch,
                                                                            sent):  # fmt: skip
     monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))

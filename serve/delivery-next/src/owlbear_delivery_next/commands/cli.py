@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.audit_runs import replay as audit_replay
 from owlbear_delivery_next.change_contracts import check_hint
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
@@ -256,10 +255,6 @@ def run(a: argparse.Namespace) -> int:  # noqa: PLR0911 - one branch per command
         say, repo = lambda t: sys.stdout.write(t + "\n"), a.repo.resolve()
         found = setup.project_folder(repo, a.folder, setup.ask_tty, say)
         return setup.run(repo, a.confirm, yes=a.yes, local_files=a.local_files) if found else 1
-    if a.command == "audit-replay":
-        ok, text = audit_replay.run(a.repo.resolve())
-        sys.stdout.write(text + "\n")
-        return 0 if ok else 1
     store = Store.open(a.repo.resolve())
     if a.command in {"backlog", "status", "profile", "quality-lint"}:
         return report(store, a)

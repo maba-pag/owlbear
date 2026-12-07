@@ -63,8 +63,7 @@ procedure; the pointer should not reproduce it.
 ### Prompts
 
 `share/` ships no prompts: Delivery's pages and steps replaced its chat commands. OwlBear's own repository keeps none
-either: the Copilot harness does not load prompt files. Its audits are skills invoked by name until they become
-Maintenance actions (`D-01M5WG5KHAXT8P99VXHKWW5EBJ`).
+either: the Copilot harness does not load prompt files.
 
 ## Relationship Map
 
