@@ -156,6 +156,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             + (repairs.fallback(task) if repair else "")
             + (step_answers.answer(answer) if s.question_errors and answer else "")
             + (worker_questions.feedback(s.question_errors) if s.question_errors else "")
+            + (step_input.refused(change) if not resume else "")
         )
         return sdk_adapter.Session(
             kind=s.kind,
