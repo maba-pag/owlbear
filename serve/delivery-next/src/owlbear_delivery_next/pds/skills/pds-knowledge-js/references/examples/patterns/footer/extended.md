@@ -1,16 +1,17 @@
-# Footer
+# Footer: Extended
 
-The footer serves as a universal navigation and information hub located at the bottom of every page. It provides essential links, copyright information, legal disclaimers, and contact details, ensuring users can easily access key information regardless of their location on the site.
+The footer of a site. Besides the legal information – consumption and emission disclaimers, the wordmark, the copyright and the legal links – it offers the delivery country, the site navigation in columns, social media and payment service providers, so users can reach key information from wherever they are on the site. All texts and links are placeholders: the legal texts, the legal links and the pages they lead to, such as the imprint or the privacy policy, differ by market and have to be checked for each one.
 
 - **Type:** Pattern
-- **Components:** [`p-flag`](../../components/p-flag/p-flag.md), [`p-heading`](../../components/p-heading/p-heading.md), [`p-link-pure`](../../components/p-link-pure/p-link-pure.md), [`p-select`](../../components/p-select/p-select.md), [`p-text`](../../components/p-text/p-text.md), [`p-wordmark`](../../components/p-wordmark/p-wordmark.md)
-- **Conventions and stylesheet:** shared by all examples, see [examples.md](../../examples.md)
+- **Components:** [`p-flag`](../../../components/p-flag/p-flag.md), [`p-heading`](../../../components/p-heading/p-heading.md), [`p-link-pure`](../../../components/p-link-pure/p-link-pure.md), [`p-select`](../../../components/p-select/p-select.md), [`p-text`](../../../components/p-text/p-text.md), [`p-wordmark`](../../../components/p-wordmark/p-wordmark.md)
+- **Color schemes:** light and dark – see Conventions
+- **Conventions and stylesheet:** shared by all examples, see [examples.md](../../../examples.md)
 
 ## Markup
 
 ```html
 <html lang="en">
-  <body>
+  <body class="bg-canvas">
     <main id="main"></main>
     <footer class="grid-template py-fluid-lg bg-surface">
       <form
@@ -151,7 +152,7 @@ The footer serves as a universal navigation and information hub located at the b
         class="col-extended grid sm:grid-cols-[auto_minmax(0,1fr)] items-center gap-x-fluid-lg gap-y-static-lg"
         aria-label="Social media and payment service providers"
       >
-        <div class="flex gap-fluid-md">
+        <div class="flex flex-wrap gap-fluid-md">
           <p-link-pure class="p-static-sm -m-static-sm" icon="logo-instagram" hide-label="true" size="md">
             <a href="#">Instagram</a>
           </p-link-pure>
@@ -223,8 +224,8 @@ The footer serves as a universal navigation and information hub located at the b
       </article>
       <div class="col-extended grid gap-fluid-md justify-items-center mt-fluid-md">
         <p-wordmark></p-wordmark>
-        <p-text size="2xs" color="contrast-medium">© 2026 Porsche Sales and Marketplace, Inc.</p-text>
-        <ul class="flex flex-wrap justify-center gap-fluid-md">
+        <p-text size="2xs" color="contrast-medium" align="center">© 2026 Porsche Sales and Marketplace, Inc.</p-text>
+        <ul class="flex flex-wrap justify-center gap-fluid-md text-center">
           <li>
             <p-link-pure icon="none" size="xs" underline><a href="#">Legal notice</a></p-link-pure>
           </li>

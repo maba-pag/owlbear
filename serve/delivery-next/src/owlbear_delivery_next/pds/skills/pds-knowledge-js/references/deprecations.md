@@ -1,6 +1,6 @@
 # Deprecated API
 
-Every deprecated Porsche Design System API in `4.10.1`, indexed by what is deprecated rather than by which component owns it. Use it to check an existing codebase; use the component and styling references to build with the current API.
+Every deprecated Porsche Design System API in `4.11.0`, indexed by what is deprecated rather than by which component owns it. Use it to check an existing codebase; use the component and styling references to build with the current API.
 
 Deprecated APIs still work in this version. Each will be removed in the next major release, so usage is a compatibility risk rather than a present-day defect — except where a message says an API has no effect anymore, which means the behavior is already gone and only the declaration remains.
 
@@ -675,12 +675,12 @@ Derived from the Tailwind theme exposed by `@porsche-design-system/components-js
 
 ## Tokens
 
-No deprecations in `4.10.1`. Derived from the design-token API exposed by `@porsche-design-system/components-js/tokens`, which was checked and found to carry none — this is a verified result, not an omission.
+No deprecations in `4.11.0`. Derived from the design-token API exposed by `@porsche-design-system/components-js/tokens`, which was checked and found to carry none — this is a verified result, not an omission.
 
 ## Icons
 
-No deprecations in `4.10.1`. Derived from the `p-icon` `name` values exposed by `@porsche-design-system/components-js`, which was checked and found to carry none — this is a verified result, not an omission.
+No deprecations in `4.11.0`. Derived from the `p-icon` `name` values exposed by `@porsche-design-system/components-js`, which was checked and found to carry none — this is a verified result, not an omission.
 
 ## Stylesheets
 
-No deprecations in `4.10.1`. Derived from the global CSS exposed by `@porsche-design-system/components-js/index.css`, including `@porsche-design-system/components-js/variables.css` and `@porsche-design-system/components-js/color-scheme.css`, which was checked and found to carry none — this is a verified result, not an omission.
+No deprecations in `4.11.0`. Derived from the global CSS exposed by `@porsche-design-system/components-js/index.css`, including `@porsche-design-system/components-js/variables.css` and `@porsche-design-system/components-js/color-scheme.css`, which was checked and found to carry none — this is a verified result, not an omission.

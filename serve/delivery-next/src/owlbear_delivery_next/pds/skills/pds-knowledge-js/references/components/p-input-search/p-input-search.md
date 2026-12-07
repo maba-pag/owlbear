@@ -59,7 +59,8 @@ Use the `aria` property to pass supported attributes to the **native `<input>` i
 | --- | --- |
 | `role` | Overrides the implicit role when needed (e.g. `combobox` for an autocomplete pattern alongside a separate listbox). |
 | `aria-autocomplete` | Indicates whether and how the component predicts text (`none`, `inline`, `list`, `both`). |
-| `aria-controls` | Identifies the element(s) whose contents or presence are controlled by the input (e.g. the suggestion list’s id). |
+| `aria-activedescendant` | Identifies the currently highlighted suggestion. Pass the element itself when it lives outside the shadow tree. |
+| `aria-controls` | Identifies the element(s) whose contents or presence are controlled by the input (e.g. the suggestion list). Pass the element, or a list of elements, when it lives outside the shadow tree. |
 | `aria-expanded` | Indicates whether the suggestion popup or related surface is expanded or collapsed. |
 | `aria-haspopup` | Indicates that activating the input triggers a popup (e.g. `listbox`, `dialog`). |
 | `aria-label` | Defines an accessible name when the visible label is insufficient or hidden; prefer a visible `label` for most cases. |
@@ -88,15 +89,16 @@ In general, avoid using the `disabled` state. Disabled elements are no longer fo
 
 ### Combobox and suggestion lists
 
-For a search field that controls a separate list of suggestions, set the `aria` property so the input exposes the expected semantics supported by this component, for example:
+A working list of choices that writes the selected one back into the field lives in the [search combobox option list example](https://designsystem.porsche.com/v4.11.0/patterns/forms/#search-combobox-option-list). When a match is a page of its own, the [search combobox link list example](https://designsystem.porsche.com/v4.11.0/patterns/forms/#search-combobox-link-list) keeps the results as links inside a dialog. Both patterns use a dealer search as an integration example. For a search field that controls a separate list of choices and writes the choice back into the field, set the `aria` property so the input exposes the expected semantics supported by this component, for example:
 
 - `role: 'combobox'`
-- `aria-controls` referring to the id of the associated listbox (or other controlled region). Hint: currently not supported across shadow DOM boundaries
+- `aria-controls` referring to the controlled region. A string id does not resolve across the shadow boundary; pass the element (or a list of elements) instead: `aria={{ 'aria-controls': listElement, 'aria-activedescendant': activeElement }}`. That sets `ariaControlsElements` and `ariaActiveDescendantElement` on the native `<input>`
+- `aria-activedescendant` referring to the highlighted suggestion, again as an element when that suggestion is outside the shadow tree
 - `aria-expanded` reflecting open/closed state
 - `aria-haspopup` indicating the presence of a popup (e.g. `listbox`)
 - `aria-autocomplete` as required by your pattern
 
-Associate the suggestion list and keyboard interaction in the host application according to the [ARIA combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) you implement there.
+Associate the suggestion list and keyboard interaction in the host application according to the [ARIA combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox) you implement there.
 
 ### Common do's and don'ts
 
@@ -109,16 +111,33 @@ Associate the suggestion list and keyboard interaction in the host application a
 
 ## Limitations
 
-Due to the nature of **Web Components** and **shadow DOM**, there are limitations when using some **ARIA** attributes to define (IDREF) relationships between elements across different shadow DOMs or shadow DOM/light DOM combinations.
+A string id in `aria-controls` or `aria-activedescendant` cannot name an element across the shadow boundary. Pass the element instead (`aria={{ 'aria-controls': listElement, 'aria-activedescendant': activeElement }}`) and the component sets `ariaControlsElements` and `ariaActiveDescendantElement` on the native `<input>`. `aria-owns` is not forwarded.
 
 | ARIA | Support |
 | --- | --- |
 | `aria-owns` | 🚫 |
-| `aria-activedescendant` | 🚫 |
+| `aria-controls` | String id only inside the same tree. An element, or a list of elements, crosses the shadow boundary. |
+| `aria-activedescendant` | String id only inside the same tree. An element crosses the shadow boundary. |
 
 ## Integration examples
 
 See [accessibility integration examples](./accessibility.md) for paired anti-pattern and recommended implementations.
+
+## Notes
+
+### Used as a Combobox
+
+A search field with a result list composed with [`p-popover`](../p-popover/p-popover.md) is provided as different patterns:
+
+### The combobox option list pattern
+
+The [search combobox option list](https://designsystem.porsche.com/v4.11.0/patterns/forms/#search-combobox-option-list) pattern shows this with a dealer search as an integration example. Typing filters the options, the arrow keys move a highlight, and Enter or the search button writes the highlighted option into the field.
+
+### The combobox link list pattern
+
+The [search combobox link list](https://designsystem.porsche.com/v4.11.0/patterns/forms/#search-combobox-link-list) pattern uses the same field when a match is a page of its own, also demonstrated with a dealer search integration example. The results stay real links inside a dialog, the arrow keys move a highlight, and Enter or a click opens the highlighted page.
+
+Both patterns pass the controlled region and the highlighted item as elements on the `aria` prop (`'aria-controls': listOrDialog`, `'aria-activedescendant': activeElement`). A string id would not resolve from inside the input's shadow tree; the element reference sets `ariaControlsElements` and `ariaActiveDescendantElement` on the native `<input>`.
 
 ## API
 
@@ -126,7 +145,7 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
-| `aria` | `InputSearchAriaAttribute` | `undefined` | Sets additional ARIA attributes on the search input, useful for combobox patterns (e.g. `role="combobox"`, `aria-expanded`) and extra labelling (`aria-label`, `aria-description`). |
+| `aria` | `InputSearchAriaAttribute` | `undefined` | Sets additional ARIA attributes on the search input, useful for combobox patterns (e.g. `role="combobox"`, `aria-expanded`) and extra labelling (`aria-label`, `aria-description`). `aria-controls` and `aria-activedescendant` also accept an element reference (or, for `aria-controls`, a list of elements) so the relationship crosses the shadow boundary. |
 | `autoComplete` | `string` | `undefined` | Provides the browser with a data type hint to enable relevant autofill suggestions. |
 | `clear` | `boolean` | `false` | Shows a clear button (×) inside the field that resets the value to empty when clicked. |
 | `compact` | `boolean` | `false` | Reduces the input height and padding for a more compact layout. |
@@ -180,4 +199,3 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | Default | Minimal default configuration. | [./examples/Default.html](./examples/Default.html) |
 | Form | The `p-input-search` can be integrated into a form in two ways: **controlled** or **uncontrolled**, depending on your needs. | [./examples/Form.html](./examples/Form.html) |
 | Slots | Use named slots when `label`, `description` or `message` need markup such as a link. | [./examples/Slots.html](./examples/Slots.html) |
-| Used as a Combobox | You can pass an `aria` property to expose extra semantics on the **native input** (see [accessibility](./p-input-search.md)). | [./examples/AriaCombobox.html](./examples/AriaCombobox.html) |

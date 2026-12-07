@@ -4,13 +4,14 @@ A trigger button opens the same rating-and-comment flow inside a dialog, keeping
 
 - **Type:** Pattern
 - **Components:** [`p-button`](../../../components/p-button/p-button.md), [`p-heading`](../../../components/p-heading/p-heading.md), [`p-modal`](../../../components/p-modal/p-modal.md), [`p-segmented-control`](../../../components/p-segmented-control/p-segmented-control.md), [`p-text`](../../../components/p-text/p-text.md), [`p-textarea`](../../../components/p-textarea/p-textarea.md)
+- **Color schemes:** light and dark – see Conventions
 - **Conventions and stylesheet:** shared by all examples, see [examples.md](../../../examples.md)
 
 ## Markup
 
 ```html
 <html lang="en">
-  <body>
+  <body class="bg-canvas">
     <main id="main" class="grid-template gap-y-fluid-xl py-fluid-lg">
       <section class="col-wide grid gap-fluid-md">
         <p-heading tag="h1" size="xl">Feedback in a dialog</p-heading>

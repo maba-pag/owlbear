@@ -4,9 +4,9 @@ The `p-popover` component displays additional contextual content in an overlay a
 
 By default, the Popover works **uncontrolled**: it manages its own visibility and toggles open or closed when its info button (or a slotted trigger) is clicked. It is dismissed on outside click, on `Escape`, or when keyboard focus leaves the Popover.
 
-Alternatively, the Popover can be used in a **controlled** mode by setting the `open` prop together with a slotted `button` (the default info button does not toggle in this mode). In this mode you own the open state: the Popover only emits the `dismiss` event when the user requests to close it (via `Escape`, an outside click or when keyboard focus leaves the Popover), and you decide whether to update `open` in response.
+Alternatively, the Popover can be used in a **controlled** mode by setting the `open` prop together with a slotted `button` or another trigger element (the default info button does not toggle in this mode). In this mode you own the open state: the Popover only emits the `dismiss` event when the user requests to close it (via `Escape`, an outside click or when keyboard focus leaves the Popover), and you decide whether to update `open` in response.
 
-**Hint:** The `p-popover` utilizes the [Popover API](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API) and gets rendered on the `#top-layer` which enables it to be shown correctly even when used e.g. within a scroll container.
+**Hint:** The `p-popover` utilizes the [Popover API](https://developer.mozilla.org/en-US/docs/Web/API/Popover_API) and gets rendered on the `#top-layer` which enables it to be shown correctly even when used e.g. within a scroll container. Set `arrow={false}` to drop the arrow and the extra offset it adds, which keeps a wide trigger (such as an input search field) flush with the panel.
 
 ## Usage
 
@@ -15,6 +15,7 @@ Alternatively, the Popover can be used in a **controlled** mode by setting the `
 - Use it to display additional information that is not necessary for task completion or to provide further explanation about a workflow.
 - Position popovers in a way that they do not block related content.
 - Choose a preferred direction in which the popover should open, or it will automatically open in the direction with the most available space.
+- Hide the arrow with `arrow={false}` when the popover is anchored to a wide control, such as a search field, so the panel sits close to the trigger.
 - Use it consistently throughout your site.
 
 ### Don't:
@@ -76,6 +77,7 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | `aria` | `PopoverAriaAttribute` | `undefined` | Sets ARIA attributes on the popover panel to improve accessibility for screen readers. |
+| `arrow` | `boolean` | `true` | Shows the arrow that points at the trigger. When `false`, the panel keeps a small gap and is not offset by the arrow thickness. |
 | `compact` | `boolean` | `undefined` | Reduces padding and spacing for a more compact layout, useful in space-constrained interfaces. |
 | `description` | `string` | `undefined` | Sets the text content displayed inside the popover panel when it is open, providing contextual help or information. Takes precedence over the default slot when both are provided. |
 | `direction` | `'top'` `'right'` `'bottom'` `'left'` | `'bottom'` | Sets the preferred direction for the popover to open relative to its trigger button. Falls back to the direction with the most available viewport space. |

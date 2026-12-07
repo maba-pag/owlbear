@@ -4,13 +4,14 @@ On first visit, a sequence of popovers guides the user through the key areas of 
 
 - **Type:** Pattern
 - **Components:** [`p-button`](../../../components/p-button/p-button.md), [`p-button-pure`](../../../components/p-button-pure/p-button-pure.md), [`p-crest`](../../../components/p-crest/p-crest.md), [`p-heading`](../../../components/p-heading/p-heading.md), [`p-popover`](../../../components/p-popover/p-popover.md), [`p-text`](../../../components/p-text/p-text.md), [`p-wordmark`](../../../components/p-wordmark/p-wordmark.md)
+- **Color schemes:** light and dark – see Conventions
 - **Conventions and stylesheet:** shared by all examples, see [examples.md](../../../examples.md)
 
 ## Markup
 
 ```html
 <html lang="en">
-  <body>
+  <body class="bg-canvas">
     <header class="grid-template border-b border-contrast-lower">
       <div class="col-wide grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-fluid-md items-center min-h-[80px]">
         <div class="flex flex-wrap gap-static-md items-center justify-start">

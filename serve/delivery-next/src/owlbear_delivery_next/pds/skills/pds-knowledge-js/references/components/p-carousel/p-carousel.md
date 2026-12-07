@@ -16,7 +16,7 @@ Therefore, the `p-carousel`'s content has to be divided into multiple parts or s
 >
 > This component has limited support for dynamic property changes due to the way it is implemented.
 >
-> If you need to use a specific property dynamically, please open a [feature request](https://designsystem.porsche.com/v4.10.1/help/feature-request/).
+> If you need to use a specific property dynamically, please open a [feature request](https://designsystem.porsche.com/v4.11.0/help/feature-request/).
 
 ## Usage
 

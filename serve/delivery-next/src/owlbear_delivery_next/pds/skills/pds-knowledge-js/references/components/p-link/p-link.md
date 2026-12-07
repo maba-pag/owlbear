@@ -81,6 +81,7 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | --- | --- | --- | --- |
 | `aria` | `LinkAriaAttribute` | `undefined` | Sets ARIA attributes on the link element to improve accessibility for screen readers. |
 | `compact` | `boolean`<br>`BreakpointCustomizable<boolean>` | `false` | Reduces the link's padding and height for denser layouts. Supports responsive breakpoint values. |
+| `cover` | `boolean` | `false` | Stretches the clickable area of the link over its nearest positioned ancestor, e.g. a card, which also renders the focus ring around it. Its corners follow `--p-link-cover-radius`. Content within that area is covered, so independent interactive elements have to be placed above it, e.g. via `position: relative; z-index: 2`. |
 | `download` | `string` | `undefined` | Sets the native `download` attribute to trigger a file download. Only applies when `href` is set. |
 | `hideLabel` | `boolean`<br>`BreakpointCustomizable<boolean>` | `false` | Hides the visible label while keeping it accessible to screen readers. Supports responsive breakpoint values. |
 | `href` | `string` | `undefined` | When set, the component renders as an anchor navigating to this URL. Otherwise, provide a slotted anchor element, but not both. Without either, it renders as plain text. |
@@ -106,6 +107,7 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | `--p-link-py` | — | Vertical padding of the link. |
 | `--p-link-gap` | — | Gap between the link's content (label and icon). |
 | `--p-link-radius` | — | Radius of the link |
+| `--p-link-cover-radius` | `0` | Corner radius of the clickable area and its focus ring when `cover` is set, e.g. the radius of the card the link covers. |
 
 ## Examples
 
@@ -114,3 +116,4 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | Default | Minimal default configuration. | [./examples/Default.html](./examples/Default.html) |
 | Framework routing (anchor nesting) | To support custom anchor tags (e.g. framework specific routing) you can provide them as a **slotted element** of the component. | [./examples/FrameworkRouting.html](./examples/FrameworkRouting.html) |
 | Link with specific icon | If an icon needs to be implemented, just set another predefined icon. | [./examples/Icon.html](./examples/Icon.html) |
+| Cover a card | With `cover`, the clickable area of the link stretches over its nearest positioned ancestor, e.g. a card with `position: relative`, so the whole card navigates without a second, hidden link. | [./examples/Cover.html](./examples/Cover.html) |
