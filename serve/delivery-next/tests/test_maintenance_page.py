@@ -13,15 +13,15 @@ from owlbear_delivery_next.change_contracts.models import Brief, Change
 from owlbear_delivery_next.local_system import data_place, local_home
 from owlbear_delivery_next.machine_host import curation
 from owlbear_delivery_next.project_host import api, pack_routes
-from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.state_store import registry
 from owlbear_delivery_next.state_store.store import Lock, Store
 
-from .conftest import AUTH
 from .test_machine_pages import browsing, clone
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+AUTH = {"authorization": "Bearer t"}
 
 
 @pytest.mark.browser
@@ -138,12 +138,21 @@ def test_unreadable_curation_runs_show_whole_on_memory_curation(
 
 def test_the_maintenance_actions_keep_their_record_and_link_contract(tmp_path):
     store = Store(tmp_path)
-    c = TestClient(api.create_app(store, "t", Host()), base_url="http://127.0.0.1", headers=AUTH)
+    c = TestClient(api.create_app(store, "t", None), base_url="http://127.0.0.1", headers=AUTH)
     page = c.get("/maintenance")
     assert page.status_code == 200
+    assert "<h1>Maintenance</h1>" in page.text
     assert '<div id="page"></div>' in page.text  # lit-html renders the actions from the API (TD-264)
     assert 'from "/assets/lit-html/3.3.3/lit-html.js"' in page.text
     got = {a["name"]: a for a in c.get("/api/next/maintenance").json()}
+    assert list(got) == [
+        "Memory curation",
+        "Engine update",
+        "Doc audit",
+        "Code audit",
+        "Suppression review",
+        "Backlog triage",
+    ]
     assert (got["Memory curation"]["href"], got["Memory curation"]["last"]) == ("/memory", None)
     assert (got["Engine update"]["built"], got["Engine update"]["href"], got["Engine update"]["where"]) == (
         True,
@@ -155,7 +164,7 @@ def test_the_maintenance_actions_keep_their_record_and_link_contract(tmp_path):
 
 def test_maintenance_sums_each_role_s_subagents_once_per_step(tmp_path):
     store = Store(tmp_path)
-    c = TestClient(api.create_app(store, "t", Host()), base_url="http://127.0.0.1", headers=AUTH)
+    c = TestClient(api.create_app(store, "t", None), base_url="http://127.0.0.1", headers=AUTH)
     assert c.get("/api/next/maintenance/subagents").json() == []
     for slug in ("a", "b"):
         store.write(Lock(slug), Change(slug=slug, brief=Brief(version=1)))
