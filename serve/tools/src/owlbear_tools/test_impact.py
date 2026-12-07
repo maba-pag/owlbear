@@ -75,14 +75,14 @@ def _unobserved(before: Module | None, current: Module | None, observed: set[int
     return False
 
 
+def _retired(root: Path, source: str) -> bool:
+    """A removed module: no current code is left for its blocks to cover."""
+    return source.endswith(".py") and Path(source).name != "conftest.py" and not (root / source).exists()
+
+
 def _retired_test_code(root: Path, source: str) -> bool:
-    """A removed test module or test helper: no current code is left for its blocks to cover."""
-    return (
-        source.endswith(".py")
-        and Path(source).name != "conftest.py"
-        and (source.startswith("tests/") or "/tests/" in source)
-        and not (root / source).exists()
-    )
+    """A removed test module or test helper."""
+    return _retired(root, source) and (source.startswith("tests/") or "/tests/" in source)
 
 
 def _suites(paths: set[str]) -> set[str]:
@@ -242,7 +242,7 @@ class _Selection:
             and not own
             and not associated
             and not (source in self.local and (source not in self.consumers.texts or measured))
-            and not _retired_test_code(self.root, source)
+            and not _retired(self.root, source)
         ):
             msg = f"Unobserved task blocks in {self.root}/{source} have no resolved current consumers"
             raise RuntimeError(msg)
