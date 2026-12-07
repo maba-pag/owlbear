@@ -263,7 +263,7 @@ def test_a_pass_cut_short_by_a_stop_records_nothing(world, monkeypatch):
 
     monkeypatch.setattr(reader, "_shared", shared)
     monkeypatch.setattr(reader, "_models", lambda: later.append("models") or [])
-    monkeypatch.setattr(reader, "_impeccable", lambda: later.append("impeccable") or [])
+    monkeypatch.setattr(reader, "_machine", lambda: later.append("machine settings") or [])
 
     reader.read()
 
