@@ -4,13 +4,14 @@ The header sits above the content instead of lying on top of it: a note on top, 
 
 - **Type:** Pattern
 - **Components:** [`p-button-pure`](../../../components/p-button-pure/p-button-pure.md), [`p-crest`](../../../components/p-crest/p-crest.md), [`p-drilldown`](../../../components/p-drilldown/p-drilldown.md), [`p-heading`](../../../components/p-heading/p-heading.md), [`p-link-pure`](../../../components/p-link-pure/p-link-pure.md), [`p-tabs-bar`](../../../components/p-tabs-bar/p-tabs-bar.md), [`p-text`](../../../components/p-text/p-text.md), [`p-wordmark`](../../../components/p-wordmark/p-wordmark.md)
+- **Color schemes:** light and dark – see Conventions
 - **Conventions and stylesheet:** shared by all examples, see [examples.md](../../../examples.md)
 
 ## Markup
 
 ```html
 <html lang="en">
-  <body>
+  <body class="bg-canvas">
     <header class="grid-template gap-y-0">
       <div class="scheme-dark col-full flex justify-center py-static-xs px-static-md bg-surface">
         <p-text size="xs">All sizes shown for Porsche Lifestyle products are EU sizes</p-text>

@@ -42,8 +42,9 @@ The `Sheet` component uses the native `dialog` element to provide a modal dialog
 
 | Key / state | Function |
 | --- | --- |
-| `Tab`, `Shift-Tab` | Moves focus to the next (or previous) focusable element inside the dialog. Focus is trapped (browser behavior). |
-| `ESC` | Closes the dialog. |
+| `Tab`, `Shift-Tab` | Moves focus to the next (or previous) focusable element inside the dialog. Focus is trapped (browser behavior). When `swipe-handle` is set and the dismiss button is shown, the handle is removed from this sequence. |
+| `ESC` | Closes the dialog. This stays available when `swipe-handle` is set, including when the dismiss button is hidden. |
+| `Enter`, `Space` | Activates the focused dismiss button or, when the dismiss button is hidden, the swipe handle. |
 | `focus` on trigger element | The focus is returned to the trigger element after closing the dialog (browser behavior). |
 
 ### ARIA enhancements
@@ -60,6 +61,7 @@ The `Sheet` component uses the native `dialog` element to provide a modal dialog
 | ARIA | Usage |
 | --- | --- |
 | `aria-label="STRING"` | Defines the accessible name if no `aria` property is provided, uses the contents of the header slot and falls back to a fixed name. |
+| `aria-hidden="true"` | Hides the swipe handle from assistive technologies while the dismiss button is shown, which closes the sheet for them. Without the dismiss button, the swipe handle is exposed as a button. |
 
 ## Development considerations
 
@@ -88,12 +90,13 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | `disableBackdropClick` | `boolean` | `false` | When enabled, clicking the backdrop will not close the sheet. |
 | `dismissButton` | `boolean` | `true` | Shows a dismiss button in the sheet header so users can manually close it. |
 | `open` _(required)_ | `boolean` | `false` | Controls whether the sheet panel slides in from the bottom and is visible to the user. |
+| `swipeHandle` | `boolean` | `false` | Shows a swipe handle and lets a downward drag close the sheet when its content is scrolled to the top. |
 
 ### Events
 
 | Event | Type | Description |
 | --- | --- | --- |
-| `dismiss` | `CustomEvent<SheetDismissEventDetail>`<br>`{ reason: 'dismiss-button' | 'backdrop' | 'escape' }` | Emitted when the user closes the sheet via the dismiss button, backdrop click, or Escape key. The event detail identifies which of the three was used. |
+| `dismiss` | `CustomEvent<SheetDismissEventDetail>`<br>`{ reason: 'dismiss-button' | 'backdrop' | 'escape' | 'swipe' }` | Emitted when the user closes the sheet via the dismiss button, swipe handle, backdrop click, Escape key, or a downward swipe. The event detail identifies which was used. |
 | `motionHiddenEnd` | `CustomEvent<SheetMotionHiddenEndEventDetail>`<br>`TransitionEvent` | Emitted after the sheet's close transition has fully completed and the panel is hidden. |
 | `motionVisibleEnd` | `CustomEvent<SheetMotionVisibleEndEventDetail>`<br>`TransitionEvent` | Emitted after the sheet's open transition has fully completed and the panel is visible. |
 

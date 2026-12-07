@@ -4,6 +4,7 @@ The template is designed for campaigns that require a high-impact, conversion-fo
 
 - **Type:** Template
 - **Components:** [`p-button`](../../components/p-button/p-button.md), [`p-button-pure`](../../components/p-button-pure/p-button-pure.md), [`p-carousel`](../../components/p-carousel/p-carousel.md), [`p-crest`](../../components/p-crest/p-crest.md), [`p-drilldown`](../../components/p-drilldown/p-drilldown.md), [`p-flag`](../../components/p-flag/p-flag.md), [`p-heading`](../../components/p-heading/p-heading.md), [`p-link`](../../components/p-link/p-link.md), [`p-link-pure`](../../components/p-link-pure/p-link-pure.md), [`p-link-tile`](../../components/p-link-tile/p-link-tile.md), [`p-select`](../../components/p-select/p-select.md), [`p-text`](../../components/p-text/p-text.md), [`p-wordmark`](../../components/p-wordmark/p-wordmark.md)
+- **Color schemes:** light only
 - **Conventions and stylesheet:** shared by all examples, see [examples.md](../../examples.md)
 
 ## Markup
@@ -378,7 +379,7 @@ The template is designed for campaigns that require a high-impact, conversion-fo
         class="col-extended grid sm:grid-cols-[auto_minmax(0,1fr)] items-center gap-x-fluid-lg gap-y-static-lg"
         aria-label="Social media and payment service providers"
       >
-        <div class="flex gap-fluid-md">
+        <div class="flex flex-wrap gap-fluid-md">
           <p-link-pure class="p-static-sm -m-static-sm" icon="logo-instagram" hide-label="true" size="md">
             <a href="#">Instagram</a>
           </p-link-pure>
@@ -450,8 +451,8 @@ The template is designed for campaigns that require a high-impact, conversion-fo
       </article>
       <div class="col-extended grid gap-fluid-md justify-items-center mt-fluid-md">
         <p-wordmark></p-wordmark>
-        <p-text size="2xs" color="contrast-medium">© 2026 Porsche Sales and Marketplace, Inc.</p-text>
-        <ul class="flex flex-wrap justify-center gap-fluid-md">
+        <p-text size="2xs" color="contrast-medium" align="center">© 2026 Porsche Sales and Marketplace, Inc.</p-text>
+        <ul class="flex flex-wrap justify-center gap-fluid-md text-center">
           <li>
             <p-link-pure icon="none" size="xs" underline><a href="#">Legal notice</a></p-link-pure>
           </li>

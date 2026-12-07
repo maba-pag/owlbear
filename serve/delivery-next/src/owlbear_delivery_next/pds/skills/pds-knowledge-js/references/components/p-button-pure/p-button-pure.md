@@ -112,6 +112,15 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | --- | --- | --- | --- |
 | _(default)_ | no | — | Default slot for the button label. |
 
+### CSS Variables
+
+| CSS Variable | Default | Description |
+| --- | --- | --- |
+| `--p-button-pure-px` | `0px` | Horizontal padding of the button. Enlarges the clickable and focusable area. |
+| `--p-button-pure-py` | `0px` | Vertical padding of the button. Enlarges the clickable and focusable area. |
+| `--p-button-pure-hover-inset-x` | `-4px` | Horizontal inset of the hover, active and focus indicator. |
+| `--p-button-pure-hover-inset-y` | `-2px` | Vertical inset of the hover, active and focus indicator. |
+
 ## Examples
 
 | Example | When to use | File |

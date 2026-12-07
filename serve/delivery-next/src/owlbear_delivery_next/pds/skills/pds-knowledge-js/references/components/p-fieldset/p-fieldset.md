@@ -1,6 +1,6 @@
 # p-fieldset
 
-The `p-fieldset` is a grouping component for wrapping contextual associated form elements. Its visible part is an HTML *legend* element, which can be seen like a headline for describing the meaning of a form block. You can see some usage examples on our [form patterns section](https://designsystem.porsche.com/v4.10.1/patterns/forms/resources/).
+The `p-fieldset` is a grouping component for wrapping contextual associated form elements. Its visible part is an HTML *legend* element, which can be seen like a headline for describing the meaning of a form block.
 
 ## Usage
 
@@ -20,14 +20,6 @@ The `p-fieldset` is a grouping component for wrapping contextual associated form
 - Don't use too many field sets on a single form or page layout.
 - Don't use to hide important information or fields that users need to complete a form.
 - Don't rely solely on field sets to improve the usability of your forms or page layouts.
-
----
-
-## Behavior
-
-### Sections including form elements
-
-[Form pattern guideline](https://designsystem.porsche.com/v4.10.1/patterns/forms/).
 
 ## Accessibility support
 
@@ -81,6 +73,12 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | `label` | no | — | Shows a label. Only [phrasing content](https://developer.mozilla.org/en-US/docs/Web/Guide/HTML/Content_categories#Phrasing_content) is allowed. |
 | _(default)_ | no | — | Default slot for the main content. |
 | `message` | no | — | Shows a state message. Only [phrasing content](https://developer.mozilla.org/en-US/docs/Web/Guide/HTML/Content_categories#Phrasing_content) is allowed. |
+
+### CSS Variables
+
+| CSS Variable | Default | Description |
+| --- | --- | --- |
+| `--p-fieldset-label-mb` | `16px` | Bottom margin of the fieldset label. It is recommended to apply an existing Porsche Design System spacing token, e.g. the CSS declaration `--p-fieldset-label-mb: var(--p-spacing-static-sm)`, the Tailwind CSS arbitrary property `[--p-fieldset-label-mb:var(--spacing-static-sm)]` or the equivalent SCSS/JS token. |
 
 ## Examples
 

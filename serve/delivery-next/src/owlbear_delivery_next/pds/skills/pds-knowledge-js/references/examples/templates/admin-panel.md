@@ -4,6 +4,7 @@ The template is designed for internal tools and management interfaces that requi
 
 - **Type:** Template
 - **Components:** [`p-accordion`](../../components/p-accordion/p-accordion.md), [`p-button`](../../components/p-button/p-button.md), [`p-button-pure`](../../components/p-button-pure/p-button-pure.md), [`p-canvas`](../../components/p-canvas/p-canvas.md), [`p-checkbox`](../../components/p-checkbox/p-checkbox.md), [`p-divider`](../../components/p-divider/p-divider.md), [`p-heading`](../../components/p-heading/p-heading.md), [`p-input-search`](../../components/p-input-search/p-input-search.md), [`p-link-pure`](../../components/p-link-pure/p-link-pure.md), [`p-modal`](../../components/p-modal/p-modal.md), [`p-popover`](../../components/p-popover/p-popover.md), [`p-select`](../../components/p-select/p-select.md), [`p-table`](../../components/p-table/p-table.md), [`p-tabs-bar`](../../components/p-tabs-bar/p-tabs-bar.md), [`p-text`](../../components/p-text/p-text.md)
+- **Color schemes:** light only
 - **Conventions and stylesheet:** shared by all examples, see [examples.md](../../examples.md)
 
 ## Markup

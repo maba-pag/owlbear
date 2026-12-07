@@ -76,6 +76,36 @@ If the text of a link does not clearly indicate what the link's target is, add a
 
 See [accessibility integration examples](./accessibility.md) for paired anti-pattern and recommended implementations.
 
+## Notes
+
+### Framework specific router with "active state" support
+
+Examples how to use the component together with a framework specific router with "active state" support.
+
+### Angular
+
+```html
+<p-link-pure [active]="rla.isActive">
+  <a routerLink="/path/to/heaven" routerLinkActive #rla="routerLinkActive"></a>
+</p-link-pure>
+```
+
+### React
+
+```typescript
+<PLinkPure active={isActive}>
+  <Link to="/path/to/heaven">Some label</Link>
+</PLinkPure>
+```
+
+### VueJs
+
+```typescript
+<router-link :to="/path/to/heaven" v-slot="{ href, navigate, isActive }">
+  <p-link-pure :href="href" @click="navigate" :active="isActive">Some label</p-link-pure>
+</router-link>
+```
+
 ## API
 
 ### Properties
@@ -103,6 +133,15 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | --- | --- | --- | --- |
 | _(default)_ | no | — | Default slot to render the link label. This slot can be used to slot an anchor tag instead of using the `href` prop, but not in combination with it. |
 
+### CSS Variables
+
+| CSS Variable | Default | Description |
+| --- | --- | --- |
+| `--p-link-pure-px` | `0px` | Horizontal padding of the link. Enlarges the clickable and focusable area. |
+| `--p-link-pure-py` | `0px` | Vertical padding of the link. Enlarges the clickable and focusable area. |
+| `--p-link-pure-hover-inset-x` | `-4px` | Horizontal inset of the hover, active and focus indicator. |
+| `--p-link-pure-hover-inset-y` | `-2px` | Vertical inset of the hover, active and focus indicator. |
+
 ## Examples
 
 | Example | When to use | File |
@@ -110,5 +149,4 @@ See [accessibility integration examples](./accessibility.md) for paired anti-pat
 | Default | Minimal default configuration. | [./examples/Default.html](./examples/Default.html) |
 | Link with specific icon | If another icon needs to be implemented, just replace the default icon with another predefined icon. | [./examples/Icon.html](./examples/Icon.html) |
 | Framework routing (anchor nesting) | To support custom anchor tags (e.g. framework specific routing) you can provide them as a **slotted element** (recommended) of the component. | [./examples/FrameworkRouting.html](./examples/FrameworkRouting.html) |
-| Framework specific router with "active state" support | Examples how to use the component together with a framework specific router with "active state" support. | — |
 | Link Pure with custom clickable/focusable area | Sometimes it might be useful to enlarge the clickable/focusable area of a link to fulfill accessibility guidelines. | [./examples/CustomClickableArea.html](./examples/CustomClickableArea.html) |
