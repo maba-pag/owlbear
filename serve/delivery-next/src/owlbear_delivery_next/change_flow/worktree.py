@@ -67,11 +67,14 @@ def tracking(cwd: Path, target: str) -> str:
 
 
 def installs(profile: Profile, scope: Sequence[str]) -> list[tuple[str, str]]:
-    """Return ``(package, command)`` per known install entry holding a scope path; the Builder runs them (DR3)."""
+    """Return ``(package, command)`` per known install entry holding a scope path; the Builder runs them (DR3).
+
+    A confirmed value of ``none`` or empty means the package has no install step and yields no pair.
+    """
     found = []
     for key, entry in profile.entries.items():
         package = key.removeprefix("install:")
-        if key == package or entry.state != "known":
+        if key == package or entry.state != "known" or entry.value.strip() in {"", "none"}:
             continue
         prefix = package.strip("/") + "/"
         if package in {"", "."} or any(p.strip("/") == package.strip("/") or p.startswith(prefix) for p in scope):
