@@ -186,18 +186,14 @@ def _new_findings(read: review.BriefRead, active: review.Request, current: revie
             reader, f = item
             place = brief_snapshot.key_of(f.place, current.items)
             keys = brief_snapshot.keys_at(f.place, current.items)
-            items = current.items["Owner-stated items"]
-            owner = f.kind != "proof" and bool(
-                f.repeats or (reader == "route" and isinstance(items, list) and place in items)
-            )
-            state: review.State = "escalated" if owner else "handed_on" if f.repeats else "open"
+            state: review.State = "handed_on" if f.repeats and f.kind == "proof" else "open"
             found = review.BriefFinding(
                 **f.model_dump(),
                 id=f"F{len(read.findings) + 1}",
                 reader=reader,
                 raised=active.round,
                 state=state,
-                owner=owner,
+                owner=False,
                 prior=current.items[place] if place in current.items else {key: current.items[key] for key in keys},
             )
             read.findings.append(found)
