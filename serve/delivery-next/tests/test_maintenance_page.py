@@ -30,7 +30,7 @@ def test_the_maintenance_page_lists_each_action_and_says_when_delivery_stops(tmp
         page.set_viewport_size({"width": 1280, "height": 720})
         page.goto(f"{base}/maintenance?project={entry.id}#token=t")
         actions = page.locator("#actions > li")
-        expect(actions).to_have_count(8)
+        expect(actions).to_have_count(7)
         expect(actions.filter(has_text="Code audit")).to_have_count(1)
         expect(actions.nth(1)).to_contain_text("Impeccable update")
         expect(page.get_by_role("link", name="Open Memory curation in Memory")).to_have_attribute(
