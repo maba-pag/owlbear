@@ -7,17 +7,16 @@ export const ROUNDS = [["max_rounds", "Rounds at most"], ["max_findings", "New f
 // D-01M6P1685N1R5W2PPV5SHKR2H0: the brief loop's wait before Delivery starts a missing challenge, the shaper's only.
 export const WAIT = ["challenge_wait", "Challenge starts by itself after (minutes)"];
 export const LOOPS = [["shaper", "Brief amendments (shaper)"], ["planner", "Plan challenges (planner)"],
-  ["builder", "Task reviews (builder)"], ["final_review", "Final review"],
-  ["updater", "Impeccable updates (updater)"]];
+  ["builder", "Task reviews (builder)"], ["final_review", "Final review"]];
 
 // The agents table's columns, in order; the shaper's row says its model and effort are a recommendation (TD-328).
 export const COLUMN = { model: "Model", effort: "Effort", context: "Context", subagents: "Subagents",
   minutes: "Minutes per session" };
 const AGENT_NAMES = {
   planner: "planner", builder: "builder", reviewer: "reviewer", challenger: "challenger",
-  "design-judge": "design-judge", preparer: "preparer", shaper: "shaper (a recommendation)", updater: "updater",
+  "design-judge": "design-judge", preparer: "preparer", shaper: "shaper (a recommendation)",
   picker: "picker", curator: "curator",
-  spotter: "spotter", retro: "retro", "retro-review": "retro-review", auditor: "PDS auditor",
+  spotter: "spotter", retro: "retro", "retro-review": "retro-review",
   "project-auditor": "project auditor",
   "audit-verifier": "audit verifier",
   "quality-judge": "quality judge",
@@ -84,8 +83,6 @@ export const MACHINE_LABELS = {
   enrolled_chats: "Enrolled chats: workspace folders whose chats the Spotter and Retro may read, comma-separated; "
     + "none for no chats",
   update_check_hours_owlbear: "Hours between checks for a newer OwlBear (it also checks at launch)",
-  update_check_hours_pds: "Hours between checks for a newer Porsche Design System (it also checks at launch)",
-  update_check_hours_impeccable: "Hours between checks for a newer Impeccable (it also checks at launch)",
 };
 
 // The settings that sit alone in a row of their own.

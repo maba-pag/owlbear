@@ -5,8 +5,7 @@ running version's pack missing, gives every page a banner with Install. Install 
 pack in place even when no newer version exists, and the pack of a version whose update failed on it.
 
 Every host release discovery publishes through ``update_checks``. The bundled-pack banner derives from that same
-observation, never a separate lookup or cache. ``notice.json`` stays upstream's view of Impeccable's releases,
-for whoever updates the pack.
+observation, never a separate lookup or cache.
 """
 
 from __future__ import annotations

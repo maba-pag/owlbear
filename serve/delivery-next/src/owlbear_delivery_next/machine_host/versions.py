@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from owlbear_delivery_next.git.command_failure import failed, failure
 from owlbear_delivery_next.local_system import codebase, data_place, data_repo, leases, local_home
-from owlbear_delivery_next.state_store import machine_settings, registry, update_home
+from owlbear_delivery_next.state_store import machine_settings, registry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -410,7 +410,7 @@ def prune() -> list[str]:
     installed = {p: n for p in folder.glob("v*") if p.is_dir() and (n := number(p.name)) is not None}
     active = [n for p, n in installed.items() if (p / ACTIVATED).exists()]
     try:
-        checkouts = update_home.checkouts() | {current}
+        checkouts = {current}
     except ValueError as exc:
         msg = f"cannot read the checkouts still needed by machine updates: {failure(exc)}"
         raise VersionError(msg) from exc

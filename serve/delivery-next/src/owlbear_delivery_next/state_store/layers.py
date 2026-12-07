@@ -26,7 +26,15 @@ if TYPE_CHECKING:
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 # These keys belong to parked sets and are ignored in files written by earlier versions.
-_PARKED_KEYS = ("agents.repairer", "agents.test-reviewer", "agents.test-curator")
+PARKED_MACHINE_KEYS = ("update_check_hours_pds", "update_check_hours_impeccable")
+_PARKED_KEYS = (
+    "agents.repairer",
+    "agents.test-reviewer",
+    "agents.test-curator",
+    "agents.updater",
+    "agents.auditor",
+    *(f"machine.{key}" for key in PARKED_MACHINE_KEYS),
+)
 
 
 def _validate[T: Record](model: type[T], data: dict) -> T:

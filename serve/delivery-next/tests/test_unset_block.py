@@ -168,12 +168,12 @@ def test_an_ended_runner_of_a_blocked_project_is_confirmed_gone_and_none_follows
 def test_an_unset_update_check_interval_holds_both_projects(a_b, started, monkeypatch, capsys):
     a, b = a_b
     a.layer(prefs=Prefs(ci_poll_seconds=20))
-    update = {"update_check_hours_pds": None}
+    update = {"update_check_hours_owlbear": None}
     monkeypatch.setattr(machine_settings, "BASE", machine_settings.BASE.model_copy(update=update))
     a.host.tick(NOW)
     b.host.tick(NOW)
     assert (a.spawned, b.spawned, started) == ([], [], [])
-    assert capsys.readouterr().out.count("no work starts: settings unset: machine.update_check_hours_pds;") == 2
+    assert capsys.readouterr().out.count("no work starts: settings unset: machine.update_check_hours_owlbear;") == 2
 
 
 def test_an_unreadable_project_layer_holds_that_project_alone_and_names_why(a_b, started, capsys):

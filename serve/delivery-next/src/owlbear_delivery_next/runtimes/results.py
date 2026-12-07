@@ -8,11 +8,9 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import (
     approval_tools,
-    audit_tools,
     brief_review,
     build_tools,
     exception_tools,
-    pack_tools,
     preparation,
     project_audit_tools,
     review_cases,
@@ -170,11 +168,6 @@ class Gate:
     def _check(self, spec: tools.Spec, arguments: object) -> Checked:
         args, errors = tool_schema.parse(spec.model, arguments)
         if args is None:
-            if spec is audit_tools.SUBMIT:
-                report = arguments.get("report") if isinstance(arguments, dict) else None
-                label = "report" if isinstance(report, str) else "arguments"
-                submitted = report if isinstance(report, str) else arguments
-                errors = [*errors, f"submitted audit {label}:\n{submitted}"]
             return None, errors, None, "invalid"
         errors, tree = tools.check_question(args, self.cfg.checks) if isinstance(args, tools.AskQuestion) else [], None
         errors += amendments.check(args, self.cfg.amendable, repository=self.cfg.repository)
@@ -215,8 +208,6 @@ class Gate:
         self.log(event="tool", tool=spec.name, accepted=not errors, errors=errors, **({"read": read} if read else {}))
         if self._closed():
             return self._late(spec)
-        if spec is audit_tools.SUBMIT:
-            self.run.audit_rejection = "; ".join(errors)
         if tree is not None:
             self.run.head, self.run.changed = (None, []) if errors else (tree.head, list(tree.changed))
         linted = bool(errors) and all(e.startswith("lint: ") for e in errors)
@@ -260,15 +251,8 @@ class Gate:
             return errors, tree
         if isinstance(args, tools.CheckRecipe):  # TD-96, TD-107: a declared, permitted option and setup edits only
             return preparation.check(args, tree, cfg.policy.root, cfg.preparing or preparation.Preparing()), tree
-        if isinstance(
-            args, audit_tools.AuditResult | project_audit_tools.AuditFindings | project_audit_tools.AuditVerdicts
-        ):
-            errors = (
-                audit_tools.check(args, cfg.policy.root)
-                if isinstance(args, audit_tools.AuditResult)
-                else project_audit_tools.check(args, cfg.policy.root)
-            )
-            return errors, tree
+        if isinstance(args, project_audit_tools.AuditFindings | project_audit_tools.AuditVerdicts):
+            return project_audit_tools.check(args, cfg.policy.root), tree
         errors = tools.check_result(
             args,
             tree,
@@ -282,8 +266,6 @@ class Gate:
         found = disputes.check(
             args, tree, cfg.rejectable, cfg.rechecks, settled=cfg.settled, cap=cfg.cap, tasks=cfg.plan_tasks
         )
-        if isinstance(args, pack_tools.PackReview):  # TD-194: one judgement per file the updater changed
-            found += pack_tools.check(args, cfg.changed)
         if isinstance(args, brief_review.BriefReadResult):
             found += cfg.brief_expectation.errors(args)
         return errors + found, tree

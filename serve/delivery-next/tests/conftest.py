@@ -185,9 +185,9 @@ def _carried_settings(monkeypatch):
 
 IMPROVEMENT_MACHINE = {  # tests only: settings added after the carry start unset in production (2026-10-25)
     "retro_after_change": "on", "retro_when_idle": "on", "enrolled_chats": [],
-    "update_check_hours_owlbear": 24, "update_check_hours_pds": 24, "update_check_hours_impeccable": 24,
+    "update_check_hours_owlbear": 24,
 }  # fmt: skip
-INTERVALS = ("update_check_hours_owlbear", "update_check_hours_pds", "update_check_hours_impeccable")
+INTERVALS = ("update_check_hours_owlbear",)
 
 
 @pytest.fixture
@@ -208,7 +208,7 @@ def complete_layer():
     )  # fmt: skip
     agents = base.agents | {
         role: base.agents["curator"].model_copy(update={"model": "gpt-6.1-sol", "effort": "medium"})
-        for role in ("retro", "retro-review", "auditor", "project-auditor", "audit-verifier", "quality-judge")
+        for role in ("retro", "retro-review", "project-auditor", "audit-verifier", "quality-judge")
     }
     agents["shaper"] = base.agents["shaper"].model_copy(update={"challenge_wait": 15})
     memory = MemoryValues(
@@ -930,8 +930,7 @@ class Pds:
     def _fetch(cls, r):
         """The CDN's answer to *r*, fetched up to ``TRIES`` times; None if none came.
 
-        Only a CDN that answered no attempt prints the line the PDS update's browser gate reads as an outage. A fetch
-        its test cancelled by closing the page says so in other words, and one a later attempt recovered says nothing.
+        A fetch cancelled by closing the page is reported separately from a CDN outage.
         """
         from playwright.sync_api import Error  # noqa: PLC0415 - the optional browser runtime
 

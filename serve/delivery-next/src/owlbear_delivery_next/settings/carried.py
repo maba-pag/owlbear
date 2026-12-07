@@ -44,14 +44,13 @@ MODELS: dict[Role, RoleModel] = {
     "design-judge": RoleModel(model="claude-opus-5.5", effort="high"),
     "preparer": RoleModel(model="claude-haiku-5.5", effort="low"),
     "shaper": RoleModel(model="claude-opus-5.5", effort="medium"),
-    "updater": RoleModel(model="claude-opus-5.5", effort="high"),
     "picker": RoleModel(model="gpt-6.1-sol", effort="medium"),
     "curator": RoleModel(model="gpt-6.1-sol", effort="high"),
     "spotter": RoleModel(model="gpt-6-luna", effort="medium"),  # the watcher's: the owner's benchmark pick (2026-10-23)
 }
 MINUTES: dict[Role, int] = {
     "planner": 30, "builder": 40, "reviewer": 20, "challenger": 20, "design-judge": 20, "preparer": 30,
-    "shaper": 40, "updater": 40, "picker": 10, "curator": 20, "spotter": 1,
+    "shaper": 40, "picker": 10, "curator": 20, "spotter": 1,
 }  # fmt: skip
 LOOK_CREDIT_LIMIT, RETRO_RUN_CREDIT_LIMIT, REPLAY_RUN_CREDIT_LIMIT = 0.75, 20.0, 90.0  # five times the assumed costs
 MACHINE = MachineValues(

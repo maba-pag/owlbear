@@ -80,7 +80,7 @@ def _guard(problems: list[str], what: str, stage: Callable[..., object], /, *arg
 async def force(st: _Step, why: str, problems: list[str]) -> None:
     """Runtime-stop fallback: terminate, then kill the runtime (an unreaped child), recorded PIDs and their groups.
 
-    Why is logged too: a caller that keeps no session journal (PDS, Impeccable, curation, lookup) has no other record.
+    Why is logged too: a caller that keeps no session journal (for example curation or lookup) has no other record.
     """
     LOG.warning("SDK runtime force-stopped: %s", why)
     _guard(problems, "force-stop log", st.log, event="force-stop", reason=why, runtime_pid=st.run.runtime_pid)

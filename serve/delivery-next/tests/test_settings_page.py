@@ -15,11 +15,10 @@ import pytest
 from playwright.sync_api import expect
 
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.impeccable import pack_files
 from owlbear_delivery_next.local_system import data_place, data_repo, leases, local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write
 from owlbear_delivery_next.machine_host import versions
-from owlbear_delivery_next.runtimes import model_choices, settings_seen
+from owlbear_delivery_next.runtimes import model_choices, settings_read, settings_seen
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
 from owlbear_delivery_next.settings.improvement import ALLOWED, CATEGORIES
@@ -108,7 +107,7 @@ def polled_read(page, base, *, failure=False):
                 message = "could not read"
                 raise OSError(message)
 
-            mp.setattr(pack_files, "fetch", fail)
+            mp.setattr(settings_read.Reader, "_machine", fail)
         Outside.read(base, registry.load().projects[0].id)
     held = hold_first(page, "**/config/read")
     start_polled_refresh(page)
@@ -121,7 +120,7 @@ def fail_read_state(route):
 
 
 def settings_sources(monkeypatch) -> None:
-    """Native offered-model and release producers for the Settings host and its Reader."""
+    """Native offered-model producer for the Settings host and its Reader."""
     monkeypatch.setattr(
         model_choices,
         "_read",
@@ -133,7 +132,6 @@ def settings_sources(monkeypatch) -> None:
             offered_model("tiny", None),
         ],
     )
-    monkeypatch.setattr(pack_files, "fetch", lambda *_args, **_kwargs: b"[]")
 
 
 @pytest.fixture
@@ -955,7 +953,7 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
         expect(page.locator("#status")).to_contain_text("nothing has been saved")
         expect(page.get_by_label("Agent sessions at once in one project")).to_have_value("")
         expect(page.get_by_label("Minutes per session, builder")).to_have_value("66")
-        expect(page.get_by_label("Minutes per session, auditor")).to_have_value("40")
+        expect(page.get_by_label("Minutes per session, project-auditor")).to_have_value("40")
         pending = page.locator("#pending").inner_text()
         recommended.click()
         expect(page.locator("#pending")).to_have_text(pending)
@@ -977,14 +975,14 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
         pds.answer(page, "Keep editing")
         assert {name: path.read_bytes() for name, path in paths.items()} == before
         pds.group(page, "agents")
-        page.get_by_label("Minutes per session, auditor").fill("")
+        page.get_by_label("Minutes per session, project-auditor").fill("")
         recommended.click()
-        expect(page.get_by_label("Minutes per session, auditor")).to_have_value("")
+        expect(page.get_by_label("Minutes per session, project-auditor")).to_have_value("")
         assert {name: path.read_bytes() for name, path in paths.items()} == before
         _saved(page, pds, "Save global defaults", "the global")
     written = json.loads(paths["global"].read_text())
     assert written["memory"]["outstanding_boost"] == 0.1
-    assert (written["agents"]["builder"]["minutes"], written["agents"]["auditor"]["minutes"]) == (66, None)
+    assert (written["agents"]["builder"]["minutes"], written["agents"]["project-auditor"]["minutes"]) == (66, None)
     assert (written["sessions"], written["load_user_memory"]) == (None, False)
     assert (written["pr_marker"], written["pr_labels"], written["spotter"]["steer_share"]) == (False, [], 0)
     assert all(paths[name].read_bytes() == before[name] for name in ("project", "machine"))
@@ -1695,17 +1693,17 @@ def test_old_read_state_cannot_hide_a_newer_partial_read(local_store, pds, monke
             message = "could not read"
             raise OSError(message)
 
-        monkeypatch.setattr(pack_files, "fetch", fail)
+        monkeypatch.setattr(settings_read.Reader, "_machine", fail)
         page.get_by_role("button", name="Read again").click()
         failure = page.locator(".reads-failure")
-        expect(failure).to_contain_text("Impeccable")
+        expect(failure).to_contain_text(settings_read.MACHINE)
         hold_polls(page)
         with page.expect_request("**/api/next/config"):
             if old_fails:
                 fail_read_state(route)
             else:
                 route.fulfill(response=response)
-        assert "Impeccable" in " ".join(failure.all_inner_texts())
+        assert settings_read.MACHINE in " ".join(failure.all_inner_texts())
         assert page.locator("#reads-error").count() == 0
 
 
@@ -1720,7 +1718,7 @@ def test_old_read_state_keeps_data_without_clearing_a_newer_get_failure(local_st
         expect(error).to_contain_text("could not be read")
         hold_polls(page)
         route.fulfill(response=response)
-        expect(page.locator(".reads-failure")).to_contain_text("Impeccable")
+        expect(page.locator(".reads-failure")).to_contain_text(settings_read.MACHINE)
         assert "could not be read" in error.inner_text()
 
 
@@ -1737,7 +1735,7 @@ def test_old_read_state_cannot_clear_a_failed_manual_read(local_store, pds):
         expect(error).to_contain_text("could not start")
         hold_polls(page)
         route.fulfill(response=response)
-        expect(page.locator(".reads-failure")).to_contain_text("Impeccable")
+        expect(page.locator(".reads-failure")).to_contain_text(settings_read.MACHINE)
         assert "could not start" in error.inner_text()
 
 
@@ -1794,7 +1792,7 @@ def test_a_read_answered_after_dismissal_refreshes_current_notices(local_store, 
 
 
 class Outside:
-    """A real shared Git remote, model-list seam and upstream release seam."""
+    """A real shared Git remote with model-list and machine settings seams."""
 
     def __init__(self, shared_repo, tmp_path: Path, monkeypatch) -> None:
         self.root, remote = shared_repo
@@ -1804,7 +1802,6 @@ class Outside:
         self.push("config.json", agents={"builder": {"model": "m1"}})
         _git(self.root, "pull", "-q")
         self.models(3)
-        self.releases(b"[]")
 
     def models(self, price: float | None) -> None:
         def read():
@@ -1815,14 +1812,9 @@ class Outside:
 
         self.mp.setattr(model_choices, "_read", read)
 
-    def releases(self, answer: bytes | None) -> None:
-        def fetch(url: str, *_args, **_kwargs) -> bytes:
-            if answer is None:
-                message = f"not reached: {url}"
-                raise OSError(message)
-            return answer
-
-        self.mp.setattr(pack_files, "fetch", fetch)
+    @staticmethod
+    def fail_machine(patch) -> None:
+        patch.setattr(settings_read.Reader, "_machine", lambda _self: [("machine.json", "could not read")])
 
     def push(self, rel: str, **fields: object) -> None:
         _git(self.other, "pull", "-q")
@@ -1869,27 +1861,26 @@ def machine_layer(**fields: object) -> None:
 
 def opening_read_shows_partial_sources(page, pds) -> None:
     expect(page.locator("#reads-status")).to_contain_text("last full read never", timeout=READS_TIME * 1000)
-    expect(page.locator(".reads-failure")).to_contain_text("Could not read: Impeccable releases — GitHub's")
+    expect(page.locator(".reads-failure")).to_contain_text(f"Could not read: {settings_read.MACHINE}")
     pds.group(page, "agents")
     expect(rates(page)).to_contain_text("in 4 ")
     pds.pick(page, "Layer", "global")
     expect(page.get_by_label("Minutes per session, builder")).to_have_value("41")
     pds.pick(page, "Layer", "project")
-    pds.group(page, "checks")
-    expect(page.locator("#impeccable")).to_contain_text("releases upstream unknown")
 
 
 @pytest.mark.browser
 @pytest.mark.timeout(120)
 def test_read_again_updates_every_surface_and_keeps_drafts(tmp_path: Path, monkeypatch, pds, outside) -> None:
     a, _b = (registry.register(clone(tmp_path / n)) for n in ("alpha", "beta"))
-    outside.releases(None)
     with browsing(monkeypatch, pds) as (page, base):
         said = errors(page)
         outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 41}})
         outside.models(4)
-        page.goto(f"{base}/config?project={a.id}#token=t")
-        opening_read_shows_partial_sources(page, pds)
+        with monkeypatch.context() as patch:
+            outside.fail_machine(patch)
+            page.goto(f"{base}/config?project={a.id}#token=t")
+            opening_read_shows_partial_sources(page, pds)
         pds.group(page, "agents")
         page.get_by_label("Minutes per session, reviewer").fill("50")
         pds.group(page, "this-machine")
@@ -1902,7 +1893,6 @@ def test_read_again_updates_every_surface_and_keeps_drafts(tmp_path: Path, monke
         outside.push("beta/config.json", agents={"builder": {"minutes": 20}})
         machine_layer(agents={"builder": {"minutes": 33}})
         outside.models(5)
-        outside.releases(b"[]")
         pds.group(page, "overview")
         again = page.get_by_role("button", name="Read again")
         big_enough(again)
@@ -1912,8 +1902,6 @@ def test_read_again_updates_every_surface_and_keeps_drafts(tmp_path: Path, monke
         expect(page.locator(".reads-failure")).to_have_count(0)
         for value in ("45 (global)", "33", "alpha: 30", "beta: 20"):
             expect(page.locator("#across-table")).to_contain_text(value)
-        pds.group(page, "checks")
-        expect(page.locator("#impeccable")).to_contain_text("0 releases behind")
         pds.group(page, "agents")
         expect(rates(page)).to_contain_text("in 5 ")
         pds.pick(page, "Layer", "project")
@@ -1936,16 +1924,17 @@ def test_an_open_page_follows_reads_and_dismissals_made_elsewhere(tmp_path: Path
         expect(status).to_contain_text("all sources", timeout=READS_TIME * 1000)
         full = re.search(r"Last read (.+), all sources", status.inner_text()).group(1)
         outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 45}})
-        outside.releases(None)
         outside.models(6)
-        Outside.read(base, a.id)
+        with monkeypatch.context() as patch:
+            outside.fail_machine(patch)
+            Outside.read(base, a.id)
         changed = page.locator("#reads-changed li")
         expect(changed).to_have_count(1, timeout=READS_TIME * 1000)
         expect(changed).to_contain_text("builder · Minutes per session: unset → 45")
         expect(changed.get_by_role("button", name="Dismiss the change of builder · Minutes per session")).to_have_count(
             1
         )
-        expect(page.locator(".reads-failure")).to_contain_text("Could not read: Impeccable releases")
+        expect(page.locator(".reads-failure")).to_contain_text(f"Could not read: {settings_read.MACHINE}")
         expect(status).to_contain_text(re.compile(rf"last full read\s+{re.escape(full)}"))
         pds.group(page, "agents")
         expect(rates(page)).to_contain_text("in 6 ")
@@ -2341,7 +2330,7 @@ def test_settings_show_a_failed_source_the_models_and_global_s_machine_settings_
     def fail(*_args, **_kwargs):
         raise RuntimeError(whole_error)
 
-    monkeypatch.setattr(pack_files, "fetch", fail)
+    monkeypatch.setattr(settings_read.Reader, "_machine", fail)
     monkeypatch.setattr(model_choices, "_read", fail)
 
     def machine(route):
@@ -2354,7 +2343,7 @@ def test_settings_show_a_failed_source_the_models_and_global_s_machine_settings_
         page.route(f"{base}/api/next/machine", lambda r: machine(r) if r.request.method == "GET" else r.fallback())
         page.goto(f"{base}/config?project={a.id}#token=t")
         page.evaluate("() => import('/assets/page/config/main.mjs')")
-        source = page.locator(".reads-failure").filter(has_text="Impeccable releases")
+        source = page.locator(".reads-failure").filter(has_text=settings_read.MACHINE)
         expect(source).to_be_visible()
         assert failed in source.text_content()
         pds.group(page, "agents")

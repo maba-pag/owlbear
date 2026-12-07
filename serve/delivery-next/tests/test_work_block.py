@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 GAP = "prefs.ci_poll_seconds"
-INTERVALS = ("update_check_hours_owlbear", "update_check_hours_pds", "update_check_hours_impeccable")
+INTERVALS = ("update_check_hours_owlbear",)
 
 
 @pytest.fixture
@@ -53,16 +53,13 @@ def hours(**each: int) -> None:
 
 @pytest.mark.usefixtures("poll_unset", "intervals_unset")
 def test_a_project_waits_for_its_own_unset_setting_and_this_machine_s_intervals_and_each_set_value_lifts_it(store):
-    machine = ("machine.update_check_hours_owlbear", "machine.update_check_hours_pds",
-               "machine.update_check_hours_impeccable")  # fmt: skip
+    machine = ("machine.update_check_hours_owlbear",)
     block = work_block.of_store(store)
     assert (block.keys, block.reason, bool(block)) == ((GAP, *machine), "", True)
     assert block.text() == f"settings unset: {', '.join((GAP, *machine))}; fill them in on the Settings page"
     polls(store, 20)
     assert work_block.of_store(store).keys == machine
-    hours(owlbear=6, pds=3)
-    assert work_block.of_store(store).keys == ("machine.update_check_hours_impeccable",)
-    hours(impeccable=24)
+    hours(owlbear=6)
     assert (work_block.of_store(store), work_block.of_store(store).text()) == (Block(), "")
 
 

@@ -10,7 +10,7 @@ if (hash.get("token")) {
   history.replaceState(null, "", location.pathname + location.search);  // ?project= and ?change= stay
 }
 // Sections that moved to Menu ▸ Updates (D-01M63C5VGFWJ709X2GA0CE8Q5B): their old addresses open the new pages.
-const MOVED = { "/maintenance#owlbear": "/updates/owlbear", "/config#pack": "/updates/impeccable" };
+const MOVED = { "/maintenance#owlbear": "/updates/owlbear" };
 export const moved = () => MOVED[location.pathname + location.hash];
 function move() {  // the address bar's own fragment change does not load the page again
   if (moved()) location.replace(moved() + location.search);  // ?project= stays
@@ -332,8 +332,7 @@ function banners(pack) {
         ? ` (${when(install.at)})` : ""}${install.detail ? `: ${install.detail}` : "."}`
       : `${named(install.pack)} that this OwlBear version${install.version ? `, ${install.version},` : ""} pins is `
         + "not installed on this machine; the visual rounds use it.";
-    missing = html`<p class="banner" role="status" id="pack-install-banner"><span>${said}
-      ${updates("impeccable", "Impeccable")}</span>
+    missing = html`<p class="banner" role="status" id="pack-install-banner"><span>${said}</span>
       ${control("Install", installPack, { variant: "primary", busy: running || bar.busy === "install" })}</p>`;
   }
   const newer = release?.state === "newer" ? html`<p class="banner" role="status" id="pack-release-banner"><span>
@@ -343,7 +342,9 @@ function banners(pack) {
     </span>${control("Update now", runUpdates, { busy: bar.busy === "update" || updating(bar.data.update) })}</p>`
     : nothing;
   const done = bar.packed ? html`<p role="status" id="pack-install-said">${bar.packed}</p>` : nothing;
-  return html`${missing}${newer}${done}`;
+  const unkept = pack?.unkept ? html`<p class="banner" role="alert" id="pack-install-unkept">
+    Impeccable: ${pack.unkept}</p>` : nothing;
+  return html`${missing}${newer}${done}${unkept}`;
 }
 
 // Install answers at once and installs in the background: the polled state shows it running, then how it ended.
@@ -392,7 +393,7 @@ function updating(update) {
 export async function runUpdates() {
   const yes = await window.ask({ title: "Run updates now?",
     now: "OwlBear installs the newest version of this machine's channel beside the running one and checks it.",
-    then: "Once no step, check environment or Impeccable update runs, it switches to that version; this page "
+    then: "Once no step or check environment runs, it switches to that version; this page "
       + "keeps working and says once which version runs.",
     after: "Delivery stays paused or running as it is.", instead: "OwlBear keeps running this version.",
     yes: "Run updates now" });

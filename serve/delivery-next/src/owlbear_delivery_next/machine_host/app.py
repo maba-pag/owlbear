@@ -27,7 +27,6 @@ from owlbear_delivery_next.machine_host import (
     control,
     improvement_routes,
     onboarding_routes,
-    update_job_routes,
     update_routes,
     versions,
 )
@@ -39,7 +38,6 @@ from owlbear_delivery_next.project_host import (
     decision_routes,
     maintenance_routes,
     metrics_routes,
-    pack_routes,
     pages,
     token_guard,
 )
@@ -292,11 +290,6 @@ def _routes(machine: Machine) -> APIRouter:
     _update_routes(routes, machine)
     routes.include_router(update_routes.router(machine))  # the update checks (D-01M63CCVRK8ZKFENY9F4A2K11A)
     _pack_routes(routes, machine)
-    routes.include_router(update_job_routes.router(machine.updates, machine.updates.pack, "/impeccable"))
-    routes.include_router(update_job_routes.router(machine.updates, machine.updates.pds, "/pds"))
-    routes.include_router(update_job_routes.audit_routes(machine.updates))
-    routes.include_router(update_job_routes.replay_routes(machine.updates))
-    routes.include_router(update_job_routes.read_routes())
     routes.include_router(onboarding_routes.router(machine))  # Add project (item 15)
     return routes
 
@@ -462,23 +455,7 @@ def _start_route(routes: APIRouter, machine: Machine) -> None:
 def _pack_routes(routes: APIRouter, machine: Machine) -> None:
     """Impeccable every page shows: missing or failed with Install, a newer one released with Update now."""
 
-    @routes.get("/impeccable")
-    def pack_state() -> dict[str, Any]:
-        """The pack's banners: the running pack missing or a pack that failed (Install), a newer one released."""
-        return machine.impeccable.read() | update_job_routes.pack(machine.updates)
-
     @routes.post("/impeccable/install")
-    @routes.post(f"{pack_routes.OLD}/install", include_in_schema=False)
     def install_pack() -> dict[str, Any]:
         """Install: the running version's pinned pack when missing, also with no newer version; a failed one's."""
         return machine.impeccable.install()
-
-    @routes.post("/impeccable/look")
-    @routes.post(f"{pack_routes.OLD}/look", include_in_schema=False)
-    def look_pack() -> dict[str, Any]:
-        """Look now whether a released version pins a newer pack; it fetches, and never installs anything."""
-        with contextlib.suppress(versions.VersionError, registry.RegistryError):
-            machine.checks.look()
-        return machine.impeccable.read()
-
-    pack_routes.moved(routes, "")

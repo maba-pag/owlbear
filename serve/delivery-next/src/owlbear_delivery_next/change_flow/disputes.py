@@ -131,7 +131,7 @@ def check(  # noqa: PLR0913 - the result, its tree and the four bounds its field
     """Field errors of a build result's rejections, a review's judgements and new findings, or a reconsideration."""
     if isinstance(args, tools.BuildResult):
         return _rejections([r.finding for r in args.rejected], tree, allowed, settled)
-    if (rejected := getattr(args, "rejected", None)) is not None:  # a plan's or pack update's need no commit
+    if (rejected := getattr(args, "rejected", None)) is not None:  # a plan's need no commit
         return _rejections([r.finding for r in rejected], None, allowed, settled)
     if isinstance(args, tools.ReviewResult | amend_tools.VerdictResult):  # an amendment's verdict too (TD-185)
         over = len(args.findings) - cap

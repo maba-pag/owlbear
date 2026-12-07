@@ -94,11 +94,13 @@ class Ledger:
     def _read(self) -> tuple[Seen, str]:
         """The state, and why it could not be read; an absent file is the state before any read."""
         try:
-            return Seen.model_validate_json(self.path.read_bytes()), ""
+            seen = Seen.model_validate_json(self.path.read_bytes())
         except FileNotFoundError:
             return Seen(), ""
         except (OSError, ValidationError) as exc:
             return Seen(), f"{type(exc).__name__}: {exc}"
+        seen.failures = [item for item in seen.failures if item.source != "Impeccable releases"]
+        return seen, ""
 
     def _write(self, seen: Seen) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

@@ -394,16 +394,14 @@ def test_install_puts_a_missing_pack_in_place_with_no_newer_version(updating, mo
     assert client.post("/api/next/impeccable/install", headers=auth).status_code == 200
     m.impeccable.thread.join(10)
 
-    assert client.get("/api/next/impeccable", headers=auth).json()["install"] is None
+    assert client.get("/api/next/projects", headers=auth).json()["pack"]["install"] is None
     assert pack_files.installed() is not None
-    old = client.get("/api/next/design-pack?seen=1", headers=auth, follow_redirects=False)  # a page from before
-    assert (old.status_code, old.headers["location"]) == (307, "http://127.0.0.1/api/next/impeccable?seen=1")
     first = m.impeccable.thread
-    assert client.post("/api/next/design-pack/install", headers=auth).status_code == 200
-    assert m.impeccable.thread is not first  # the old route started an install of its own
+    assert client.post("/api/next/impeccable/install", headers=auth).status_code == 200
+    assert m.impeccable.thread is not first  # a repeated request verifies the already installed pin
     m.impeccable.thread.join(10)
     assert not m.impeccable.thread.is_alive()
-    assert client.get(old.headers["location"], headers=auth).json()["install"] is None
+    assert client.get("/api/next/projects", headers=auth).json()["pack"]["install"] is None
 
 
 def test_an_update_meeting_an_unexpected_error_says_it_whole_with_its_type(updating, whole_error, monkeypatch):
@@ -590,8 +588,7 @@ def test_a_process_of_an_installed_version_holds_a_lease_until_it_ends():
     assert not list((folder / leases.LEASES).iterdir())
 
 
-@pytest.mark.parametrize("open_update", [False, True])
-def test_a_version_goes_once_two_newer_ones_were_active_and_no_lease_holds_it(monkeypatch, open_update):
+def test_a_version_goes_once_two_newer_ones_were_active_and_no_lease_holds_it(monkeypatch):
     removed: list[str] = []
     monkeypatch.setattr(versions, "remove", lambda p: removed.append(p.name))
     for tag in ("v0.1", "v0.2", "v0.3", "v0.4"):
@@ -601,20 +598,6 @@ def test_a_version_goes_once_two_newer_ones_were_active_and_no_lease_holds_it(mo
     held.mkdir()
     (held / f"{os.getpid()}-{processes.started(os.getpid())!r}").touch()
 
-    if open_update:
-        root = local_home.root() / "updates"
-        root.mkdir()
-        old = local_home.root() / local_home.VERSIONS / "v0.1"
-        record = {
-            "state": "waiting",
-            "stages": [],
-            "log": [],
-            "context": {"checkout": {"root": str(old)}, "publication": {"root": str(old)}},
-        }
-        (root / "pds-update.json").write_text(json.dumps(record))
-        assert versions.prune() == []
-        assert old.is_dir()
-        (root / "pds-update.json").write_text(json.dumps(record | {"state": "discarded", "context": None}))
     assert versions.prune() == ["v0.1"]  # v0.2 is held; v0.3 has one newer; v0.4 runs
     assert removed == [".v0.1-removing"]  # renamed first: a process starting from it now finds nothing
     assert not (local_home.root() / local_home.VERSIONS / "v0.1").exists()

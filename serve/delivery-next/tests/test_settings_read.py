@@ -7,7 +7,6 @@ import subprocess
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,7 +15,6 @@ from copilot.generated import rpc
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from owlbear_delivery_next.impeccable import pack_files
 from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api
@@ -62,18 +60,9 @@ class Sources:
         self.alone.root.mkdir()
         self.said: list[str] = []
         self.models(["m1"])
-        self.releases(b"[]")
 
     def models(self, ids: list[str]) -> None:
         self.mp.setattr(model_choices, "_read", lambda: [model(i) for i in ids])
-
-    def releases(self, answer: bytes | Exception) -> None:
-        def fetch(_url: str, *_args: object) -> bytes:
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
-
-        self.mp.setattr(pack_files, "fetch", fetch)
 
     def reader(self, *stores: Store) -> Reader:
         return Reader(self.said.append, lambda: [self.alone, *stores])
@@ -162,11 +151,6 @@ def _shared_project(w: World) -> str:
     return str(w.root / "shop" / "config.json")
 
 
-def _releases(answer: bytes | Exception, w: World) -> str:
-    w.releases(answer)
-    return "GitHub's releases of"
-
-
 def _models(w: World) -> str:
     w.mp.setattr(model_choices, "_read", lambda: (_ for _ in ()).throw(RuntimeError("the CLI is gone")))
     return "the Copilot CLI's model list"
@@ -176,8 +160,6 @@ ELSEWHERE = '"elsewhere"'
 CASES = [  # what breaks, the source named, the Global value the read then finds (None: Global is as before)
     pytest.param(_diverge, settings_read.SHARED, '"mine"', id="sync-refuses"),  # the checkout's own, not pulled
     pytest.param(_no_remote, settings_read.SHARED, None, id="fetch-fails"),
-    pytest.param(partial(_releases, OSError("no route")), settings_read.IMPECCABLE, ELSEWHERE, id="impeccable-unknown"),
-    pytest.param(partial(_releases, b"not json"), settings_read.IMPECCABLE, ELSEWHERE, id="impeccable-error"),
     pytest.param(_models, settings_read.MODELS, ELSEWHERE, id="models"),
     pytest.param(_settings_json, settings_read.MACHINE, ELSEWHERE, id="machine-layer"),
     pytest.param(_alone_layer, settings_read.SHARED, ELSEWHERE, id="unshared-project-layer"),
@@ -216,17 +198,17 @@ def test_the_last_full_read_holds_through_a_partial_one_and_a_new_reader(sources
     mid = []
     monkeypatch.setattr(model_choices, "_read", lambda: mid.append(datetime.now(UTC)) or [model("m1")])
     one = sources.reader().read()
-    sources.releases(b"not json")
-    two = sources.reader().read()
-    kept = sources.reader().ledger.load()
-    sources.releases(b"[]")
+    with monkeypatch.context() as mp:
+        mp.setattr(settings_read.Reader, "_machine", lambda _self: [("machine.json", "not readable")])
+        two = sources.reader().read()
+        kept = sources.reader().ledger.load()
     three = sources.reader().read()
 
     assert (one.unshared, one.failures, one.succeeded_at) == (True, [], one.read_at)
     assert (two.succeeded_at, two.read_at > one.read_at) == (one.read_at, True)
     assert kept == two
-    assert [(f.source, f.at > one.read_at) for f in kept.failures] == [(settings_read.IMPECCABLE, True)]
-    assert "GitHub's answer is not JSON" in kept.failures[0].error
+    assert [(f.source, f.at > one.read_at) for f in kept.failures] == [(settings_read.MACHINE, True)]
+    assert kept.failures[0].error == "machine.json: not readable"
     assert (three.unshared, three.failures, three.succeeded_at) == (True, [], three.read_at)
     assert three.read_at > two.read_at
     assert all(got.read_at >= during for got, during in zip((one, two, three), mid, strict=True))
@@ -333,17 +315,6 @@ def test_an_unreadable_state_file_is_said_and_rebuilt(world, whole_error):
     after = reader.read()
 
     assert [(n.key, n.old, n.new) for n in after.notices] == [("agents.builder.model", '"A"', '"B"')]
-
-
-def test_unreached_impeccable_releases_are_said_whole_with_their_type(sources, whole_error):
-    sources.releases(PermissionError(whole_error))
-    place = f"GitHub's releases of {pack_files.manifest()['pack']}"
-    why = f"GitHub was not reached: PermissionError: {whole_error}"
-    reader = sources.reader()
-    reader.read()
-    assert f"settings read: {settings_read.IMPECCABLE} failed at {place}: {why}" in sources.said
-    failed = {f["source"]: f["error"] for f in reader.shown()["failures"]}
-    assert failed[settings_read.IMPECCABLE] == f"{place}: {why}"
 
 
 def test_a_failed_model_read_keeps_the_last_list_and_says_why(sources, tmp_path, monkeypatch, caplog, whole_error):
@@ -469,19 +440,19 @@ def test_a_read_never_takes_an_own_save_for_one_from_elsewhere_before_its_hook_r
 def test_a_source_s_whole_error_is_said_and_shown(sources, tmp_path, monkeypatch, whole_error):
     """#921 D1: a source's unexpected failure, type included, uncut in the read state and the host's log."""
 
-    def broken(**_kwargs: object) -> dict[str, object]:
+    def broken(_self):
         exc = RuntimeError(whole_error)
         exc.add_note("NOTE-MARK")
         raise exc
 
-    monkeypatch.setattr(settings_read.pack_update, "notice", broken)
+    monkeypatch.setattr(settings_read.Reader, "_machine", broken)
     c = client(Store(tmp_path / "shop"), sources.reader())
     expected = f"RuntimeError: {whole_error}\nNOTE-MARK"  # #971: its notes too
 
     [failure] = c.post("/api/next/config/read").json()["reads"]["failures"]
 
-    assert (failure["source"], failure["error"]) == (settings_read.IMPECCABLE, expected)
-    assert f"settings read: {settings_read.IMPECCABLE} failed: {expected}" in sources.said
+    assert (failure["source"], failure["error"]) == (settings_read.MACHINE, expected)
+    assert f"settings read: {settings_read.MACHINE} failed: {expected}" in sources.said
 
 
 def _raising(exc: Exception) -> Callable[..., object]:

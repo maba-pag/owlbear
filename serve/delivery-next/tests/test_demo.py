@@ -295,7 +295,7 @@ def _scenarios(found: dict[str, dict], projects: list[dict], backlog: dict, link
     assert [r["agent"] for r in compaction if r["unshared"] and r["project"]] == ["builder"]
     assert [r["agent"] for r in compaction if r["logs"] and not r["compacted"] and r["project"]] != []
     context = {r["role"]: r for r in found["agent"]["context"]["roles"]}
-    assert [r for r, x in context.items() if not x["latest"]] == ["updater"]
+    assert [r for r, x in context.items() if not x["latest"]] == ["design-judge"]
     assert {(x["latest"]["project"], x["latest"]["tier"]) for x in context.values() if x["latest"]} == {
         (p["name"], demo_metrics.TIER) for p in projects
     }

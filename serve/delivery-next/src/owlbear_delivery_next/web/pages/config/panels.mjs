@@ -81,7 +81,7 @@ export function agentsGroup() {
     <section class="panel" aria-labelledby="at-once-title">
       <p-heading size="lg"><h2 id="at-once-title" tabindex="-1">Sessions at once</h2></p-heading>
       <p-text>A step waits for a free slot before it starts. A visual check runs its judges in waves of the slots it
-        gets; an Impeccable update takes one slot per session. This machine's total holds across its projects.</p-text>
+        gets. This machine's total holds across its projects.</p-text>
       ${table("Sessions at once: they apply to the next step that starts", ["Setting", "Value"], "at-once",
         [setting("set-sessions", PLAIN_NAMES.sessions, ["sessions"], sessionsAtOnce())])}
       <p-text size="xs" color="contrast-medium">At least 1. Steps running now keep their sessions.</p-text>
@@ -122,7 +122,7 @@ export function guardrailsGroup() {
         + "followed), and is offered your own skills there (skills/), never one named as Delivery's. A plugin's files "
         + "and your agents stay off either way.",
         "Copilot Memory on lets every Delivery session recall the memories Copilot keeps for this repository, and "
-        + "the planner, preparer, builder and updater may save or vote on them; the Spotter and Retro "
+        + "the planner, preparer and builder may save or vote on them; the Spotter and Retro "
         + "never use it. A memory saved this way skips OwlBear's memory curation and reaches your later hand-run "
         + "chats in this repository, so off is recommended.")}
       ${table("Your instructions, skills and memory: they apply to the next session", ["Setting", "Value"],
@@ -198,24 +198,12 @@ export function memoryGroup() {
 }
 
 export function checksGroup() {
-  const loaded = state.loaded, text = (v) => cell(html`<p-text>${v}</p-text>`);
-  const share = (n, of) => `${n} (${Math.round((100 * n) / of)}%)`;
   return html`
     <section class="panel" aria-labelledby="general-title">
       <p-heading size="lg"><h2 id="general-title" tabindex="-1">Visual checks</h2></p-heading>
       ${table("Visual check settings: they apply to the next visual check", ["Setting", "Value"], "general",
         [setting("set-widths", PLAIN_NAMES.widths, ["widths"], widths()),
           setting("set-design_failures", PLAIN_NAMES.design_failures, ["design_failures"], designFailures())])}
-      <p-heading size="md"><h3 id="agreement-title" tabindex="-1">Agreement with your visual decisions</h3></p-heading>
-      <p-text id="impeccable" size="xs">${loaded.impeccable}</p-text>
-      <p-text id="agreement-note" size="xs" color="contrast-medium">${loaded.agreement.length
-        ? "From the decided rounds kept in the shared repository; below 20 rounds the numbers only inform."
-        : "No decided visual rounds yet, or no shared repository is set up."}</p-text>
-      ${table("How often each judge's verdict matched your Pass or Fail, per model",
-        ["Judge", "Model", "Decided", "Agreed", "Disagreed", "Unsure"], "agreement",
-        loaded.agreement.map((a) => row(...[a.judge, a.model, String(a.decided), share(a.agreed, a.decided),
-          share(a.disagreed, a.decided), share(a.unsure, a.decided)].map(text))),
-        { id: "agreement-table", hidden: !loaded.agreement.length })}
     </section>
     <section class="panel" aria-labelledby="merge-title">
       <p-heading size="lg"><h2 id="merge-title" tabindex="-1">Merge and cleanup</h2></p-heading>

@@ -373,7 +373,7 @@ def test_start_runs_one_detached_host_and_stop_ends_it() -> None:
         assert time.monotonic() < end, "the host never read at its start"
         time.sleep(0.2)
     assert (reads["failed"], reads["succeeded_at"], reads["notices"]) == (
-        [settings_read.IMPECCABLE, settings_read.MODELS], None, []
+        [settings_read.MODELS], None, []
     )  # fmt: skip
     assert control.stop(said.append) == 0
     assert (control.serve.running(), said[-1]) == (None, "OwlBear stopped; running steps finish on their own")

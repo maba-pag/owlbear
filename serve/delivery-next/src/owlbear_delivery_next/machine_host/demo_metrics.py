@@ -2,7 +2,7 @@
 
 7 agents in the two example projects, 4 models, 5 steps and "No step", 14 days of runs, 7 tools covering every
 outcome, and session logs: compactions with timing shares for 4 agents, a compacted session without a share, and an
-agent whose sessions are readable but never compacted. Context at start is measured for every role but the updater,
+agent whose sessions are readable but never compacted. Context at start is measured for every role but the design-judge,
 in both projects, over the last 10 days only (older sessions ran before measuring began), with one failed read and a
 reviewer whose skills stay in their category. Each line names its project by its registered name and its clone by
 its fixed id, as the Metrics page links rows to the served projects.
@@ -27,7 +27,7 @@ AGENTS = (  # (agent, step, its sessions' logs: "compacts", "never" compacts, or
     ("reviewer", "review", "compacts"),
     ("challenger", "plan", "never"),
     ("preparer", "check", None),
-    ("updater", "", None),
+    ("design-judge", "", None),
 )
 MODELS = ("claude-opus-5.5", "gpt-6.1-sol", "claude-haiku-5.5", "gpt-6-luna")
 TOOLS = {  # one run's tally per tool: together every outcome (accepted, invalid, checks, order, unsplit, lint, late)
@@ -111,7 +111,7 @@ def seed() -> None:
                 "clone": clone,
                 "project": name,
                 "name": name,
-                "change": "" if agent == "updater" else f"change-{day % 3}",
+                "change": "" if agent == "design-judge" else f"change-{day % 3}",
                 "step": step,
                 "job": "",
                 "agent": agent,
@@ -140,7 +140,7 @@ def seed() -> None:
                     _log(f"s-{rid}", 0, 0)
                 else:
                     _log(f"s-{rid}", calls, None if logs == "never" else 1 + k * 5 % calls)
-            if agent != "updater" and day < MEASURED:
+            if agent != "design-judge" and day < MEASURED:
                 lines.append(_context(place, at, model, size=(i, k), failed=agent == "preparer" and day == FAILED))
     if spend_ledger.append(lines):
         msg = "the demo's spend ledger could not be written"

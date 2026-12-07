@@ -5,29 +5,23 @@ gone. A step reserves none when it never starts an agent session (publish, follo
 up to the project's limit for a visual check that captures and judges (its judges
 run in waves of the grant); up to four for a step that runs round one of a brief's or a plan's challenge, whose four
 reviewers run in waves of the grant too; else one. The grant is written with the runner's record, so a restarted
-machine host counts it again before granting anything. An Impeccable update and a PDS audit take one slot for each of
-their sessions while they run.
+machine host counts it again before granting anything.
 """
 
 from __future__ import annotations
 
 import contextlib
 import dataclasses
-import subprocess
 import threading
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.audit_runs import job as audit_job
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_flow import challenge_reviewers, shaping_capture
 from owlbear_delivery_next.impeccable import pack_files
-from owlbear_delivery_next.impeccable_runs import pack_job, pack_replay, pack_run, pack_state
 from owlbear_delivery_next.local_system.slots import PACK
-from owlbear_delivery_next.pds_runs import hand_audit
-from owlbear_delivery_next.pds_runs import job as pds_job
 from owlbear_delivery_next.runtimes import maintained
-from owlbear_delivery_next.state_store import pds_run_record, project_home
 from owlbear_delivery_next.state_store.store import StoreError
 from owlbear_delivery_next.workflow_steps import check, clarification, handover
 from owlbear_delivery_next.workflow_steps import sessions as step_sessions
@@ -35,25 +29,18 @@ from owlbear_delivery_next.workflow_steps import sessions as step_sessions
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from contextlib import AbstractContextManager
-    from datetime import datetime
-    from pathlib import Path
 
     from owlbear_delivery_next.change_contracts.models import Change, Step
-    from owlbear_delivery_next.impeccable.calibration import Replay
-    from owlbear_delivery_next.impeccable_runs.pack_candidate import Candidate
-    from owlbear_delivery_next.impeccable_runs.pack_job import Job, Live
     from owlbear_delivery_next.local_system.maintenance import Kind, Maintenance
     from owlbear_delivery_next.local_system.slots import Slots
     from owlbear_delivery_next.project_host.host import Host
     from owlbear_delivery_next.runtimes.sdk_adapter import Session
     from owlbear_delivery_next.runtimes.session_result import Run
     from owlbear_delivery_next.state_store.store import Store
-    from owlbear_delivery_next.state_store.update_source import UpdateSource
 
 NO_AGENT = frozenset({StepKind.PUBLISH, StepKind.FOLLOW, StepKind.MERGE, StepKind.CLEANUP})
 ALL = 1_000  # as many as the project's limit and the machine's free slots allow
-WAIT = 2.0  # seconds between a pack session's checks for a stop while it waits
-WHO: dict[Kind, str] = {"pack": "Impeccable", "pds": "PDS", "audit": "the audit"}  # whose sessions, in a refusal
+WAIT = 2.0  # seconds between a maintenance session's checks for a stop while it waits
 
 
 def wanted(c: Change, step: Step | None) -> int:
@@ -158,7 +145,7 @@ def _queued(host: SlotOwner, key: str, note: Callable[[str], None]) -> None:
     said, turn = False, threading.Event()
     while not host.slots.take(host.key, key, 1, host.limit(), turn.set):
         if host.stopping():
-            msg = "OwlBear stops; the update did not get a session slot"
+            msg = "OwlBear stops; the session did not get a session slot"
             raise pack_files.PackError(msg)
         if not said:
             note("waiting for a session slot")
@@ -167,133 +154,14 @@ def _queued(host: SlotOwner, key: str, note: Callable[[str], None]) -> None:
         turn.clear()
 
 
-def packed(host: SlotOwner, job: Job) -> Job:
-    """Bind the updater, challenger and replay to the machine's slots.
-
-    A run the last host left open, or a legacy updater repository no ledger lease covers, is adopted as unknown work
-    so it is never removed. Without a running host there is no maintenance to own a session, so the sessions refuse.
-    """
-    job.live = pack_live(host, job.live, job.log)
-    job.maintenance = host.maintenance
-    interrupted(job, host.key)
-    return job
-
-
-def interrupted(job: Job, key: str) -> None:
-    """Hold the uncertain pack work a last host left running, whether or not it has PIDs or a directory.
-
-    Whatever the Job's startup did with the record, kept it as read, ended an interrupted run or set a stopped
-    publication waiting, only the file still holding that very record at that version is what the Job saw: anything
-    written over it is restored as it stands, held before any admission, and never receipted to the Job's run.
-    """
-    maintenance, legacy = job.maintenance, job.store.root / pack_run.UPDATER
-    if maintenance is None:
-        return
-    seen = pack_state.read_version(job.store.root / pack_state.FILE)  # one read, compared and restored alike
-    current = pack_state.holds(seen, job.state, job.version)
-    if job.interrupted is not None:
-        run = job.interrupted
-        if not (run["workspace"] and maintenance.owns(run["workspace"])):  # owned: importing it again holds it twice
-            notes: tuple[str, ...] = ()
-            if current and not run["workspace"]:  # the file holds its own rewrite at that version: receipted to it
-                notes = (maintenance.receipt_note(key, pack_state.digest(job.version), run["generation"]),)
-            _hold(maintenance, key, run["workspace"] or str(legacy), run["generation"], notes=notes)  # one save
-    else:
-        _restore_pack(maintenance, key, legacy, job.state, job.version)
-    if not current:
-        _restore_pack(maintenance, key, legacy, *seen)
-
-
-def _identity(
-    maintenance: Maintenance, key: str, record: dict[str, object], version: str
-) -> tuple[str, datetime | None]:
-    """A legacy record's generation: the one an older host's rewrite of this file version was given, else its own."""
-    return pack_state.resolved(record, version, lambda found: maintenance.receipted(key, found))
-
-
-def _hold(  # noqa: PLR0913 - one run's identity and what its hold records with it
-    maintenance: Maintenance,
-    key: str,
-    workspace: str,
-    generation: str,
-    started: datetime | None = None,
-    *,
-    notes: tuple[str, ...] = (),
-) -> None:
-    """Hold one run's uncertain work once per generation; a recovered generation is not held again.
-
-    *notes* are recorded in the same ledger save, so a rewrite's receipt never lands without its hold, or after it.
-    """
-    maintenance.adopt_uncertain(
-        f"{key}:{workspace}:{generation}", key, "pack", workspace=workspace, generation=generation, started=started,
-        notes=notes,
-    )  # fmt: skip
-
-
-def _adopt_legacy(maintenance: Maintenance, key: str, legacy: Path, record: dict[str, object], version: str) -> None:
-    """Hold a legacy updater repository for the record that left it; a folder with no record has no generation."""
-    if version == "absent":
-        maintenance.adopt_uncertain(f"{key}:legacy", key, "pack", workspace=str(legacy))
-        return
-    generation, started = _identity(maintenance, key, record, version)
-    maintenance.adopt_uncertain(
-        f"{key}:legacy", key, "pack", workspace=str(legacy), generation=generation, started=started
-    )
-
-
-def unloaded(maintenance: Maintenance, key: str, repo: Path) -> None:
-    """Hold the uncertain pack work of a project whose store did not open, read from its folder without opening it.
-
-    A record that cannot be read is held too: unreadable ownership is never taken for none (TD-242).
-    """
-    try:
-        root = project_home.current(repo)
-    except OSError, subprocess.CalledProcessError, StoreError:
-        maintenance.adopt_uncertain(f"{key}:unlocated", key, "pack", workspace=str(repo))  # its folder cannot be told
-        return
-    if root is None:
-        return
-    restore(maintenance, key, root)
-
-
-def restore(maintenance: Maintenance, key: str, root: Path) -> None:
-    """Hold uncertain update work from a former project's records without rewriting either record."""
-    _restore_pds(maintenance, key, root)
-    _restore_pack(maintenance, key, root / pack_run.UPDATER, *pack_state.read_version(root / pack_state.FILE))
-
-
-def _host_stopped(record: dict[str, Any]) -> bool:
-    """A startup rewrite is not proof that the ledger took custody before the host stopped again."""
-    return record.get("state") == "failed" and record.get("reason") == pack_state.HOST_STOPPED
-
-
-def _restore_pack(maintenance: Maintenance, key: str, legacy: Path, kept: dict[str, Any], version: str) -> None:
-    """Hold from one stable read; unreadable ownership is never taken for none."""
-    if version == "":
-        maintenance.adopt_uncertain(f"{key}:unreadable", key, "pack", workspace=str(legacy))
-        return
-    if version == "absent":
-        if legacy.is_dir():
-            _adopt_legacy(maintenance, key, legacy, {}, "absent")
-        return
-    workspace = kept.get("workspace")
-    if kept.get("state") == "running" or (workspace and _host_stopped(kept)):
-        if workspace and maintenance.owns(str(workspace)):
-            return  # a modern run the ledger already owns; the same record is not a second hold
-        generation, started = _identity(maintenance, key, kept, version)
-        _hold(maintenance, key, str(workspace or legacy), generation, started)
-    elif "workspace" not in kept and (legacy.is_dir() or pack_job.legacy_uncertain(kept)):
-        _adopt_legacy(maintenance, key, legacy, kept, version)
-
-
 def owned(
-    host: SlotOwner, note: Callable[[str], None], work: Callable[[Session], Run], kind: Kind = "pack"
+    host: SlotOwner, note: Callable[[str], None], work: Callable[[Session], Run], kind: Kind
 ) -> Callable[[Session], Run]:
     """Enter the SDK only as maintenance of *kind* owning a slot."""
 
     def run(cfg: Session) -> Run:
         if host.maintenance is None:
-            msg = f"the machine's maintenance ownership is not bound; {WHO[kind]}'s sessions cannot start"
+            msg = f"the machine's maintenance ownership is not bound; {kind} sessions cannot start"
             raise pack_files.PackError(msg)
         slot = admit(host, note)
         try:
@@ -305,14 +173,6 @@ def owned(
         return maintained.run_owned(host.maintenance, cfg, work, project=host.key, slot=slot, kind=kind)
 
     return run
-
-
-def pds(host: SlotOwner, store: UpdateSource) -> tuple[hand_audit.Hand, pds_job.Job]:
-    """Bind the machine's hand audit and PDS update to its slots."""
-    hand = hand_audit.Hand(store)
-    hand.maintenance = host.maintenance
-    hand.run = owned(host, lambda _said: None, lambda cfg: step_sessions.run(hand.store, cfg), "audit")
-    return hand, pds_packed(host, pds_job.Job(store))
 
 
 def audits(host: Host | None, store: Store) -> audit_job.Audits:
@@ -338,69 +198,3 @@ def audits(host: Host | None, store: Store) -> audit_job.Audits:
     owner = SlotOwner(project(host), host.slots, host.maintenance, lambda: limit(host), admitted, stopping)
     job.run = owned(owner, lambda _said: None, lambda cfg: step_sessions.run(store, cfg), "audit")
     return job
-
-
-def pds_packed(host: SlotOwner, job: pds_job.Job) -> pds_job.Job:
-    """*job* whose sessions each hold a slot as PDS maintenance; a run left open is held.
-
-    A run the last host left running is adopted as unknown work, so its workspace is never removed while a session of
-    it may still work. Without a running host its sessions refuse.
-    """
-    live = job.live
-    job.live = dataclasses.replace(
-        live, session=lambda store, cfg: owned(host, job.log, lambda bound: live.session(store, bound), "pds")(cfg)
-    )
-    job.maintenance = host.maintenance
-    if job.maintenance is not None:
-        if job.interrupted:
-            _hold_pds(job.maintenance, host.key, job.store.root, job.interrupted)
-        _restore_pds(job.maintenance, host.key, job.store.root)
-    return job
-
-
-def _restore_pds(maintenance: Maintenance, key: str, root: Path) -> None:
-    try:
-        seen = pds_run_record.observed(root)
-    except OSError, ValueError:
-        maintenance.adopt_uncertain(f"{key}:pds-unreadable", key, "pds", workspace=str(root / pds_run_record.RUNS))
-        return
-    if seen is not None and (seen[0].get("state") == "running" or _host_stopped(seen[0])):
-        _hold_pds(maintenance, key, root, pack_state.interrupted(*seen))
-
-
-def _hold_pds(maintenance: Maintenance, key: str, root: Path, run: dict[str, str]) -> None:
-    workspace = run["workspace"] or str(root / pds_run_record.RUNS)
-    if not maintenance.owns(workspace):
-        maintenance.adopt_uncertain(
-            f"{key}:{workspace}:{run['generation']}", key, "pds", workspace=workspace, generation=run["generation"],
-        )  # fmt: skip
-
-
-def busy(job: Job, hand: hand_audit.Hand, pds: pds_job.Job) -> list[str]:
-    """Update work the machine waits for before stopping."""
-    return [
-        *(["an Impeccable replay"] if job.replays else ["an Impeccable update"] if job.busy() else []),
-        *(["a PDS audit"] if hand.busy() else []),
-        *(["a PDS update"] if pds.busy() else []),
-    ]
-
-
-def pack_live(host: SlotOwner, live: Live, note: Callable[[str], None]) -> Live:
-    """Bind the updater, challenger and replay to maintenance and a session slot."""
-
-    def update(store: UpdateSource, cfg: Session) -> Run:
-        return owned(host, note, lambda bound: live.update(store, bound))(cfg)
-
-    def challenge(store: UpdateSource, cfg: Session) -> Run:
-        return owned(host, note, lambda bound: live.challenge(store, bound))(cfg)
-
-    def replay(
-        store: UpdateSource,
-        candidate: Candidate | None,
-        run: Callable[[Session], Run] | None = None,
-        *,
-        keep: Callable[[Path], bool] | None = None,
-    ) -> Replay:
-        return live.replay(store, candidate, owned(host, note, run or pack_replay.sdk_run), keep=keep)
-
-    return dataclasses.replace(live, update=update, challenge=challenge, replay=replay)

@@ -188,28 +188,6 @@ def targets(states: Iterable[str], criteria: Iterable[str], owner: Iterable[str]
     return tuple(dict.fromkeys([*states, *criteria, *owner]))
 
 
-def given(cfg: Session) -> DesignInput:
-    """A design session's inputs as the round keeps them."""
-    return DesignInput(message=cfg.message, reveal=cfg.reveal, images=list(cfg.observe().changed))
-
-
-def replayed(base: Session, kept: VisualRound, images: Sequence[Image]) -> list[Session]:
-    """The design sessions of a kept round again, with its exact messages and images (calibration replay, §3.5).
-
-    Raises:
-        ValueError: The kept inputs do not show each of the round's images once, in batches within the budget.
-    """
-    named = {i.name: i for i in images}
-    parts = [[named[n] for n in sent.images if n in named] for sent in kept.design_inputs]
-    if sorted(n for sent in kept.design_inputs for n in sent.images) != sorted(named) or not all(
-        p and _fits(p, visual.MAX_SHOTS, visual.MAX_BYTES) for p in parts
-    ):
-        msg = f"round {kept.number}'s design inputs do not show its {len(named)} images once each within the budget"
-        raise ValueError(msg)
-    allowed = targets(kept.states, kept.criteria, kept.owner)  # as the round had them: replay has no Change
-    return [_design_judge(base, kept.head, sent, p, allowed) for sent, p in zip(kept.design_inputs, parts, strict=True)]
-
-
 def _design_judge(
     base: Session, head: str, sent: DesignInput, batch: Sequence[Image], allowed: tuple[str, ...]
 ) -> Session:
@@ -442,7 +420,6 @@ def recorded(  # noqa: PLR0913 - one round from every judged input
     images: Sequence[Image],
     settings: Settings,
     now: datetime,
-    inputs: Sequence[DesignInput] = (),
 ) -> VisualRound:
     """The round both judges judged: its capture, the pack and the settings it ran with, the blind mapping, evidence."""
     correct, designs = runs
@@ -459,7 +436,6 @@ def recorded(  # noqa: PLR0913 - one round from every judged input
         pack=pack_files.identity(),
         design_failures=settings.design_failures,
         blind={i.name: i.side for i in images},
-        design_inputs=list(inputs),
         verdicts=[
             correctness(correct, roles.chosen(settings, "visual-review"), now),
             design(designs, images, roles.chosen(settings, "design-review"), now),

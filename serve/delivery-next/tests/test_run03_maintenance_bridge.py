@@ -2,11 +2,8 @@
 
 import asyncio
 import contextvars
-import json
 import shutil
-import subprocess
 import time
-from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,19 +15,15 @@ from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.memory_curation_tools import MemoryCurationResult
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
-from owlbear_delivery_next.change_contracts.visual_records import DesignInput, JudgeVerdict, OwnerDecision, VisualRound
-from owlbear_delivery_next.impeccable import calibration, design_tools
-from owlbear_delivery_next.impeccable_runs import pack_job, pack_replay
-from owlbear_delivery_next.local_system import local_home, maintenance, processes
+from owlbear_delivery_next.local_system import maintenance, processes
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.local_system.slots import Slots
-from owlbear_delivery_next.machine_host import curation, update_jobs
-from owlbear_delivery_next.project_host import session_slots
+from owlbear_delivery_next.machine_host import curation
 from owlbear_delivery_next.runtimes import loop_owner, maintained, sdk_adapter, sdk_teardown
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.settings import config, roles
+from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import GlobalLayer
-from owlbear_delivery_next.state_store import settings_carry, update_home
+from owlbear_delivery_next.state_store import settings_carry
 from owlbear_delivery_next.state_store.store import update_layer
 
 OWNER = contextvars.ContextVar("owner", default="none")
@@ -340,109 +333,3 @@ def test_a_curation_worker_keeps_its_workspace_only_while_its_deadline_lease_is_
     assert slots.counts(curation.SLOT)[2] == (1 if held else 0)
     if held:
         shutil.rmtree(workspace)  # the test's own leftover; production keeps it for the owner to reconcile
-
-
-def git(cwd: Path, *args: str) -> None:
-    who = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
-    subprocess.run(["git", *who, *args], cwd=cwd, check=True, capture_output=True)  # noqa: S603, S607
-
-
-def design_look() -> design_tools.DesignLook:
-    return design_tools.DesignLook(
-        verdict="pass", findings=[], preferences=[], covered_paths=["home-1280-A.png", "home-1280-B.png"]
-    )
-
-
-@pytest.fixture
-def replay_store(shared_repo):
-    """OwlBear's calibration rounds and the machine's maintenance lane."""
-    (Path(local_home.root()) / "data.json").write_text(json.dumps({"repository": str(shared_repo[0])}))
-    store = update_jobs.Source()
-    slots = Slots(lambda: 1)
-    ledger = maintenance.Maintenance(slots, boot=lambda: 10.0, observe=lambda *_a: False)
-    return store, session_slots.SlotOwner(update_home.KEY, slots, ledger, lambda: 1, nullcontext, lambda: False)
-
-
-def seed_design_round(store, tmp_path, role: roles.RoleModel) -> None:
-    """One decided round judged by the role's model, so the replay judges it again."""
-    after, before = tmp_path / "after.png", tmp_path / "before.png"
-    after.write_bytes(b"after")
-    before.write_bytes(b"before")
-    names = ["home-1280-A.png", "home-1280-B.png"]
-    judged = VisualRound(
-        number=1, head="a" * 40, tree="b" * 40, states={"home": 1}, widths=[1280], pack="impeccable-4.5.2.1+x",
-        blind={"home-1280-A.png": "after", "home-1280-B.png": "before"},
-        design_inputs=[DesignInput(message="judge home", reveal="The detector found: none.", images=names)],
-        verdicts=[
-            JudgeVerdict(lens="correctness", verdict="pass", usage_verified=True),
-            JudgeVerdict(
-                lens="design", verdict="pass", usage_verified=True,
-                model=role.model, effort=role.effort, context=role.context,
-            ),
-        ],
-        decision=OwnerDecision(outcome="pass", at=AT),
-        outcome="merge",
-        at=AT,
-    )  # fmt: skip
-    shots = {"after-home-1280.png": after, "before-home-1280.png": before}
-    calibration.keep(store.shared, store.name, "c1", judged, shots)
-
-
-def judge_world(make, store, *, resistant, absent):
-    """The design judge's fake transport: its budget passes before the valid result, and only its look is valid."""
-    look = design_look()
-    return make(
-        resistant=resistant,
-        absent=absent,
-        payload=design_tools.DesignResult(**look.model_dump()),
-        jump=roles.limit(store.settings(), "design-review") + 1.0,
-        look=look,
-    )
-
-
-def replay_through_entry(store, host):
-    """The calibration replay owns a machine slot and uses the real judge entry."""
-    live = session_slots.pack_live(host, pack_job.Live(), lambda _text: None)
-    return live.replay(store, None, keep=lambda path: host.maintenance.retained(str(path)))
-
-
-def test_a_replay_judge_whose_deadline_is_unknown_keeps_its_scratch_and_lease_across_a_reload(
-    bridge, replay_store, tmp_path
-):
-    make, _ = bridge
-    store, host = replay_store
-    seed_design_round(store, tmp_path, roles.chosen(store.settings(), "design-review"))
-    world = judge_world(make, store, resistant=True, absent=None)
-
-    with pytest.raises(pack_replay.ReplayError):
-        replay_through_entry(store, host)
-
-    [step] = world.steps
-    work = step.cfg.worktree
-    assert world.accepted == [False]  # the late valid result never replaces the deadline outcome
-    assert world.signals == []
-    assert (work / "owned.txt").read_text() == "the session's output"
-    [lease] = host.maintenance.read()["sessions"]
-    assert lease["state"] == "held"
-    assert lease["workspace"] == str(work)
-    fresh = maintenance.Maintenance(Slots(lambda: 1, closed=True), boot=lambda: 10.0, observe=lambda *_a: None)
-    fresh.slots.open()
-    assert fresh.retained(str(work))
-    assert fresh.slots.counts(host.key) == (1, 1, 1)
-    assert fresh.slots.take(host.key, "pack:next", 1, 1) == 0  # the held judge keeps the machine's one slot
-
-
-def test_a_replay_judge_confirmed_gone_releases_its_lease_and_removes_its_scratch(bridge, replay_store, tmp_path):
-    make, _ = bridge
-    store, host = replay_store
-    seed_design_round(store, tmp_path, roles.chosen(store.settings(), "design-review"))
-    world = judge_world(make, store, resistant=False, absent=False)
-
-    replay_through_entry(store, host)
-
-    [step] = world.steps
-    work = step.cfg.worktree
-    [lease] = host.maintenance.read()["sessions"]
-    assert lease["state"] == "released"
-    assert not host.maintenance.retained(str(work))
-    assert not work.exists()  # the scratch cleanup actually ran once the judge was confirmed gone

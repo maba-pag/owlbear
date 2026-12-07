@@ -18,7 +18,7 @@ from owlbear_delivery_next.change_flow.status import RESUME, status
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import data_repo, maintenance
 from owlbear_delivery_next.local_system.slots import Slots
-from owlbear_delivery_next.machine_host import cases_job, chats, update_jobs
+from owlbear_delivery_next.machine_host import cases_job, chats
 from owlbear_delivery_next.machine_host.auto_update import Auto
 from owlbear_delivery_next.machine_host.cases_job import CasesJob
 from owlbear_delivery_next.machine_host.curation import Curation
@@ -28,9 +28,8 @@ from owlbear_delivery_next.machine_host.project import Project, recorded
 from owlbear_delivery_next.machine_host.retro_job import DRAIN, RetroJob
 from owlbear_delivery_next.machine_host.update import Updater
 from owlbear_delivery_next.machine_host.update_checks import Checks
-from owlbear_delivery_next.project_host import session_slots
 from owlbear_delivery_next.runtimes import settings_read
-from owlbear_delivery_next.state_store import machine_settings, registry, settings_carry, update_home
+from owlbear_delivery_next.state_store import machine_settings, registry, settings_carry
 from owlbear_delivery_next.state_store.store import StoreError
 
 if TYPE_CHECKING:
@@ -79,13 +78,12 @@ class Machine:
         self.total = 0  # until the machine's total is read; unset, no session starts (2026-10-23)
         self.slots = Slots(self._sessions, closed=True)  # opened once every project's live steps are counted
         self.maintenance = maintenance.Maintenance(self.slots)
-        self.updates = update_jobs.Updates(self)
         self.reads = settings_read.Reader(self.say, lambda: [o.store for o in list(self.projects.values()) if o.store])
         self.updater = Updater(self)
         self.auto = Auto(self)
         self.impeccable = Impeccable(self)
         self.onboarding = Onboarding(self)  # Add project's runs (item 15)
-        self.checks = Checks(self)  # OwlBear's, PDS's and Impeccable's update checks (D-01M63CCVRK8ZKFENY9F4A2K11A)
+        self.checks = Checks(self)  # OwlBear's update checks (D-01M63CCVRK8ZKFENY9F4A2K11A)
         self.curation = Curation(
             self.slots,
             fenced=self._curation_fence,
@@ -173,8 +171,6 @@ class Machine:
             p.state, p.reason = "failed", f"it could not load: {failure(exc)}"
         if p.state == "failed":
             self.slots.restore(entry.id, recorded(Path(entry.path)))  # its runners may live on without a host
-            # read from its folder, never through a Job: the store may belong to another host that still runs (TD-242)
-            session_slots.unloaded(self.maintenance, entry.id, Path(entry.path))
         self.say(f"{p.name}: {p.state}" + (f": {p.reason}" if p.reason else ""))
         return p
 
@@ -298,9 +294,9 @@ class Machine:
             if p.host:
                 p.host.wake.set()
 
-    def _unproven_packs(self) -> list[str]:
-        """Each project whose pack or PDS session the ledger holds, loaded or not: idle once the SDK returns."""
-        names = {pid: p.name for pid, p in list(self.projects.items())} | {update_home.KEY: "Updates"}
+    def _held_maintenance(self) -> list[str]:
+        """Each maintenance session the ledger still holds, whether its project is loaded or not."""
+        names = {pid: p.name for pid, p in list(self.projects.items())} | {"updates": "Updates"}
         return [f"{names.get(k, k)}: {said}" for kind, said in UNPROVEN.items() for k in self.maintenance.holding(kind)]
 
     def left(self) -> list[str]:
@@ -313,8 +309,7 @@ class Machine:
             + self.retro.working()
             + self.onboarding.working()
             + self.impeccable.working()
-            + self.updates.working()
-            + self._unproven_packs()
+            + self._held_maintenance()
         )
 
     def fence(self, text: str) -> list[str]:
@@ -337,8 +332,7 @@ class Machine:
             + self.chats.working()
             + self.retro.working()
             + self.onboarding.working()
-            + self.updates.working()
-            + self._unproven_packs()
+            + self._held_maintenance()
         )
 
     def fenced(self) -> None:

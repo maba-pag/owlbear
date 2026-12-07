@@ -17,8 +17,6 @@ PAGES = [
     ("/config", "Settings"),
     ("/maintenance", "Maintenance"),
     ("/updates/owlbear", "OwlBear"),
-    ("/updates/pds", "Porsche Design System"),
-    ("/updates/impeccable", "Impeccable"),
 ]
 WORK = PAGES[:5]  # the top row's links; every page is in the menu (D-01M63C8375KV9WA6NH8K2MB8PN)
 WORK_LEVEL = PAGES[:6]  # the menu's Work level: the top row's pages and Improvement (#716)
@@ -35,7 +33,6 @@ ASKING = {
     "/projects",
     "/config",
     "/updates/owlbear",
-    "/updates/impeccable",
 }
 
 

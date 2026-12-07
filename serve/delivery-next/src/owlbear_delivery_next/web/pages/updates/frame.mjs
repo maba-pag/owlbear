@@ -1,4 +1,4 @@
-// The frame the three Updates pages share (D-01M63CBWYPQZF3WBZ915YY3Q28): the version in use and the newest one,
+// The OwlBear update page's frame (D-01M63CBWYPQZF3WBZ915YY3Q28): the version in use and the newest one,
 // Search for updates, the last successful check, a failure's time and reason only once two came in a row, and the
 // link to the settings that say how often it looks.
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
@@ -7,9 +7,7 @@ import { checks, listen, readChecks, search, update } from "./checks.mjs";
 
 export const SETTINGS = "/config#machine-title";  // Settings ▸ This machine, where every update setting is
 const STATES = { newer: ["newer version", "info"], current: ["up to date", "success"],
-  unknown: ["not known", "secondary"], failed: ["check failed", "error"],
-  running: ["update running", "secondary"], waiting: ["update waiting for you", "warning"],  // PDS's, its run's
-  merged: ["merged, not released yet", "info"] };
+  unknown: ["not known", "secondary"], failed: ["check failed", "error"] };
 const own = { busy: false, error: "", show: () => {} };
 
 export function when(iso) {
@@ -67,9 +65,7 @@ function newest(u) {
   // the host keeps a newer version it found through failed checks, until it is applied or found withdrawn
   if (u.latest && u.latest !== u.current) {
     const last = standing(u) === "newer" ? "" : ", last known available";
-    const unread = u.name === "pds" && checks.all?.runs_unread
-      ? `the machine's last update could not be read: ${checks.all.runs_unread}` : "";
-    const said = [u.detail, unread].filter(Boolean).join("; ");
+    const said = u.detail;
     return `${u.latest}${said ? ` (${said})` : ""}${last}`;
   }
   if (standing(u) === "current") return `${u.latest || u.current}, the one in use`;

@@ -1,6 +1,6 @@
 """One read of everything Settings shows from outside (#810): at host start, every hour and on Settings' Read again.
 
-A read pulls the shared settings, reads every settings layer, the offered models, Impeccable's releases and this
+A read pulls the shared settings, reads every settings layer, the offered models and this
 machine's settings, each source on its own: one that fails is named with where and why while the others still
 update. What it found goes to the read state (`settings_seen`), which the Settings and Changes pages show.
 """
@@ -13,7 +13,6 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.impeccable import pack_update
 from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.runtimes import model_choices
 from owlbear_delivery_next.runtimes.settings_seen import NAME, Failure, Ledger, Seen, flatten
@@ -30,7 +29,7 @@ if TYPE_CHECKING:
 
 EVERY = 3600.0  # seconds between the host's reads
 DRAIN = 120.0  # seconds a stopping host waits for a running read
-SHARED, MODELS, IMPECCABLE, MACHINE = "shared settings", "models", "Impeccable releases", "this machine's settings"
+SHARED, MODELS, MACHINE = "shared settings", "models", "this machine's settings"
 
 type Missed = list[tuple[str, str]]  # each failure's place (a file, a folder, a service; may be empty) and detail
 
@@ -50,14 +49,14 @@ class Reader:
         with self._run:
             failures: list[Failure] = []
             glob, unshared = None, False
-            for source in (SHARED, MODELS, IMPECCABLE, MACHINE):
+            for source in (SHARED, MODELS, MACHINE):
                 if self.stopping is not None and self.stopping.is_set():
                     return self.ledger.load()
                 try:
                     if source == SHARED:
                         missed, glob, unshared = self._shared()
                     else:
-                        missed = {MODELS: self._models, IMPECCABLE: self._impeccable, MACHINE: self._machine}[source]()
+                        missed = {MODELS: self._models, MACHINE: self._machine}[source]()
                 except Exception as exc:  # noqa: BLE001 - one source's surprise is that source's failure
                     missed = [("", failure(exc))]
                 for place, detail in missed:
@@ -149,11 +148,6 @@ class Reader:
     def _models(self) -> Missed:
         error = self.offered.refresh()["error"]
         return [("the Copilot CLI's model list", error)] if error else []
-
-    def _impeccable(self) -> Missed:
-        n = pack_update.notice(refresh=True, force=True)
-        place = f"GitHub's releases of {n['pack']}"
-        return [(place, n.get("detail") or "upstream was not reached")] if n["state"] in ("unknown", "error") else []
 
     def _machine(self) -> Missed:
         missed = _unreadable([local_home.root() / MACHINE_SETTINGS], MachineLayer)

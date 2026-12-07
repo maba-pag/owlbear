@@ -30,21 +30,15 @@ SESSIONS: dict[str, Role] = {
     "amendment-revise": "shaper",  # that candidate revised for its challenge's findings
     "amendment-challenge": "challenger",  # its independent verdict (TD-185)
     "amendment-reconsider": "challenger",  # an amendment finding the owner sent back with a note (TD-193)
-    "pack-challenge": "challenger",  # an Impeccable update, before it is activated (TD-101)
-    "pack-reconsider": "challenger",  # a pack finding the owner sent back with a note (TD-220)
-    "pack-update": "updater",  # the Impeccable update's writing session (TD-125)
     "memory-curation": "curator",  # one memory folder's automatic curation (item 5 slice 4)
     "decision-pick": "picker",  # the explicit decision lookup's session limit
     "clarification-check": "picker",  # an owner's clarification against the approved brief (TD-461)
     "question-admission": "picker",  # exact executable options and checked recommendations (#1063)
-    "pds-audit": "auditor",  # a PDS deprecation audit, of a candidate or of the installed pages (#777)
     "doc-audit": "project-auditor",
     "agent-audit": "project-auditor",
     "code-audit": "project-auditor",
     "audit-verify": "audit-verifier",
     "exception-judgment": "quality-judge",
-    "pds-update": "updater",  # the PDS update's page edits
-    "pds-challenge": "challenger",  # a PDS update, before it is published
 }
 
 

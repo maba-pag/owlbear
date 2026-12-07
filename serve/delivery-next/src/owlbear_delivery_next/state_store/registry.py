@@ -26,6 +26,7 @@ from owlbear_delivery_next.settings.config import MachineValues
 from owlbear_delivery_next.state_store import fd_tree, project_home
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, StoreError
 from owlbear_delivery_next.state_store.git_images import GitImages
+from owlbear_delivery_next.state_store.layers import PARKED_MACHINE_KEYS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -97,6 +98,16 @@ class Machine(Record):
     settings_pending: str = ""  # why the carry or the move is not done yet; shown on the Settings page
     global_written: list[str] = Field(default_factory=list)  # the digest of the last carry or move write to Global,
     # kept until both are published
+
+    @model_validator(mode="before")
+    @classmethod
+    def _parked_settings(cls, data: object) -> object:
+        if isinstance(data, dict):
+            data = dict(data)
+            for section in ("settings", "settings_moving"):
+                if isinstance(values := data.get(section), dict):
+                    data[section] = {key: value for key, value in values.items() if key not in PARKED_MACHINE_KEYS}
+        return data
 
     @model_validator(mode="before")
     @classmethod

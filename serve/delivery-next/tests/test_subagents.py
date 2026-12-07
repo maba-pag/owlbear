@@ -126,7 +126,6 @@ def test_anything_but_a_builtin_still_voids_the_step(tmp_path, events, detail):
         (StepKind.REVIEW, ""),
         (StepKind.REVIEW, "challenger"),
         (StepKind.CHECK, ""),
-        (StepKind.BUILD, "updater"),
     ],
 )
 def test_a_role_whose_setting_is_off_may_start_none(tmp_path, kind, role):

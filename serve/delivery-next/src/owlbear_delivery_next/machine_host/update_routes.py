@@ -18,7 +18,7 @@ def router(machine: Machine) -> APIRouter:
 
     @routes.get("/updates")
     def updates() -> dict[str, Any]:
-        """OwlBear's, PDS's and Impeccable's state: newer, current, unknown or failed; and how many can be run."""
+        """OwlBear's state: newer, current, unknown or failed; and how many can be run."""
         return machine.checks.read()
 
     @routes.post("/updates/{name}/check")

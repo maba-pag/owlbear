@@ -36,6 +36,7 @@ DETAIL = 60000  # one review batch: up to 20 new and 20 owner-decided findings o
 
 type Actor = Literal["you", "delivery", "github"]
 type Channel = Literal["status-view", "chat"]
+# Includes historical role names for stored profiles: repairer, updater and auditor.
 type Role = Literal[
     "planner", "builder", "reviewer", "challenger", "design-judge", "preparer", "shaper", "updater",
     "picker", "curator", "spotter", "retro", "retro-review", "auditor", "project-auditor",

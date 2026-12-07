@@ -1,1 +1,1 @@
-"""Impeccable update job and its rounds."""
+"""Settlement of decided and waived visual rounds."""

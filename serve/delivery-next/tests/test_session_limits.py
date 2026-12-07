@@ -1,4 +1,4 @@
-"""Session limits at launch (TD-336): reservations, the wait outside the runner, the grant in the runner, pack jobs."""
+"""Session limits at launch (TD-336): reservations, the wait, the runner's grant and audit reservations."""
 
 import subprocess
 import threading
@@ -29,7 +29,6 @@ from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.change_flow.status import Activity, card, status
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.impeccable.pack_files import PackError
-from owlbear_delivery_next.impeccable_runs.pack_job import Live
 from owlbear_delivery_next.local_system import maintenance, processes
 from owlbear_delivery_next.local_system.slots import Slots
 from owlbear_delivery_next.project_host import session_slots
@@ -37,7 +36,6 @@ from owlbear_delivery_next.project_host.host import Host, RunnerRecord
 from owlbear_delivery_next.runtimes import sdk_adapter
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings.config import Layer
-from owlbear_delivery_next.state_store import update_home
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import sessions
 
@@ -45,10 +43,10 @@ NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 DONE = Run("done", termination=processes.Termination(confirmed=True))
 
 
-def pack_session(root):
-    """The configuration a pack session hands its maintenance ownership; the SDK never runs in these tests."""
+def audit_session(root):
+    """The configuration an audit session hands its maintenance ownership; the SDK never runs in these tests."""
     return sdk_adapter.Session(
-        kind=StepKind.REVIEW, worktree=root, session_id="pack", message="pack", resume=False,
+        kind=StepKind.REVIEW, worktree=root, session_id="audit", message="audit", resume=False,
         policy=Policy(root), observe=lambda: tools.Worktree("", ""), checks=(), model="synthetic",
     )  # fmt: skip
 
@@ -253,34 +251,39 @@ def test_a_session_under_a_grant_of_0_is_refused_before_any_adapter_and_stops_th
     )
 
 
-def update_owner(fake):
+def audit_owner(fake):
     return session_slots.SlotOwner(
-        update_home.KEY, fake.host.slots, fake.host.maintenance, lambda: 1, nullcontext, fake.host.stopped.is_set
+        fake.host.record.project,
+        fake.host.slots,
+        fake.host.maintenance,
+        lambda: 1,
+        nullcontext,
+        fake.host.stopped.is_set,
     )
 
 
-def test_a_pack_updates_sessions_hold_the_machine_slots_and_its_wait_is_logged(store, tmp_path):
+def test_an_audit_session_holds_the_machine_slot_and_waits_its_turn(store, tmp_path):
     fake = Fake(store, tmp_path, Slots(lambda: 1))
-    assert fake.host.slots.take("p", "c1", 1, 2) == 1  # another project holds the only machine slot
+    assert fake.host.slots.take("other", "c1", 1, 2) == 1  # another project holds the only machine slot
     notes, ran = [], threading.Event()
-    live = session_slots.pack_live(update_owner(fake), Live(update=lambda *_a: ran.set() or DONE), notes.append)
-    worker = threading.Thread(target=lambda: live.update(store, pack_session(tmp_path)))
+    work = session_slots.owned(audit_owner(fake), notes.append, lambda _cfg: ran.set() or DONE, "audit")
+    worker = threading.Thread(target=lambda: work(audit_session(tmp_path)))
     worker.start()
     worker.join(0.3)
     assert (ran.is_set(), notes) == (False, ["waiting for a session slot"])
-    fake.host.slots.give("p", "c1")
+    fake.host.slots.give("other", "c1")
     worker.join(5)
     assert ran.is_set()
-    assert fake.host.slots.counts(update_home.KEY) == (0, 1, 0)  # given back once the session call returned
+    assert fake.host.slots.counts(fake.host.record.project) == (0, 1, 0)  # given back once the session call returned
 
 
-def test_a_pack_update_waiting_when_owlbear_stops_gives_up_its_place(store, tmp_path):
+def test_an_audit_waiting_when_owlbear_stops_gives_up_its_place(store, tmp_path):
     fake = Fake(store, tmp_path, Slots(lambda: 1))
     fake.host.slots.take("q", "q1", 1, 1)
     fake.host.stopped.set()
-    live = session_slots.pack_live(update_owner(fake), Live(challenge=lambda *_a: pytest.fail("ran")), lambda _n: None)
+    work = session_slots.owned(audit_owner(fake), lambda _n: None, lambda _cfg: pytest.fail("ran"), "audit")
     with pytest.raises(PackError, match="did not get a session slot"):
-        live.challenge(store, pack_session(tmp_path))
+        work(audit_session(tmp_path))
     assert fake.host.slots.waiting == {}
 
 

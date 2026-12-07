@@ -11,7 +11,7 @@ const PARTS = {
   agents: ["agents", "models", "shaper", "subagents", "limits", "runs", "rounds", "at-once", "sessions"],
   guardrails: ["spotter", "user-config", "load_user", "guard"],
   memory: ["memory", "curation", "curator_threshold"],  // the curation section and its threshold moved here
-  checks: ["general", "widths", "design_failures", "agreement", "impeccable", "merge", "prefs", "pr", "github_account"],
+  checks: ["general", "widths", "design_failures", "merge", "prefs", "pr", "github_account"],
   project: ["folder", "rename"],
   "this-machine": ["machine", "global-machine"],
 };

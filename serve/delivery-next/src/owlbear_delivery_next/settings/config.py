@@ -42,7 +42,9 @@ CONFIG_FORMAT = 23  # 3 renamed the designer to design-judge (TD-169); 4 minutes
 # 22 the account a project's GitHub writes are made by (TD-402);
 # 23 the shaper's wait before Delivery starts a missing brief challenge (D-01M6P1685N1R5W2PPV5SHKR2H0)
 CARRIED_FORMAT = 10  # a Global layer below it has not had the built-in values carried in (``settings_carry.carry``)
-ROLES: tuple[Role, ...] = tuple(role for role in get_args(Role.__value__) if role != "repairer")
+ROLES: tuple[Role, ...] = tuple(
+    role for role in get_args(Role.__value__) if role not in {"repairer", "updater", "auditor"}
+)
 type SettingsRole = Literal[*ROLES]
 type Source = Literal["default", "global", "machine", "project", "builder"]
 type Channel = Literal["minor", "major"]  # every minor version, or major versions only (TD-300)
@@ -209,8 +211,6 @@ class MachineValues(Record):
     enrolled_chats: list[str] | None = None  # workspace folders whose chats the Spotter and Retro may read; [] is none
     # Hours between timed update checks. Unset: only launch and hand checks, and no project's work starts (#808).
     update_check_hours_owlbear: int | None = Field(default=None, ge=1, le=HOURS)
-    update_check_hours_pds: int | None = Field(default=None, ge=1, le=HOURS)
-    update_check_hours_impeccable: int | None = Field(default=None, ge=1, le=HOURS)
 
     @field_validator("enrolled_chats")
     @classmethod
@@ -275,7 +275,7 @@ class Effective(Record):
         return self
 
 
-LOOPED: tuple[Role, ...] = ("shaper", "planner", "builder", "updater")  # whose work runs a challenge loop (TD-209)
+LOOPED: tuple[Role, ...] = ("shaper", "planner", "builder")  # whose work runs a challenge loop (TD-209)
 UNTIMED: tuple[Role, ...] = ("shaper", "spotter")  # the shaping chat has no session limit; a Spotter look is no session
 TIMED = ("minutes", "subagents")
 

@@ -20,7 +20,7 @@ from owlbear_delivery_next.change_contracts import (
 )
 
 JUDGES = frozenset({"challenger", "design-judge", "picker", "curator"}) | frozenset(
-    {"auditor", "project-auditor", "audit-verifier", "quality-judge"}
+    {"project-auditor", "audit-verifier", "quality-judge"}
 )
 LOOKERS = frozenset({"planner", "builder", "reviewer", "preparer"})
 Args = tool_types.Args
@@ -427,7 +427,6 @@ SCAN_DESIGN = "scan_design"  # the builder's design detector on a UI Change (sli
 LOOKUP = "lookup_decisions"  # which decisions govern a question, answered by the picker (TD-456, TD-459)
 PICKER = "picker"  # an SDK-only session whose one tool is its result (TD-459)
 CURATOR = "curator"  # automatic memory curation: its memory tools, then its report as its result (item 5 slice 4)
-AUDITOR = "auditor"  # the PDS deprecation audit: read tools, then its report as its result (#777)
 # Sessions that judge with a verdict whatever their role, such as the reviewer's screenshot judgement (TD-108)
 VERDICTS = frozenset({
     "visual-review", "design-review", "plan-challenge", "brief-challenge", "amendment-challenge",
@@ -436,14 +435,14 @@ VERDICTS = frozenset({
 
 
 def asks(role: str, *, judging: bool = False) -> bool:
-    """Whether a session may ask; judges and the updater leave questions to Delivery."""
-    return role not in JUDGES and role != "updater" and not judging
+    """Whether a session may ask; judges leave questions to Delivery."""
+    return role not in JUDGES and not judging
 
 
 def results(role: str, *, ui: bool = False, judging: bool = False) -> list[str]:
     """Delivery's tools a role's agent is offered: every step's own, the first look, the UI scan, the lookup."""
     extra = ["set_target"] if role == "project-auditor" else []
-    if role in {PICKER, CURATOR, AUDITOR, "project-auditor", "audit-verifier", "quality-judge"}:
+    if role in {PICKER, CURATOR, "project-auditor", "audit-verifier", "quality-judge"}:
         return [SUBMIT.name, *extra]
     extra = [FIRST_LOOK] if role == "design-judge" else [SCAN_DESIGN] if role == "builder" and ui else []
     extra += [LOOKUP] if role in LOOKERS and not judging else []

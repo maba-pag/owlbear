@@ -254,28 +254,13 @@ def audit_replay() -> Namespace:
 
 
 @app.command
-def impeccable(  # noqa: PLR0913 - one parameter per option
-    *,
-    install: bool = False,
-    check: bool = False,
-    diff: Path | None = None,
-    to: str | None = None,
-    golden: bool = False,
-    replay: bool = False,
-) -> Namespace:
-    """Show, install or update the pinned Impeccable pack (TD-76).
+def impeccable(*, install: bool = False) -> Namespace:
+    """Show or install the pinned Impeccable pack (TD-76).
 
     Args:
         install: Download and verify what is missing.
-        check: Count upstream releases since the pinned one.
-        diff: CLONE: rules and skill files changed, from an upstream clone.
-        to: TAG: the candidate tag --diff compares with.
-        golden: Run the engine and the in-page bundle on the golden pages.
-        replay: Replay OwlBear's decided rounds on the machine host without a project (costs requests).
     """
-    if bool(diff) != bool(to):
-        refuse("--diff and --to go together")
-    return Namespace(command="impeccable", install=install, check=check, diff=diff, to=to, golden=golden, replay=replay)
+    return Namespace(command="impeccable", install=install)
 
 
 # An older version updating into this one runs its pack install by the old name (D-01M63CB9WFXBV3TDXGG295QCST)

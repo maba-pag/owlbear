@@ -550,10 +550,12 @@ def improvement_s_machine_settings_are_typed_and_saved(page, pds) -> None:
     chats = page.get_by_role("textbox", name="Enrolled chats: workspace folders")
     chats.press_sequentially("/w, /p")  # keystrokes: a comma and a space are kept
     expect(chats).to_have_value("/w, /p")
-    pds_hours = "Hours between checks for a newer Porsche Design System (it also checks at launch)"
-    named = page.locator("#set-machine-update_check_hours_pds > p-text").first  # GW8RT6: an unset setting's name is red
+    owlbear_hours = "Hours between checks for a newer OwlBear (it also checks at launch)"
+    named = page.locator(
+        "#set-machine-update_check_hours_owlbear > p-text"
+    ).first  # GW8RT6: an unset setting's name is red
     expect(named).to_have_attribute("color", "error")
-    page.get_by_label(pds_hours, exact=True).fill("3")
+    page.get_by_label(owlbear_hours, exact=True).fill("3")
     page.get_by_role("region", name="This machine").get_by_role("button", name="Save machine settings").click()
     with page.expect_response(lambda r: r.request.method == "PUT"):  # the status says Saved from before already
         pds.answer(page, "Save machine settings")
@@ -561,7 +563,7 @@ def improvement_s_machine_settings_are_typed_and_saved(page, pds) -> None:
     mine = registry.load().settings
     folders = ["/w", "/p"]
     assert (mine.retro_run_credit_limit, mine.retro_after_change, mine.enrolled_chats) == (20.0, "off", folders)
-    assert (mine.update_check_hours_pds, mine.update_check_hours_owlbear) == (3, None)
+    assert mine.update_check_hours_owlbear == 3
     expect(named).not_to_have_attribute("color", "error")
     chats.fill("/w,/p")  # the saved list again, written differently: no edit
     save = page.get_by_role("region", name="This machine").get_by_role("button", name="Save machine settings")
