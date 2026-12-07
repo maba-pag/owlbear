@@ -51,10 +51,10 @@ on without them.
   tool or setting that Delivery can repair without changing acceptance remains stage `setup`.
   The approved criterion holds until the amendment path settles it.
 - **Bound each task.** Give a title, a goal naming its criteria, the repository-relative paths or
-  directories it may change, and check commands from the package list: the owner settled these
-  commands for the project, so never ask for a check command. A task that changes an input
-  of a tracked generated file (a lock file, generated code) owns that file too. Avoid other open
-  Changes' scopes where the brief allows.
+  directories where its work is expected (a Builder may go beyond them inside the brief's scope when the
+  task needs it), and check commands from the package list: the owner settled these commands for the project,
+  so never ask for a check command. A task that changes an input of a tracked generated file (a lock file,
+  generated code) owns that file too. Avoid other open Changes' scopes where the brief allows.
 - **Find the consumers.** Find the callers and consumers of what a task changes from real imports
   and calls, not from names, and put their tests in that task's checks. Mark an edge you could not
   confirm as unverified in the task's goal.
