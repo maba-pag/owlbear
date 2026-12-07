@@ -35,7 +35,23 @@ if TYPE_CHECKING:
 TRAP = "sentinel"
 ASKED = "example-shop-search-filters"  # the example Change waiting on a worker's question
 CHILD = """import sys, types
-from owlbear_delivery_next.machine_host import command
+from pathlib import Path
+from owlbear_delivery_next.machine_host import command, demo_home
+
+isolate = demo_home.isolate
+def observed_home():
+    home = isolate()
+    from owlbear_delivery_next.runtimes.spend_reconcile import Schedule
+    start = Schedule.start
+
+    def scheduled(self, stopping):
+        Path(sys.argv[2]).touch()
+        return start(self, stopping)
+
+    Schedule.start = scheduled
+    return home
+
+demo_home.isolate = observed_home
 command.sys = types.SimpleNamespace(**{**vars(sys), "platform": "darwin"})  # CI runs on Linux
 sys.exit(command.main([sys.argv[1]]))
 """
@@ -148,6 +164,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     _owner(home, data, copilot, monkeypatch)
     gc.collect()  # the fixture's store is unreachable now: its connection closes and checkpoints before the snapshot
     marker, tools = tmp_path / "gh-was-called", tmp_path / "owner-bin"
+    scheduled = tmp_path / "spend-schedule-started"
     tools.mkdir()
     tmp.mkdir()
     (tools / "gh").write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
@@ -157,7 +174,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
                         "TMPDIR": str(tmp), "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}"}  # fmt: skip
     demo_run = Child(
         subprocess.Popen(  # noqa: S603 - this interpreter runs the real command, no shell
-            [sys.executable, "-c", CHILD, command.demo.__name__],  # the command `demo` registers, on its default port
+            [sys.executable, "-c", CHILD, command.demo.__name__, str(scheduled)],
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -204,6 +221,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     assert [str(p) for p in sorted(before.keys() | after.keys()) if before.get(p) != after.get(p)] == []
     assert any(p.name == "lock" and p.parent.name == f"{TRAP}-change" for p in before), "the writer lock is compared"
     assert (marker.exists(), offline.stdout.startswith(demo_home.OFFLINE), ran.exists()) == (False, True, False)
+    assert not scheduled.exists()
     assert spent == []
     assert [(p["name"], p["unset"], p["blocked"]) for p in projects] == [
         (name, [], "") for name, _ in demo_home.PROJECTS

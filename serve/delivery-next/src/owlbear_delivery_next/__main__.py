@@ -4,4 +4,5 @@ import sys
 
 from owlbear_delivery_next.commands.dispatch import main
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

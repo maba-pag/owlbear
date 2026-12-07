@@ -330,8 +330,8 @@ def a_start_only_run_with_its_log_and_a_pass_just_finished() -> None:
     just_now = datetime.now(UTC).isoformat(timespec="seconds")
     spend_reconcile.state_path().write_text(json.dumps({"state": "done", "finished": just_now}))
     long_ago = (datetime.now(UTC) - timedelta(hours=4)).isoformat(timespec="seconds")
-    spend_ledger.append([{"id": "start:k", "type": "start", "run": "k", "at": long_ago, "session": "killed",
-                          "agent": "builder", "before": {}}])  # fmt: skip
+    row = {"id": "start:k", "type": "start", "run": "k", "at": long_ago, "session": "killed"}
+    spend_ledger.append([row | {"agent": "builder", "before": {}}])
     runtime_log("killed", checkpoint("2026-10-27T01:00:00Z", 1.5e9))
 
 

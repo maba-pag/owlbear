@@ -58,7 +58,7 @@ AGAIN = timedelta(minutes=10)  # the host's next pass starts this long after the
 DRAIN = 30.0  # seconds the host's end waits for a pass in flight
 ESTIMATE = 0.5  # what a legacy Spotter look booked when its spend was not reported
 EPS = 1e-6
-_log = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 _running = threading.Lock()
 
 
@@ -109,7 +109,7 @@ class Schedule:
                 try:
                     run(self.projects())
                 except Exception:  # a failed pass is logged whole; the next one reads again
-                    _log.exception("spend reconcile: the pass failed")
+                    logger.exception("spend reconcile: the pass failed")
             if pause(stopping, AGAIN.total_seconds()):
                 return
 
@@ -197,7 +197,7 @@ def _pass(projects: list[tuple[Store, Path | None]]) -> dict[str, Any]:
             commit("changes", _changes(store, repo, high, live))
         except Exception as exc:  # noqa: BLE001 - one project's records never stop the others'
             said["errors"].append(f"{store.name or store.root.name}: {type(exc).__name__}: {exc}")
-            _log.warning("spend reconcile: %s", said["errors"][-1])
+            logger.warning("spend reconcile: %s", said["errors"][-1])
             said["done"] += 1
     for source, read in (
         ("spotter", lambda: _looks(known, places)),
@@ -207,7 +207,7 @@ def _pass(projects: list[tuple[Store, Path | None]]) -> dict[str, Any]:
             commit(source, read())
         except Exception as exc:  # noqa: BLE001 - a source that cannot be read is said, never fatal
             said["errors"].append(f"{source}: {type(exc).__name__}: {exc}")
-            _log.warning("spend reconcile: %s", said["errors"][-1])
+            logger.warning("spend reconcile: %s", said["errors"][-1])
             said["done"] += 1
     said |= {"state": "done", "finished": _now().isoformat(timespec="seconds")}
     _save(said)

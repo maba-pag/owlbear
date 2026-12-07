@@ -216,7 +216,7 @@ Under `serve/delivery-next/tests/`:
 - `test_metrics_page.py`
 
 Read the tag for the wiring in `machine_host/app.py`, `demo.py`, `selfcheck.py`, `serve.py` and `machine.py`;
-`project_host/pages.py`; `runtimes/sdk_adapter.py`, `sdk_spend.py`, `retro_review.py`, `spotter_look.py` and
+`local_system/codebase.py`; `project_host/pages.py`; `runtimes/sdk_adapter.py`, `sdk_spend.py`, `retro_review.py`, `spotter_look.py` and
 `spend_reconcile.py`; and `state_store/spend_ledger.py` and `tool_metrics.py`. For Settings and navigation, read
 `web/config.html`, `web/pages/config/panels.mjs`, `web/pages/config/state.mjs` and `web/pages/menu/menu.mjs`.
 Read the tag for `.pre-commit-config.yaml` and the mixed tests as well.
