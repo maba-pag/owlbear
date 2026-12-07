@@ -988,10 +988,10 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_
         page.goto(f"{base}/config?project={DOCS}#token=t")
         listed = page.locator("#unset-this-machine")  # D-01M66B6GS0HKACV9C4R4QKFX7T: its count, its first three
         expect(listed).to_have_text(
-            "This machine, 14 unset: Versions this machine takes, Update itself when idle, "
-            "Update itself while paused and 11 more"
+            "This machine, 12 unset: Versions this machine takes, Update itself when idle, "
+            "Update itself while paused and 9 more"
         )
-        expect(listed.get_by_role("link", name="and 11 more")).to_have_attribute("href", "#this-machine")
+        expect(listed.get_by_role("link", name="and 9 more")).to_have_attribute("href", "#this-machine")
         every_name_is_what_its_row_shows(page, pds)
         pds.group(page, "this-machine")
         region = page.get_by_role("region", name="This machine")
@@ -1001,8 +1001,8 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_
             "      this machine keeps its own values."
         )
         red = region.locator(".field > p-text[color='error']")  # GW8RT6: each unset setting's name is red
-        expect(red).to_have_count(14)  # 3 update checks
-        expect(region.locator("p-select[disabled], p-input-text[disabled]")).to_have_count(14)  # #809: a project
+        expect(red).to_have_count(12)
+        expect(region.locator("p-select[disabled], p-input-text[disabled]")).to_have_count(12)  # #809: a project
         expect(region.get_by_role("button", name="Save machine settings")).to_have_count(0)
         pds.pick(page, "Layer", "machine")
         expect(region).not_to_contain_text("must then set its own")
@@ -1010,16 +1010,16 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_
         region.get_by_role("button", name="Save machine settings").click()
         pds.answer(page, "Save machine settings")
         expect(region).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from this machine")
-        expect(red).to_have_count(13)
+        expect(red).to_have_count(11)
         pds.pick(page, "Layer", "global")  # D-01M61SEXPFT9MXZGQHYVYFQ77C: Global sets none of them
         warned = region.get_by_text("Unset: every machine must then set its own", exact=True)
-        expect(warned).to_have_count(14)
+        expect(warned).to_have_count(12)
         channel = "Every machine: Versions this machine takes"
         expect(pds.select(page, channel).locator('p-select-option[value="inherit"]')).to_have_text("Unset")
         pds.pick(page, channel, "major")  # the warning follows the edit, before any save
-        expect(warned).to_have_count(13)
+        expect(warned).to_have_count(11)
         pds.pick(page, channel, "inherit")
-        expect(warned).to_have_count(14)
+        expect(warned).to_have_count(12)
         a_machine_s_draft_never_shows_on_global(page, pds, region)
         a_machine_s_clear_shows_global_s_saved_value_and_global_ignores_its_draft(page, pds, region)
         browser.close()
