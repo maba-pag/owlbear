@@ -248,7 +248,7 @@ def test_an_unreadable_layer_is_named_with_its_reason_and_an_unset_interval_bloc
     expect(banner).to_have_attribute("heading", EVERY)
     expect(banner.locator("li")).to_have_count(2)
     expect(banner.locator("li").nth(0)).to_have_text(unreadable)
-    expect(banner.locator("li").nth(1)).to_have_text("beta: 3 settings are unset; set them on the Settings page")
+    expect(banner.locator("li").nth(1)).to_have_text(f"beta: {UNSET}")
     expect(page.get_by_role("button", name="New Change")).to_be_disabled()
 
 
