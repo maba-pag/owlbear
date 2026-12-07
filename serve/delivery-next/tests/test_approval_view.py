@@ -313,7 +313,8 @@ def test_a_revision_with_a_finding_waits_in_the_shaping_chat(page_url, pds) -> N
 def test_the_changes_tool_calls_show_under_its_spend_most_called_first(page_url, pds) -> None:  # C-28 T8
     store, base = page_url
     stored = ToolUse().plus({"ask_question": {"calls": 99}})  # the page reads the ledger, never the stored tally
-    store.write(Lock("used"), change().model_copy(update={"slug": "used", "tool_use": stored}))
+    saved = m.Spend().plus({"credits": 2.5}, "saved-session")
+    store.write(Lock("used"), change().model_copy(update={"slug": "used", "tool_use": stored, "spend": saved}))
     store.write(Lock("idle"), change().model_copy(update={"slug": "idle"}))
     ran(store, "used", {"ask_question": {"calls": 1}, "submit_result": {"calls": 3, "rejected": 1, "retries": 1}})
     ran(  # stopped: its run never reached the Change's own accounting, only the ledger
@@ -323,6 +324,7 @@ def test_the_changes_tool_calls_show_under_its_spend_most_called_first(page_url,
     ran(store, "idle", {}, {"no_result": 2})
     assert spend_ledger.WRITER.settled(10)
     with opened(base, "used", pds, details=True) as page:  # tool calls show with the details
+        expect(page.get_by_text("Spent 2.50 credits", exact=True)).to_be_visible()
         expect(page.get_by_text("Tool calls (8)")).to_be_visible()
         page.get_by_text("Tool calls (8)").click()
         expect(page.get_by_text("report_wrong_premise: 4 calls, 25% succeeded, 25% refused (1 invalid arguments), "

@@ -10,10 +10,9 @@ import logging
 import threading
 import time
 from dataclasses import asdict
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -29,14 +28,12 @@ from owlbear_delivery_next.machine_host import serve
 from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.runtimes import sdk_spend, spend_logs, spend_reconcile, subagents
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.state_store import spend_ledger, spend_metrics, spend_shares
+from owlbear_delivery_next.state_store import spend_ledger, spend_shares
 from owlbear_delivery_next.state_store.spend_ledger import Where
 from owlbear_delivery_next.state_store.store import Lock, Store
 
 from .test_machine_host import clone
 from .test_update_steps import wait_for
-
-UTC_ZONE = ZoneInfo("UTC")
 
 
 def used(spent: float, model: str = "m1") -> dict:
@@ -195,7 +192,7 @@ def test_a_skipped_looks_line_an_earlier_pass_imported_is_taken_back_once(projec
     found = {p["run"]: (p["kind"], p["credits"]) for p in spend_shares.derive(spend_ledger.lines())
              if p["session"].startswith("look:")}  # fmt: skip
     assert found == {"look:lost": ("unknown", None)}  # only the record that ran no look is taken back
-    assert spend_metrics.query(spend_metrics.pieces(), tz=UTC_ZONE)["coverage"]["unknown"] == 1
+    assert {p["run"] for p in spend_shares.derive(spend_ledger.lines()) if p["kind"] == "unknown"} == {"look:lost"}
 
 
 def checkpoint(at: str, nano: float) -> str:
@@ -688,19 +685,6 @@ def test_a_logged_sessions_growth_across_midnight_is_dated_between_its_checkpoin
         ("2026-10-01T22:00:00+00:00", "2026-10-01T22:00:00+00:00", 1.0, [], False),
         ("2026-10-01T22:00:00+00:00", "2026-10-02T09:00:00+00:00", 2.0, ["at"], False),
     ]  # fmt: skip
-    found = spend_metrics.pieces()
-
-    def on(start: str, end: str) -> dict:
-        totals = spend_metrics.query(found, tz=UTC_ZONE, start=date.fromisoformat(start), end=date.fromisoformat(end),
-                                     agent="curator")["totals"]  # fmt: skip
-        return {k: totals[k] for k in ("credits", "runs", "incomplete")}
-
-    everything = spend_metrics.query(found, tz=UTC_ZONE, agent="curator")
-    assert (everything["totals"]["credits"], everything["totals"]["runs"]) == (3.0, 1)
-    assert everything["totals"]["uncertain_time"] == 2.0
-    assert on("2026-10-01", "2026-10-02") == {"credits": 1.0, "runs": 1, "incomplete": 0}  # its first checkpoint
-    assert on("2026-10-02", "2026-10-03")["credits"] == 0  # the growth may lie on Oct 1: never pinned to Oct 2
-    assert on("2026-10-01", "2026-10-03")["credits"] == 3.0  # both days: all of it
 
 
 def test_a_recorded_ending_keeps_its_time_whatever_the_logs_checkpoint_says(project) -> None:
@@ -721,12 +705,17 @@ def look_session(sid: str, look: str, *checkpoints: str) -> None:
     runtime_log(sid, *checkpoints)
 
 
-def spotter_spend(found: list[dict] | None = None, by: str = "project") -> tuple[list[tuple], int, float]:
-    """The Spotter's spend as the Metrics page shows it: its rows (label, credits, runs), runs and credits."""
+def spotter_spend(found: list[dict] | None = None) -> tuple[set[tuple[str, str]], int, float]:
+    """The Spotter's project attribution, distinct runs and credits from the ledger."""
     assert spend_ledger.WRITER.settled(5)
-    said = spend_metrics.query(spend_metrics.pieces() if found is None else found, tz=UTC_ZONE, agent="spotter", by=by)
-    rows = [(r["label"], r["credits"], r["runs"]) for r in said["rows"]]
-    return rows, said["totals"]["runs"], said["totals"]["credits"]
+    if found is None:
+        found = spend_shares.derive(spend_ledger.lines())
+    pieces = [p for p in found if p["agent"] == "spotter"]
+    return (
+        {(p["project"], p["name"]) for p in pieces},
+        len({p["run"] for p in pieces}),
+        sum((p["credits"] or 0) for p in pieces),
+    )
 
 
 def test_a_replay_look_only_the_manifest_names_is_recovered_once_under_an_unknown_project(project) -> None:
@@ -734,14 +723,14 @@ def test_a_replay_look_only_the_manifest_names_is_recovered_once_under_an_unknow
     look_session("spotter-a", "L1", checkpoint("2026-10-28T09:00:00Z", 0.1e9))
     look_session("spotter-b", "L1", checkpoint("2026-10-28T09:01:00Z", 0.2e9))
     assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 3, "spotter": 0, "logs": 2}
-    assert spotter_spend() == ([("Project unknown", 0.3, 2)], 2, 0.3)
+    assert spotter_spend() == ({("(unknown)", "Project unknown")}, 2, pytest.approx(0.3))
     [piece] = [p for p in spend_shares.derive(spend_ledger.lines()) if p["session"] == "spotter-a"]
     assert (piece["run"], piece["look"], piece["job"], piece["incomplete"]) == ("log:spotter-a", "L1", "look", True)
     looks = {(p["run"], p["look"], p["incomplete"]) for p in spend_shares.derive(spend_ledger.lines())
              if p["role"] == "spotter"}  # fmt: skip
     assert looks == {("log:spotter-a", "L1", True), ("log:spotter-b", "L1", True)}
     assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 0, "spotter": 0, "logs": 0}
-    assert spotter_spend() == ([("Project unknown", 0.3, 2)], 2, 0.3)
+    assert spotter_spend() == ({("(unknown)", "Project unknown")}, 2, pytest.approx(0.3))
 
 
 @pytest.mark.parametrize("order", ["start, end", "end, start"])
@@ -759,18 +748,18 @@ def test_a_recovered_look_sessions_own_lines_arriving_later_join_its_run(project
 
     for write in (start, end) if order == "start, end" else (end, start):
         write()
-    assert spotter_spend() == ([("No project (this machine)", 0.3, 1)], 1, 0.3)  # where its own lines say it ran
+    assert spotter_spend() == ({("", "")}, 1, 0.3)  # where its own lines say it ran
     assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 0, "spotter": 0, "logs": 0}
     assert spotter_spend()[1:] == (1, 0.3)
 
 
-@pytest.mark.parametrize(("owner", "when", "label"), [
-    ("record", "before recovery", "shop"),
-    ("record", "after recovery", "shop"),
-    ("cases run", "after recovery", "No project (this machine)"),
+@pytest.mark.parametrize(("owner", "when", "place"), [
+    ("record", "before recovery", ("shop", "shop")),
+    ("record", "after recovery", ("shop", "shop")),
+    ("cases run", "after recovery", ("", "")),
 ])  # fmt: skip
-def test_a_known_owner_places_recovered_spend_through_the_metrics_cache(project, owner, when, label) -> None:
-    """A record known before recovery owns its log; a later record or cases run must move cached spend."""
+def test_a_known_owner_places_recovered_spend_after_reconciliation(project, owner, when, place) -> None:
+    """A record known before recovery owns its log; a later record or cases run must move the spend."""
 
     def write_owner() -> None:
         if owner == "record":
@@ -785,10 +774,10 @@ def test_a_known_owner_places_recovered_spend_through_the_metrics_cache(project,
     look_session("spotter-a", "L1", checkpoint("2026-10-28T09:00:00Z", 0.3e9))
     spend_reconcile.run([(project, None)])
     if when == "after recovery":
-        assert spotter_spend() == ([("Project unknown", 0.3, 1)], 1, 0.3)
+        assert spotter_spend() == ({("(unknown)", "Project unknown")}, 1, 0.3)
         write_owner()
         assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 0, "spotter": 0, "logs": 1}
-    assert spotter_spend() == ([(label, 0.3, 1)], 1, 0.3)
+    assert spotter_spend() == ({place}, 1, 0.3)
     assert spend_reconcile.run([(project, None)])["imported"] == {"changes": 0, "spotter": 0, "logs": 0}
 
 
@@ -844,13 +833,13 @@ def test_a_looks_delayed_start_after_two_recovered_checkpoints_is_one_run(shop, 
 @pytest.mark.parametrize("order", ["recovered, end", "end, recovered"])
 def test_a_looks_own_end_alone_keeps_the_agent_its_recovery_named(shop, monkeypatch, order) -> None:
     """Sol's counterexample: an own end line names no agent, and the recovered line's was dropped with its place, so
-    the look's 0.3 credits fell out of the spotter agent's metrics."""
+    the look's 0.3 credits were no longer attributed to the Spotter."""
     written, place = recorded(monkeypatch), Where.of(shop)
     look_session("spotter-a", "L1", checkpoint("2026-10-28T09:00:00Z", 0.3e9))
     recovered = spend_logs.found([], {shop.root.name: place}, {}, {})
     spend_ledger.ended("R", "spotter-a", usage=used(0.3), ending="finished", place=place, look="L1")  # its start lost
     lines = [*recovered, *written] if order == "recovered, end" else [*written, *recovered]
-    assert spotter_spend(spend_shares.derive(lines)) == ([("shop", 0.3, 1)], 1, 0.3)
+    assert spotter_spend(spend_shares.derive(lines)) == ({("shop", "shop")}, 1, 0.3)
 
 
 @pytest.mark.parametrize("order", ["start first", "start last"])
@@ -890,8 +879,7 @@ def test_a_step_stopped_at_its_credit_limit_before_the_ledger_is_a_reached_stop(
     assert spend_ledger.WRITER.settled(5)
     [piece] = spend_shares.derive(spend_ledger.lines())
     assert (piece["stopped"], piece["stopped_by"], piece["limit"]) == ("reached", "session", None)
-    stopped = spend_metrics.query(spend_metrics.pieces(), tz=UTC_ZONE, stopped=True)["totals"]
-    assert (stopped["credits"], stopped["runs"]) == (2.0, 1)
+    assert piece["credits"] == 2.0
 
 
 def test_a_changes_unread_sessions_are_unknown_or_lower_bounds_until_their_logs_complete_them(tmp_path) -> None:
@@ -936,10 +924,6 @@ def test_a_plateau_keeps_its_spend_on_the_day_it_was_first_reached(reads) -> Non
     logged("solo", shutdown("2026-10-02T09:00:00Z", 3e9))
     spend_reconcile.run([])
     assert solo_pieces() == [("2026-10-01T22:00:00+00:00", "2026-10-01T22:00:00+00:00", 3.0, [], False)]
-    found = spend_metrics.pieces()
-    days = [spend_metrics.query(found, tz=UTC_ZONE, start=date(2026, 10, d), end=date(2026, 10, d + 1))["totals"]
-            for d in (1, 2)]  # fmt: skip
-    assert [d["credits"] for d in days] == [3.0, 0]
 
 
 def test_a_shutdown_lower_than_a_checkpoint_keeps_the_higher_as_a_lower_bound() -> None:

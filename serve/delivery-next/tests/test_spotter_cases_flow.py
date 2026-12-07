@@ -32,7 +32,7 @@ from owlbear_delivery_next.local_system.data_repo import DataRepo, DataRepoError
 from owlbear_delivery_next.local_system.slots import Slots
 from owlbear_delivery_next.machine_host import cases_job
 from owlbear_delivery_next.runtimes import retro_review, spotter_look
-from owlbear_delivery_next.state_store import spend_ledger, spend_metrics, spend_shares
+from owlbear_delivery_next.state_store import spend_ledger
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -1037,8 +1037,6 @@ def test_a_retro_review_session_is_charged_as_it_reports_and_aborted_at_its_runs
     assert (end["run"], end["usage"]["credits"], end["ending"], end["limit"], end["stopped"], end["stopped_by"]) == (
         start["run"], pytest.approx(1.2), "finished", 1.0, "reached", "retro-run"
     )  # fmt: skip
-    [piece] = [p for p in spend_shares.derive(spend_ledger.lines()) if p["role"] == "retro-review"]
-    assert spend_metrics.reached(piece)
 
 
 def test_a_retro_review_session_is_noted_as_ours_before_it_is_created_or_never_created(

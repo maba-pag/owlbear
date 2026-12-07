@@ -1,16 +1,10 @@
-"""Spend shares and the Metrics query (D-01M5XCDF6G60VG5GHTWF5QSSDE): exclusive, additive, never a made-up day."""
+"""Spend shares: exclusive, additive, never a made-up day."""
 
 from __future__ import annotations
 
-from datetime import date
-from zoneinfo import ZoneInfo
-
 import pytest
 
-from owlbear_delivery_next.state_store import spend_metrics, spend_shares
-
-UTC = ZoneInfo("UTC")
-BERLIN = ZoneInfo("Europe/Berlin")
+from owlbear_delivery_next.state_store import spend_shares
 
 
 def usage(spent: float | None, model: str = "m1", tokens: int = 10, **agents: dict) -> dict:
@@ -50,10 +44,7 @@ def test_a_resumed_session_crossing_a_month_counts_only_its_growth_in_each_month
     ]
     pieces = spend_shares.derive(lines)
     assert [(p["run"], p["credits"], p["uncertain"]) for p in pieces] == [("r1", 2.0, []), ("r2", 3.0, [])]
-    october = spend_metrics.query(pieces, tz=UTC, start=date(2026, 10, 1), end=date(2026, 11, 1))
-    september = spend_metrics.query(pieces, tz=UTC, start=date(2026, 9, 1), end=date(2026, 10, 1))
-    assert (october["totals"]["credits"], september["totals"]["credits"]) == (3.0, 2.0)
-    assert october["undated"] is None
+    assert [p["lo"] for p in pieces] == ["2026-09-30T23:30:00+00:00", "2026-10-01T10:30:00+00:00"]
 
 
 def test_lines_appended_out_of_order_and_repeated_never_count_twice() -> None:
@@ -77,8 +68,7 @@ def test_a_missing_baseline_takes_the_growth_with_its_time_uncertain() -> None:
 
 
 def test_an_unread_baseline_spreads_a_runs_share_over_the_window_since_the_last_report(whole_error) -> None:
-    """Sol's counterexample: 2 on Oct 1, then 6 on Oct 2 after an unread baseline put all 4 on Oct 2; #971 P14: the
-    spend that may lie in a filtered period says its failed read's whole error."""
+    """An unread baseline leaves a window for the growth and keeps its failed read's whole error."""
     lines = [
         start("r1", "2026-10-01T09:00:00+00:00", before={}),
         end("r1", "2026-10-01T10:00:00+00:00", usage(2.0)),
@@ -90,14 +80,8 @@ def test_an_unread_baseline_spreads_a_runs_share_over_the_window_since_the_last_
         ("r1", 2.0, "2026-10-01T10:00:00+00:00", "2026-10-01T10:00:00+00:00"),
         ("r2", 4.0, "2026-10-01T10:00:00+00:00", "2026-10-02T11:00:00+00:00"),
     ]
-    days = spend_metrics.query(pieces, tz=UTC, by="day")
-    assert [(r["key"], r["credits"]) for r in days["rows"]] == [("2026-10-01", 2.0), ("?", 4.0)]
-    oct2 = spend_metrics.query(pieces, tz=UTC, start=date(2026, 10, 2), end=date(2026, 10, 3))
-    assert (oct2["totals"]["credits"], oct2["undated"]["credits"]) == (0.0, 4.0)
-    undated = oct2["undated"]
-    assert (undated["failed"], undated.get("failed_why"), undated.get("unknown_why")) == (1, [whole_error], [])
-    both = spend_metrics.query(pieces, tz=UTC, start=date(2026, 10, 1), end=date(2026, 10, 3))
-    assert (both["totals"]["credits"], both["undated"]) == (6.0, None)
+    assert credits_of(pieces) == 6.0
+    assert [(p["failed"], p["why"]) for p in pieces if p["failed"]] == [(True, whole_error)]
 
 
 def test_re_splitting_earlier_credits_between_agents_never_creates_spend() -> None:
@@ -131,24 +115,8 @@ def test_runs_that_spent_nothing_new_or_reported_no_credits_still_count_with_the
     assert [(p["run"], p["kind"], p["credits"]) for p in pieces] == [
         ("r1", "unknown", None), ("r2", "run", 2.0), ("r3", "run", 0.0)
     ]  # fmt: skip
-    found = spend_metrics.query(pieces, tz=UTC)
-    assert (found["totals"]["runs"], found["totals"]["unknown"], found["totals"]["stopped"]) == (3, 1, 1)
-    r3 = next(r for r in found["runs"]["items"] if r["run"] == "r3")
-    assert (r3["ending"], r3["stopped"], r3["stopped_by"], r3["credits"]) == ("credit-limit", "reached", "session", 0.0)
-
-
-def test_a_stop_not_known_to_have_reached_its_limit_is_never_counted_as_reached() -> None:
-    lines = []
-    for n, stop in enumerate(("reached", "unknown", "")):
-        at = f"2026-10-01T10:0{n}:00+00:00"
-        lines += [
-            start(f"r{n}", at, session=f"s{n}", before={}),
-            end(f"r{n}", at, usage(1.0), session=f"s{n}", stopped=stop, stopped_by="look" if stop else ""),
-        ]
-    found = spend_metrics.query(spend_shares.derive(lines), tz=UTC)
-    assert (found["totals"]["stopped"], found["totals"]["stopped_unknown"]) == (1, 1)
-    only = spend_metrics.query(spend_shares.derive(lines), tz=UTC, stopped=True)
-    assert [(r["run"], r["stopped"], r["stopped_by"]) for r in only["runs"]["items"]] == [("r0", "reached", "look")]
+    r3 = next(p for p in pieces if p["run"] == "r3")
+    assert (r3["ending"], r3["stopped"], r3["stopped_by"]) == ("credit-limit", "reached", "session")
 
 
 def test_a_failed_final_read_is_unknown_until_the_next_run_recovers_it_in_its_window() -> None:
@@ -164,8 +132,7 @@ def test_a_failed_final_read_is_unknown_until_the_next_run_recovers_it_in_its_wi
         ("r1", "recovered", 4.0, "2026-10-01T10:00:00+00:00", "2026-10-01T12:00:00+00:00"),
         ("r2", "run", 2.0, "2026-10-01T12:30:00+00:00", "2026-10-01T12:30:00+00:00"),
     ]
-    day = spend_metrics.query(pieces, tz=UTC, start=date(2026, 10, 1), end=date(2026, 10, 2), by="day")
-    assert [(r["key"], r["credits"]) for r in day["rows"]] == [("2026-10-01", 6.0)]  # its window is in one day
+    assert credits_of(pieces) == 6.0
 
 
 def test_a_read_that_may_be_short_is_a_lower_bound_and_only_a_failed_one_says_it_failed() -> None:
@@ -190,13 +157,13 @@ def test_a_read_that_may_be_short_is_a_lower_bound_and_only_a_failed_one_says_it
     flags = {p["run"]: (p["incomplete"], p["failed"]) for p in pieces}
     assert flags == {"turn": (True, False), "timeout": (True, True), "event:e": (True, True),
                      "exact": (True, False), "resumed": (True, True)}  # fmt: skip
-    totals = spend_metrics.query(pieces, tz=UTC)["totals"]
-    assert (totals["incomplete"], totals["failed"], totals["credits"]) == (5, 3, 34.06)
-    assert totals["failed_why"] == ["TimeoutError: A", "unread", "JsonRpcError: B"]  # #971: each failed read's error
+    assert (sum(p["incomplete"] for p in pieces), sum(p["failed"] for p in pieces)) == (5, 3)
+    assert credits_of(pieces) == 34.06
+    assert [p["why"] for p in pieces if p["failed"]] == ["TimeoutError: A", "unread", "JsonRpcError: B"]
 
 
 def test_a_run_whose_usage_was_never_read_says_why() -> None:
-    """#971 P14: the totals name each unread run's error once; a run still open has none to name."""
+    """Unread runs keep their errors; a run still open has none."""
     said = "JsonRpcError: JSON-RPC Error -32603: refused\nNOTE-MARK {'marker': 'DATA-MARK'}"
     lines = [
         start("r1", "2026-10-01T10:00:00+00:00", session="s1", before={}),
@@ -206,12 +173,11 @@ def test_a_run_whose_usage_was_never_read_says_why() -> None:
         start("r3", "2026-10-01T12:00:00+00:00", session="s3", before={}),
     ]
     pieces = spend_shares.derive(lines)
-    found = spend_metrics.query(pieces, tz=UTC)
-    totals = found["totals"]
-    assert (totals["unknown"], totals["open"], totals["unknown_why"], totals["failed_why"]) == (3, 1, [said], [])
-    assert [(p["kind"], p["credits"]) for p in pieces if p["run"] == "r3"] == [("open", None)]
-    assert found["coverage"]["open"] == 1
-    assert next(r for r in found["runs"]["items"] if r["run"] == "r3")["open"] is True
+    assert [(p["kind"], p["credits"], p["why"]) for p in pieces] == [
+        ("unknown", None, said),
+        ("unknown", None, said),
+        ("open", None, ""),
+    ]
 
 
 def test_pre_ledger_history_of_a_resumed_session_is_a_gap_with_no_day() -> None:
@@ -220,10 +186,7 @@ def test_pre_ledger_history_of_a_resumed_session_is_a_gap_with_no_day() -> None:
     pieces = spend_shares.derive(lines)
     assert [(p["kind"], p["credits"], p["lo"]) for p in pieces] == [("gap", 3.0, None), ("run", 1.0,
                                                                       "2026-10-01T10:30:00+00:00")]  # fmt: skip
-    day = spend_metrics.query(pieces, tz=UTC, by="day")
-    assert [(r["key"], r["credits"]) for r in day["rows"]] == [("2026-10-01", 1.0), ("?", 3.0)]
-    ranged = spend_metrics.query(pieces, tz=UTC, start=date(2026, 10, 1), end=date(2026, 10, 2))
-    assert (ranged["totals"]["credits"], ranged["undated"]["credits"]) == (1.0, 3.0)
+    assert credits_of(pieces) == 4.0
 
 
 def test_subagents_get_exclusive_shares_and_the_unsplit_rest_is_unallocated() -> None:
@@ -244,15 +207,6 @@ def test_subagents_get_exclusive_shares_and_the_unsplit_rest_is_unallocated() ->
         ("r2", "builder", "", "m1", 2.0),
         ("r2", "explore", "builder", "m2", 3.0),
     }  # fmt: skip  (the unsplit rest is cumulative too: it did not grow in r2)
-    explore = spend_metrics.query(pieces, tz=UTC, agent="explore", by="model")
-    assert [(r["key"], r["credits"]) for r in explore["rows"]] == [("m2", 4.0)]
-    agents = spend_metrics.query(pieces, tz=UTC, by="agent")
-    assert [(r["label"], r["credits"]) for r in agents["rows"]] == [
-        ("builder", 5.0),
-        ("explore (subagent)", 4.0),
-        ("Agent unknown", 0.5),
-    ]
-    assert agents["totals"]["uncertain_agent"] == 0.5
 
 
 def test_a_run_with_subagents_but_no_split_is_uncertain_in_agent() -> None:
@@ -262,50 +216,8 @@ def test_a_run_with_subagents_but_no_split_is_uncertain_in_agent() -> None:
     assert [(p["agent"], p["under"], p["role"], p["uncertain"]) for p in pieces] == [
         ("", "builder", "builder", ["agent"])
     ]
-    by_agent = spend_metrics.query(pieces, tz=UTC, by="agent")["rows"]
-    assert [(r["label"], r["credits"]) for r in by_agent] == [("Agent unknown", 2.0)]  # never all the builder's
-    assert spend_metrics.query(pieces, tz=UTC, agent="builder")["totals"]["credits"] == 0
-
-
-@pytest.mark.parametrize(
-    ("day", "inside", "outside"),
-    [
-        (date(2026, 10, 25), ["2026-10-24T22:30:00+00:00", "2026-10-25T22:30:00+00:00"], ["2026-10-25T23:30:00+00:00"]),
-        (date(2026, 3, 29), ["2026-03-28T23:30:00+00:00", "2026-03-29T21:30:00+00:00"], ["2026-03-29T22:30:00+00:00"]),
-    ],
-)
-def test_a_day_is_local_midnight_to_midnight_on_25_and_23_hour_days(day, inside, outside) -> None:
-    lines = []
-    for n, at in enumerate(inside + outside):
-        lines += [start(f"r{n}", at, session=f"s{n}", before={}), end(f"r{n}", at, usage(1.0), session=f"s{n}")]
-    after = date.fromordinal(day.toordinal() + 1)
-    found = spend_metrics.query(spend_shares.derive(lines), tz=BERLIN, start=day, end=after, by="day")
-    assert [(r["key"], r["credits"]) for r in found["rows"]] == [(day.isoformat(), float(len(inside)))]
-
-
-def test_filters_splits_limit_stops_and_a_paged_run_list() -> None:
-    lines = []
-    for n in range(60):
-        at = f"2026-10-01T10:{n:02d}:00+00:00"
-        stop = {"stopped": "reached", "stopped_by": "session", "limit": 2.0} if n % 20 == 0 else {}
-        project = {"project": "q", "name": "Q", "clone": "c2"} if n % 2 else {}
-        lines += [
-            start(f"r{n}", at, session=f"s{n}", before={}, **project),
-            end(f"r{n}", at, usage(1.0, model="m2" if n % 3 else "m1"), session=f"s{n}", **stop, **project),
-        ]
-    pieces = spend_shares.derive(lines)
-    found = spend_metrics.query(pieces, tz=UTC, by="project")
-    assert [(r["label"], r["credits"], r["stopped"]) for r in found["rows"]] == [("P", 30.0, 3), ("Q", 30.0, 0)]
-    assert (found["runs"]["total"], len(found["runs"]["items"]), found["runs"]["next"]) == (60, 50, 50)
-    assert found["runs"]["items"][0]["run"] == "r59"
-    rest = spend_metrics.query(pieces, tz=UTC, cursor=50)["runs"]
-    assert (len(rest["items"]), rest["next"]) == (10, None)
-    stopped = spend_metrics.query(pieces, tz=UTC, stopped=True, project="p")
-    assert (stopped["totals"]["runs"], stopped["totals"]["stopped"]) == (3, 3)
-    one = spend_metrics.query(pieces, tz=UTC, stopped=True, project="p", model="m1")
-    assert [r["run"] for r in one["runs"]["items"]] == ["r0"]
-    assert found["choices"]["clones"] == {"c1": "p", "c2": "q"}
-    assert found["choices"]["changes"] == ["p/ch", "q/ch"]
+    assert credits_of(pieces, agent="") == 2.0
+    assert credits_of(pieces, agent="builder") == 0
 
 
 def test_imported_marks_and_residuals_say_what_is_uncertain() -> None:
@@ -320,9 +232,8 @@ def test_imported_marks_and_residuals_say_what_is_uncertain() -> None:
         ("run", 1.5, "", ["agent", "at"]),
         ("unknown", None, "spotter", []),
     ]
-    found = spend_metrics.query(pieces, tz=UTC)
-    assert (found["totals"]["credits"], found["totals"]["unknown"]) == (1.5, 1)
-    assert found["coverage"]["sources"] == {"import:change": 1.5, "import:spotter": 0.0}
+    assert credits_of(pieces, source="import:change") == 1.5
+    assert credits_of(pieces, source="import:spotter") == 0.0
 
 
 def both(models: dict[str, float], **agents: dict) -> dict:
@@ -383,8 +294,8 @@ def test_an_imported_checkpoint_repeating_a_runs_totals_adds_no_run(event_at) ->
              "agent": "builder", "project": "p", "change": "ch", "source": "import:activity"}  # fmt: skip
     lines = [start("r1", "2026-10-01T10:00:00+00:00", before={}), end("r1", "2026-10-01T10:30:00+00:00", usage(3.0)),
              event]  # fmt: skip
-    found = spend_metrics.query(spend_shares.derive(lines), tz=UTC)
-    assert (found["totals"]["runs"], found["totals"]["credits"], found["runs"]["items"][0]["run"]) == (1, 3.0, "r1")
+    [piece] = spend_shares.derive(lines)
+    assert (piece["run"], piece["credits"]) == ("r1", 3.0)
 
 
 @pytest.mark.parametrize(("names", "model"), [(["m1"], "m1"), (["m1", "m2"], ""), ([], "")])
@@ -398,7 +309,4 @@ def test_a_step_event_listing_its_models_counts_for_its_one_model_else_by_its_to
     pieces = spend_shares.derive(lines)
     assert [(p["run"], p["model"], p["credits"]) for p in pieces if p["credits"]] == [("event:e", model, 1.5),
                                                                                      ("r2", "m1", 0.5)]  # fmt: skip
-    found = spend_metrics.query(pieces, tz=UTC, by="model")
-    assert found["totals"]["credits"] == 2.0
-    assert {r["label"]: r["credits"] for r in found["rows"]} == ({"m1": 2.0} if model else {"Model unknown": 1.5,
-                                                                                           "m1": 0.5})  # fmt: skip
+    assert credits_of(pieces) == 2.0
