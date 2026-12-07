@@ -39,8 +39,6 @@ AGENTS: dict[Role, tuple[str, Effort, int]] = {
     "spotter": ("gpt-6-luna", "medium", 1),
     "retro": ("gpt-6.1-sol", "high", 20),
     "retro-review": ("gpt-6.1-sol", "high", 20),
-    "project-auditor": ("gpt-6.1-sol", "high", 40),
-    "audit-verifier": ("gpt-6.1-sol", "high", 40),
     "quality-judge": ("gpt-6.1-sol", "high", 15),
 }
 

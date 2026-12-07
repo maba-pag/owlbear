@@ -33,6 +33,8 @@ _PARKED_KEYS = (
     "agents.test-curator",
     "agents.updater",
     "agents.auditor",
+    "agents.project-auditor",
+    "agents.audit-verifier",
     *(f"machine.{key}" for key in PARKED_MACHINE_KEYS),
 )
 

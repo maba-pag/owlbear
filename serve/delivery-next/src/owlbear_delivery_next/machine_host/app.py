@@ -33,7 +33,6 @@ from owlbear_delivery_next.machine_host import (
 from owlbear_delivery_next.machine_host.machine import Machine, MachineError
 from owlbear_delivery_next.project_host import (
     api,
-    audit_routes,
     chat_routes,
     decision_routes,
     maintenance_routes,
@@ -49,7 +48,6 @@ if TYPE_CHECKING:
     from starlette.types import ASGIApp, Receive, Scope, Send
 
 PROJECT = re.compile(r"^/p/([0-9a-f]{16})(?=/|$)")
-OWLBEAR_AUDIT = "/api/next/owlbear/chat/audits/code"
 OWLBEAR_EXCEPTIONS = "/api/next/owlbear/chat/exceptions"
 
 
@@ -97,11 +95,10 @@ class Dispatcher:
             if asked and secrets.compare_digest(headers.get(b"authorization", b""), self.expected):
                 self.machine.auto.use()
         found = PROJECT.match(scope.get("path", "")) if scope["type"] == "http" else None
-        audit = scope["type"] == "http" and scope.get("path") == OWLBEAR_AUDIT and scope.get("method") == "POST"
         exceptions = scope["type"] == "http" and (
             scope.get("path") == OWLBEAR_EXCEPTIONS or scope.get("path", "").startswith(OWLBEAR_EXCEPTIONS + "/")
         )
-        if found is None and not (audit or exceptions):
+        if found is None and not exceptions:
             await self.app(scope, receive, send)
             return
         headers = dict(scope.get("headers", []))
@@ -117,19 +114,19 @@ class Dispatcher:
             )  # reads only (§5.3)
             await JSONResponse({"detail": said}, 503)(scope, receive, send)
             return
-        if audit or exceptions:
-            await self._audit(scope, receive, send)
+        if exceptions:
+            await self._exceptions(scope, receive, send)
         elif found is not None:
             await self._serve(scope, receive, send, found[0])
 
-    async def _audit(self, scope: Scope, receive: Receive, send: Send) -> None:
+    async def _exceptions(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Delegate an authenticated machine chat through the fixed project's normal request gate."""
         headers = dict(scope.get("headers", []))
         sent = headers.get(chat_contract.HEADER.lower().encode())
         value = sent.decode("latin-1") if sent is not None else None
         use = headers.get(chat_contract.USE.lower().encode(), b"").decode("latin-1")
         target = (
-            _audit_project(self.machine)
+            _fixed_project(self.machine)
             if chat_contract.served(value, use)
             else JSONResponse(chat_contract.refusal(value or ""), 409)
         )
@@ -156,22 +153,20 @@ class Dispatcher:
             p.gate.leave()
 
 
-def _audit_project(machine: Machine) -> str | JSONResponse:
+def _fixed_project(machine: Machine) -> str | JSONResponse:
     """Resolve only the fixed shared-data kind; never open or adopt the caller's checkout."""
     known = [p for p in list(machine.projects.values()) if p.store is not None and p.store.name == "owlbear"]
     loaded = [p for p in known if p.state == "loaded" and p.app is not None and p.host is not None]
     if len(loaded) == 1:
         return loaded[0].entry.id
-    page = audit_routes.maintenance_page(machine.record)
     if len(known) == 1:
         p = known[0]
-        page = audit_routes.maintenance_page(machine.record.model_copy(update={"project": p.entry.id}))
         why = f"the fixed OwlBear project is {p.state}" + (f": {p.reason}" if p.reason else "")
         if p.state == "loaded":
             why = "the fixed OwlBear project's host or API is unavailable"
     else:
         why = "the fixed OwlBear project is not loaded" if not loaded else "multiple fixed OwlBear projects are loaded"
-    return JSONResponse({"detail": why, "maintenance_page": page}, 409)
+    return JSONResponse({"detail": why}, 409)
 
 
 def create(machine: Machine, ended: Callable[[], None] = lambda: None) -> ASGIApp:

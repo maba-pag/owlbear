@@ -7,7 +7,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-from owlbear_delivery_next.change_contracts import exception_tools, project_audit_tools, tools
+from owlbear_delivery_next.change_contracts import exception_tools, tools
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind
 from owlbear_delivery_next.commands import mcp_server
 
@@ -78,9 +78,6 @@ def test_every_agent_tool_is_described_small_and_flat() -> None:
     specs = [v for v in vars(tools).values() if isinstance(v, tools.Spec)]
     specs += [
         exception_tools.SUBMIT,
-        project_audit_tools.SUBMIT,
-        project_audit_tools.VERDICT,
-        project_audit_tools.SET_TARGET,
     ]
     schemas = [(f"{s.name}:{s.model.__name__}", s.model.model_json_schema()) for s in specs]
     schemas += [(t.name, t.input_schema) for t in asyncio.run(mcp_server.mcp.list_tools())]

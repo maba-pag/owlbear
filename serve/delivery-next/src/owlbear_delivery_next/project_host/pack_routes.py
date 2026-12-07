@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter
 
-from owlbear_delivery_next.audit_runs import record as audit_record
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.project_host import maintenance_routes
@@ -102,38 +101,9 @@ def overview(store: Store) -> list[dict[str, Any]]:
          "recorded": False, "last": None,
          "note": "OwlBear updates itself when idle, announced on open pages; Start update now on Updates, OwlBear "
                  "updates at once. When it updates is set in Settings, This machine."},
-        *_audits(store),
         {"name": "Backlog triage", "where": "Backlog", "href": "/backlog", "built": True, "recorded": False,
          "last": None, "note": "Triage items in the Backlog tab; Delivery keeps no run record for it."},
     ]  # fmt: skip
-
-
-def _audits(store: Store) -> list[dict[str, Any]]:
-    reports = audit_record.read(store)
-    offered = ["doc", "agent", "code"] if store.name == "owlbear" else ["doc", "code"]
-    offered.append("suppressions")
-    notes = {
-        "suppressions": "Judges existing suppressions and lint configuration at a pinned commit, read-only. "
-        "Refused suppressions become Backlog improvements. Each run judges at most 10 batches of 60.",
-        "doc": "Checks the documentation against the code and itself: accuracy, staleness, broken links, "
-        "duplication, structure, audience. Reads a pinned commit and never edits.",
-        "agent": "Checks the instructions, agents and skills that steer agents in OwlBear's repository. "
-        "Reads a pinned commit and never edits.",
-        "code": "Checks defects and lean code against the plans and decisions at a pinned commit. "
-        "A verifier checks each finding; accepted findings and one summary become issues. Never edits.",
-    }
-    return [
-        {
-            "name": "Suppression review" if name == "suppressions" else f"{name.title()} audit",
-            "where": "Maintenance",
-            "href": f"#audit-{name}",
-            "built": True,
-            "recorded": True,
-            "last": audit_record.shown(reports.get(name)),
-            "note": notes[name],
-        }
-        for name in offered
-    ]
 
 
 def _ran(event: dict[str, Any]) -> list[dict[str, Any]]:
@@ -155,18 +125,6 @@ def subagent_use(store: Store) -> list[dict[str, Any]]:
             key, kind = (slug, str(e.get("session") or id(e))), str(e.get("label") or e.get("kind", ""))
             before = steps.get(key, ("", []))
             steps[key] = kind if kind in roles.SESSIONS else before[0], _ran(e) or before[1]
-    for name, last in audit_record.read(store).items():
-        if last.get("session"):
-            ran = _ran(last)
-            steps[(f"audit:{name}", last["session"])] = (
-                "exception-judgment" if name == "suppressions" else f"{name}-audit",
-                [row for row in ran if row.get("audit_role") != "audit-verifier"],
-            )
-            if last.get("verifier_session"):
-                steps[(f"audit:{name}", last["verifier_session"])] = (
-                    "audit-verify",
-                    [row for row in ran if row.get("audit_role") == "audit-verifier"],
-                )
     use: dict[str, dict[str, Any]] = {}
     for kind, ran in steps.values():
         if kind not in roles.SESSIONS:

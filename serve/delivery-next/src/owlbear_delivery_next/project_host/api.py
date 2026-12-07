@@ -31,7 +31,6 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import (
     amendment_routes,
     answers,
-    audit_routes,
     backlog_routes,
     brief_routes,
     brief_view,
@@ -40,6 +39,7 @@ from owlbear_delivery_next.project_host import (
     config_routes,
     decision_routes,
     memory_routes,
+    pack_routes,
     pages,
     project_notes,
     release_look,
@@ -496,6 +496,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
     router.include_router(backlog_routes.router(store, start_chat, lambda: host.record.project))
     router.include_router(memory_routes.router(store))
     router.include_router(decision_routes.project(store))
-    app.state.busy = audit_routes.bind(router, store, host, lambda: launches.opening)
+    router.include_router(pack_routes.router(store, host))
+    app.state.busy = lambda: ["a shaping chat opening"] if launches.opening else []
     app.include_router(router)
     return app

@@ -17,8 +17,6 @@ const AGENT_NAMES = {
   "design-judge": "design-judge", preparer: "preparer", shaper: "shaper (a recommendation)",
   picker: "picker", curator: "curator",
   spotter: "spotter", retro: "retro", "retro-review": "retro-review",
-  "project-auditor": "project auditor",
-  "audit-verifier": "audit verifier",
   "quality-judge": "quality judge",
 };
 export function agentName(role) {

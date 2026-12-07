@@ -1,4 +1,4 @@
-"""Session slots for Delivery steps and for project or machine maintenance.
+"""Session slots for Delivery steps.
 
 A step's agent sessions are reserved before its runner launches and given back once its processes are confirmed
 gone. A step reserves none when it never starts an agent session (publish, follow, merge, cleanup);
@@ -10,37 +10,19 @@ machine host counts it again before granting anything.
 
 from __future__ import annotations
 
-import contextlib
-import dataclasses
-import threading
-import uuid
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.audit_runs import job as audit_job
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_flow import challenge_reviewers, shaping_capture
-from owlbear_delivery_next.impeccable import pack_files
-from owlbear_delivery_next.local_system.slots import PACK
-from owlbear_delivery_next.runtimes import maintained
 from owlbear_delivery_next.state_store.store import StoreError
 from owlbear_delivery_next.workflow_steps import check, clarification, handover
-from owlbear_delivery_next.workflow_steps import sessions as step_sessions
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-    from contextlib import AbstractContextManager
-
     from owlbear_delivery_next.change_contracts.models import Change, Step
-    from owlbear_delivery_next.local_system.maintenance import Kind, Maintenance
-    from owlbear_delivery_next.local_system.slots import Slots
     from owlbear_delivery_next.project_host.host import Host
-    from owlbear_delivery_next.runtimes.sdk_adapter import Session
-    from owlbear_delivery_next.runtimes.session_result import Run
-    from owlbear_delivery_next.state_store.store import Store
 
 NO_AGENT = frozenset({StepKind.PUBLISH, StepKind.FOLLOW, StepKind.MERGE, StepKind.CLEANUP})
 ALL = 1_000  # as many as the project's limit and the machine's free slots allow
-WAIT = 2.0  # seconds between a maintenance session's checks for a stop while it waits
 
 
 def wanted(c: Change, step: Step | None) -> int:
@@ -113,88 +95,3 @@ def waiting(host: Host, slug: str) -> str:
         unset = False
     said = " (sessions at once is unset: set it on the Settings page)" if unset else ""
     return f"this machine {used} of {total}, this project {mine} of {limit(host)}{said}"
-
-
-@dataclasses.dataclass(frozen=True)
-class SlotOwner:
-    """A maintenance lane's slot key, limit and admission barrier."""
-
-    key: str
-    slots: Slots
-    maintenance: Maintenance | None
-    limit: Callable[[], int]
-    admitted: Callable[[], AbstractContextManager[None]]
-    stopping: Callable[[], bool]
-
-
-def admit(host: SlotOwner, note: Callable[[str], None]) -> str:
-    """Wait for one of the owner's slots and return its reservation key.
-
-    The slot is given back only by the maintenance ownership, which keeps it while the session's processes are unproven.
-    """
-    key = f"{PACK}{uuid.uuid4().hex[:8]}"
-    try:
-        _queued(host, key, note)
-    except BaseException:
-        host.slots.cancel(host.key, key)
-        raise
-    return key
-
-
-def _queued(host: SlotOwner, key: str, note: Callable[[str], None]) -> None:
-    said, turn = False, threading.Event()
-    while not host.slots.take(host.key, key, 1, host.limit(), turn.set):
-        if host.stopping():
-            msg = "OwlBear stops; the session did not get a session slot"
-            raise pack_files.PackError(msg)
-        if not said:
-            note("waiting for a session slot")
-            said = True
-        turn.wait(WAIT)
-        turn.clear()
-
-
-def owned(
-    host: SlotOwner, note: Callable[[str], None], work: Callable[[Session], Run], kind: Kind
-) -> Callable[[Session], Run]:
-    """Enter the SDK only as maintenance of *kind* owning a slot."""
-
-    def run(cfg: Session) -> Run:
-        if host.maintenance is None:
-            msg = f"the machine's maintenance ownership is not bound; {kind} sessions cannot start"
-            raise pack_files.PackError(msg)
-        slot = admit(host, note)
-        try:
-            with host.admitted():
-                pass  # the surrounding job is already counted before it can request a session
-        except BaseException:
-            host.slots.give(host.key, slot)  # refused after its grant, before SDK entry
-            raise
-        return maintained.run_owned(host.maintenance, cfg, work, project=host.key, slot=slot, kind=kind)
-
-    return run
-
-
-def audits(host: Host | None, store: Store) -> audit_job.Audits:
-    """Project audits whose read-only sessions hold a durable maintenance lease and a project slot."""
-    job = audit_job.Audits(store)
-    if host is None or host.maintenance is None:
-        return job
-    job.maintenance = host.maintenance
-    job.project = host.record.project or str(store.root)
-    job.repo = host.repo
-
-    def stopping() -> bool:
-        return host.closed() or host.stopped.is_set() or host.draining()
-
-    @contextlib.contextmanager
-    def admitted() -> Iterator[None]:
-        with host.launching:
-            if stopping():
-                msg = "OwlBear stops; the audit session did not start"
-                raise pack_files.PackError(msg)
-            yield
-
-    owner = SlotOwner(project(host), host.slots, host.maintenance, lambda: limit(host), admitted, stopping)
-    job.run = owned(owner, lambda _said: None, lambda cfg: step_sessions.run(store, cfg), "audit")
-    return job

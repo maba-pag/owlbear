@@ -83,7 +83,6 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
         "agents.shaper.challenge_wait", "final_review",
         "agents.planner.minutes", "agents.builder.minutes", "agents.reviewer.minutes", "agents.challenger.minutes",
         "agents.design-judge.minutes", "agents.preparer.minutes", "agents.picker.minutes",
-        "agents.project-auditor.minutes", "agents.audit-verifier.minutes",
         "agents.quality-judge.minutes",
         "pr_labels", "pr_marker", "load_user_instructions", "load_user_skills", "load_user_memory", "guard_level",
         "github_account", "prefs.merge_method",
@@ -91,8 +90,7 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
         "prefs.ci_start_window_seconds", "prefs.ask_before_merge",
         "agents.planner.subagents", "agents.builder.subagents", "agents.reviewer.subagents",
         "agents.challenger.subagents", "agents.design-judge.subagents", "agents.preparer.subagents",
-        "agents.project-auditor.subagents",
-        "agents.audit-verifier.subagents", "agents.quality-judge.subagents", "sessions",
+        "agents.quality-judge.subagents", "sessions",
     ]  # fmt: skip
     assert len(got["project_rev"]) == 64
 

@@ -12,7 +12,6 @@ from owlbear_delivery_next.change_contracts import (
     build_tools,
     exception_tools,
     preparation,
-    project_audit_tools,
     review_cases,
     tool_schema,
     tools,
@@ -251,8 +250,6 @@ class Gate:
             return errors, tree
         if isinstance(args, tools.CheckRecipe):  # TD-96, TD-107: a declared, permitted option and setup edits only
             return preparation.check(args, tree, cfg.policy.root, cfg.preparing or preparation.Preparing()), tree
-        if isinstance(args, project_audit_tools.AuditFindings | project_audit_tools.AuditVerdicts):
-            return project_audit_tools.check(args, cfg.policy.root), tree
         errors = tools.check_result(
             args,
             tree,

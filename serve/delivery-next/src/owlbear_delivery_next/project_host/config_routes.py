@@ -64,8 +64,6 @@ APPLIED = [
     *(f"agents.{role}.minutes" for role in ("planner", "builder", "reviewer", "challenger", "design-judge")),
     "agents.preparer.minutes",
     "agents.picker.minutes",
-    "agents.project-auditor.minutes",
-    "agents.audit-verifier.minutes",
     "agents.quality-judge.minutes",
     "pr_labels",
     "pr_marker",
@@ -81,8 +79,6 @@ APPLIED = [
     "prefs.ask_before_merge",
     *(f"agents.{role}.subagents" for role in ("planner", "builder", "reviewer", "challenger", "design-judge")),
     "agents.preparer.subagents",
-    "agents.project-auditor.subagents",
-    "agents.audit-verifier.subagents",
     "agents.quality-judge.subagents",
     "sessions",  # TD-336
 ]  # the settings Delivery uses today

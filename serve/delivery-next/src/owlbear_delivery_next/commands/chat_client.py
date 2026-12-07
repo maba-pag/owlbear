@@ -1,7 +1,7 @@
 """The chat tools' client of the running host, one per workspace.
 
 The workspace is told before any state is made: a registered project's clone gets every tool; OwlBear's own
-repository, by its identity, gets OwlBear's decisions and fixed-project audits through the machine host; any other
+repository, by its identity, gets OwlBear's decisions and exception judgment through the machine host; any other
 folder is no OwlBear project, and every tool says so. The client reads and writes no state itself: everything goes
 through the host over HTTP, naming the chat contract, so a chat keeps its tools while OwlBear updates beneath it
 (D-01M5Q5GKHX7BJTXPEW2MHGS9E0). With the host down, the tools say so; nothing is read from the state then (D4 §3.3's
@@ -50,7 +50,7 @@ RESTART = (
     "neither the agent host nor the window needs restarting"
 )
 NOT_OWLBEAR = "{repo} is not an OwlBear project: add its clone on the Changes page, then " + RESTART
-NO_CHANGES = "OwlBear's own workspace has no Changes: use its decision tools or start_code_audit"
+NO_CHANGES = "OwlBear's own workspace has no Changes: use its decision tools"
 _LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # loopback never goes through a proxy
 OK = 200
 UNKNOWN = (
@@ -185,20 +185,6 @@ class Chat:
         """Create or revise a brief draft; the host returns the handle or one error per field."""
         code, out = self.call("POST", path, fields)
         return {"saved": done(code), **out}
-
-    def start_code_audit(self, note: str = "") -> dict[str, Any]:
-        """Start the project's code audit without discarding a report; its initial pin and Maintenance address."""
-        code, out = self.call("POST", "/chat/audits/code", {"note": note}, timeout=WRITE)
-        if code != OK:
-            page = out.get("maintenance_page")
-            rec = self.record()
-            if not page and rec:
-                page = f"{rec.url}maintenance{f'?project={rec.project}' if rec.project else ''}#token={rec.token}"
-            why = _why(code, out)
-            if code == LOST:
-                why = why.replace(UNKNOWN, "the host's answer was lost; check Maintenance before trying again", 1)
-            return {"started": done(code), "error": why, "maintenance_page": page}
-        return out
 
     def show_status(self, change: str = "", *, include_decisions: bool = False) -> dict[str, Any]:
         """Change status and, when requested, the complete list of decisions in force."""
@@ -450,7 +436,7 @@ def _absent(rows: list[dict[str, Any]], body: dict[str, Any], started: datetime)
 
 
 class OwlBear(Chat):
-    """OwlBear's unregistered workspace: machine-side decisions and fixed-project audits, but no Changes."""
+    """OwlBear's unregistered workspace: machine-side decisions and exception judgment, but no Changes."""
 
     prefix = "/owlbear"
     not_running = OWLBEAR_DOWN
