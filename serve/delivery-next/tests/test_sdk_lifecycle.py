@@ -181,6 +181,19 @@ def world(tmp_path, monkeypatch):
     return w
 
 
+def test_step_runtime_does_not_inherit_the_shared_data_view(world, monkeypatch):
+    monkeypatch.setenv("OWLBEAR_DATA", "/scratch/data")
+    seen = []
+    monkeypatch.setattr(sdk_adapter, "CopilotClient", lambda **kwargs: seen.append(kwargs) or world)
+
+    asyncio.run(sdk_adapter.run(world.cfg))
+
+    assert seen[0]["env"] == sdk_adapter.runtime_env()
+    assert "OWLBEAR_DATA" not in seen[0]["env"]
+    assert seen[0]["env"]["PATH"] == os.environ["PATH"]
+    assert os.environ["OWLBEAR_DATA"] == "/scratch/data"
+
+
 def test_cancellation_during_start_still_stops_the_owned_client(world):
     world.hold_start = True
 

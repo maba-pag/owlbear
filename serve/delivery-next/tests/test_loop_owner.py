@@ -116,7 +116,7 @@ print(json.dumps(result))
 
 @pytest.mark.parametrize("mode", ["clean", "cooperative", "synchronous", "stubborn", "wave", "primary"])
 def test_synchronous_sdk_boundary_stays_bounded_and_keeps_its_real_accounting(tmp_path, mode):
-    environment = os.environ | {"HOME": str(tmp_path), "OWLBEAR_HOME": str(tmp_path / "home")}
+    environment = os.environ | {"HOME": str(tmp_path)}
     result = subprocess.run(  # noqa: S603 - fixed synthetic child, never a real SDK/provider
         [sys.executable, "-c", CHILD, str(tmp_path), mode],
         env=environment,
