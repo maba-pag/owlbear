@@ -183,3 +183,96 @@ Read the tag for the old wiring in the Change flow and runner, worker contracts,
 Ordinary Change records with `tests: null` still open. A stored record of a test review no longer validates.
 The two removed roles' settings are dropped when a settings layer is read. Memory curation, ordinary task checks
 and ordinary Change reviews remain.
+
+## design-pack-pipelines
+
+The separate Porsche Design System and Impeccable update jobs, including their pages, checks, workers, PDS deprecation audits, candidate publishing, and visual calibration and replay. The vendored design system, pinned Impeccable installer, Change design and visual checks, ordinary project audits, demo and OwlBear updates remain.
+
+Tag: `parked/design-pack-pipelines`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/design-pack-pipelines -- <paths>` with their full repository-relative paths. Read the tag for the old code
+in surviving callers and mixed test files rather than overwriting them.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `agents/owlbear-auditor.agent.md`
+- `agents/owlbear-updater.agent.md`
+- `change_contracts/audit_tools.py`
+- `change_contracts/pack_tools.py`
+- `commands/replay_client.py`
+- `golden/bad.html`
+- `golden/expected.json`
+- `golden/good.html`
+- `impeccable/calibration.py`
+- `impeccable/pack_git.py`
+- `impeccable/pack_update.py`
+- `impeccable_runs/machine_lock.py`
+- `impeccable_runs/pack_activation.py`
+- `impeccable_runs/pack_admission.py`
+- `impeccable_runs/pack_candidate.py`
+- `impeccable_runs/pack_gates.py`
+- `impeccable_runs/pack_job.py`
+- `impeccable_runs/pack_live.py`
+- `impeccable_runs/pack_progress.py`
+- `impeccable_runs/pack_publish.py`
+- `impeccable_runs/pack_repair.py`
+- `impeccable_runs/pack_repair_content.py`
+- `impeccable_runs/pack_repair_edits.py`
+- `impeccable_runs/pack_replay.py`
+- `impeccable_runs/pack_rounds.py`
+- `impeccable_runs/pack_run.py`
+- `impeccable_runs/pack_state.py`
+- `impeccable_runs/pack_steps.py`
+- `impeccable_runs/pack_updater.py`
+- `impeccable_runs/scratch.py`
+- `machine_host/update_job_routes.py`
+- `machine_host/update_jobs.py`
+- `pds_runs/__init__.py`
+- `pds_runs/audit.py`
+- `pds_runs/audit_markdown.py`
+- `pds_runs/browser.py`
+- `pds_runs/checks.py`
+- `pds_runs/context.py`
+- `pds_runs/diff.py`
+- `pds_runs/hand_audit.py`
+- `pds_runs/job.py`
+- `pds_runs/pin.py`
+- `pds_runs/publish.py`
+- `pds_runs/repair.py`
+- `pds_runs/run.py`
+- `pds_runs/sessions.py`
+- `pds_runs/tree.py`
+- `project_host/pack_overview.py`
+- `state_store/pack_run_record.py`
+- `state_store/pds_run_record.py`
+- `state_store/update_home.py`
+- `state_store/update_source.py`
+- `web/pages/updates/audit.mjs`
+- `web/pages/updates/impeccable.mjs`
+- `web/pages/updates/pack.mjs`
+- `web/pages/updates/pds.mjs`
+- `web/pages/updates/run.mjs`
+- `web/updates-impeccable.html`
+- `web/updates-pds.html`
+- `workflow_steps/check_weakening.py`
+
+Under `serve/delivery-next/tests/`:
+
+- `test_impeccable_replay_route.py`
+- `test_maintenance_ghost_holds.py`
+- `test_maintenance_legacy_generation.py`
+- `test_pack_admission.py`
+- `test_pack_git_origin.py`
+- `test_pack_job.py`
+- `test_pack_overview.py`
+- `test_pack_page.py`
+- `test_pack_record_reader.py`
+- `test_pack_replay_tick.py`
+- `test_pack_update.py`
+- `test_pds_audit.py`
+- `test_pds_pin.py`
+- `test_pds_route.py`
+- `test_pds_run.py`
+
+Read the tag for the former wiring in `machine_host/app.py`, `machine_host/machine.py`, `machine_host/update_checks.py`, `project_host/session_slots.py`, `project_host/pack_routes.py`, `commands/cli.py`, `commands/project_commands.py`, Settings, SDK result dispatch, and visual settlement and judges. Recover the old schema and route code from the tag before deciding what old records to resume; parking did not delete them or change them into a new state.
