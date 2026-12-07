@@ -1014,7 +1014,9 @@ def test_a_retro_review_session_is_charged_as_it_reports_and_aborted_at_its_runs
 
     async def metered(session) -> None:
         cost = SimpleNamespace(copilot_usage=SimpleNamespace(total_nano_aiu=wire.total))
-        session.on_event(SimpleNamespace(type="assistant.usage", data=cost))
+        session.on_event(
+            SimpleNamespace(type="assistant.usage", data=cost, to_dict=lambda: {"type": "assistant.usage"})
+        )
         await session.done.wait()  # one billed call past the limit, then held until the real abort
 
     wire.turn = metered
@@ -1030,7 +1032,9 @@ def test_a_retro_review_session_is_charged_as_it_reports_and_aborted_at_its_runs
     with pytest.raises(RuntimeError, match="no review starts"):
         asyncio.run(retro_review.asked("another", run_meter, role))
     assert spend_ledger.WRITER.settled(5)  # Copilot's review: its run was in no ledger, so its stop never showed
-    start, end = spend_ledger.lines()
+    lines = spend_ledger.lines()
+    assert [line["type"] for line in lines] == ["start", "end"]
+    start, end = lines
     assert (start["type"], start["session"][:13], start["agent"], start["model"], start.get("look", "")) == (
         "start", "retro-review-", "retro-review", "m", ""
     )  # fmt: skip
