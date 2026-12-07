@@ -21,7 +21,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.spend import ModelSpend, Spend
-from owlbear_delivery_next.change_flow.status import Activity, Status, card, status, told
+from owlbear_delivery_next.change_flow.status import Activity, Status, card, status, told, waited
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 PLAN = Plan(tasks=[Task(id="t1", title="parser"), Task(id="t2", title="rate limiter")])
@@ -141,6 +141,12 @@ GATED = build(
 HANDED = Outcome(exit=Exit.PENDING, waiting=Waiting.PERSON_CHECK, who="you", reason="open the page", at=NOW)
 PAUSED = Intent(paused_at=NOW - timedelta(days=2))
 STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
+HELD = build(  # paused, with a blocker that still holds over an older stop, each recorded at its own time
+    blocked=BLOCK.model_copy(update={"at": NOW - timedelta(hours=46)}),
+    stop=STOP.model_copy(update={"at": NOW - timedelta(hours=25)}),
+    outcome=STOPPED_ON,
+    intent=PAUSED,
+)
 
 
 @pytest.mark.parametrize(
@@ -192,7 +198,7 @@ STOPPED_ON = Outcome(exit=Exit.STOP, who="you", at=NOW)
             },
         ),
         (  # paused, with a blocker that still holds and an older stop: the blocker alone says why, beside Resume
-            build(blocked=BLOCK, stop=STOP, outcome=STOPPED_ON, intent=PAUSED),
+            HELD,
             Activity(host_up=True),
             Status(f"Build 2/2 · stopped: {BLOCK.reason}", "End processes 42", "you", error=True, stopped=True),
             {
@@ -314,6 +320,17 @@ def test_pause_wins_over_a_question():
     line, said = told(paused, Activity(host_up=True), NOW)
     assert line == Status("Build 2/2 · paused by you 2 days ago", "Resume", "you")
     assert said.parts() == {"happened": "Build 2/2 · paused by you 2 days ago", "do": ["Resume"]}
+    assert said.since is None  # Resume, not the question, waits for him: no recorded wait start
+
+    def waiting(c: Change, activity: Activity) -> str | None:  # from the moment the rule shown records
+        since = told(c, activity, NOW)[1].since
+        return waited(NOW - since) if since else None
+
+    asked = ASKING.model_copy(update={"outcome": ASKING.outcome.model_copy(update={"at": NOW - timedelta(hours=25)})})
+    up = Activity(host_up=True)
+    assert waiting(asked, up) == "1 day 1 h"
+    assert waiting(HELD, up) == "1 day 22 h"  # the blocker's, never the older stop's it displaces
+    assert waiting(asked, Activity(host_up=False)) is None  # Delivery not running: nothing records that wait
 
 
 def test_spend_accumulates_every_usage_report_by_model():

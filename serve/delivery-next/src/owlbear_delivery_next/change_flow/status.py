@@ -134,7 +134,9 @@ class Told:
     shows it once. *logged* holds the texts a record held apart was logged with whole (its whole reason, a stop's
     ``logged``; a usage gate's unread usage too): Recent activity names those entries without the text the page
     already shows. *resume*: the owner's pause holds beside the record shown; Resume is his own control and lifts
-    only the pause.
+    only the pause. *since*: when the owner's wait began, as the Change records it (a question's or owned wait's
+    ``Outcome.at``, a stored stop's ``Stop.at``); None where nothing records it. It is no part: the list's row
+    holds it as its waiting age (`waited`).
     """
 
     happened: str
@@ -146,6 +148,7 @@ class Told:
     failing: str = ""
     logged: tuple[str, ...] = ()
     resume: bool = False
+    since: datetime | None = None
 
     def parts(self) -> dict[str, Any]:
         """The parts in their reading order; an empty one is absent."""
@@ -163,19 +166,30 @@ def _said(s: Status, happened: str, why: str = "", evidence: str = "", record: s
     return s, Told(happened, (s.action,) if s.action else (), why, evidence, record)
 
 
+def _since(said: Said, at: datetime | None) -> Said:
+    """*said*, whose owner's wait began *at*, as the Change records it."""
+    return said[0], replace(said[1], since=at)
+
+
 def _only(s: Status) -> Said:
     """*s*, whose line is all that happened: no reason and nothing for the owner to do but its action."""
     return _said(s, s.line)
 
 
-def _stop(s: str, stop: Stop, record: str) -> Said:
-    """The stop *stop* shown at stage *s*, what it names to do before its action first; an old one reads whole."""
+def _stop(s: str, stop: Stop, record: str, since: datetime | None) -> Said:
+    """The stop *stop* shown at stage *s*, what it names to do before its action first; an old one reads whole.
+
+    *since*: its ``at`` where the Change stores it, else None.
+    """
     line = Status(f"{s} · stopped: {stop.reason}", stop.action, stop.actor, error=True, stopped=True)
     why, evidence = (stop.explanation, stop.evidence) if stop.explanation else (stop.reason, "")
-    said = _said(line, f"{s} · stopped", why, evidence, record)[1]
+    said = replace(_said(line, f"{s} · stopped", why, evidence, record)[1], since=since)
     apart = bool(stop.explanation)
     do = (stop.first, *said.do) if stop.first else said.do
     return line, replace(said, do=do, apart=apart, logged=(stop.reason, *stop.logged) if apart else ())
+
+
+_DAY = 86400
 
 
 def _age(delta: timedelta) -> str:
@@ -184,6 +198,14 @@ def _age(delta: timedelta) -> str:
         if n >= size:
             return f"{n // size} {unit}{'s' if unit == 'day' and n >= 2 * size else ''}"
     return f"{n} s"
+
+
+def waited(delta: timedelta) -> str:
+    """How long the owner has waited: as `_age` under a day, from one day on with its hours kept."""
+    n = int(delta.total_seconds())
+    if n < _DAY:
+        return _age(delta)
+    return f"{n // _DAY} day{'s' if n >= 2 * _DAY else ''} {n % _DAY // 3600} h"
 
 
 def stage(c: Change) -> str:
@@ -284,7 +306,7 @@ def _owned(c: Change, s: str, o: Outcome, activity: Activity) -> Said | None:
     )
     refused = o.cause == brief_starts.REFUSED  # the approval he asked for, refused: its reason whole (#986)
     line = Status(f"{s} · waiting for you: {o.reason}", action, "you", error=refused or _enqueue_error(c, activity))
-    return _said(line, f"{s} · waiting for you", o.reason)
+    return _since(_said(line, f"{s} · waiting for you", o.reason), o.at)
 
 
 def _episode(c: Change, now: datetime) -> tuple[str, bool]:
@@ -408,7 +430,7 @@ def _asked(c: Change, o: Outcome) -> str:
 def _stopped(c: Change, s: str) -> Said | None:
     if not (c.outcome and c.outcome.exit == Exit.STOP and c.stop):
         return None
-    return _stop(s, c.stop, "stop")
+    return _stop(s, c.stop, "stop", c.stop.at)
 
 
 def _gate(c: Change, s: str, o: Outcome) -> Said:
@@ -417,8 +439,9 @@ def _gate(c: Change, s: str, o: Outcome) -> Said:
     q = next((q for q in c.questions if q.id == o.question), None)
     if o.evidence_apart and q and q.headline:
         logged = (o.reason, q.details.removeprefix(USAGE))  # the step's reason, and its unread usage whole
-        return line, replace(_said(line, f"{s} · stopped", q.headline, q.details, "gate")[1], apart=True, logged=logged)
-    return _said(line, f"{s} · stopped", o.reason, record="gate")
+        said = _said(line, f"{s} · stopped", q.headline, q.details, "gate")[1]
+        return line, replace(said, apart=True, logged=logged, since=o.at)
+    return _since(_said(line, f"{s} · stopped", o.reason, record="gate"), o.at)
 
 
 def _status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] | None = None) -> Said:
@@ -429,7 +452,7 @@ def _status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] |
     if c.finished_at:
         return _finished(c)
     if (b := c.blocked) and not activity.runner_alive:
-        return _stop(s, b, "blocked")
+        return _stop(s, b, "blocked", b.at)
     if c.intent.paused_at:
         return _owner_paused(c, s, activity, now)
     if c.intent.hold and activity.runner_alive:
@@ -439,8 +462,8 @@ def _status(c: Change, activity: Activity, now: datetime, tool: dict[str, Any] |
 
 def _down(s: str, stop: Stop | None) -> Said:
     """An unfinished Change while its host is down: the stop that kept it from starting, else Start Delivery."""
-    if stop:
-        return _stop(s, stop, "start")
+    if stop:  # not stored with the Change: no recorded wait start
+        return _stop(s, stop, "start", None)
     return _only(Status(f"{s} · Delivery is not running", "Start Delivery", "you"))
 
 
@@ -466,7 +489,7 @@ def _owner_paused(c: Change, s: str, activity: Activity, now: datetime) -> Said:
     line = Status(f"{s} · paused by you {_age(now - c.intent.paused_at)} ago", "Resume", "you")
     o = c.outcome
     held = _stopped(c, s) or (_gate(c, s, o) if o and loop.usage_gated(c) else None)
-    return (line, held[1]) if held else _only(line)
+    return (line, replace(held[1], since=None)) if held else _only(line)  # Resume, not the held record, waits
 
 
 def _step(c: Change, s: str, activity: Activity, now: datetime, tool: dict[str, Any] | None) -> Said:
@@ -478,7 +501,7 @@ def _step(c: Change, s: str, activity: Activity, now: datetime, tool: dict[str, 
         action = "Approve merge" if o.cause == CONSENT else "Answer"
         error = o.cause in c.budgets.causes or _direct_error(o.cause)
         line = Status(f"{s} · waiting for you: {_asked(c, o)}", action, "you", error=error)
-        return _said(line, f"{s} · waiting for you", _asked(c, o))
+        return _since(_said(line, f"{s} · waiting for you", _asked(c, o)), o.at)
     if (stopped := _stopped(c, s)) is not None:
         return stopped
     if c.amending and o is None:

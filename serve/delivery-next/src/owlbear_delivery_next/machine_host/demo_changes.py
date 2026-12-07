@@ -119,7 +119,7 @@ def _disputed(now: datetime) -> Change:
         waiting=Waiting.CHAT,
         who="you",
         reason=brief_rounds.next_reason(c),
-        at=now,
+        at=now - timedelta(days=1, hours=22, minutes=30),  # the waits began at different times: the list shows each
     )
     return c
 

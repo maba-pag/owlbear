@@ -14,7 +14,7 @@ from owlbear_quality.inspect import added
 
 from owlbear_delivery_next.change_flow import exception_gate, loop, quality, worktree
 from owlbear_delivery_next.change_flow.progress import progress
-from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told
+from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told, waited
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import brief_view, release_look, stop_routes
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from owlbear_quality.inspect import Addition
 
     from owlbear_delivery_next.change_contracts.models import Change, Question
-    from owlbear_delivery_next.change_flow.status import Activity
+    from owlbear_delivery_next.change_flow.status import Activity, Told
     from owlbear_delivery_next.state_store.store import Store
 
 
@@ -38,6 +38,11 @@ def row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool = F
     With *page*, ``reading`` holds the parts the Changes page reads in their order (``Told.parts``); a chat's row
     never has them.
     """
+    return _row(store, c, act, now, page=page)[0]
+
+
+def _row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool) -> tuple[dict[str, Any], Told]:
+    """`row`, and what the page reads of its status, whose wait start only the list's row shows (`summary`)."""
     slug, tool = c.slug, store.now(c.slug)
     s, said = told(c, act, now, tool)
     if (kept := handover.kept(c, s.line)) != s.line and c.outcome:  # a pause replaced the hand-over's wait
@@ -55,7 +60,7 @@ def row(store: Store, c: Change, act: Activity, now: datetime, *, page: bool = F
     out["spend"] = c.spend.model_dump()
     out["pullback"] = c.pullback.model_dump(mode="json") if c.pullback else None
     out["release_look"] = release_look.shown(store, c)
-    return out
+    return out, said
 
 
 def _overlaps(store: Store, c: Change) -> dict[str, list[str]]:
@@ -76,7 +81,8 @@ def summary(store: Store, slug: str, act: Activity, now: datetime, *, chat: bool
     """One Change's row in the list; its tool use only for a *chat*: a page reads that apart (`router`).
 
     The watcher counts and the open question are the list's own: the detail holds both in full. A page's row also
-    holds what the page reads (`row`), an unloadable one there the handle its record still names, else None.
+    holds what the page reads (`row`), an unloadable one there the handle its record still names, else None, and
+    ``waiting``: how long the owner has waited, where the status records when his wait began.
     """
     page = not chat
     try:
@@ -87,7 +93,9 @@ def summary(store: Store, slug: str, act: Activity, now: datetime, *, chat: bool
         if page:
             out["reading"] = unloadable_told(stop).parts() | {"handle": store.raw_handle(slug)}
         return out
-    out = row(store, c, act, now, page=page)
+    out, said = _row(store, c, act, now, page=page)
+    if page and said.since:
+        out["waiting"] = waited(now - said.since)
     if chat:
         out["tool_use"] = tool_use(store, slug)
     out["watcher"] = watch_reports.counts(store.db, slug)  # observed calls writing outside, unresolved ones apart
