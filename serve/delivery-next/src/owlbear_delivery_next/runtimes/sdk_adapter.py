@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
@@ -21,7 +22,7 @@ from owlbear_delivery_next.change_contracts.permissions import decide, identitie
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.improvement import chatlogs
 from owlbear_delivery_next.improvement.chatlogs import around as chatlogged
-from owlbear_delivery_next.local_system import pds_skill, preload, processes
+from owlbear_delivery_next.local_system import data_repo, pds_skill, preload, processes
 from owlbear_delivery_next.local_system.mask import redact
 from owlbear_delivery_next.local_system.processes import Termination, verdict
 from owlbear_delivery_next.runtimes import (
@@ -62,6 +63,11 @@ ROLES = {StepKind.PLAN: "planner", StepKind.BUILD: "builder", StepKind.REVIEW: "
 POLL = 5.0
 START = 60.0  # runtime start, session create or resume
 NOW_EVERY = 1.0  # seconds between now-line writes
+
+
+def runtime_env() -> dict[str, str]:
+    """Keep the runner's shared data view out of the step's runtime."""
+    return {key: value for key, value in os.environ.items() if key != data_repo.VIEW}
 
 
 def agent(kind: StepKind, *, ui: bool = False, role: str = "", judging: bool = False, job: str = "") -> dict[str, Any]:
@@ -403,7 +409,9 @@ async def _run(st: _Step) -> Run:
         async with sdk_teardown.managed(st):  # its teardown reads a cut-short run's usage
             try:
                 async with asyncio.timeout((cfg.limit or DEADLINES.get(cfg.kind, 2400.0)) + START + CALL):
-                    client = st.client = CopilotClient(connection=RuntimeConnection.for_stdio(path=cli_path()))
+                    client = st.client = CopilotClient(
+                        connection=RuntimeConnection.for_stdio(path=cli_path()), env=runtime_env()
+                    )
                     await _call(client.start(), "runtime start", START)
                     st.runtime(client)
                     session = await _open(client, st)

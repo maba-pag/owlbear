@@ -15,6 +15,10 @@ A change is proven by the existing tests plus one real run of the changed behavi
 endpoint, one browser look at each page where something becomes visible. One run may cover several
 criteria. Say what that leaves unproven.
 
+Give the real run state of its own, and never run it against an installation, a data store or a remote
+that does real work. A program that keeps its state under the home directory runs with `HOME` set to a fresh
+directory. Stop what the run started.
+
 A check that ran before the commit under review, or against a later changed worktree, does not prove
 that commit.
 
