@@ -2474,6 +2474,38 @@ def test_updates_owlbear_and_the_shared_banner_show_failed_updates_and_installs_
         assert said == []
 
 
+@pytest.mark.browser
+def test_old_update_addresses_open_the_updates_pages_and_back_and_reload_keep_them(
+    tmp_path: Path, monkeypatch, pds
+) -> None:
+    """The old OwlBear address keeps the project and replaces itself in history. A failed read shows its warning."""
+    a = registry.register(clone(tmp_path / "alpha"))
+    with browsing(monkeypatch, pds) as (page, base):
+        page.goto(f"{base}/memory?project={a.id}#token=t")
+        page.goto(f"{base}/maintenance?project={a.id}#owlbear")
+        expect(page).to_have_url(f"{base}/updates/owlbear?project={a.id}")
+        expect(page.get_by_role("heading", level=1)).to_have_text("OwlBear update")
+        page.reload()
+        expect(page).to_have_url(f"{base}/updates/owlbear?project={a.id}")
+        expect(page.locator("#check-title, #check-unread")).to_have_count(1)
+        page.go_back()
+        expect(page).to_have_url(f"{base}/memory?project={a.id}")  # the old address left no entry
+        page.go_forward()
+        expect(page).to_have_url(f"{base}/updates/owlbear?project={a.id}")
+        page.goto(f"{base}/config#machine-title")
+        expect(page).to_have_url(f"{base}/config?project={a.id}#this-machine")
+        expect(page.locator("#machine-title")).to_be_focused()
+        page.goto(f"{base}/maintenance?project={a.id}")
+        expect(page.get_by_role("heading", level=1)).to_have_text("Maintenance")
+        page.evaluate("location.hash = 'owlbear'")
+        expect(page).to_have_url(f"{base}/updates/owlbear?project={a.id}")
+
+        page.route("**/api/next/updates", lambda route: route.abort())
+        page.goto(f"{base}/updates/owlbear?project={a.id}")
+        expect(page.locator("#check-unread")).to_contain_text("Could not read the update checks")
+        expect(page.locator("#owlbear-start")).to_be_visible()
+
+
 def decided(shared: Path, folder: str, *statements: str, **more) -> None:
     """Write fixture decisions in *folder* of the shared repository (Global's when empty); *more* sets other fields."""
     scope = Scope.PROJECT if folder else Scope.GLOBAL
