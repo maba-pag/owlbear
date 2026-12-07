@@ -32,7 +32,7 @@ def intent(c: Change, item: IntentItem) -> None:
             c.intent.abandoned_at = item.at
         case "change":
             c.intent.words = item.text
-            if c.tests or c.brief.approved_version != c.brief.version:
+            if c.brief.approved_version != c.brief.version:
                 c.intent.hold = True
                 return
             amending.left(c, "superseded by the owner's new request")

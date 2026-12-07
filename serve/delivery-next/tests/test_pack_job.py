@@ -3014,7 +3014,6 @@ def test_the_maintenance_page_links_each_action_and_shows_what_is_not_built(tmp_
         "Memory curation",
         "Impeccable update",
         "Engine update",
-        "Review Tests",
         "Doc audit",
         "Code audit",
         "Suppression review",
@@ -3024,7 +3023,6 @@ def test_the_maintenance_page_links_each_action_and_shows_what_is_not_built(tmp_
     assert (got["Impeccable update"]["href"], got["Impeccable update"]["last"]) == ("/updates/impeccable", None)
     assert (got["Engine update"]["built"], got["Engine update"]["href"]) == (True, "/updates/owlbear")
     assert got["Impeccable update"]["where"] == got["Engine update"]["where"] == "Updates"
-    assert (got["Review Tests"]["built"], got["Review Tests"]["href"]) == (True, "#tests")  # started on this page
     assert (got["Backlog triage"]["href"], got["Backlog triage"]["recorded"]) == ("/backlog", False)
     update_home.root().mkdir(parents=True, exist_ok=True)
     (update_home.root() / pack_job.FILE).write_text(

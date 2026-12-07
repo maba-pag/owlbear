@@ -48,7 +48,6 @@ from owlbear_delivery_next.change_flow import (
     asking,
     brief_rounds,
     budgets,
-    curation_flow,
     decision_baseline,
     delivery_target,
     owner_answers,
@@ -72,7 +71,6 @@ _FIVE = frozenset(Exit) - {Exit.PENDING}
 EXITS: dict[StepKind, frozenset[Exit]] = {
     StepKind.SHAPE: frozenset(Exit) - {Exit.BACK, Exit.DONE},
     StepKind.PLAN: _FIVE,
-    StepKind.TESTS: _FIVE - {Exit.BACK},  # a test review never goes back: its brief and plan are fixed (TD-390)
     StepKind.BUILD: _FIVE,
     StepKind.REVIEW: _FIVE,
     StepKind.PUBLISH: frozenset(Exit),
@@ -264,7 +262,6 @@ def schedule(  # noqa: PLR0913 - the PR observation, the profile's consent setti
             go(c, StepKind.SHAPE)
             c.intent.hold = False
             c.outcome = None
-    curation_flow.fixed(c, change.step, now)  # a test review's change request stops it instead (TD-390)
     return c, next_step(c, now)
 
 
@@ -324,7 +321,6 @@ def fold(  # noqa: C901, PLR0912 - per item kind
                         k.withdrawn_at = item.at
             case _:
                 pass
-    curation_flow.fixed(c, change.step, now)
     return c
 
 
@@ -435,7 +431,6 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
         told = result.told or asking.naming(SETUP_STOP, evidence)
         asking.stopped(c, result.cause or "", asking.details(SETUP_STOP, evidence), told, now)
         _logged(change, c, result)
-        curation_flow.fixed(c, change.step, now)
         return c
     match result.exit:
         case Exit.DONE:
@@ -460,7 +455,6 @@ def apply(change: Change, result: StepResult, now: datetime) -> Change:
             msg = f"{result.exit} needs its question, stop or waiting condition"
             raise ValueError(msg)
     _logged(change, c, result)
-    curation_flow.fixed(c, change.step, now)
     return c
 
 
@@ -481,10 +475,8 @@ def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901
             plan_rounds.accepted(c)
             task = open_task(c)
             go(c, StepKind.BUILD, task.id if task else None)
-        case StepKind.TESTS:
-            curation_flow.reviewed(c)
         case StepKind.BUILD:
-            curation_flow.unchanged(c) or round_flow.built(c, r, now)
+            round_flow.built(c, r, now)
         case StepKind.REVIEW:
             if r and r.review:
                 c.reviews.append(r.review)

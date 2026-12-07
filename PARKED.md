@@ -154,3 +154,32 @@ To restore the removed file from the repository root, run
 Read the tag for the old code in the surviving PLAN and REVIEW dispatch, prompts, records and mixed test files
 rather than overwriting them. Rejection rechecks, findings left open and the PLAN stop that offers one more
 challenge round remain. The shared reconsideration contract and its other callers remain.
+
+## test-curation
+
+The Maintenance test review, its parallel reviewers, the curator's follow-up build and reports, and the two roles' settings.
+
+Tag: `parked/test-curation`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/test-curation -- <paths>` with their full repository-relative paths. Read the tag for the old code
+in surviving callers and mixed test files rather than overwriting them.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `agents/owlbear-test-curator.agent.md`
+- `agents/owlbear-test-reviewer.agent.md`
+- `change_contracts/curation_records.py`
+- `change_contracts/curation_tools.py`
+- `change_flow/curation_flow.py`
+- `project_host/curation_routes.py`
+- `workflow_steps/curation.py`
+- `workflow_steps/curation_build.py`
+- `workflow_steps/curation_shares.py`
+
+Under `serve/delivery-next/tests/`: `test_test_review.py` and `test_test_review_flow.py`.
+
+Read the tag for the old wiring in the Change flow and runner, worker contracts, Maintenance and Settings.
+Ordinary Change records with `tests: null` still open. A stored record of a test review no longer validates.
+The two removed roles' settings are dropped when a settings layer is read. Memory curation, ordinary task checks
+and ordinary Change reviews remain.

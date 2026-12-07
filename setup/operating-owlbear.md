@@ -261,7 +261,7 @@ OwlBear's code ships no settings defaults: every model, effort, limit and switch
 global settings in the shared repository, this machine's, or the project's. A setting no layer
 sets shows as unset on the Settings page. While one of a project's settings is unset, or its
 settings can't be read, nothing starts for that project: no Change step runs, and New Change,
-Retro, curation of its memory folder and test review wait. On the Changes page the buttons that
+Retro and curation of its memory folder wait. On the Changes page the buttons that
 would start its work, such as Resume, Answer and the approvals, are disabled; Pause, Withdraw and
 Pull still work, and a draft answer stays. The page names each project that waits, with how many of its
 settings are unset (or why they can't be read) and a link to its settings, and shows an error once no
@@ -306,7 +306,7 @@ instruction files and Delivery's skills. A plugin's instructions, any other inst
 outside the worktree and your agents stay off either way.
 
 **Copilot Memory in Delivery sessions** on lets every Delivery session recall the memories Copilot keeps for the
-repository, and lets the planner, preparer, builder, updater and test curator save a new one or vote on one; other
+repository, and lets the planner, preparer, builder and updater save a new one or vote on one; other
 roles are refused a save. The Spotter and Retro never use it. A memory a step saves this way skips OwlBear's memory
 curation and reaches your later hand-run chats in that repository, so off is recommended: steps still have OwlBear's
 own memory either way.
@@ -509,7 +509,7 @@ change. The builder calls `request_approval` with its reason. Changes shows the 
 Decline (resume and take it back), or Pause. An edit after approval needs approval again. This gate has no lint
 refusal allowance; target updates already merged into the Change do not ask for approval.
 
-Every suppression a builder or test curator adds needs a verdict for that Change. After committing, the worker
+Every suppression the builder adds needs a verdict for that Change. After committing, the builder
 calls `judge_exceptions`. The quality judge reads the code and all decisions in force, accepts legitimate
 exceptions and refuses workarounds. The worker fixes a refusal in code or appeals once with `request_approval`.
 The question shows the suppression, covered code and judge's reason. Your Approve is recorded as acceptance.
@@ -570,7 +570,7 @@ The other pages serve the same projects:
 | Backlog | Improvement ideas and findings, kept as issues in the shared settings repository |
 | Memory | Agent memory per project and Global memory that every project's agents read |
 | Settings | Settings for this project, this machine, and all projects |
-| Maintenance | Maintenance actions and their runs, such as the test review, and agent use |
+| Maintenance | Maintenance actions and their runs, and agent use |
 
 ---
 

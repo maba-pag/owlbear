@@ -126,8 +126,6 @@ def requestable(c: Change) -> str:
     """Why the owner cannot request an amendment now, or an empty string."""
     if c.finished_at or c.intent.abandoned_at or c.step.kind == StepKind.CLEANUP:
         return "This Change has ended"
-    if c.tests:
-        return "A test review keeps its fixed brief"
     if c.step.kind == StepKind.SHAPE:
         return "The brief is being shaped; settle it with the shaper first"
     if c.brief.approved_version != c.brief.version:

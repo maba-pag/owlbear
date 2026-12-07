@@ -18,7 +18,7 @@ def save(store: Store, c: Change, pr: PullRequest | None) -> str:
     """Publish the finished Change's decisions; return the full notice when they could not be published."""
     if not store.shared or c.brief.approved_at is None:
         return ""
-    outcome = "merged" if pr and pr.merged else "unchanged" if c.tests and c.tests.unchanged else "abandoned"
+    outcome = "merged" if pr and pr.merged else "abandoned"
     stem = f"{c.brief.approved_at:%Y%m%d-%H%M%S}-{c.slug}"
     try:
         _, notices = decision_archive.archive(store.shared.root, store.name, c, stem, outcome)

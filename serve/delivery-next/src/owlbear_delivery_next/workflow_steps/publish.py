@@ -22,7 +22,7 @@ from owlbear_delivery_next.git.remote_git import (
 )
 from owlbear_delivery_next.github.provider import ProviderError
 from owlbear_delivery_next.settings import profile
-from owlbear_delivery_next.workflow_steps import curation_build, engine
+from owlbear_delivery_next.workflow_steps import engine
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -86,9 +86,8 @@ def push(path: Path, c: Change, head: str, access: Access) -> StepResult | None:
 def _body(c: Change, *, marker: bool) -> str:
     criteria = "\n".join(f"- {k.id}: {k.text}{waived(c, k)}" for k in c.brief.criteria)
     said = f"\n\nOpened by OwlBear Delivery for `{c.slug}`." if marker else ""
-    review = f"\n\n{tests}" if (tests := curation_build.body(c)) else ""  # a test review's table (TD-339)
     left = f"\n\n{listed}" if (listed := section(c)) else ""
-    return f"{c.brief.outcome}\n\n## Acceptance criteria\n{criteria}{review}{left}{said}"
+    return f"{c.brief.outcome}\n\n## Acceptance criteria\n{criteria}{left}{said}"
 
 
 OPEN, CLOSE = "<!-- owlbear:findings-left-open -->", "<!-- /owlbear:findings-left-open -->"

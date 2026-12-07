@@ -76,12 +76,9 @@ CHALLENGED = Outcome(exit=Exit.RETRY, reason="plan challenge: …", challenged=T
         (step(StepKind.SHAPE, None), [opened(1, "ch", "challenger")], "reviewer", "challenging the brief"),
         (BUILD, [ev(2, "tool", sid="c2", role="challenger", tool="lookup_decisions", accepted=True)], "builder",
          "challenging"),  # a run whose opening the store trimmed keeps its role
-        (step(StepKind.BUILD, "curate"), [opened(1, "tc", "test-curator")], "builder", "curating the tests"),
         (CHECK, [opened(1, "pr", "preparer")], "preparer", None),
         (CHECK, [opened(1, "v1", "reviewer"), opened(1, "d1", "design-judge"), ended(40, "d1", "design-judge")],
          "preparer", "judging: 1 done, 1 running"),
-        (step(StepKind.TESTS), [opened(1, "s1", "test-reviewer"), opened(1, "s2", "test-reviewer"),
-                                ended(30, "s1", "test-reviewer")], "test reviewer", "reviewing tests: 1 running"),
         (step(StepKind.BUILD, started=None), [opened(1)], "builder", "starting"),  # seen live: not yet "implementing"
         (step(StepKind.FOLLOW, None), [opened(1)], "delivery", None),
     ],

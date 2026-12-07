@@ -25,8 +25,8 @@ from owlbear_delivery_next.settings.improvement import Spotter
 from owlbear_delivery_next.workflow_steps import sessions
 
 AGENTS = (
-    "builder", "planner", "reviewer", "challenger", "design-judge", "preparer", "updater", "test-reviewer",
-    "test-curator", "picker", "curator", "auditor", "project-auditor", "audit-verifier", "quality-judge",
+    "builder", "planner", "reviewer", "challenger", "design-judge", "preparer", "updater",
+    "picker", "curator", "auditor", "project-auditor", "audit-verifier", "quality-judge",
 )  # fmt: skip
 PENDING: set[str] = {"spotter", "retro", "retro-review"}  # every worker role has its own agent file (TD-106);
 # Improvement's come with their slices (item 9)
@@ -37,7 +37,7 @@ SDK_TOOLS = {  # the SDK runtime's built-in tools (tools.list, runtime research 
 }
 MEMORY_TOOLS = {"recall_memory", "save_memory", "assess_memories"}
 COPILOT_MEMORY = {"store_memory", "vote_memory"}  # the runtime's own (D-01M69EQN3KZE2QSBPH1CMDFK22)
-PRODUCERS = {"planner", "preparer", "builder", "updater", "test-curator"}
+PRODUCERS = {"planner", "preparer", "builder", "updater"}
 CURATOR_TOOLS = {  # the memory curator's (item 5 slice 3)
     "curation_threshold", "list_memories", "read_memory", "curate_memory", "delete_memory", "make_global",
     "commit_memory_batch",
@@ -147,7 +147,7 @@ def test_the_launcher_comes_from_the_role_setting_never_from_an_agent_file() -> 
     assert {r for r in AGENTS if set(preload.tools(r)) & {"task", "read_agent", "list_agents", "write_agent"}} == set()
 
 
-WITHIN = ("builder", "planner", "reviewer", "preparer", "test-curator", "updater")  # inside approved work
+WITHIN = ("builder", "planner", "reviewer", "preparer", "updater")  # inside approved work
 
 
 def test_roles_within_approved_work_carry_the_boundary_and_change_workers_the_lookup() -> None:
@@ -166,7 +166,6 @@ def test_judges_are_never_offered_or_told_of_a_question() -> None:
             "challenger",
             "design-judge",
             "updater",
-            "test-reviewer",
             "picker",
             "curator",
             "auditor",
@@ -175,7 +174,7 @@ def test_judges_are_never_offered_or_told_of_a_question() -> None:
             "quality-judge",
         }
         assert asks == (role not in never), role
-        # the updater's stops are the job's; a test reviewer only reports (TD-339); the picker only picks
+        # the updater's stops are the job's; the picker only picks
         assert (tools.ASK.name in step_input.reminder(role)) == asks
     for label in tools.VERDICTS:
         role = roles.SESSIONS[label]

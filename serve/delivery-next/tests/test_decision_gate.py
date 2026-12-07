@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, read, write
 from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Snapshot
-from owlbear_delivery_next.change_contracts.curation_records import Share, TestReview
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval, IntentItem
 from owlbear_delivery_next.change_contracts.models import (
     Answer,
@@ -39,7 +38,7 @@ from owlbear_delivery_next.change_contracts.models import (
 from owlbear_delivery_next.change_contracts.preparation import Preparation
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
-from owlbear_delivery_next.change_flow import loop, worktree
+from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system.data_repo import DataRepo
@@ -48,7 +47,7 @@ from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.runtimes import challenge_input, sdk_adapter, step_answers, step_decisions, step_input
 from owlbear_delivery_next.state_store import decision_archive, decision_store, read_backs
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, curation, decisions_gate, prepare
+from owlbear_delivery_next.workflow_steps import check, decisions_gate, prepare
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -531,28 +530,6 @@ def test_a_resumed_worker_receives_the_decisions_with_its_answer_and_its_continu
         for rule in (project, global_, own):
             assert step_decisions.entry(rule) in message
         assert gone.id not in message
-
-
-def test_a_test_reviewer_receives_the_decisions_in_force(tmp_path, shared, change_repo, monkeypatch):
-    rule = put(shared, make())
-    monkeypatch.setattr(runner.worktree, "ensure", lambda *_a: change_repo)
-    shares = [Share(paths=["web/test_notes.py"], lines=20)]
-    review = TestReview(commit=worktree.head(change_repo), packages=["web"], shares=shares)
-    store = stored(tmp_path, shared, change(K.TESTS, tests=review))
-    seen: list[str] = []
-
-    def judges(_store, _lock, _change, path, made, _settings, **_k):
-        seen.extend(cfg.message for _, cfg in made(path))
-        raise Started
-
-    monkeypatch.setattr(curation.sessions, "judges", judges)
-
-    with pytest.raises(Started):
-        step(store, change_repo)
-
-    assert len(seen) == 1
-    assert step_decisions.HEAD in seen[0]
-    assert f"{rule.id} (project, approved): {rule.title}: {rule.statement}" in seen[0]
 
 
 def adopted(store: Store, kind: StepKind) -> str:

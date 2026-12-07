@@ -36,8 +36,7 @@ the shared and project-local roots, so inspect `.vscode/settings.json` before di
 Delivery's own role agents and skills are not here: they ship inside the Delivery package
 (`serve/delivery-next/src/owlbear_delivery_next/agents/` and `skills/`) and load only in the agent sessions OwlBear
 starts. `owlbear install` links the shaping agent and its skill into `~/.copilot` so **New Change** finds them in
-any VS Code window. Its `owlbear-curator` and `owlbear-test-curator` replaced the retired `memory-curator` and
-`test-curator`.
+any VS Code window. Its `owlbear-curator` replaced the retired `memory-curator`.
 
 ### Agents
 

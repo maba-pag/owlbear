@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from owlbear_delivery_next.change_contracts.amendment_records import Amending, Amendment
 from owlbear_delivery_next.change_contracts.brief_review import BriefRead
-from owlbear_delivery_next.change_contracts.curation_records import TestReview
 from owlbear_delivery_next.change_contracts.decision_records import (
     BriefDecision,
     Decision,
@@ -38,8 +37,8 @@ DETAIL = 60000  # one review batch: up to 20 new and 20 owner-decided findings o
 type Actor = Literal["you", "delivery", "github"]
 type Channel = Literal["status-view", "chat"]
 type Role = Literal[
-    "planner", "builder", "reviewer", "challenger", "design-judge", "preparer", "shaper", "updater", "test-reviewer",
-    "test-curator", "picker", "curator", "spotter", "retro", "retro-review", "auditor", "project-auditor",
+    "planner", "builder", "reviewer", "challenger", "design-judge", "preparer", "shaper", "updater",
+    "picker", "curator", "spotter", "retro", "retro-review", "auditor", "project-auditor",
     "audit-verifier", "quality-judge", "repairer",
 ]  # fmt: skip
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -50,11 +49,10 @@ type AnswerKind = Literal["event", "clarification", "brief_change"]  # its relay
 
 
 class StepKind(StrEnum):
-    """The ten step kinds; TESTS is a test review's parallel reviewers (TD-373)."""
+    """The steps of a Change."""
 
     SHAPE = "shape"
     PLAN = "plan"
-    TESTS = "tests"
     BUILD = "build"
     REVIEW = "review"
     PUBLISH = "publish"
@@ -538,7 +536,7 @@ class Change(Record):
     pullback: Pullback | None = None
     pull_requested: datetime | None = None  # the owner asked to pull the target again
     handled: list[Handling] = Field(default_factory=list)  # pull-request conversation items, oldest first
-    tests: TestReview | None = None  # a test review's shares and report (TD-373)
+    tests: None = None  # Stored records hold tests: null; test curation is parked, see PARKED.md.
     pending_question: PendingQuestion | None = None
     decisions_baseline: DecisionBaseline | None = None  # pinned at brief approval (TD-419 slice 4)
     decisions_unpinned_at: datetime | None = None  # approved while unreadable: the owner confirms the set to pin

@@ -238,24 +238,24 @@ def test_the_indicator_stays_alone_in_the_page_until_its_own_reads_end(
 @pytest.mark.browser
 def test_maintenance_shows_its_actions_without_waiting_for_the_held_sections(tmp_path: Path, monkeypatch, pds) -> None:
     """AC-3: a project's Maintenance renders its actions and ends the indicator once the overview read is applied,
-    while the project's held test review and then the machine's held sessions are still on their way."""
+    while the machine's held curation and then its held sessions are still on their way."""
     shop = registry.register(clone(tmp_path / "shop"))
     with opened(monkeypatch, pds) as (page, base):
-        tests, sessions = Held(), Held()
-        page.route("**/api/next/maintenance/test-review", tests)
+        curation, sessions = Held(), Held()
+        page.route("**/api/next/curation", curation)
         page.route("**/api/next/maintenance/sessions", sessions)
         # no poll of the machine redraws the page meanwhile: only the overview read's own render may end it
         page.add_init_script("addEventListener('owlbear-polled', (e) => e.stopImmediatePropagation(), true)")
         page.goto(f"{base}/maintenance?project={shop.id}#token=t")
-        until(page, lambda: tests.routes)  # asked once the overview read is applied
+        until(page, lambda: curation.routes)  # asked once the overview read is applied
         # well before the held read's own timeout would end the wait
         expect(page.locator("#actions li.action").first).to_be_attached(timeout=10_000)
         expect(page.locator("#page p-spinner")).to_have_count(0)
-        expect(page.locator("#tests")).to_contain_text("Reading the project's tests…")
-        assert tests.routes
-        tests.release()
+        expect(page.locator("#curation-title")).to_have_count(0)
+        assert curation.routes
+        curation.release()
         until(page, lambda: sessions.routes)
-        expect(page.locator("#tests")).not_to_contain_text("Reading the project's tests…", timeout=10_000)
+        expect(page.locator("#curation-title")).to_be_visible(timeout=10_000)
         expect(page.locator("#actions li.action").first).to_be_attached()
         expect(page.locator("#page p-spinner")).to_have_count(0)
         assert sessions.routes

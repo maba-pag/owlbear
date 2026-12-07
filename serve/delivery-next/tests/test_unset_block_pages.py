@@ -64,11 +64,9 @@ def asking() -> m.Change:
 
 
 def clone(path: Path) -> Store:
-    """A clone whose ``main`` holds one package of tests, with a Change that asks and one the owner paused."""
-    (path / "tests").mkdir(parents=True)
-    (path / "pyproject.toml").write_text("")
-    (path / "tests" / "test_a.py").write_text("a\n" * 3)
-    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "base"]):
+    """A clone with a Change that asks and one the owner paused."""
+    path.mkdir(parents=True)
+    for args in (["init", "-q", "-b", "main"], ["commit", "--allow-empty", "-qm", "base"]):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=path, check=True,  # noqa: S603, S607
                        capture_output=True)  # fmt: skip
     store = Store.open(path)
@@ -257,7 +255,7 @@ def test_an_unreadable_layer_is_named_with_its_reason_and_an_unset_interval_bloc
 @pytest.mark.browser
 @pytest.mark.timeout(180)  # five settings changes, each seen at the machine's next 5 s poll
 @pytest.mark.usefixtures("data")
-def test_maintenance_holds_curation_and_a_test_review_only_where_work_may_not_start(host) -> None:
+def test_maintenance_holds_curation_only_where_work_may_not_start(host) -> None:
     page, base, a = host.page, host.base, host.ids["alpha"]
     page.goto(f"{base}/#token=t")
     page.goto(f"{base}/maintenance?project={a}")
@@ -267,8 +265,6 @@ def test_maintenance_holds_curation_and_a_test_review_only_where_work_may_not_st
     expect(rows.nth(0).locator("p-text.blocked")).to_have_text(f"{UNSET}.")
     expect(rows.nth(1).get_by_role("button", name="Curate beta now")).to_be_enabled()
     expect(page.get_by_role("button", name="Curate all now")).to_be_enabled()
-    held_with(page.locator("#tests"), "Review tests", UNSET)
-    expect(page.locator("#tests-blocked")).to_have_text(f"{UNSET}.")
 
     poll_interval(host.stores["beta"], None)  # every folder waits now: the open page follows the machine's poll
     held_with(body, "Curate all now", NO_FOLDER)
@@ -276,8 +272,7 @@ def test_maintenance_holds_curation_and_a_test_review_only_where_work_may_not_st
     poll_interval(host.stores["beta"], 20)
     expect(page.get_by_role("button", name="Curate all now")).to_be_enabled(timeout=WAIT)
     poll_interval(host.stores["alpha"], 30)
-    expect(page.get_by_role("button", name="Review tests")).to_be_enabled(timeout=WAIT)
-    expect(page.locator("#tests-blocked")).to_have_count(0)
+    expect(rows.nth(0).get_by_role("button", name="Curate alpha now")).to_be_enabled(timeout=WAIT)
 
     # a past run refused while no folder waits now: its reason, not a current block, shows at the next poll
     unreadable = "settings can't be read: state of config is unreadable"

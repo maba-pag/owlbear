@@ -12,7 +12,7 @@ from owlbear_quality.inspect import added
 from playwright.sync_api import expect
 
 from owlbear_decisions import new_id
-from owlbear_delivery_next.change_contracts import approval_tools, curation_tools, exception_tools, tools
+from owlbear_delivery_next.change_contracts import approval_tools, exception_tools, tools
 from owlbear_delivery_next.change_contracts.decision_records import Decision as ChangeDecision
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Plan, Step, StepKind, Task
@@ -61,7 +61,7 @@ def project(change_repo: Path) -> tuple[Path, Change, str]:
     return change_repo, c, base
 
 
-def gate(path: Path, c: Change, since: str, store: Store | None = None, *, curated: bool = False) -> Gate:
+def gate(path: Path, c: Change, since: str, store: Store | None = None) -> Gate:
     store = store or Store(path.parent / "store")
     judge = exception_workers.Asked(store, Lock(c.slug), lambda: c, path)
     cfg = sdk_adapter.Session(
@@ -76,8 +76,8 @@ def gate(path: Path, c: Change, since: str, store: Store | None = None, *, curat
         lint_commands=COMMANDS,
         quality=lambda: quality.check(c, path, COMMANDS, folder=store.root),
         helpers=(judge.helper(),),
-        submit=curation_tools.TEST_CURATION if curated else tools.SUBMIT,
-        role="test-curator" if curated else "builder",
+        submit=tools.SUBMIT,
+        role="builder",
     )
     run = Run("builder", model_check="verified", termination=Termination(confirmed=True))
     return Gate(cfg, run, lambda **_e: None, lambda: None)
@@ -297,23 +297,6 @@ def test_a_build_needs_its_judges_acceptance_and_the_judge_receives_own_decision
     assert any("Generated boundary names remain unchanged." in d["statement"] for d in context["decisions"])
     assert c.spend.credits == 2.0
     assert store.events(c.slug)[-1]["kind"] == exceptions.JOB
-
-
-def test_a_test_curators_suppression_needs_judging_too(project, picking, scripted_judge):
-    path, c, base = project
-    head = commit(path, {"tests/test_edge.py": "# editorconfig-checker-disable-next-line\nvalue = 1\n"})
-    g = gate(path, c, base, picking.store, curated=True)
-    measure = {"command": "true", "tests": 1, "seconds": 0.1}
-    result = {
-        "applied": [{"test": "tests/test_edge.py", "action": "merge", "change": "Merged duplicate"}],
-        "before": measure | {"commit": base},
-        "after": measure | {"commit": head},
-        "summary": "Merged",
-    }
-    assert not g.call(curation_tools.TEST_CURATION, result)[1]
-    assert judged(g)["verdicts"][0]["verdict"] == "accepted"
-    assert g.call(curation_tools.TEST_CURATION, result)[1]
-    assert len(scripted_judge[0]) == 1
 
 
 def test_a_refused_suppression_needs_the_owners_approve(project, picking, scripted_judge):

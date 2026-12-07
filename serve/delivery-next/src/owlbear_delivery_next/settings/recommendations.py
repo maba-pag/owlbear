@@ -35,8 +35,6 @@ AGENTS: dict[Role, tuple[str, Effort, int]] = {
     "preparer": ("claude-haiku-5.5", "low", 30),
     "shaper": ("claude-opus-5.5", "medium", 40),
     "updater": ("claude-opus-5.5", "high", 40),
-    "test-reviewer": ("gpt-6.1-sol", "medium", 20),
-    "test-curator": ("claude-opus-5.5", "high", 40),
     "picker": ("gpt-6.1-sol", "medium", 10),
     "curator": ("gpt-6.1-sol", "high", 20),
     "spotter": ("gpt-6-luna", "medium", 1),

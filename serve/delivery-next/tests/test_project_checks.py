@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from owlbear_delivery_next.change_contracts import check_hint, check_proposal, curation_tools, tool_schema, tools
+from owlbear_delivery_next.change_contracts import check_hint, check_proposal, tool_schema, tools
 from owlbear_delivery_next.change_contracts.failures import UNREAD
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, IntentItem
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Names, Part, Question, Step, StepKind
@@ -499,21 +499,6 @@ def test_a_task_without_checks_gets_its_packages_confirmed_command(store, change
     selected = project_checks.profile_for(store, Lock("c1"), planned, change_repo)
     parts = step_input.session(planned, selected, change_repo, {})
     assert parts.checks == (check_hint.qualified(APP, "true"),)
-
-
-def test_the_curator_submits_its_measurement_without_proposing_a_project_check(change_repo):
-    head = worktree.head(change_repo)
-    command = check_hint.qualified(".", "true")
-    cfg = sdk_adapter.Session(
-        kind=StepKind.BUILD, worktree=change_repo, session_id="curate", message="", resume=False,
-        policy=Policy(change_repo, write=True), observe=lambda: tools.Worktree(head, head),
-        checks=(command,), submit=curation_tools.TEST_CURATION,
-        check_proof=lambda *_a: pytest.fail("The curator does not propose a check"),
-    )  # fmt: skip
-    report = curation_tools.TestCurationResult(
-        summary="No edits", before={"command": command, "commit": head, "tests": 1, "seconds": 1}
-    )
-    assert submission(cfg, Run(cfg.session_id, checks=cfg.checks), report)[1]
 
 
 def test_an_unpublished_profile_is_logged_and_review_starts(store, change_repo, monkeypatch):

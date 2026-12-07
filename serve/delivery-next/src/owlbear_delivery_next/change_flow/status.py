@@ -24,7 +24,6 @@ _AGENT, _ENGINE = timedelta(minutes=10), timedelta(minutes=2)
 QUIET: dict[StepKind, timedelta] = {
     StepKind.SHAPE: _AGENT,
     StepKind.PLAN: _AGENT,
-    StepKind.TESTS: _AGENT,
     StepKind.BUILD: _AGENT,
     StepKind.REVIEW: _AGENT,
     StepKind.CHECK: _AGENT,
@@ -35,7 +34,7 @@ QUIET: dict[StepKind, timedelta] = {
 }  # a pending wait has no runner, so it is never quiet
 # The card's words for a logged event match the activity log's (web/pages/changes/activity.mjs), in lower case.
 _STEP_SAID = {
-    "shape": "shaping", "plan": "planning", "tests": "test review", "build": "building", "review": "review",
+    "shape": "shaping", "plan": "planning", "build": "building", "review": "review",
     "publish": "publishing", "follow": "following the pull request",
     "check": "check preparation", "merge": "merge", "cleanup": "clean-up",
 }  # fmt: skip
@@ -84,7 +83,6 @@ RESUME = "Resume Delivery"
 _WORK = {
     StepKind.SHAPE: ("Shape", "shaping", "reviewer"),
     StepKind.PLAN: ("Plan", "planning", "planner"),
-    StepKind.TESTS: ("Build", "reviewing tests", "test reviewer"),  # TD-373
     StepKind.BUILD: ("Build", "implementing", "builder"),
     StepKind.REVIEW: ("Build", "reviewing", "reviewer"),
     StepKind.CHECK: ("Check", "preparing", "preparer"),
@@ -447,11 +445,9 @@ def _down(s: str, stop: Stop | None) -> Said:
 
 
 def _finished(c: Change) -> Said:
-    """A finished Change: abandoned, done with no test changed, or merged, with a pull-back that left it behind."""
+    """A finished Change: abandoned or merged, with a pull-back that left it behind."""
     if c.intent.abandoned_at:
         return _only(Status("Abandoned · PR closed, branch kept", None, "delivery"))
-    if c.tests and c.tests.unchanged:  # the curator applied nothing: no PR was opened (TD-390)
-        return _only(Status("Done · no test changed", None, "delivery"))
     saved = f" · unmerged work saved in {', '.join(c.names.preserved)}" if c.names.preserved else ""
     pr = f" PR #{c.names.pr}" if c.names.pr else ""
     if (p := c.pullback) and p.state == "behind":  # its reason reads "local <target> is behind: <why>"
@@ -550,8 +546,6 @@ def _running(c: Change, s: str, activity: Activity, now: datetime, tool: dict[st
     label = (task.title if task else None) or next((f"check {p.id}" for p in c.checks if p.id == c.step.task), None)
     verb = step_stages.of(c, activity.events, role) or verb  # #718
     more = f" · {items} open conversation item{'s' if items > 1 else ''}" if items else ""
-    if c.tests and c.step.kind == StepKind.TESTS:
-        more += f" · {sum(1 for x in c.tests.shares if x.ended)} of {len(c.tests.shares)} shares done"
     line = f"{s} · {verb}: {label or c.brief.title or c.brief.outcome}{more}"
     # the page heads the Change with its handle and title: its status names the step's task or check, else nothing
     shown = f"{s} · {verb}{f': {label}' if label else ''}{more}"

@@ -34,7 +34,6 @@ from owlbear_delivery_next.settings.config import Layer, Prefs
 from owlbear_delivery_next.state_store import machine_settings, registry, spend_ledger, spend_metrics, spend_shares
 from owlbear_delivery_next.state_store.backlog import Backlog
 from owlbear_delivery_next.state_store.store import Store
-from owlbear_delivery_next.workflow_steps import curation
 
 AUTH = {"authorization": "Bearer t"}
 GAP = "prefs.ci_poll_seconds"
@@ -42,11 +41,8 @@ UNSET = f"settings unset: {GAP}; fill them in on the Settings page"
 
 
 def _clone(path: Path) -> Path:
-    """A clone whose ``main`` holds one package of tests, so a test review can start in it."""
-    (path / "tests").mkdir(parents=True)
-    (path / "pyproject.toml").write_text("")
-    (path / "tests" / "test_a.py").write_text("a\n" * 3)
-    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", "base"]):
+    path.mkdir(parents=True)
+    for args in (["init", "-q", "-b", "main"], ["commit", "--allow-empty", "-qm", "base"]):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=path, check=True,  # noqa: S603, S607
                        capture_output=True)  # fmt: skip
     return path.resolve()
@@ -216,17 +212,6 @@ def test_new_change_records_its_bound_shapers_spend_under_the_launching_project(
     assert report["totals"]["credits"] == 2.5
 
 
-def test_a_test_review_for_a_blocked_project_is_refused_before_any_change_exists(host, a_b) -> None:
-    client, (a, b) = host.client, a_b
-    refused = client.post(f"/p/{a}/api/next/maintenance/test-review", json={"packages": ["."]})
-    assert (refused.status_code, refused.json()["detail"]) == (409, UNSET)
-    assert client.get(f"/p/{a}/api/next/changes").json() == []
-
-    started = client.post(f"/p/{b}/api/next/maintenance/test-review", json={"packages": ["."]})
-    assert started.status_code == 200, started.text
-    assert [c["slug"] for c in client.get(f"/p/{b}/api/next/changes").json()] == [started.json()["slug"]]
-
-
 @pytest.mark.usefixtures("github")
 def test_a_setting_unset_while_new_change_waits_for_the_launch_lock_opens_no_chat(host, a_b, monkeypatch) -> None:
     b, admitted = a_b[1], api.admitted
@@ -241,17 +226,3 @@ def test_a_setting_unset_while_new_change_waits_for_the_launch_lock_opens_no_cha
     assert host.client.post(f"/p/{b}/api/next/new-change").json() == {"started": False, "reason": UNSET}
     time.sleep(0.2)
     assert host.launched == []
-
-
-def test_a_setting_unset_while_a_test_review_waits_for_its_turn_starts_no_change(host, a_b, monkeypatch) -> None:
-    b = a_b[1]
-
-    @contextlib.contextmanager
-    def late():  # the owner unsets it while the start waits for the one before it
-        _unset(host.store(b))
-        yield
-
-    monkeypatch.setattr(curation, "STARTING", late())
-    refused = host.client.post(f"/p/{b}/api/next/maintenance/test-review", json={"packages": ["."]})
-    assert (refused.status_code, refused.json()["detail"]) == (409, UNSET)
-    assert host.client.get(f"/p/{b}/api/next/changes").json() == []

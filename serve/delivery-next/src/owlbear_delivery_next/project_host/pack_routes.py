@@ -17,7 +17,7 @@ from fastapi.responses import RedirectResponse
 from owlbear_delivery_next.audit_runs import record as audit_record
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
-from owlbear_delivery_next.project_host import curation_routes, maintenance_routes
+from owlbear_delivery_next.project_host import maintenance_routes
 from owlbear_delivery_next.settings import roles
 from owlbear_delivery_next.state_store import curation_runs, pack_run_record, update_home
 
@@ -108,8 +108,6 @@ def overview(store: Store) -> list[dict[str, Any]]:
          "recorded": False, "last": None,
          "note": "OwlBear updates itself when idle, announced on open pages; Start update now on Updates, OwlBear "
                  "updates at once. When it updates is set in Settings, This machine."},
-        {"name": "Review Tests", "where": "Maintenance", "href": "#tests", "built": True, "recorded": False,
-         "last": None, "note": "Reviewers judge shares of the tests; a curator applies what holds in a Change."},
         *_audits(store),
         {"name": "Backlog triage", "where": "Backlog", "href": "/backlog", "built": True, "recorded": False,
          "last": None, "note": "Triage items in the Backlog tab; Delivery keeps no run record for it."},
@@ -222,6 +220,4 @@ def router(store: Store, host: Host | None = None) -> APIRouter:
         return subagent_use(store)
 
     routes.include_router(maintenance_routes.router(host))
-    if host is not None:
-        routes.include_router(curation_routes.router(store, host))
     return routes

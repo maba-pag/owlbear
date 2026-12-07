@@ -282,8 +282,6 @@ def test_a_plan_missing_an_outside_pr_stops_without_going_back_to_the_brief(stag
     c = loop.apply(c, r, NOW)
     assert (r.setup, c.outcome.exit, c.step.kind, c.loops["plan"].round) == (True, Exit.STOP, K.PLAN, 0)
     assert "054e2edf6" in c.stop.reason
-    share = Run("s2", "premise", said.model_copy(update={"stage": "setup"}), termination=Termination(confirmed=True))
-    assert to_result(share, K.TESTS, NOW).setup  # a test review's share too
 
 
 def test_the_planner_reads_why_the_change_is_planned_again() -> None:
