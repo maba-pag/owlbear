@@ -4,13 +4,14 @@ When horizontal space is limited, navigation items that no longer fit are collap
 
 - **Type:** Pattern
 - **Components:** [`p-button`](../../../components/p-button/p-button.md), [`p-heading`](../../../components/p-heading/p-heading.md), [`p-link-pure`](../../../components/p-link-pure/p-link-pure.md), [`p-popover`](../../../components/p-popover/p-popover.md), [`p-tag`](../../../components/p-tag/p-tag.md), [`p-text`](../../../components/p-text/p-text.md)
+- **Color schemes:** light and dark – see Conventions
 - **Conventions and stylesheet:** shared by all examples, see [examples.md](../../../examples.md)
 
 ## Markup
 
 ```html
 <html lang="en">
-  <body>
+  <body class="bg-canvas">
     <main id="main" class="grid-template">
       <section class="col-wide py-fluid-lg grid gap-fluid-md">
         <p-heading tag="h1" size="xl">Priority navigation</p-heading>

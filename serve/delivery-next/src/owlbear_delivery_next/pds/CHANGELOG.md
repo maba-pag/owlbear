@@ -14,6 +14,102 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0), 
 
 ## [Unreleased]
 
+## [4.11.0] - 2026-11-26
+
+## [4.11.0-rc.0] - 2026-11-25
+
+### Added
+
+- `Knowledge Skill`: two form search patterns – search combobox option list (combobox with a listbox of choices) and
+  search combobox link list (combobox with a dialog of links) – composed from `p-input-search` and `p-popover`
+  ([#4779](https://github.com/porsche-design-system/porsche-design-system/pull/4779))
+- `Link Pure`, `Button Pure`: `--p-link-pure-px`, `--p-link-pure-py`, `--p-link-pure-hover-inset-x`,
+  `--p-link-pure-hover-inset-y`, `--p-button-pure-px`, `--p-button-pure-py`, `--p-button-pure-hover-inset-x` and
+  `--p-button-pure-hover-inset-y` CSS variables to override the horizontal and vertical padding of the clickable area
+  and the inset of the hover, active and focus indicator.
+  ([#4779](https://github.com/porsche-design-system/porsche-design-system/pull/4779))
+- `Popover`: `arrow` prop to drop the arrow and the extra offset it adds when set to `false`.
+  ([#4779](https://github.com/porsche-design-system/porsche-design-system/pull/4779))
+- `Input Search`: `aria` accepts `aria-activedescendant`, and `aria-controls` and `aria-activedescendant` accept an
+  element (or, for `aria-controls`, a list of elements) so the relationship reaches the input across the shadow
+  boundary. ([#4779](https://github.com/porsche-design-system/porsche-design-system/pull/4779))
+- `Knowledge Skill`: personalized mailing template – a personal follow-up page for a configured vehicle – in a video and
+  a no-video variant ([#4782](https://github.com/porsche-design-system/porsche-design-system/pull/4782))
+- `Knowledge Skill`: simple footer pattern with the legal information only, next to the extended footer
+  ([#4782](https://github.com/porsche-design-system/porsche-design-system/pull/4782))
+- `Link`: prop `cover` stretches the clickable area of the link over its nearest positioned ancestor, e.g. a card, so
+  the whole area navigates without a second, hidden link
+  ([#4773](https://github.com/porsche-design-system/porsche-design-system/pull/4773))
+- `Link`: CSS variable `--p-link-cover-radius` sets the corner radius of the clickable area and the focus ring of a link
+  with `cover`, e.g. to match the corners of the card it covers
+  ([#4773](https://github.com/porsche-design-system/porsche-design-system/pull/4773))
+- `Knowledge Skill`: tile patterns – common use cases of a tile (model selection and navigation, categories, video,
+  product, vehicle listing, features, call to action and teasers) built with HTML and Tailwind CSS, with their
+  description, the components they use and their complete markup and script
+  ([#4773](https://github.com/porsche-design-system/porsche-design-system/pull/4773))
+- `Fieldset`: `--p-fieldset-label-mb` CSS variable to override the bottom margin of the label
+  ([#4846](https://github.com/porsche-design-system/porsche-design-system/pull/4846))
+- `Knowledge Skill`: contact form, personal details form and booking form patterns
+  ([#4846](https://github.com/porsche-design-system/porsche-design-system/pull/4846))
+- `Sheet`: `swipe-handle` prop to show a dismiss handle and enable downward drag-to-close when content is scrolled to
+  the top. ([#4866](https://github.com/porsche-design-system/porsche-design-system/pull/4866))
+- `Sheet`: `dismiss` event detail `reason` can be `'swipe'` for swipe or drag dismissal.
+  ([#4866](https://github.com/porsche-design-system/porsche-design-system/pull/4866))
+
+### Changed
+
+- **Angular**: `@angular/forms` is now a peer dependency, because the form components import it
+  ([#4809](https://github.com/porsche-design-system/porsche-design-system/pull/4809))
+- `Knowledge Skill`: instructs the agent to load `references/components/<tag>/accessibility.md` before generating a
+  component and to load the `accessible-frontend` APM skill for page-level WCAG 2.2 AA and EN 301 549 composition when
+  installed ([#4584](https://github.com/porsche-design-system/porsche-design-system/pull/4584))
+- `Knowledge Skill`: the references of the patterns and templates name the color schemes they are built for, and the
+  conventions state that an example leaves the color scheme of `<html>` to the application
+  ([#4773](https://github.com/porsche-design-system/porsche-design-system/pull/4773))
+- `Accordion`: the shadow root no longer uses `delegatesFocus`. `focus()` and `blur()` on `p-accordion` still reach the
+  summary, except when called from an isolated context such as Playwright's `locator.focus()` – call them through
+  `locator.evaluate()` or on the summary there.
+  ([#4870](https://github.com/porsche-design-system/porsche-design-system/pull/4870))
+- `Checkbox`, `Input Date`, `Input Email`, `Input Month`, `Input Number`, `Input Password`, `Input Search`, `Input Tel`,
+  `Input Text`, `Input Time`, `Input Url`, `Input Week`, `Multi Select`, `Pin Code`, `Radio Group`, `Select`,
+  `Textarea`: the text of the label, including content in the `label` slot, can no longer be selected in Chromium
+  browsers and Firefox. For `Radio Group` this applies to the labels of its options, not to the label of the group. The
+  description and the message stay selectable.
+  ([#4854](https://github.com/porsche-design-system/porsche-design-system/pull/4854))
+
+### Fixed
+
+- **Partials**: type checking failed with `Cannot find module 'react'` in projects without React and with `skipLibCheck`
+  disabled ([#4809](https://github.com/porsche-design-system/porsche-design-system/pull/4809))
+- `Link Pure`, `Button Pure`: `active` state had no visible indicator in High Contrast Mode (`forced-colors: active`)
+  ([#4779](https://github.com/porsche-design-system/porsche-design-system/pull/4779))
+- **Angular**: Signal Forms `[formField]` did not work on `Input Email`, `Input Tel` and `Input Url`, and on
+  `Input Number` with a field holding text
+  ([#4856](https://github.com/porsche-design-system/porsche-design-system/pull/4856))
+- `Input Date`, `Input Email`, `Input Month`, `Input Number`, `Input Password`, `Input Search`, `Input Tel`,
+  `Input Text`, `Input Time`, `Input Url`, `Input Week`, `Pin Code`: pressing `Enter` didn't submit the form like a
+  native input. It submitted even when the `keydown` or `keypress` event was cancelled, e.g. by a password manager, or
+  when it confirmed a candidate of an input method, e.g. for Japanese, and in a form without a submit button it ignored
+  which other fields the form contained, e.g. it submitted next to an `Input Password` or from an `Input Date`
+  ([#4833](https://github.com/porsche-design-system/porsche-design-system/pull/4833))
+- `Pin Code`: pressing `Enter` submitted the form without clicking its submit button, so the button's `name` and `value`
+  were missing and a disabled submit button didn't prevent the submission
+  ([#4833](https://github.com/porsche-design-system/porsche-design-system/pull/4833))
+- `Accordion`: a click on static text inside the content of an open accordion moved focus to the summary, which in
+  Chrome and Safari scrolled the page back to the top of the accordion. In Safari a click on a slotted `<button>` did
+  the same. ([#4870](https://github.com/porsche-design-system/porsche-design-system/pull/4870))
+- `Knowledge Skill`: the `p-link-pure` reference listed the example of a framework router with active state without its
+  code, and the `p-input-search` reference cut its guidance on combobox use after the first sentence; both are now shown
+  in full ([#4800](https://github.com/porsche-design-system/porsche-design-system/pull/4800))
+- `Link`: a link with an empty `href` had no focus ring
+  ([#4773](https://github.com/porsche-design-system/porsche-design-system/pull/4773))
+- `Input Email`, `Input Number`, `Input Password`, `Input Search`, `Input Tel`, `Input Text`, `Input Url`, `Textarea`:
+  the caret disappeared and keys such as `Backspace` had no effect after the label was clicked more than once in
+  Chromium browsers ([#4854](https://github.com/porsche-design-system/porsche-design-system/pull/4854))
+- `Flyout`, `Modal`, `Sheet`: `motionVisibleEnd` was emitted again whenever a `background-color` transition ended on an
+  element inside the dialog, e.g. after hovering the dismiss button
+  ([#4866](https://github.com/porsche-design-system/porsche-design-system/pull/4866))
+
 ## [4.10.1] - 2026-10-23
 
 ### Fixed
@@ -57,7 +153,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0), 
 - `Knowledge Skill`: links to Storefront pages the skill doesn't include led to an error page instead of the
   documentation; they now open the Storefront of the skill's version
   ([#4781](https://github.com/porsche-design-system/porsche-design-system/pull/4781))
-- `Button`, `Drilldown`, `Link`, `Multi Select`, `Segmented Control`, `Select`, `Tabs`, `Tabs Bar`: colors could lose contrast in high contrast mode, including hover, highlighted and selected states.
+- `Button`, `Drilldown`, `Link`, `Multi Select`, `Segmented Control`, `Select`, `Tabs`, `Tabs Bar`: colors could lose
+  contrast in high contrast mode, including hover, highlighted and selected states.
   ([#4775](https://github.com/porsche-design-system/porsche-design-system/pull/4775))
 - `Multi Select Option`: slotted content only took up the width of its own content, so it could not fill the option,
   e.g. with `w-full`, and right-aligned elements were not aligned to the right edge
@@ -80,8 +177,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0), 
 
 - `Pin Code`: Support for `ArrowLeft`/`ArrowRight` keyboard navigation.
   ([#4690](https://github.com/porsche-design-system/porsche-design-system/pull/4690))
-- `Ai Tag`: Arabic, Japanese and Korean translations, plus region-specific Chinese translations for `zh-CN`,
-  `zh-HK` and `zh-TW`, replacing the English fallback.
+- `Ai Tag`: Arabic, Japanese and Korean translations, plus region-specific Chinese translations for `zh-CN`, `zh-HK` and
+  `zh-TW`, replacing the English fallback.
   ([#4678](https://github.com/porsche-design-system/porsche-design-system/pull/4678))
 - `Checkbox`, `Input Date`, `Input Email`, `Input Month`, `Input Number`, `Input Password`, `Input Search`, `Input Tel`,
   `Input Text`, `Input Time`, `Input Url`, `Input Week`, `Multi Select`, `Select`, `Switch`, `Textarea`: `aria` prop to
@@ -109,10 +206,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0), 
   being moved in the DOM (disconnected and reconnected)
   ([#4732](https://github.com/porsche-design-system/porsche-design-system/pull/4732))
 - `Select`, `Multi Select`: an option added inside an `Optgroup` was not marked as selected when it matched the
-  currently set value
-  ([#4732](https://github.com/porsche-design-system/porsche-design-system/pull/4732))
-- `Stepper Horizontal`: the page scrolled vertically at initial render in Firefox and Safari when the stepper was
-  below the fold and the current step required a horizontal scroll
+  currently set value ([#4732](https://github.com/porsche-design-system/porsche-design-system/pull/4732))
+- `Stepper Horizontal`: the page scrolled vertically at initial render in Firefox and Safari when the stepper was below
+  the fold and the current step required a horizontal scroll
   ([#4732](https://github.com/porsche-design-system/porsche-design-system/pull/4732))
 - `Radio Group Option`, `Multi Select Option`, `Segmented Control Item`: stayed empty when `value` was set only after
   the component had rendered, e.g. by an Angular property binding after navigating back to a route. A missing `value` no
@@ -222,8 +318,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0), 
   slide left an empty slot and a surplus pagination bullet behind.
   ([#4686](https://github.com/porsche-design-system/porsche-design-system/pull/4686))
 - `Carousel`: changing `slides-per-page` at runtime had no effect. Slide widths and the pagination kept the value the
-  carousel was initialised with.
-  ([#4686](https://github.com/porsche-design-system/porsche-design-system/pull/4686))
+  carousel was initialised with. ([#4686](https://github.com/porsche-design-system/porsche-design-system/pull/4686))
 
 ## [4.6.0] - 2026-08-20
 
