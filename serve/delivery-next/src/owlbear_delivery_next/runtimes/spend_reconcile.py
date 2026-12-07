@@ -109,7 +109,7 @@ class Schedule:
                 try:
                     run(self.projects())
                 except Exception:  # a failed pass is logged whole; the next one reads again
-                    logging.getLogger(__name__).exception("spend reconcile: the pass failed")
+                    _log.exception("spend reconcile: the pass failed")
             if pause(stopping, AGAIN.total_seconds()):
                 return
 
