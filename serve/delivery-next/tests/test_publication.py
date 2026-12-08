@@ -4183,41 +4183,72 @@ def _profile_error_after_activity(cx, monkeypatch, whole_error):
     assert client.get("/api/next/changes/c1").json()["diagnostics"][0]["reason"] == whole_error
 
 
-def test_an_already_contained_integration_finishes_cleanly_without_a_build_commit(clone):
+def test_an_integration_can_finish_without_a_builder(clone):
     c = change(StepKind.BUILD, worktree=str(clone))
     c.step.task = "t1"
     built = tools.BuildResult(summary="nothing to merge", checks=[])
-    assert engine.completed_integration(c, clone) is None
+    events = []
+    assert engine.completed_integration(c, clone, events.append) is None
     assert any("no commit" in error for error in tools.check_build(built, worktree.observe(clone, "main", A), []))
+    c.plan.tasks[0].checks = ["git rev-parse --verify MERGE_HEAD", 'test "$(cat a.txt)" = target']
     c.plan.tasks[0].done = True
     c = loop.apply(c, engine.integrate(c, StepKind.BUILD, "origin/main"), NOW)
     task = c.plan.tasks[-1]
-    git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
-    (clone / "untracked").write_text("unfinished work")
-    assert engine.completed_integration(c, clone) is None
-    (clone / "untracked").unlink()
-    git(clone, "commit", "-q", "--allow-empty", "-m", "target work")
+    (clone / "a.txt").write_text("target\n")
+    git(clone, "commit", "-qam", "target work")
     target = git(clone, "rev-parse", "HEAD")
     git(clone, "update-ref", "refs/remotes/origin/main", target)
     git(clone, "reset", "-q", "--hard", A)
-    assert engine.completed_integration(c, clone) is None
+
+    (clone / "untracked").write_text("unfinished work")
+    assert engine.completed_integration(c, clone, events.append) is None
+    assert git(clone, "rev-parse", "HEAD") == A
+    assert not events
+    (clone / "untracked").unlink()
+    passing = task.checks[:]
+    task.checks.append("false")
+    assert engine.completed_integration(c, clone, events.append) is None
+    assert git(clone, "rev-parse", "HEAD") == A
+    assert not git(clone, "status", "--porcelain")
+    task.checks = passing
+
+    (clone / "a.txt").write_text("conflicting change\n")
+    git(clone, "commit", "-qam", "conflicting work")
+    task.base = conflict = git(clone, "rev-parse", "HEAD")
+    assert engine.completed_integration(c, clone, events.append) is None
+    assert git(clone, "rev-parse", "HEAD") == conflict
+    assert not git(clone, "status", "--porcelain")
+    git(clone, "reset", "-q", "--hard", A)
+
+    task.base = A
+    result = engine.completed_integration(c, clone, events.append)
+    assert result.exit == Exit.DONE
+    assert result.reason == f"Delivery merged origin/main ({target}); the task's checks passed"
+    assert git(clone, "rev-parse", "HEAD") == result.head
+    assert git(clone, "rev-list", "--parents", "-n", "1", "HEAD").split() == [result.head, A, target]
+    assert not git(clone, "status", "--porcelain")
+    finished = loop.apply(c, result, NOW)
+    assert all(t.done for t in finished.plan.tasks)
+    assert (finished.step.kind, finished.step.task, finished.step.mode) == (StepKind.REVIEW, None, "final")
+
+    git(clone, "reset", "-q", "--hard", A)
     git(clone, "merge", "-q", "--ff-only", "origin/main")
+    _existing_integration_paths(c, clone, target, events.append)
+    assert git(clone, "rev-parse", "HEAD") == target
+    assert any("no commit" in error for error in tools.check_build(built, worktree.observe(clone, "main", target), []))
+
+
+def _existing_integration_paths(c, clone, target, log):
     other = loop.apply(c, engine.integrate(c, StepKind.BUILD, "origin/owlbear/c1"), NOW)
     git(clone, "commit", "-q", "--allow-empty", "-m", "remote Change branch work")
     git(clone, "update-ref", "refs/remotes/origin/owlbear/c1", "HEAD")
     git(clone, "reset", "-q", "--hard", target)
-    assert engine.completed_integration(other, clone) is None
-    assert engine.completed_integration(c, clone).exit == Exit.DONE
+    assert engine.completed_integration(other, clone, log) is None
+    task = c.plan.tasks[-1]
+    task.base = target
+    assert engine.completed_integration(c, clone, log).exit == Exit.DONE
     c.step.session = "unsettled-merge-report"
-    assert engine.completed_integration(c, clone) is None
+    assert engine.completed_integration(c, clone, log) is None
     c.step.session = None
     task.base = A  # a merge its own session committed keeps the report gate
-    assert engine.completed_integration(c, clone) is None
-    task.base = target
-    result = engine.completed_integration(c, clone)
-    assert result.exit == Exit.DONE
-    finished = loop.apply(c, result, NOW)
-    assert all(t.done for t in finished.plan.tasks)
-    assert (finished.step.kind, finished.step.task, finished.step.mode) == (StepKind.REVIEW, None, "final")
-    assert git(clone, "rev-parse", "HEAD") == target
-    assert any("no commit" in error for error in tools.check_build(built, worktree.observe(clone, "main", target), []))
+    assert engine.completed_integration(c, clone, log) is None
