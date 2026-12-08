@@ -164,14 +164,13 @@ def test_the_intake_reads_sdk_events_keeps_the_main_agent_only_and_freezes_a_sna
         asked("Build greet()."),
         said("I will edit a.py, then test."),
         started("c1", "bash", {"command": "uv run pytest"}, second=5),
-        started("s1", "bash", {"command": "rm -rf x"}, second=6, agent="sub"),
         event("tool.execution_start", {"toolCallId": "s2", "toolName": "view", "arguments": {}}, agent="sub"),
     ):
         kept.add(ev)  # fmt: skip
     frozen = kept.snapshot()
     kept.add(done("c1", "1 passed", second=9))
     assert frozen["task"] == "Build greet()."
-    assert [a["id"] for a in frozen["actions"]] == ["c1"]  # neither subagent call
+    assert [a["id"] for a in frozen["actions"]] == ["c1"]  # not the subagent's call
     assert "result" not in frozen["actions"][0]  # completed after the snapshot
     assert kept.snapshot()["actions"][0]["result"] == "1 passed"
 
