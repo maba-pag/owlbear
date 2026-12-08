@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from playwright.sync_api import expect
 
 from owlbear_delivery_next.change_contracts import models as m
 from owlbear_delivery_next.change_contracts.amend_tools import Affected, CandidateItem, CandidateResult, VerdictResult
@@ -83,8 +84,6 @@ def page_url(tmp_path) -> Iterator[tuple[Store, str]]:
 
 @pytest.mark.browser
 def test_the_brief_panel_lists_each_amendment_and_takes_an_objection_to_an_applied_one(page_url, pds) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     with opened(base, SLUG, pds, details=True) as page:
         part = page.locator(".brief section").filter(has=page.get_by_role("heading", name="Amendments", exact=True))
@@ -172,8 +171,6 @@ def test_folding_an_objection_names_affected_evidence_before_the_owner_chooses(t
 
 @pytest.mark.browser
 def test_an_amendment_applied_in_an_unreviewed_wording_is_an_open_item_with_the_details_off(page_url, pds) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     c = applied_and_declined()
     for a in c.amendments:
@@ -193,8 +190,6 @@ def test_an_amendment_applied_in_an_unreviewed_wording_is_an_open_item_with_the_
 
 @pytest.mark.browser
 def test_the_question_on_a_tightening_says_what_it_sets_off_and_its_one_primary_action_is_answer(page_url, pds) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     store.write(Lock(SLUG), tightening_asked())
     with opened(base, SLUG, pds, details=True) as page:
@@ -249,8 +244,6 @@ def test_the_question_on_a_tightening_says_what_it_sets_off_and_its_one_primary_
 def test_the_headers_abandon_asks_as_the_questions_stop_does_and_says_a_running_step_finishes_first(
     page_url, pds
 ) -> None:
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
     store, base = page_url
     c = tightening_asked()
     c.names.pr = 7  # open and unmerged
