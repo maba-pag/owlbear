@@ -191,7 +191,8 @@ def _merge_target(c: Change, task: Task, path: Path, target: str, log: Callable[
         if check.run(["/bin/sh", "-c", command], path, log, env=sdk_adapter.runtime_env()):
             worktree.git(path, "merge", "--abort")
             return False
-    if git_ok(path, "commit", "--no-edit"):
+    left = worktree.git(path, "status", "--porcelain", "--untracked-files=all").splitlines()
+    if all(line[1] == " " for line in left) and git_ok(path, "commit", "--no-edit"):  # only the staged merge
         return True
     worktree.git(path, "merge", "--abort")
     return False

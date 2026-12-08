@@ -4210,6 +4210,11 @@ def test_an_integration_can_finish_without_a_builder(clone):
     assert engine.completed_integration(c, clone, events.append) is None
     assert git(clone, "rev-parse", "HEAD") == A
     assert not git(clone, "status", "--porcelain")
+    task.checks = [*passing, "touch left-by-a-check"]
+    assert engine.completed_integration(c, clone, events.append) is None  # a check may leave nothing behind
+    assert git(clone, "rev-parse", "HEAD") == A
+    (clone / "left-by-a-check").unlink()
+    assert not git(clone, "status", "--porcelain")
     task.checks = passing
 
     (clone / "a.txt").write_text("conflicting change\n")
