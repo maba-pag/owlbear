@@ -84,10 +84,10 @@ def drafted(old: Change | None, d: brief_tools.BriefDraft, slug: str, handle: st
         same = prev and all(getattr(prev, k) == v for k, v in fields.items())
         procedure = prev.procedure + (not same) if prev else 1
         c.checks.append(PersonCheck(**fields, paths=paths, procedure=procedure))
-    c.outcome = Outcome(
-        exit=Exit.PENDING, waiting=Waiting.CHAT, who="you", reason=f"challenge brief v{v}, then approve it",
-        at=datetime.now(UTC),
-    )  # fmt: skip
+    # a finding waiting for the owner's choice holds the next read, so the card names that choice, not the challenge
+    waits = any(f.owner for f in brief_rounds.addressing(c))
+    reason = brief_rounds.next_reason(c) if waits else f"challenge brief v{v}, then approve it"
+    c.outcome = Outcome(exit=Exit.PENDING, waiting=Waiting.CHAT, who="you", reason=reason, at=datetime.now(UTC))
     return c
 
 
