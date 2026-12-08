@@ -431,7 +431,7 @@ def test_rebuild_lineage_follows_the_current_plan():
     for task in c.plan.tasks:
         task.done = True
     undone, why = rebuilds.undoing(c, lp)
-    assert why == ""
+    assert (why, [t.id for t in undone]) == ("", ["t1", "t3"])
     rebuilds.rotated(c, lp, undone, [])
     assert t3.spans == []
     t1.base, t1.spans, t1.done = "a" * 40, [f"{'a' * 40}..{'c' * 40}"], True
@@ -447,7 +447,7 @@ def test_rebuild_lineage_follows_the_current_plan():
     c.plan.tasks.append(t7)
     again = lp.model_copy(update={"rebuild": ["t2"]})
     undone, why = rebuilds.undoing(c, again)
-    assert why == ""
+    assert (why, [t.id for t in undone]) == ("", ["t2", "t4", "t5"])
     rebuilds.rotated(c, again, undone, [])
 
 
