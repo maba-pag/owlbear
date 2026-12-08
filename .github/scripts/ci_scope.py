@@ -40,7 +40,6 @@ SUITES: dict[str, tuple[str, ...]] = {
         ".python-version",
         "conftest.py",
         "serve/tools/src/owlbear_tools/flaky.py",
-        "serve/tools/src/owlbear_tools/test_dependencies.py",
         "pyproject.toml",
         "uv.lock",
         "serve/browser/**",

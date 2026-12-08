@@ -367,3 +367,24 @@ Read the tag for the old Maintenance, Backlog, worker, Settings, chat and CLI wi
 Audit reports stay on disk without a reader. Audit role settings are dropped on read; historical audit leases
 and suppression verdicts stay in their shared ledgers. Existing Backlog issues keep their provenance and use the
 same Backlog groups, including the folded Suppression reviews section.
+
+## test-task-mode
+
+The test runner's task mode, Delivery's task check adapter and CI dependency recording.
+
+Tag: `parked/test-task-mode`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/test-task-mode -- <paths>` with their full repository-relative paths. Read the tag for the
+old wiring in the runner, Delivery check handling, CI workflows and mixed tests rather than overwriting them.
+The everyday test commands, generic Delivery checks and CI test results remain.
+
+Under `serve/tools/src/owlbear_tools/`:
+
+- `task_scope.py`
+- `task_testing.py`
+- `test_consumers.py`
+- `test_dependencies.py`
+- `test_evidence.py`
+- `test_impact.py`
+- `test_symbols.py`

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts import check_hint, tools
+from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
@@ -314,41 +314,8 @@ def test_page_rebuild_preserves_kept_work_and_restarts_selected_tasks(tmp_path, 
     assert (lp.ended, lp.rebuild, lp.completion, lp.undo, c.consent) == ("retried", ["t1"], None, "", None)
     assert (c.loops["t1"].attempt, c.loops["t1"].since, [h.ended for h in c.loops["t1"].history]) == (2, 5, ["retried"])
     assert at(c) == (K.BUILD, "t1", None)
-
-
-def test_rebuild_checks_bind_new_spans_in_build(tmp_path, clone):
-    profile = confirm(Profile(), "check:.", "uv run test --changed", NOW)
-    command = "cd . && uv run test --changed"
-    t1 = build(clone, Task(id="t1", title="one", scope=["."], checks=[command]), "old_module.py", "v = 1\n")
-    t2 = build(clone, Task(id="t2", title="two", scope=["."], checks=[command]), "second.py", "v = 2\n")
-    old = t1.spans[0]
-    lp = RoundLoop(subject=FINAL, policy=RoundPolicy(), rebuild=["t1", "t2"])
-    c = Change(
-        slug="c1",
-        brief=Brief(version=1),
-        plan=Plan(tasks=[t1, t2]),
-        names=Names(branch="owlbear/c1", target="main"),
-        loops={FINAL: lp, "t2": RoundLoop(subject="t2", policy=RoundPolicy())},
-    )
-    undone, why = rebuilds.undoing(c, lp)
-    assert why == ""
-    required = rebuilds.checks(c, lp, undone)
-    root = check_hint.changed_runner(required[0])
-    assert root is not None
-    assert root[1] == []
-    assert retry._taken(clone, c, lp, undone, git(clone, "rev-parse", "HEAD")) == ""  # noqa: SLF001
-    rebuilds.rotated(c, lp, undone, required)
-    build(clone, t1, "replacement.py", "v = 3\n")
-    c.step = Step(kind=K.BUILD, task="t2")
-    settings = Store(tmp_path / "settings").settings()
-    review.started(c, t2, clone, settings)
-    parts = step_input.session(c, profile, clone, {})
-    root = check_hint.changed_runner(parts.checks[0])
-    assert root is not None
-    assert root[1] == t1.spans
-    assert old not in parts.checks[0]
     c.step = Step(kind=K.REVIEW, mode="final")
-    review.started(c, None, clone, settings)
+    review.started(c, None, clone, store.settings())
     assert lp.rebuild == []
 
 
@@ -422,7 +389,7 @@ def test_unsplittable_final_repair_asks_before_any_git_mutation(tmp_path, clone)
     assert (c.loops[FINAL].extra, c.loops[FINAL].rebuild, at(c)) == (1, [], (K.REVIEW, None, "final"))
 
 
-def test_rebuild_lineage_and_kept_check_spans_follow_the_current_plan():
+def test_rebuild_lineage_follows_the_current_plan():
     t1 = Task(id="t1", title="one", base="a" * 40, spans=[f"{'a' * 40}..{'b' * 40}"])
     t3 = Task(
         id="t3", title="fix final", origin="review", fixes=FINAL, base="b" * 40, spans=[f"{'b' * 40}..{'c' * 40}"]
@@ -463,35 +430,25 @@ def test_rebuild_lineage_and_kept_check_spans_follow_the_current_plan():
     c.plan.tasks = [t1, t2, t3, t4, t5, t6]
     for task in c.plan.tasks:
         task.done = True
-    t1.checks = t2.checks = ["cd . && uv run test --changed"]
     undone, why = rebuilds.undoing(c, lp)
-    assert why == ""
-    expected = check_hint.freeze(t1.checks[0], [*t2.spans, *t4.spans, *t5.spans])
-    required = rebuilds.checks(c, lp, undone)
-    assert required == [expected]
-    rebuilds.rotated(c, lp, undone, required)
-    assert t1.checks == [expected]
+    assert (why, [t.id for t in undone]) == ("", ["t1", "t3"])
+    rebuilds.rotated(c, lp, undone, [])
     assert t3.spans == []
     t1.base, t1.spans, t1.done = "a" * 40, [f"{'a' * 40}..{'c' * 40}"], True
     t7 = Task(
         id="t7",
-        title="repair inheriting frozen checks",
+        title="repair of rebuilt work",
         origin="review",
         fixes="t1",
         base="c" * 40,
         spans=[f"{'c' * 40}..{'e' * 40}"],
-        checks=list(t1.checks),
         done=True,
     )
     c.plan.tasks.append(t7)
     again = lp.model_copy(update={"rebuild": ["t2"]})
     undone, why = rebuilds.undoing(c, again)
-    assert why == ""
-    expected = check_hint.freeze(t2.checks[0], [*t1.spans, *t7.spans])
-    required = rebuilds.checks(c, again, undone)
-    assert required == [expected]
-    rebuilds.rotated(c, again, undone, required)
-    assert all((root := check_hint.changed_runner(task.checks[0])) is not None and root[1] == [] for task in (t1, t7))
+    assert (why, [t.id for t in undone]) == ("", ["t2", "t4", "t5"])
+    rebuilds.rotated(c, again, undone, [])
 
 
 def test_unknown_ownership_and_taskless_repairs_cannot_be_undone():
@@ -584,7 +541,7 @@ def test_rebuilt_checks_keep_package_identity():
     t3 = Task(id="t3", title="three", scope=["docs/z.md"], checks=["cd docs && make docs"])
     c = Change(slug="c1", brief=Brief(version=1), plan=Plan(tasks=[t1, t2, t3]))
     lp = RoundLoop(subject=FINAL, policy=RoundPolicy(), rebuild=["t1"])
-    rebuilds.rotated(c, lp, [], rebuilds.checks(c, lp, []))
+    rebuilds.rotated(c, lp, [], rebuilds.checks(c, lp))
     assert t1.checks == [
         "cd packages/a && npm test",  # its own too: a report from another package never stands in for it
         "cd packages/b && npm test",
@@ -600,7 +557,7 @@ def test_rebuilt_checks_keep_package_identity():
             twice,
             again,
             [],
-            rebuilds.checks(twice, again, []),
+            rebuilds.checks(twice, again),
         )
         assert a.checks == ["cd . && npm test", "cd packages/b && npm test", "cd packages/c && uv run pytest"]
     ran = tools.BuildResult(summary="b", checks=[{"command": "cd packages/b && npm test", "exit_code": 0}])
@@ -617,11 +574,11 @@ def test_rebuilt_checks_keep_package_identity():
     t4 = Task(id="t4", title="four", scope=["my app/q.ts"], checks=["cd 'my app' && npm test"])
     c.plan = Plan(tasks=[t4])
     lp.rebuild = ["t4"]
-    assert rebuilds.checks(c, lp, []) == ["cd 'my app' && npm test"]
+    assert rebuilds.checks(c, lp) == ["cd 'my app' && npm test"]
     t5 = Task(id="t5", title="five", scope=["packages/ab/z.ts"], checks=["cd . && npm test"])
     c.plan = Plan(tasks=[t5])
     lp.rebuild = ["t5"]
-    assert rebuilds.checks(c, lp, []) == ["cd . && npm test"]  # never relocate a selected check
+    assert rebuilds.checks(c, lp) == ["cd . && npm test"]  # never relocate a selected check
     both = ["cd packages/b && npm test", "cd packages/b && npm test:unit"]
     ran = tools.BuildResult(summary="b", checks=[{"command": k, "exit_code": 0} for k in both])
     assert [e for e in tools.check_build(ran, tree, both) if "missing" in e] == []

@@ -173,21 +173,18 @@ def completed_integration(c: Change, path: Path, log: Callable[[dict[str, object
         return None
     reason = f"The clean branch already contains {ref} ({target})"
     if not contains(path, target):
-        if ref != f"origin/{c.names.target}" or not _merge_target(c, task, path, target, log):
+        if ref != f"origin/{c.names.target}" or not _merge_target(task, path, target, log):
             return None
         reason = f"Delivery merged {ref} ({target}); the task's checks passed"
     return StepResult(exit=Exit.DONE, head=head(path), reason=reason)
 
 
-def _merge_target(c: Change, task: Task, path: Path, target: str, log: Callable[[dict[str, object]], None]) -> bool:
-    if task.base is None:
-        # Bind checks to the same starting commit a builder session would record.
-        task = task.model_copy(update={"base": head(path)})
+def _merge_target(task: Task, path: Path, target: str, log: Callable[[dict[str, object]], None]) -> bool:
     if not git_ok(path, "merge", "--no-commit", "--no-ff", target):
         if git_ok(path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"):
             worktree.git(path, "merge", "--abort")
         return False
-    for command in worktree.task_checks(task, path, c.names.target):
+    for command in worktree.task_checks(task):
         if check.run(["/bin/sh", "-c", command], path, log, env=sdk_adapter.runtime_env()):
             worktree.git(path, "merge", "--abort")
             return False

@@ -453,7 +453,6 @@ def test_sharded_jobs_load_the_shared_shard_plugin_once_per_matrix_shard(workflo
         r'PYTHONPATH="\$plugin_dir:\$GITHUB_WORKSPACE/serve/tools/src"\s+uv run --no-sync pytest [^\n]* -p ci_shard\b',
         step["run"].replace("\\\n", ""),
     )
-    assert "--testmon --testmon-noselect" in step["run"]
     assert "--testmon-forceselect" not in step["run"]
     assert ".github/scripts/ci_shard.py" in ci_scope.SUITES[workflow.removesuffix(".yml")]
     assert ".github/scripts/ci_shard.py" in fingerprint or "git ls-files -s -- . " in fingerprint
