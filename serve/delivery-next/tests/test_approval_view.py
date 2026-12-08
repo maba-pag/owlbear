@@ -1022,10 +1022,18 @@ def test_the_header_offers_abandon_until_the_change_ends_and_sends_it_only_once_
     abandon took effect reads Done, merged, and offers no Abandon."""
     store, base = page_url  # flip, handle c1: a draft being shaped
     work = m.Change(slug="work", handle="c3", step=m.Step(kind=m.StepKind.BUILD))
-    merged = m.Change(slug="merged", handle="c4", step=m.Step(kind=m.StepKind.CLEANUP), names=m.Names(pr=13),
-                      intent=m.Intent(abandoned_at=NOW), finished_at=NOW)  # fmt: skip
-    held = {case: stopped(case).model_copy(update={"slug": case, "handle": handle})
-            for case, handle in (("stopped", "c5"), ("paused", "c6"))}  # fmt: skip
+    merged = m.Change(
+        slug="merged",
+        handle="c4",
+        step=m.Step(kind=m.StepKind.CLEANUP),
+        names=m.Names(pr=13),
+        intent=m.Intent(abandoned_at=NOW),
+        finished_at=NOW,
+    )
+    held = {
+        case: stopped(case).model_copy(update={"slug": case, "handle": handle})
+        for case, handle in (("stopped", "c5"), ("paused", "c6"))
+    }
     for c in (asking(), work, merged, *held.values()):
         store.write(Lock(c.slug), c)
     with opened(base, "flip", pds) as page:
