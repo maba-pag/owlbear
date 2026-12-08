@@ -4200,22 +4200,7 @@ def test_an_integration_can_finish_without_a_builder(clone):
     git(clone, "update-ref", "refs/remotes/origin/main", target)
     git(clone, "reset", "-q", "--hard", A)
 
-    (clone / "untracked").write_text("unfinished work")
-    assert engine.completed_integration(c, clone, events.append) is None
-    assert git(clone, "rev-parse", "HEAD") == A
-    assert not events
-    (clone / "untracked").unlink()
-    passing = task.checks[:]
-    task.checks.append("false")
-    assert engine.completed_integration(c, clone, events.append) is None
-    assert git(clone, "rev-parse", "HEAD") == A
-    assert not git(clone, "status", "--porcelain")
-    task.checks = [*passing, "touch left-by-a-check"]
-    assert engine.completed_integration(c, clone, events.append) is None  # a check may leave nothing behind
-    assert git(clone, "rev-parse", "HEAD") == A
-    (clone / "left-by-a-check").unlink()
-    assert not git(clone, "status", "--porcelain")
-    task.checks = passing
+    _integration_left_to_the_builder(c, clone, task, events)
 
     (clone / "a.txt").write_text("conflicting change\n")
     git(clone, "commit", "-qam", "conflicting work")
@@ -4241,6 +4226,25 @@ def test_an_integration_can_finish_without_a_builder(clone):
     _existing_integration_paths(c, clone, target, events.append)
     assert git(clone, "rev-parse", "HEAD") == target
     assert any("no commit" in error for error in tools.check_build(built, worktree.observe(clone, "main", target), []))
+
+
+def _integration_left_to_the_builder(c, clone, task, events):
+    (clone / "untracked").write_text("unfinished work")
+    assert engine.completed_integration(c, clone, events.append) is None
+    assert git(clone, "rev-parse", "HEAD") == A
+    assert not events
+    (clone / "untracked").unlink()
+    passing = task.checks[:]
+    task.checks.append("false")
+    assert engine.completed_integration(c, clone, events.append) is None
+    assert git(clone, "rev-parse", "HEAD") == A
+    assert not git(clone, "status", "--porcelain")
+    task.checks = [*passing, "touch left-by-a-check"]
+    assert engine.completed_integration(c, clone, events.append) is None  # a check may leave nothing behind
+    assert git(clone, "rev-parse", "HEAD") == A
+    (clone / "left-by-a-check").unlink()
+    assert not git(clone, "status", "--porcelain")
+    task.checks = passing
 
 
 def _existing_integration_paths(c, clone, target, log):
