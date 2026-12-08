@@ -115,6 +115,19 @@ def test_a_done_change_whose_pull_back_left_the_target_behind_says_so_and_offers
     assert status(pulled, Activity(host_up=True), NOW) == Status("Done · merged PR #13", None, "delivery")
 
 
+def test_an_abandon_intent_reads_abandoned_only_when_the_cleanup_ran_in_abandon_mode():
+    merged_first = Change(
+        slug="c1",
+        step=Step(kind=StepKind.CLEANUP),
+        intent=Intent(abandoned_at=NOW),
+        names=Names(target="main", pr=13),
+        finished_at=NOW,
+    )
+    assert status(merged_first, Activity(host_up=True), NOW) == Status("Done · merged PR #13", None, "delivery")
+    abandoned = merged_first.model_copy(update={"step": Step(kind=StepKind.CLEANUP, mode="abandon")})
+    assert status(abandoned, Activity(host_up=True), NOW).line == "Abandoned · PR closed, branch kept"
+
+
 ALIVE_40 = Activity(host_up=True, runner_alive=True, last_event_at=NOW - timedelta(seconds=40), events=WORKING)
 UNREAD = "liveness:build:usage-unread"
 GATED = build(

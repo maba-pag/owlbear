@@ -201,18 +201,22 @@ const AMENDING = {
     after: "You can object to it again on the Brief panel." },
 };
 
+// The confirmation of abandoning Change *d*, as a question's abandon option asks it; the detail header's Abandon
+// replaces only what declining leaves.
+export function abandoning(d) {
+  return { title: "Abandon this Change?", yes: "Abandon", no: "Keep the Change", destructive: true,
+    now: "The Change ends here and is marked abandoned. There is no restore.",
+    then: `Delivery closes ${d.pr ? `pull request #${d.pr}` : "its pull request if one is open"}, saves work only `
+      + "the worktree holds, and removes the worktree. Branches are kept.",
+    after: "The branch and the saved work stay for reference; start a new Change to try again.",
+    instead: "The question stays open and the Change waits for your answer." };
+}
+
 // What an answer sets off when it is more than going on: ending the Change, passing over a finding, going back.
 function consequence(o, d, q) {
   const choices = { yes: o.label, no: "Back to the options", instead: "Choose another option." };
   if (q?.amendment && AMENDING[o.id]) return { ...choices, title: `${o.label}?`, ...AMENDING[o.id] };
-  if (o.next === "abandon") {
-    return { title: "Abandon this Change?", yes: "Abandon", no: "Keep the Change", destructive: true,
-      now: "The Change ends here and is marked abandoned. There is no restore.",
-      then: `Delivery closes ${d.pr ? `pull request #${d.pr}` : "its pull request if one is open"}, saves work only `
-        + "the worktree holds, and removes the worktree. Branches are kept.",
-      after: "The branch and the saved work stay for reference; start a new Change to try again.",
-      instead: "The question stays open and the Change waits for your answer." };
-  }
+  if (o.next === "abandon") return abandoning(d);
   if (o.next === "done") {
     return { ...choices, title: `${o.label}?`,
       now: "What this question raised stays as it is; nothing is sent back to be fixed.",

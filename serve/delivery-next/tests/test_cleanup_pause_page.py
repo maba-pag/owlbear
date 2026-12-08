@@ -70,6 +70,8 @@ def test_cleanup_resume_uses_actual_completion_not_the_displayed_done_label(  # 
                 assert detail.value.json()["finished"] is finished
                 expect(page.get_by_role("heading", name="c1", exact=True)).to_be_visible()
                 expect(page.get_by_text(q.text, exact=True)).to_have_count(0)
+                head = page.locator("#detail .detail-head")
+                expect(head.get_by_role("button", name="Abandon", exact=True)).to_have_count(0)  # ending already
                 resume = page.get_by_role("button", name="Resume", exact=True)
                 if finished:
                     expect(resume).to_have_count(0)

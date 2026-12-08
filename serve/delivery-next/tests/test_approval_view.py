@@ -1016,6 +1016,68 @@ def test_a_stop_that_changed_since_the_page_showed_it_is_not_cleared(page_url, p
 
 
 @pytest.mark.browser
+def test_the_header_offers_abandon_until_the_change_ends_and_sends_it_only_once_confirmed(page_url, pds) -> None:
+    """Every unfinished Change outside cleanup, a draft included, offers Abandon beside Pause or Resume; declining or
+    dismissing its confirmation sends nothing, confirming sends the abandon intent once. One whose PR merged before its
+    abandon took effect reads Done, merged, and offers no Abandon."""
+    store, base = page_url  # flip, handle c1: a draft being shaped
+    work = m.Change(slug="work", handle="c3", step=m.Step(kind=m.StepKind.BUILD))
+    merged = m.Change(
+        slug="merged",
+        handle="c4",
+        step=m.Step(kind=m.StepKind.CLEANUP),
+        names=m.Names(pr=13),
+        intent=m.Intent(abandoned_at=NOW),
+        finished_at=NOW,
+    )
+    held = {
+        case: stopped(case).model_copy(update={"slug": case, "handle": handle})
+        for case, handle in (("stopped", "c5"), ("paused", "c6"))
+    }
+    for c in (asking(), work, merged, *held.values()):
+        store.write(Lock(c.slug), c)
+    with opened(base, "flip", pds) as page:
+        head = page.locator("#detail .detail-head")
+        abandon = head.get_by_role("button", name="Abandon", exact=True)
+        for slug, handle in (("flip", "c1"), ("greet", "c2"), ("work", "c3"), ("stopped", "c5"), ("paused", "c6")):
+            page.goto(f"{base}/?change={slug}")
+            expect(head.get_by_role("heading", name=handle, exact=True)).to_be_visible()
+            expect(abandon).to_be_visible()
+            expect(head.get_by_role("button", name=re.compile(r"^(Pause|Resume)$"))).to_be_visible()
+
+        page.goto(f"{base}/?change=merged")
+        expect(head.get_by_role("heading", name="c4", exact=True)).to_be_visible()
+        card = page.locator("#changes li.card", has_text="c4")
+        expect(card).to_contain_text("merged PR #13")
+        expect(card).not_to_contain_text("Abandoned")
+        expect(abandon).to_have_count(0)
+
+        page.goto(f"{base}/?change=work")
+        expect(head.get_by_role("heading", name="c3", exact=True)).to_be_visible()
+        posts = []
+        page.on("request", lambda r: posts.append(r) if r.url.split("?")[0].endswith("/work/intent") else None)
+        before = store.read("work")
+        for decline in ("Keep the Change", "Escape"):
+            abandon.click()
+            dialog = pds.modal(page)
+            expect(dialog.get_by_role("heading", name="Abandon this Change?")).to_be_visible()
+            if decline == "Escape":
+                page.keyboard.press("Escape")
+            else:
+                dialog.get_by_role("button", name=decline, exact=True).click()
+            expect(page.get_by_role("dialog")).to_have_count(0)
+        assert posts == []
+        assert store.read("work") == before
+        abandon.click()
+        with replied(page, "/work/intent") as reply:
+            pds.modal(page).get_by_role("button", name="Abandon", exact=True).click()
+        assert reply.value.status == 200
+        assert [r.post_data_json for r in posts] == [{"intent": "abandon"}]
+    with store.lock("work") as lock:
+        assert store.fold(lock, "work", NOW)[0].intent.abandoned_at is not None
+
+
+@pytest.mark.browser
 def test_a_refused_approval_shows_its_whole_reason(page_url, pds, monkeypatch, whole_error) -> None:
     def unavailable(*_args, **_kwargs):
         error = decision_store.DecisionsUnavailable(whole_error)

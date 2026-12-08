@@ -467,8 +467,11 @@ def _down(s: str, stop: Stop | None) -> Said:
 
 
 def _finished(c: Change) -> Said:
-    """A finished Change: abandoned or merged, with a pull-back that left it behind."""
-    if c.intent.abandoned_at:
+    """A finished Change: abandoned or merged, with a pull-back that left it behind.
+
+    The cleanup's mode tells them apart: a PR that merged before an abandon intent took effect is cleaned up as merged.
+    """
+    if c.intent.abandoned_at and c.step.mode == "abandon":
         return _only(Status("Abandoned · PR closed, branch kept", None, "delivery"))
     saved = f" · unmerged work saved in {', '.join(c.names.preserved)}" if c.names.preserved else ""
     pr = f" PR #{c.names.pr}" if c.names.pr else ""
