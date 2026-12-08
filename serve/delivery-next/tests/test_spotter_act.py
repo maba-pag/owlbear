@@ -15,9 +15,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from copilot._jsonrpc import JsonRpcError
-from copilot.generated.session_events import SessionEvent
-from copilot.session import AgentMessageSource
+from copilot import AgentMessageSource, JsonRpcError
+from copilot.session_events import SessionEvent
 
 from owlbear_delivery_next.change_contracts import tools, watch_policy
 from owlbear_delivery_next.change_contracts.models import Exit, StepKind

@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from copilot.generated import rpc
+from copilot import rpc
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 

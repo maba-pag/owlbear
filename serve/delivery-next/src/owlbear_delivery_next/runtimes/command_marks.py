@@ -15,7 +15,13 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import psutil
-from copilot.rpc import SessionUpdateOptionsParams, ShellInitScript, ShellInitScriptShell, ShellOptions
+from copilot.rpc import (
+    SessionUpdateOptionsParams,
+    SessionUpdateToolOptions,
+    ShellInitScript,
+    ShellInitScriptShell,
+    ShellOptions,
+)
 
 from owlbear_delivery_next.git import remote_git
 from owlbear_delivery_next.local_system import processes
@@ -27,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-    from copilot.session import CopilotSession
+    from copilot import CopilotSession
 
     from owlbear_delivery_next.change_contracts.user_config import UserConfig
     from owlbear_delivery_next.state_store.store import Lock, Store
@@ -82,7 +88,9 @@ async def opened(session: CopilotSession, worktree: Path, user: UserConfig, log:
     if not paths:
         return
     scripts = [ShellInitScript(path=str(path), shell=ShellInitScriptShell.BASH) for path in paths]
-    update = session.rpc.options.update(SessionUpdateOptionsParams(shell=ShellOptions(init_scripts=scripts)))
+    update = session.rpc.options.update(
+        SessionUpdateOptionsParams(tools=SessionUpdateToolOptions(shell=ShellOptions(init_scripts=scripts)))
+    )
     if not (await _call(update, "command marks")).success:
         msg = "the runtime refused the shell init scripts that mark the step's commands and read-only Git writes"
         raise RuntimeError(msg)

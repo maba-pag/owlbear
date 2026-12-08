@@ -20,7 +20,7 @@ and tool namespaces. Read what actually changed, never one component's notes alo
 
 | Update | Run it |
 | --- | --- |
-| SDK (`github-copilot-sdk`) | On its Renovate pull request, before it merges |
+| SDK (`microsoft-copilot-sdk`) | On its Renovate pull request, before it merges |
 | AHP spec (`microsoft/agent-host-protocol`) | On its Renovate pull request, before it merges |
 | Copilot CLI | Before `brew upgrade` installs it |
 | VS Code | Before installing the release |
@@ -39,14 +39,15 @@ Name the from and to versions, and each source with its exact version or ref. Wo
 `.owlbear/scratch/release-<component>-<to>/`, and delete only that folder at the end: `.owlbear/scratch/` holds other
 tools' data.
 
-- **SDK:** for each version, `https://pypi.org/pypi/github-copilot-sdk/<version>/json` gives the
+- **SDK:** for each version, `https://pypi.org/pypi/microsoft-copilot-sdk/<version>/json` gives the
   `py3-none-any` wheel's URL and SHA-256. Fetch both with `curl`, check each hash, unpack with
   `uv run python -m zipfile -e <wheel> <folder>` (no pip), then `diff -ru` the two `copilot/` folders. Read every
   changed file, not only the notes. Note the CLI each pins (`copilot/_cli_version.py` `CLI_VERSION`) and its protocol
   (`copilot/_sdk_protocol_version.py`) against the CLI Delivery runs: never the SDK's own, but the one
   `runtimes/copilot_cli.py` `cli_path()` resolves (`COPILOT_CLI_PATH`, else the first `copilot` on `PATH` that is not
-  VS Code's shim). Ask it, with the host's environment, for its version:
-  `"$(uv run python -c 'from owlbear_delivery_next.runtimes.copilot_cli import cli_path; print(cli_path())')" --version`.
+  VS Code's shim). Ask it, with the host's environment, for the version it runs without its self-update, as Delivery
+  starts it (plain `--version` can name a newer runtime the CLI fetched for itself):
+  `"$(uv run python -c 'from owlbear_delivery_next.runtimes.copilot_cli import cli_path; print(cli_path())')" --no-auto-update --version`.
   The `cli` field of the newest `start` line in `~/.owlbear/spend/spend-*.jsonl` is the version a step last ran.
 - **CLI:** `gh release list -R github/copilot-cli` and `gh release view <tag> -R github/copilot-cli` for every
   release between the installed version and the new one, pre-releases skipped.
@@ -91,8 +92,8 @@ Before `brew upgrade`, that test would run the old CLI. Stage the new one beside
 folder, with `arch=$(uname -m | sed s/x86_64/x64/)` (the release names Intel builds `x64`),
 `gh release download v<to> -R github/copilot-cli -p "copilot-darwin-$arch.tar.gz" -p SHA256SUMS.txt`, check it
 (`grep "copilot-darwin-$arch.tar.gz" SHA256SUMS.txt | shasum -a 256 -c -`), unpack it, confirm
-`./copilot --version` names `<to>`, and run the test with `COPILOT_CLI_PATH` set to that executable's absolute path.
-The host's own CLI stays as it is.
+`./copilot --no-auto-update --version` names `<to>`, and run the test with `COPILOT_CLI_PATH` set to that
+executable's absolute path. The host's own CLI stays as it is.
 
 ## 6. Report and act
 

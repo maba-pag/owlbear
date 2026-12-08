@@ -40,8 +40,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from copilot.generated.session_events import PermissionRequestRead, PermissionRequestShell, PermissionRequestWrite
-    from copilot.session import PermissionRequest
+    from copilot import PermissionRequest
+    from copilot.session_events import PermissionRequestRead, PermissionRequestShell, PermissionRequestWrite
 
 Level = Literal["strict", "standard", "lenient", "off"]
 _REFUSED = {"strict": DOUBTFUL, "standard": VARIANT, "lenient": CORE}  # classes below it are refused

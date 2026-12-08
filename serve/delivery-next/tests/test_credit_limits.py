@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from copilot.generated.session_events import SessionEvent
+from copilot.session_events import SessionEvent
 
 from owlbear_delivery_next.improvement import chatlogs, credit_meter, spotter
 from owlbear_delivery_next.improvement.credit_meter import Meter
@@ -210,9 +210,9 @@ class Session:
             if step in ("raise-after-abort", "idle-raise-after-abort"):  # the transport fails once abort was asked
                 await self.asked.wait()
                 if step.startswith("idle"):
-                    self.made["on_event"](event("session.idle", {"aborted": True}))
+                    self.made["events"]["on_event"](event("session.idle", {"aborted": True}))
                 raise TimeoutError  # the transport broke
-            self.made["on_event"](step)
+            self.made["events"]["on_event"](step)
 
     async def abort(self) -> None:
         self.made["aborted"] = self.made.get("aborted", 0) + 1

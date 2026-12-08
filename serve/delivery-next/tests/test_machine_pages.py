@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import uvicorn
-from copilot._jsonrpc import JsonRpcError
+from copilot import JsonRpcError
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 from websockets.exceptions import InvalidHandshake

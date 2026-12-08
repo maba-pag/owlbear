@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 from owlbear_delivery_next.git.command_failure import rpc_failure as failed
 
 if TYPE_CHECKING:
-    from copilot.generated.session_events import UsageGetMetricsResult, UsageMetricsAgentMetric
-    from copilot.session import CopilotSession
+    from copilot import CopilotSession
+    from copilot.session_events import UsageGetMetricsResult, UsageMetricsAgentMetric
 
 READ = 10.0  # seconds for one usage request
 USAGE_PAUSE = 2.0  # seconds before the one repeated usage read (TD-54)

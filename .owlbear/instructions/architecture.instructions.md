@@ -5,8 +5,8 @@ applyTo: "serve/**"
 
 ## Architecture Overview
 
-OwlBear's runtime is the Delivery engine, `serve/delivery-next/`. It runs its workers on the GitHub Copilot SDK
-(`github-copilot-sdk`): `runtimes/sdk_adapter.py` opens one bounded session on the installed Copilot CLI per step.
+OwlBear's runtime is the Delivery engine, `serve/delivery-next/`. It runs its workers on the Copilot SDK
+(`microsoft-copilot-sdk`): `runtimes/sdk_adapter.py` opens one bounded session on the installed Copilot CLI per step.
 The workers' agents and skills ship inside the package, in `owlbear_delivery_next/agents/*.agent.md` and
 `owlbear_delivery_next/skills/`; `local_system/preload.py` gives each role its agent file, tools, memory and
 skills. The engine also serves the pages, the `owlbear` command and the `owlbear-delivery` MCP server, and

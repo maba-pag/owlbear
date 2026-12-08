@@ -22,9 +22,8 @@ from owlbear_delivery_next.runtimes.sdk_usage import usage_once
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
 
-    from copilot import CopilotClient
+    from copilot import CopilotClient, CopilotSession
     from copilot.rpc import TaskInfo
-    from copilot.session import CopilotSession
 
     from owlbear_delivery_next.local_system.processes import Pids
     from owlbear_delivery_next.runtimes.sdk_adapter import _Step

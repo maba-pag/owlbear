@@ -31,7 +31,7 @@ import shlex
 from pathlib import Path
 from typing import Any
 
-from copilot.generated.session_events import PermissionRequestedData
+from copilot.session_events import PermissionRequestedData
 
 from owlbear_delivery_next.change_contracts import watch_policy
 from owlbear_delivery_next.improvement import assumptions

@@ -50,8 +50,8 @@ from owlbear_delivery_next.runtimes.session_result import PROVEN, Run, limit_rea
 from owlbear_delivery_next.runtimes.step_tools import StepTools
 
 if TYPE_CHECKING:
-    from copilot.generated.session_events import SessionEvent
-    from copilot.session import CopilotSession, PermissionRequest, PreToolUseHookInput, PreToolUseHookOutput
+    from copilot import CopilotSession, PermissionRequest, PreToolUseHookInput, PreToolUseHookOutput
+    from copilot.session_events import SessionEvent
 
     from owlbear_delivery_next.runtimes.session_result import Ending
 
@@ -110,6 +110,7 @@ class _Step(StepTools):
         wanted = pds_skill.wanted(role_of(cfg), ui=cfg.ui)
         self.pds = pds_skill.choose(cfg.worktree) if wanted else None  # the project's PDS skill (#777)
         self.watch = subagents.Watch(allowed=cfg.subagents)
+        self.launch = dict[str, str]()  # a subagent's agent id -> the call that launched it
         self.feed: watch_feed.Feed | None = None  # its watcher, for the run only
         self.requests: set[asyncio.Task[None]] = set()
         self.workers = tool_workers.Workers()
@@ -131,6 +132,14 @@ class _Step(StepTools):
     def finish(self, ending: Ending, payload: tools.Args | None = None, detail: str = "", classified: str = "") -> None:
         self.gate.finish(ending, payload, detail, classified)
 
+    def parent(self, ev: SessionEvent) -> str | None:
+        """Return the subagent's launching call, or None for the step's own agent.
+
+        An agent id no start announced stands for itself so the gate can reject its events.
+        """
+        aid = getattr(ev, "agent_id", None)
+        return self.launch.get(aid, aid) if aid else None
+
     def on_event(self, ev: SessionEvent) -> None:  # noqa: C901 - one branch per family
         kind = getattr(ev.type, "value", str(ev.type))
         for seer in filter(None, (self.feed, self.actor)):  # its watcher and Spotter note
@@ -138,7 +147,7 @@ class _Step(StepTools):
         if kind == "assistant.turn_start":
             self.turn = True
             self.preload_checked()
-            self.model_seen(getattr(ev.data, "model", None), getattr(ev.data, "parent_tool_call_id", None))
+            self.model_seen(getattr(ev.data, "model", None), self.parent(ev))
         elif kind == "skill.invoked":
             self.skill_seen(ev.data)
         elif kind == "session.idle" and self.turn:
@@ -155,18 +164,21 @@ class _Step(StepTools):
         elif kind == "session.auto_mode_resolved":
             self.gate.wrong_model("the runtime resolved auto")
         elif kind == "assistant.message":
-            self.model_seen(getattr(ev.data, "model", None), getattr(ev.data, "parent_tool_call_id", None))
+            self.model_seen(getattr(ev.data, "model", None), self.parent(ev))
         elif kind == "assistant.usage":
-            self.call_seen(ev.data)
+            self.call_seen(ev.data, self.parent(ev))
         elif kind.startswith("subagent."):
-            self.subagent_seen(kind, ev.data)
+            self.subagent_seen(kind, ev)
 
-    def subagent_seen(self, kind: str, data: object) -> None:
+    def subagent_seen(self, kind: str, ev: SessionEvent) -> None:
         """Any built-in may run when the role allows it (TD-374); any other start voids the step; Auto is a wrong model.
 
         Each end is journaled as it arrives, so a runner killed later keeps what its subagents did.
         """
+        data = ev.data
         if kind == "subagent.started":
+            if (aid := getattr(ev, "agent_id", None)) and (call := getattr(data, "tool_call_id", None)):
+                self.launch[aid] = call
             why = self.watch.started(data)
             self.log(event="subagent-started", agent=getattr(data, "agent_name", ""), allowed=not why)
             if why == "auto":
@@ -179,13 +191,12 @@ class _Step(StepTools):
         ):
             self.log(event="subagent", **ended)
 
-    def call_seen(self, data: object) -> None:
+    def call_seen(self, data: object, parent: str | None) -> None:
         """One billed call: Auto voids the step for anyone (TD-53); an allowed subagent's is counted as its own."""
-        parent = getattr(data, "parent_tool_call_id", None)
         if getattr(data, "is_auto", None):
             self.gate.wrong_model(f"a {'subagent ' if parent else ''}call ran on auto")
             return
-        if not self.watch.call(data):
+        if not self.watch.call(data, parent):
             self.model_seen(getattr(data, "model", None), parent)
 
     def skill_seen(self, data: object) -> None:
@@ -287,27 +298,42 @@ class _Step(StepTools):
                 "Give each built-in worker a bounded brief with the evidence it needs and your permission boundaries."
             )
         return {
-            "on_permission_request": self.permission,
-            "hooks": {"on_pre_tool_use": self.pre_tool},  # the shell guard's warnings (D-01M6DX04FRP680Z4GGHK5B9VRC)
-            "tools": self.tools(),
-            "custom_agents": [role | {"infer": False}],  # the role never starts itself as a subagent
-            "agent": role["name"],
-            "excluded_builtin_agents": [] if self.watch.allowed else list(subagents.BUILTINS),
-            "excluded_tools": ["ask_user"],  # autopilot: the owner is asked only through ask_question (N4, N10)
-            "skill_directories": preload.folders(  # plus the owner's own when on (D-01M5YE505DY18G63VH483CNZZ4)
-                role_of(cfg), ui=cfg.ui, job=cfg.job, user=cfg.user.skills, pds=self.pds
-            ),
-            "mcp_servers": {preload.MEMORY: {"type": "local", **m}} if (m := preload.memory(self.cfg.memory)) else {},
-            "enable_file_hooks": False,  # a project's agent hooks never run in a step (TD-142)
+            "permissions": {"on_request": self.permission},
+            "hooks": {
+                "handlers": {
+                    "on_pre_tool_use": self.pre_tool,  # the shell guard's warnings (D-01M6DX04FRP680Z4GGHK5B9VRC)
+                },
+                "enable_repository_hooks": False,  # a project's agent hooks never run in a step (TD-142)
+            },
+            "tools": {
+                "definitions": self.tools(),
+                "excluded_tools": ["ask_user"],  # autopilot: the owner is asked only through ask_question (N4, N10)
+            },
+            "agents": {
+                "definitions": [role | {"infer": False}],  # the role never starts itself as a subagent
+                "selected": role["name"],
+                "excluded_builtin_agents": [] if self.watch.allowed else list(subagents.BUILTINS),
+            },
+            "skills": {
+                "directories": preload.folders(  # plus the owner's own when on (D-01M5YE505DY18G63VH483CNZZ4)
+                    role_of(cfg), ui=cfg.ui, job=cfg.job, user=cfg.user.skills, pds=self.pds
+                ),
+                "included_builtin_skills": [],  # nor the runtime's bundled skills: only the role's own (TD-134)
+            },
+            "mcp": {
+                "servers": {preload.MEMORY: {"type": "local", **m}} if (m := preload.memory(self.cfg.memory)) else {}
+            },
+            # D-01M69EBRBBW97001KZ43C0BJM1: never the runtime's default
+            "state": {"memory": {"enabled": self.cfg.user.memory}},
+            "inference": {
+                "reasoning_effort": self.cfg.effort,
+                "context_tier": "long_context" if self.cfg.context == "long" else None,
+            },
+            "execution": {"limits": {"max_ai_credits": self.cfg.credit_limit}} if self.cfg.credit_limit else None,
+            "events": {"on_event": self.on_event},
             "enable_config_discovery": False,  # nor its or the user's agents and skills (TD-167, TD-274)
-            "included_builtin_skills": [],  # nor the runtime's bundled skills: only the role's own (TD-134)
-            "memory": {"enabled": self.cfg.user.memory},  # D-01M69EBRBBW97001KZ43C0BJM1: never the runtime's default
             "working_directory": str(self.cfg.worktree),
             "model": self.cfg.model,
-            "reasoning_effort": self.cfg.effort,
-            "context_tier": "long_context" if self.cfg.context == "long" else None,
-            "session_limits": {"max_ai_credits": self.cfg.credit_limit} if self.cfg.credit_limit else None,
-            "on_event": self.on_event,
         }
 
     def replace(self) -> str | None:
@@ -342,7 +368,7 @@ async def _open(client: CopilotClient, st: _Step) -> CopilotSession | None:
     """
     cfg, opts = st.cfg, st.options()
     if cfg.effort and not await takes_effort(client, cfg.model):
-        opts.pop("reasoning_effort")  # the runtime refuses any effort for such a model
+        opts["inference"].pop("reasoning_effort")  # the runtime refuses any effort for such a model
         st.log(event="effort-omitted", model=cfg.model, effort=cfg.effort)
     sid, message, resumed, resent, exposure = cfg.session_id, cfg.message, False, True, None
     if cfg.resume and await _call(client.get_session_metadata(sid), "session lookup") is not None:
@@ -410,7 +436,9 @@ async def _run(st: _Step) -> Run:
             try:
                 async with asyncio.timeout((cfg.limit or DEADLINES.get(cfg.kind, 2400.0)) + START + CALL):
                     client = st.client = CopilotClient(
-                        connection=RuntimeConnection.for_stdio(path=cli_path()), env=runtime_env()
+                        mode="coding-agent",
+                        runtime=RuntimeConnection.for_spawned_stdio(path=cli_path(), env=runtime_env()),
+                        observability={"log_level": "info"},
                     )
                     await _call(client.start(), "runtime start", START)
                     st.runtime(client)

@@ -538,7 +538,7 @@ def test_renovate_policy_keeps_maturity_and_lockfile_controls() -> None:
 def test_renovate_opens_the_copilot_sdk_in_its_own_pull_request() -> None:
     """Each SDK release is analysed before it merges, so it leaves the weekly group and inherits everything else."""
     rules = json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))["packageRules"]
-    sdk = [rule for rule in rules if "github-copilot-sdk" in rule.get("matchPackageNames", [])]
+    sdk = [rule for rule in rules if "microsoft-copilot-sdk" in rule.get("matchPackageNames", [])]
     weekly = [rule.get("groupName") for rule in rules].index("{{datasource}} minor/patch updates")
     majors = [rule.get("matchUpdateTypes") for rule in rules].index(["major"])
 
@@ -556,7 +556,7 @@ def test_renovate_tracks_the_ahp_version_the_shaping_chat_offers() -> None:
     found = [
         re.findall(m.replace("(?<", "(?P<"), (ROOT / path).read_text(encoding="utf-8")) for m in manager["matchStrings"]
     ]
-    sdk = [rule for rule in renovate["packageRules"] if "github-copilot-sdk" in rule.get("matchPackageNames", [])]
+    sdk = [rule for rule in renovate["packageRules"] if "microsoft-copilot-sdk" in rule.get("matchPackageNames", [])]
 
     assert any(re.search(p.strip("/"), path) for p in manager["managerFilePatterns"])
     assert found == [[ahp.PROTOCOL]]

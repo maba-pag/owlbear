@@ -13,7 +13,7 @@ import time
 from typing import TYPE_CHECKING, Any, get_args
 
 from copilot import CopilotClient, RuntimeConnection
-from copilot.generated.rpc import ModelsListRequest
+from copilot.rpc import ModelsListRequest
 
 from owlbear_delivery_next.change_contracts.models import Effort
 from owlbear_delivery_next.runtimes.copilot_cli import cli_path
@@ -21,7 +21,7 @@ from owlbear_delivery_next.runtimes.sdk_spend import failed
 from owlbear_delivery_next.runtimes.sdk_teardown import call
 
 if TYPE_CHECKING:
-    from copilot.generated.rpc import Model, ModelBillingTokenPrices, ModelBillingTokenPricesLongContext
+    from copilot.rpc import Model, ModelBillingTokenPrices, ModelBillingTokenPricesLongContext
 
 FRESH = 3600.0  # seconds one successful read is reused
 WAIT = 30.0  # seconds one read may take, the runtime's start included
@@ -83,9 +83,9 @@ def shown(m: Model) -> dict[str, Any]:
         "name": m.name,
         "efforts": [e for e in m.supported_reasoning_efforts or [] if e in EFFORTS],
         "default_effort": m.default_reasoning_effort or "",
-        "context": (prices.context_max if prices else None) or m.capabilities.limits.max_context_window_tokens,
+        "context": (prices.max_prompt_tokens if prices else None) or m.capabilities.limits.max_context_window_tokens,
         "rates": _rates(prices),
-        "long": {"context": long.context_max, "rates": _rates(long)} if long and long.context_max else None,
+        "long": {"context": long.max_prompt_tokens, "rates": _rates(long)} if long and long.max_prompt_tokens else None,
     }
 
 
@@ -93,7 +93,7 @@ def _rates(p: ModelBillingTokenPrices | ModelBillingTokenPricesLongContext | Non
     """Input, output, cache read, cache write and one-hour cache write rates; one not stated stays ``None``."""
     if p is None or p.input_price is None or p.output_price is None:
         return None
-    cache = p.cache_read_price if p.cache_read_price is not None else p.cache_price
+    cache = p.cache_read_price
     return {
         "input": p.input_price, "output": p.output_price, "cache": cache, "cache_write": p.cache_write_price,
         "cache_write_1h": p.cache_write1_h_price,
@@ -110,7 +110,11 @@ def _read() -> list[Model]:
 
 async def _listed() -> list[Model]:
     """Start the runtime, list, and stop it, each step bounded: at most ``WAIT`` plus 10 seconds in all."""
-    client = CopilotClient(connection=RuntimeConnection.for_stdio(path=cli_path()))
+    client = CopilotClient(
+        mode="coding-agent",
+        runtime=RuntimeConnection.for_spawned_stdio(path=cli_path()),
+        observability={"log_level": "info"},
+    )
     try:
         async with asyncio.timeout(WAIT):
             await client.start()

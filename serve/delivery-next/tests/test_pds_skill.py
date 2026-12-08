@@ -105,8 +105,8 @@ def test_pds_preload_roles(tmp_path, fields, loads) -> None:
     chosen = react(tmp_path / "app")
     cfg = session(tmp_path / "app", **fields)
     opts = step(cfg).options()
-    assert (str(chosen) in opts["skill_directories"]) is loads
-    assert ("pds-knowledge-react" in opts["custom_agents"][0]["skills"]) is loads
+    assert (str(chosen) in opts["skills"]["directories"]) is loads
+    assert ("pds-knowledge-react" in opts["agents"]["definitions"][0]["skills"]) is loads
 
 
 def event(kind: str, **data) -> SimpleNamespace:
@@ -117,8 +117,8 @@ def test_installed_skill_reaches_sdk_and_only_its_own_load_counts(tmp_path, owlb
     chosen = react(tmp_path / "app")
     assert pds_skill.choose(tmp_path / "app", owlbear) == pds_skill.Choice("pds-knowledge-react", chosen)
     opts = step(session(tmp_path / "app", ui=True)).options()
-    assert str(chosen) in opts["skill_directories"]
-    assert "pds-knowledge-react" in opts["custom_agents"][0]["skills"]
+    assert str(chosen) in opts["skills"]["directories"]
+    assert "pds-knowledge-react" in opts["agents"]["definitions"][0]["skills"]
     elsewhere = skill(tmp_path / "copy" / "pds-knowledge-react", "pds-knowledge-react")
     for folder, done in ((elsewhere, True), (chosen, False)):
         st = step(session(tmp_path / "app", ui=True))

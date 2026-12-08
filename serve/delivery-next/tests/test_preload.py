@@ -133,10 +133,10 @@ def test_the_owners_skills_are_available_only_with_his_switch_on_never_as_delive
     folder = preload.directory()
     own = [str(folder / "owlbear-module-design"), str(folder / "owlbear-acceptance-criteria")]
     his = [str(home / "skills" / n) for n in ("ah-asking", "ah-decisions", "mine")]  # by their link path
-    assert opts["skill_directories"] == own + (his if on else [])
-    assert opts["custom_agents"][0]["skills"] == ["owlbear-module-design", "owlbear-acceptance-criteria"]
-    assert "disabled_skills" not in opts  # a project's own skills stay as the project has them
-    assert (opts["enable_config_discovery"], opts["included_builtin_skills"]) == (False, [])
+    assert opts["skills"]["directories"] == own + (his if on else [])
+    assert opts["agents"]["definitions"][0]["skills"] == ["owlbear-module-design", "owlbear-acceptance-criteria"]
+    assert "disabled_skills" not in opts["skills"]  # a project's own skills stay as the project has them
+    assert (opts["enable_config_discovery"], opts["skills"]["included_builtin_skills"]) == (False, [])
 
 
 def test_the_runtimes_user_folder_is_copilot_home_else_the_home_s_copilot(tmp_path, monkeypatch):

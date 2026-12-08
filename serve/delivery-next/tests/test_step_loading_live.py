@@ -15,8 +15,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from copilot import CopilotClient, RuntimeConnection
-from copilot.generated.rpc import SessionAgentListRequest
+from copilot import CopilotClient, JsonRpcError, RuntimeConnection
+from copilot.rpc import SessionAgentListRequest
 
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
@@ -65,11 +65,19 @@ def step_options(work: Path, *, subagents: bool = False, user: UserConfig = USER
         observe=lambda: Worktree("a" * 40, "b" * 40), checks=(), model=None, subagents=subagents, user=user,
     )  # fmt: skip
     opts = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None)).options()  # noqa: SLF001
-    return {k: v for k, v in opts.items() if k not in {"tools", "on_event", "model", "reasoning_effort"}}
+    opts["tools"].pop("definitions")
+    opts["events"].pop("on_event")
+    opts["inference"].pop("reasoning_effort")
+    opts.pop("model")
+    return opts
 
 
 async def loaded(work: Path) -> tuple[list[str], list[str], list[str]]:
-    client = CopilotClient(connection=RuntimeConnection.for_stdio(path=cli_path()))
+    client = CopilotClient(
+        mode="coding-agent",
+        runtime=RuntimeConnection.for_spawned_stdio(path=cli_path()),
+        observability={"log_level": "info"},
+    )
     await client.start()
     try:
         session = await client.create_session(session_id=f"probe-{work.name}", **step_options(work))
@@ -107,7 +115,11 @@ async def prompts(
     opts = step_options(work, subagents=ask == CHILD) | {"config_directory": str(home), "model": CHEAP}
     built: dict[str, str] = {}
     for again, mine in zip((False, True) if resume else (False,), user, strict=False):
-        client = CopilotClient(connection=RuntimeConnection.for_stdio(path=cli_path()))
+        client = CopilotClient(
+            mode="coding-agent",
+            runtime=RuntimeConnection.for_spawned_stdio(path=cli_path()),
+            observability={"log_level": "info"},
+        )
         await client.start()
         try:
             if again:
@@ -237,7 +249,11 @@ async def offered(work: Path, home: Path, *, skills: bool) -> dict[str, object]:
     """The skills a step session is offered, by name; no message is sent."""
     user = UserConfig(instructions=False, skills=skills, memory=False)
     opts = step_options(work, user=user) | {"config_directory": str(home)}
-    client = CopilotClient(connection=RuntimeConnection.for_stdio(path=cli_path()))
+    client = CopilotClient(
+        mode="coding-agent",
+        runtime=RuntimeConnection.for_spawned_stdio(path=cli_path()),
+        observability={"log_level": "info"},
+    )
     await client.start()
     try:
         session = await client.create_session(session_id=f"skills-{work.name}-{skills}", **opts)
@@ -245,7 +261,8 @@ async def offered(work: Path, home: Path, *, skills: bool) -> dict[str, object]:
             listed = await session.rpc.skills.list()
         finally:
             await session.disconnect()
-            with contextlib.suppress(RuntimeError):  # no message was sent, so the runtime kept no session file
+            # No message was sent, so the runtime kept no session file.
+            with contextlib.suppress(RuntimeError, JsonRpcError):
                 await client.delete_session(session.session_id)
     finally:
         await client.stop()

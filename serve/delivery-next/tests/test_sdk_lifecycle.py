@@ -17,7 +17,7 @@ from types import SimpleNamespace
 import psutil
 import pytest
 import uvicorn
-from copilot._jsonrpc import JsonRpcError
+from copilot import JsonRpcError
 from playwright.sync_api import Error, sync_playwright
 
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Plan, Step, StepKind, Task
@@ -165,7 +165,7 @@ def world(tmp_path, monkeypatch):
         pytest.fail("A lifecycle test must never signal a real process")
 
     monkeypatch.setattr(sdk_adapter, "CopilotClient", lambda **_: w)
-    monkeypatch.setattr(sdk_adapter, "RuntimeConnection", SimpleNamespace(for_stdio=lambda **_: None))
+    monkeypatch.setattr(sdk_adapter, "RuntimeConnection", SimpleNamespace(for_spawned_stdio=lambda **_: None))
     monkeypatch.setattr(sdk_adapter, "cli_path", lambda: "fake-copilot")
     monkeypatch.setattr(sdk_adapter.preload, "missing", lambda *_a, **_k: [])
     monkeypatch.setattr(sdk_adapter, "_open", opened)
@@ -184,7 +184,7 @@ def world(tmp_path, monkeypatch):
 def test_step_runtime_does_not_inherit_the_shared_data_view(world, monkeypatch):
     monkeypatch.setenv("OWLBEAR_DATA", "/scratch/data")
     seen = []
-    monkeypatch.setattr(sdk_adapter, "CopilotClient", lambda **kwargs: seen.append(kwargs) or world)
+    monkeypatch.setattr(sdk_adapter.RuntimeConnection, "for_spawned_stdio", lambda **kwargs: seen.append(kwargs))
 
     asyncio.run(sdk_adapter.run(world.cfg))
 

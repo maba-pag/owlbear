@@ -240,15 +240,15 @@ def test_a_judge_runs_as_its_labels_role(label, role, monkeypatch) -> None:
     (cfg,) = built
     assert sdk_adapter.role_of(cfg) == role
     opts = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None)).options()  # noqa: SLF001
-    assert opts["agent"] == f"owlbear-{role}"
+    assert opts["agents"]["selected"] == f"owlbear-{role}"
     judged = ("owlbear-acceptance-criteria", "owlbear-review-judgment")  # no code to judge (TD-166)
     expected = judged if label in {"visual-review", "brief-challenge"} else preload.REQUIRED[role]
-    assert opts["custom_agents"][0]["skills"] == list(expected)
-    assert [Path(d).name for d in opts["skill_directories"]] == list(expected)
-    offered = {t.name for t in opts["tools"]}
+    assert opts["agents"]["definitions"][0]["skills"] == list(expected)
+    assert [Path(d).name for d in opts["skills"]["directories"]] == list(expected)
+    offered = {t.name for t in opts["tools"]["definitions"]}
     assert offered == {s.name for s in Gate(cfg, Run("s"), lambda **_: None, lambda: None).specs}
     asks = role == "reviewer" and label != "visual-review"  # the screenshot judgement answers with a verdict (TD-108)
-    assert (tools.ASK.name in offered) == (tools.ASK.name in opts["custom_agents"][0]["tools"]) == asks
+    assert (tools.ASK.name in offered) == (tools.ASK.name in opts["agents"]["definitions"][0]["tools"]) == asks
     reminder = step_input.reminder(role, judging=cfg.judging)
     assert (tools.ASK.name in reminder) == asks
 
@@ -276,9 +276,9 @@ def test_an_amendment_job_runs_as_the_shaper_on_its_own_role_text(label, monkeyp
     (cfg,) = built
     assert sdk_adapter.role_of(cfg) == roles.SESSIONS[label] == CHAT
     agent = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None)).options()  # noqa: SLF001
-    (own,) = agent["custom_agents"]
+    (own,) = agent["agents"]["definitions"]
     meta, body = preload.agent_file(CHAT, label)
-    assert (agent["agent"], own["description"]) == (meta["name"], meta["description"])
+    assert (agent["agents"]["selected"], own["description"]) == (meta["name"], meta["description"])
     assert own["prompt"].startswith(body.strip())  # then the delegation note while subagents are on
     assert meta["name"] == "owlbear-shaper-amendment"
     assert [ln for ln in shaper_file()[2].splitlines() if len(ln.strip()) > 20 and ln.strip() in own["prompt"]] == []
@@ -293,8 +293,12 @@ def test_check_preparation_runs_as_the_preparer() -> None:
     cfg = _session("check", kind=StepKind.CHECK, submit=tools.RECIPE, policy=Policy(Path(), write=True))
     role = sdk_adapter.role_of(cfg)
     opts = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None)).options()  # noqa: SLF001
-    assert (role, opts["agent"], opts["custom_agents"][0]["skills"]) == ("preparer", "owlbear-preparer", [])
-    assert {"create", "edit", "owlbear-memory/save_memory"} <= set(opts["custom_agents"][0]["tools"])
+    assert (role, opts["agents"]["selected"], opts["agents"]["definitions"][0]["skills"]) == (
+        "preparer",
+        "owlbear-preparer",
+        [],
+    )
+    assert {"create", "edit", "owlbear-memory/save_memory"} <= set(opts["agents"]["definitions"][0]["tools"])
     assert roles.SESSIONS[StepKind.CHECK] == role  # its model is the preparer's (TD-80)
 
 

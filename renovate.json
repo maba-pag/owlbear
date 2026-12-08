@@ -71,7 +71,7 @@
     },
     {
       "description": "Copilot SDK and AHP spec: each its own pull request, analysed before it merges",
-      "matchPackageNames": ["github-copilot-sdk", "microsoft/agent-host-protocol"],
+      "matchPackageNames": ["microsoft-copilot-sdk", "microsoft/agent-host-protocol"],
       "groupName": null
     },
     {

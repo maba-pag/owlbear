@@ -11,7 +11,7 @@ from typing import ClassVar
 
 import psutil
 import pytest
-from copilot._jsonrpc import JsonRpcError
+from copilot import JsonRpcError
 
 from owlbear_delivery_next.change_contracts import pick_tools, tool_schema, tools
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
@@ -962,15 +962,15 @@ def _accepted(model: str = "claude-opus-5.5") -> sdk_adapter._Step:
     return st
 
 
-def _event(kind: str, **data: object) -> SimpleNamespace:
-    return SimpleNamespace(type=SimpleNamespace(value=kind), data=SimpleNamespace(**data))
+def _event(kind: str, *, agent_id: str | None = None, **data: object) -> SimpleNamespace:
+    return SimpleNamespace(type=SimpleNamespace(value=kind), agent_id=agent_id, data=SimpleNamespace(**data))
 
 
 def test_a_turn_on_another_model_voids_an_accepted_result() -> None:
     st = _accepted()
-    st.on_event(_event("assistant.message", content="", model="claude-opus-5.5", parent_tool_call_id=None))
+    st.on_event(_event("assistant.message", content="", model="claude-opus-5.5"))
     assert (st.run.ending, st.run.head) == ("result", HEAD)
-    st.on_event(_event("assistant.message", content="", model="mai-code-1.1-flash", parent_tool_call_id=None))
+    st.on_event(_event("assistant.message", content="", model="mai-code-1.1-flash"))
     assert (st.run.ending, st.run.payload, st.run.head, st.run.model_check) == ("error", None, None, "mismatch")
     assert st.run.changed == []
     assert st.run.detail == "wrong model: a turn ran on mai-code-1.1-flash, the step needs claude-opus-5.5"
@@ -999,22 +999,22 @@ def test_any_subagent_voids_the_step_as_policy_and_auto_stays_a_wrong_model() ->
         (started("researcher", "gpt-6-luna"), "a subagent started: researcher; no subagent may run", "unknown"),
         (started("explore", "auto", "explicit_override"), "wrong model: a subagent ran on auto", "mismatch"),
         (
-            _event("assistant.message", content="", model="claude-opus-5.5", parent_tool_call_id="call-1"),
+            _event("assistant.message", content="", model="claude-opus-5.5", agent_id="agent-1"),
             ran,
             "unknown",
         ),
         (
-            _event("assistant.usage", model="claude-opus-5.5", parent_tool_call_id="call-1", is_auto=False),
+            _event("assistant.usage", model="claude-opus-5.5", agent_id="agent-1", is_auto=False),
             ran,
             "unknown",
         ),
         (
-            _event("assistant.usage", model="mai-code-1.1-flash", parent_tool_call_id="call-2", is_auto=True),
+            _event("assistant.usage", model="mai-code-1.1-flash", agent_id="agent-2", is_auto=True),
             "wrong model: a subagent call ran on auto",
             "mismatch",
         ),
         (
-            _event("assistant.usage", model="claude-opus-5.5", parent_tool_call_id=None, is_auto=True),
+            _event("assistant.usage", model="claude-opus-5.5", is_auto=True),
             "wrong model: a call ran on auto",
             "mismatch",
         ),
@@ -1089,7 +1089,7 @@ def test_a_session_that_opened_but_could_not_send_still_needs_its_usage_read(mon
             pass
 
         async def create_session(self, **opts) -> Session:
-            Client.excluded = opts["excluded_tools"]
+            Client.excluded = opts["tools"]["excluded_tools"]
             if not Client.opens:
                 raise ConnectionError
             return Session()
@@ -1141,7 +1141,7 @@ def test_a_model_without_reasoning_efforts_is_opened_without_one(monkeypatch) ->
     def effort(listed: list | Exception) -> str | None:
         Client.listed, Client.opts = listed, {}
         asyncio.run(sdk_adapter.run(cfg))
-        return Client.opts.get("reasoning_effort", "omitted")
+        return Client.opts["inference"].get("reasoning_effort", "omitted")
 
     haiku = SimpleNamespace(id="claude-haiku-4.5", supported_reasoning_efforts=None)
     assert effort([haiku]) == "omitted"
