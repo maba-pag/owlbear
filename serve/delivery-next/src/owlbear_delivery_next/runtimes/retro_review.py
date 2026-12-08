@@ -88,7 +88,8 @@ async def asked(
                     "context_tier": "long_context" if role.context == "long" else None,
                 },
                 tools={"available_tools": []}, mcp={"servers": {}},
-                skills={"included_builtin_skills": []}, hooks={"enable_repository_hooks": False},
+                skills={"included_builtin_skills": []},
+                hooks={"enable_repository_hooks": False, "enable_host_hooks": False},
                 instructions={"skip_custom_instructions": True}, events={"on_event": heard},
                 state={"memory": {"enabled": False}},  # D-01M69ECTAZ93Z2P7DWP47ER8FF
                 permissions={"on_request": lambda *_: PermissionDecisionReject(feedback="a review has no tools")},

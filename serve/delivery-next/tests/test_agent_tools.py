@@ -88,6 +88,7 @@ def test_the_projects_memory_folder_and_global_memory_are_given_to_the_memory_se
 def test_without_a_memory_folder_or_the_memory_server_the_agents_go_on_without_memory(tmp_path, monkeypatch) -> None:
     assert options()["mcp"]["servers"] == {}
     assert options()["hooks"]["enable_repository_hooks"] is False  # the project's agent hooks stay off too (TD-142)
+    assert options()["hooks"]["enable_host_hooks"] is False  # and the owner's own and plugin hooks
     monkeypatch.setattr(preload, "find_spec", lambda _name: None)
     assert options(memory=tmp_path)["mcp"]["servers"] == {}
 
