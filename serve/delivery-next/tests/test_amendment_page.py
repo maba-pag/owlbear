@@ -243,3 +243,44 @@ def test_the_question_on_a_tightening_says_what_it_sets_off_and_its_one_primary_
         with posted(page, "/answers") as reply:
             page.locator("p-modal.ask").get_by_role("button", name="Yes: apply it").click()
         assert reply.value.status == 200
+
+
+@pytest.mark.browser
+def test_the_headers_abandon_asks_as_the_questions_stop_does_and_says_a_running_step_finishes_first(
+    page_url, pds
+) -> None:
+    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
+
+    store, base = page_url
+    c = tightening_asked()
+    c.names.pr = 7  # open and unmerged
+    store.write(Lock(SLUG), c)
+    with opened(base, SLUG, pds) as page:
+
+        def confirmation() -> tuple[str, list[str], list[list[str]]]:
+            """The open confirmation's title, buttons and labelled parts, then declined."""
+            dialog = pds.modal(page)
+            title = dialog.get_by_role("heading").text_content()
+            buttons = dialog.locator("[slot=footer] p-button").all_text_contents()
+            parts = dialog.locator(".parts > div").evaluate_all(
+                "ds => ds.map((d) => [...d.querySelectorAll('p-text')].map((t) => t.textContent))"
+            )
+            dialog.get_by_role("button", name="Keep the Change", exact=True).click()
+            expect(page.get_by_role("dialog")).to_have_count(0)
+            return title, buttons, parts
+
+        form = page.locator("section.act", has_text="Change the approved brief as amendment A3 proposes?")
+        form.get_by_role("radio", name="Stop the Change").check()
+        form.get_by_role("button", name="Answer").click()
+        asked = confirmation()
+        page.locator("#detail .detail-head").get_by_role("button", name="Abandon", exact=True).click()
+        headed = confirmation()
+    assert asked[:2] == headed[:2] == ("Abandon this Change?", ["Abandon", "Keep the Change"])
+    (now, then, after, instead), (now2, then2, after2, instead2) = asked[2], headed[2]
+    assert "pull request #7" in then[1]
+    assert (then, after) == (then2, after2)
+    assert now2 == [now[0], f"{now[1]} A running step finishes first; the Change is abandoned after it."]
+    assert instead == ["If you don't", "The question stays open and the Change waits for your answer."]
+    assert instead2 == ["If you don't", "The Change stays as it is."]
+    with store.db.read() as db:
+        assert db.execute("SELECT count(*) FROM inbox").fetchone() == (0,)

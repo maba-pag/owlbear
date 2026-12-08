@@ -3,6 +3,7 @@ import { DIALOG, state, show, several, formsOf, send, starts } from "./state.mjs
 import { toggle, button, hd, text, info, notice, refusal } from "./widgets.mjs";
 import {
   questionForm, retryForm, criteriaPanel, checkForm, mergeForm, restartButton, pullbackNote, stopNotice, asking, LIFTS,
+  abandoning,
 } from "./forms.mjs";
 import { decisionForm, visualSection, beforeSection, roundRefused } from "./visual.mjs";
 import { spendLines, planInfo, roundsInfo, stepper } from "./progress.mjs";
@@ -15,7 +16,19 @@ import { actionItems } from "./actions.mjs";
 import { toolUse } from "./tooluse.mjs";
 
 function detailHead(d) {
-  let intent = nothing, amend = nothing;
+  let intent = nothing, amend = nothing, end = nothing;
+  if (!d.finished && d.step !== "cleanup") {
+    const abandon = async () => {
+      const told = abandoning(d);
+      if (!(await ask({ ...told, now: `${told.now} A running step finishes first; the Change is abandoned after it.`,
+        instead: "The Change stays as it is." }))) return;
+      if (await send("/intent", { intent: "abandon" }, d) && state.selected === d.key) {
+        state.started = { text: "Abandon requested: the running step finishes first, then the Change is abandoned." };
+        show();
+      }
+    };
+    end = button("Abandon", abandon, { variant: "secondary", icon: "delete", aria: DIALOG, id: "abandon" });
+  }
   if (!d.finished) {
     const body = { intent: d.paused ? "resume" : "pause" }, said = d.paused
       ? "Resumed: Delivery goes on once no question, check or stop holds the Change."
@@ -55,7 +68,7 @@ function detailHead(d) {
   return html`<div class="detail-head"><div>${hd(2, named(d), "xl", { tabindex: "-1" })}${d.brief.title
     ? text(d.brief.title, { size: "sm", weight: "bold" }) : nothing}${several()
     ? text(`in ${d.projectName}`, { size: "sm", color: "contrast-medium" }) : nothing}</div><div class="row">${
-    detailsSwitch()}${amend}${intent}
+    detailsSwitch()}${amend}${end}${intent}
     </div></div>`;
 }
 
