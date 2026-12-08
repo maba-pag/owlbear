@@ -259,16 +259,15 @@ def rounded(c, head, tree="t", *, correct="pass", design="pass", setting="ask", 
     return kept
 
 
-def test_an_error_is_existing_only_if_a_good_before_shot_of_that_state_version_and_width_had_it():
+def test_an_error_is_existing_if_the_before_capture_recorded_it_for_that_state_version_and_width():
     seen = [err("TypeError: x is undefined", kind="page"), err("404 /a.png", 1920)]
-    before = VisualResult(head="b", tree="t", files=["home-1280.png"], errors=seen, at=NOW)
+    # the before shot failed after it heard the errors
+    before = VisualResult(head="b", tree="t", files=[], errors=seen, at=NOW)
     after = [err("TypeError: x is undefined", kind="page"), err("404 /a.png"), err("404 /b.png")]
     new, old = visual.classify(after, before)
     assert old == [after[0]]  # same state, version, width, kind and text
     assert new == after[1:]  # seen only at another width; never seen
     assert visual.classify(after, None) == (after, [])  # no before: never a clean baseline
-    failed = before.model_copy(update={"files": []})  # the before shot of that width failed
-    assert visual.classify(after, failed) == (after, [])
 
 
 def test_new_errors_fail_with_the_reviewers_findings_and_existing_ones_never_fail():

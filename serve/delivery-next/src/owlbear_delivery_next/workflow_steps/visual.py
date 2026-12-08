@@ -172,16 +172,16 @@ def oversize(out: Path, shots: Sequence[Shot]) -> list[Shot]:
 
 
 def classify(errors: Sequence[PageError], before: VisualResult | None) -> tuple[list[PageError], list[PageError]]:
-    """New and existing errors: existing only if a good before shot of that state version and width had it (R8).
+    """New and existing errors: existing if the before capture recorded it for that state version and width (R8).
 
-    A missing or failed before shot is never a clean baseline, so its errors are all new.
+    A before capture that failed after the page loaded still heard the page's errors. One that recorded none is
+    never a clean baseline for an error: an error not recorded before is new.
     """
 
     def key(e: PageError) -> tuple[str, int, int, str, str]:
         return e.state, e.version, e.width, e.kind, e.text
 
-    good = set(before.files) if before else set()
-    seen = {key(e) for e in before.errors if f"{e.state}-{e.width}.png" in good} if before else set()
+    seen = {key(e) for e in before.errors} if before else set()
     new = [e for e in errors if key(e) not in seen]
     return new, [e for e in errors if key(e) in seen]
 
