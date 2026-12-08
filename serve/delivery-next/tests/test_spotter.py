@@ -511,6 +511,7 @@ def test_a_look_is_one_toolless_session_noted_in_the_chatlogs_manifest(look_runt
     assert chosen == [[], {}, False, {"enabled": False}, "gpt-6-luna", "medium", spotter.LOOK]
     # No SDK credit cap: a look is bounded by its deadline and teardown.
     assert "limits" not in made.get("execution", {})
+    assert made["hooks"] == {"enable_repository_hooks": False, "enable_host_hooks": False}
     assert "rationale" in made["message"]
     assert made["message"].startswith(cases.snapshot(verbose=True).text + "\n\n## The card")  # exactly the bytes hashed
     assert '{"step": "build"}' in made["message"]

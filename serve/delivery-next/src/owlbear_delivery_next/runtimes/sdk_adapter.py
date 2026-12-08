@@ -304,6 +304,7 @@ class _Step(StepTools):
                     "on_pre_tool_use": self.pre_tool,  # the shell guard's warnings (D-01M6DX04FRP680Z4GGHK5B9VRC)
                 },
                 "enable_repository_hooks": False,  # a project's agent hooks never run in a step (TD-142)
+                "enable_host_hooks": False,  # nor the owner's own Copilot-folder hooks or a plugin's hooks
             },
             "tools": {
                 "definitions": self.tools(),

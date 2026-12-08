@@ -1027,6 +1027,7 @@ def test_a_retro_review_session_is_charged_as_it_reports_and_aborted_at_its_runs
     [made] = wire.made
     assert str(made["working_directory"]).startswith(str(spotter.place() / "looks"))
     assert made["state"]["memory"] == {"enabled": False}
+    assert made["hooks"] == {"enable_repository_hooks": False, "enable_host_hooks": False}
     report = run_meter.report()
     assert (report["credits"], report["stopped"], report["stopped_by"]) == (pytest.approx(1.2), "reached", "retro-run")
     with pytest.raises(RuntimeError, match="no review starts"):
