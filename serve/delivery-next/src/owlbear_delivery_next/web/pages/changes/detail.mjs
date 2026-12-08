@@ -22,10 +22,8 @@ function detailHead(d) {
       const told = abandoning(d);
       if (!(await ask({ ...told, now: `${told.now} A running step finishes first; the Change is abandoned after it.`,
         instead: "The Change stays as it is." }))) return;
-      if (await send("/intent", { intent: "abandon" }, d) && state.selected === d.key) {
-        state.started = { text: "Abandon requested: the running step finishes first, then the Change is abandoned." };
-        show();
-      }
+      // no note of its own: a merge that lands first ends the Change as merged, which the status then says
+      return send("/intent", { intent: "abandon" }, d);
     };
     end = button("Abandon", abandon, { variant: "secondary", icon: "delete", aria: DIALOG, id: "abandon" });
   }
