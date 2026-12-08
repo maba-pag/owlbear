@@ -30,11 +30,12 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.git.remote_git import RemoteGitError, RemoteGitFailed, RemoteGitTimeout, run_remote_git
 from owlbear_delivery_next.github.account import AccountMissing
 from owlbear_delivery_next.github.provider import FailureCode, ProviderError
+from owlbear_delivery_next.runtimes import sdk_adapter
 from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.settings.config import SettingsUnset, pref
 from owlbear_delivery_next.state_store import github_writer
 from owlbear_delivery_next.state_store.profile_errors import SharedSyncError, TargetChangedError
-from owlbear_delivery_next.workflow_steps import ci_basis, conversation, project_ci
+from owlbear_delivery_next.workflow_steps import check, ci_basis, conversation, project_ci
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -142,7 +143,7 @@ def back(kind: ErrorKind, step: StepKind, subject: str, reason: str, fix: Task) 
 
 
 def integrate(c: Change, _step: StepKind, ref: str, detail: str = "") -> StepResult:
-    """Merge *ref* before publishing or merging; an already-contained target on a clean tree needs no Builder."""
+    """Queue an integration task for *ref* before publishing or merging."""
     title = f"Merge {ref} into this branch with `git merge {ref}`, resolve any conflicts, run the checks, commit"
     return StepResult(
         exit=Exit.BACK,
@@ -152,8 +153,8 @@ def integrate(c: Change, _step: StepKind, ref: str, detail: str = "") -> StepRes
     )
 
 
-def completed_integration(c: Change, path: Path) -> StepResult | None:
-    """Finish a clean, already-contained integration before a session; resumed merges keep their report gate."""
+def completed_integration(c: Change, path: Path, log: Callable[[dict[str, object]], None]) -> StepResult | None:
+    """Finish a clean integration without a session when the ref is present or the target merges and passes checks."""
     if c.step.kind != StepKind.BUILD or c.plan is None or c.step.session or c.step.started_at:
         return None
     task = next((t for t in c.plan.tasks if t.id == c.step.task), None)
@@ -166,11 +167,35 @@ def completed_integration(c: Change, path: Path) -> StepResult | None:
         # the task began is its own session's merge, whose report still has to be judged
         return None
     target = worktree.git(path, "rev-parse", f"{ref}^{{commit}}").strip()
-    if not contains(path, target) or worktree.git(path, "status", "--porcelain", "--untracked-files=all").strip():
+    if worktree.git(path, "status", "--porcelain", "--untracked-files=all").strip() or git_ok(
+        path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"
+    ):
         return None
-    if git_ok(path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"):
-        return None
-    return StepResult(exit=Exit.DONE, head=head(path), reason=f"The clean branch already contains {ref} ({target})")
+    reason = f"The clean branch already contains {ref} ({target})"
+    if not contains(path, target):
+        if ref != f"origin/{c.names.target}" or not _merge_target(c, task, path, target, log):
+            return None
+        reason = f"Delivery merged {ref} ({target}); the task's checks passed"
+    return StepResult(exit=Exit.DONE, head=head(path), reason=reason)
+
+
+def _merge_target(c: Change, task: Task, path: Path, target: str, log: Callable[[dict[str, object]], None]) -> bool:
+    if task.base is None:
+        # Bind checks to the same starting commit a builder session would record.
+        task = task.model_copy(update={"base": head(path)})
+    if not git_ok(path, "merge", "--no-commit", "--no-ff", target):
+        if git_ok(path, "rev-parse", "--verify", "--quiet", "MERGE_HEAD"):
+            worktree.git(path, "merge", "--abort")
+        return False
+    for command in worktree.task_checks(task, path, c.names.target):
+        if check.run(["/bin/sh", "-c", command], path, log, env=sdk_adapter.runtime_env()):
+            worktree.git(path, "merge", "--abort")
+            return False
+    left = worktree.git(path, "status", "--porcelain", "--untracked-files=all").splitlines()
+    if all(line[1] == " " for line in left) and git_ok(path, "commit", "--no-edit"):  # only the staged merge
+        return True
+    worktree.git(path, "merge", "--abort")
+    return False
 
 
 def needs_target(c: Change, path: Path, reason: str, now: datetime, writer: Writer) -> StepResult:

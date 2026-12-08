@@ -119,7 +119,9 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
         return
     task = next((t for t in change.plan.tasks if t.id == s.task), None) if change.plan else None
     role = roles.chosen(settings := store.settings(), session := s.kind)
-    if stopped := overlap.starting(change, task) or engine.completed_integration(change, path):
+    if stopped := overlap.starting(change, task) or engine.completed_integration(
+        change, path, lambda event: store.log(lock, slug, event)
+    ):
         store.write(lock, loop.apply(change, stopped, now))
         return
     look_limit = watched.needed(
