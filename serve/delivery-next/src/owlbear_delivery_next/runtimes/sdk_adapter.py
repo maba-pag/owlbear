@@ -110,7 +110,7 @@ class _Step(StepTools):
         wanted = pds_skill.wanted(role_of(cfg), ui=cfg.ui)
         self.pds = pds_skill.choose(cfg.worktree) if wanted else None  # the project's PDS skill (#777)
         self.watch = subagents.Watch(allowed=cfg.subagents)
-        self.launch = dict[str, str]()
+        self.launch = dict[str, str]()  # a subagent's agent id -> the call that launched it
         self.feed: watch_feed.Feed | None = None  # its watcher, for the run only
         self.requests: set[asyncio.Task[None]] = set()
         self.workers = tool_workers.Workers()
