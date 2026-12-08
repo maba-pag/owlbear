@@ -29,8 +29,8 @@ from owlbear_delivery_next.runtimes.model_choices import takes_effort
 from owlbear_delivery_next.state_store import spend_ledger
 
 if TYPE_CHECKING:
-    from copilot.generated.session_events import SessionEvent
-    from copilot.session import CopilotSession
+    from copilot import CopilotSession
+    from copilot.session_events import SessionEvent
 
     from owlbear_delivery_next.change_contracts.profile_record import RoleModel
     from owlbear_delivery_next.improvement.credit_meter import Meter
@@ -61,7 +61,12 @@ async def asked(
             said.append(text)
         limit.heard(ev)
 
-    client, session, sid = CopilotClient(connection=RuntimeConnection.for_stdio(path=cli_path())), None, ""
+    client = CopilotClient(
+        mode="coding-agent",
+        runtime=RuntimeConnection.for_spawned_stdio(path=cli_path()),
+        observability={"log_level": "info"},
+    )
+    session, sid = None, ""
     confirmed = False
     spent = spotter_look.Spent(uuid.uuid4().hex, spend_ledger.where(), meter, role.model, agent=agent, job="")
     try:
@@ -77,12 +82,16 @@ async def asked(
                 raise RuntimeError(UNNOTED)
             session = await client.create_session(
                 session_id=sid,
-                model=role.model, reasoning_effort=effort,
-                context_tier="long_context" if role.context == "long" else None, available_tools=[], mcp_servers={},
-                enable_config_discovery=False, included_builtin_skills=[], enable_file_hooks=False,
-                skip_custom_instructions=True, working_directory=empty, on_event=heard,
-                memory={"enabled": False},  # D-01M69ECTAZ93Z2P7DWP47ER8FF
-                on_permission_request=lambda *_: PermissionDecisionReject(feedback="a review has no tools"),
+                model=role.model, working_directory=empty, enable_config_discovery=False,
+                inference={
+                    "reasoning_effort": effort,
+                    "context_tier": "long_context" if role.context == "long" else None,
+                },
+                tools={"available_tools": []}, mcp={"servers": {}},
+                skills={"included_builtin_skills": []}, hooks={"enable_repository_hooks": False},
+                instructions={"skip_custom_instructions": True}, events={"on_event": heard},
+                state={"memory": {"enabled": False}},  # D-01M69ECTAZ93Z2P7DWP47ER8FF
+                permissions={"on_request": lambda *_: PermissionDecisionReject(feedback="a review has no tools")},
             )  # fmt: skip
             limit.part.started(sid)
             spent.started(sid)

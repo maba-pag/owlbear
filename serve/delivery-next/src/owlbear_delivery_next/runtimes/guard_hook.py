@@ -16,7 +16,7 @@ from owlbear_delivery_next.local_system.mask import redact
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from copilot.session import PreToolUseHookOutput
+    from copilot import PreToolUseHookOutput
 
     from owlbear_delivery_next.runtimes.sdk_adapter import _Step
 

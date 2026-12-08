@@ -135,10 +135,10 @@ class _Listing(_Session):
         return SimpleNamespace(sources=self.sources)
 
     async def _update(self, params):
-        if params.shell is None:
-            self.order.append(("off", params.disabled_instruction_sources))
+        if params.instructions is not None:
+            self.order.append(("off", params.instructions.disabled_sources))
             return SimpleNamespace(success=True)
-        self.order.append(("shell", [(s.path, s.shell) for s in params.shell.init_scripts]))
+        self.order.append(("shell", [(s.path, s.shell) for s in params.tools.shell.init_scripts]))
         if isinstance(self.answer, Exception):
             raise self.answer
         return SimpleNamespace(success=self.answer)
@@ -209,8 +209,9 @@ def test_the_real_scope_keeps_the_owners_files_only_with_his_switch_on_before_th
     order, events = [], []
     script, client = _opened(tmp_path, monkeypatch, _Listing(order, sources), resume=resume, on=on, events=events)
 
-    assert client.opts["memory"] == {"enabled": not on}  # the owner's switch, never the runtime's default
-    assert client.opts["hooks"]["on_pre_tool_use"].__qualname__ == "_Step.pre_tool"  # #864: the guard's warnings
+    assert client.opts["state"]["memory"] == {"enabled": not on}  # the owner's switch, never the runtime's default
+    hook = client.opts["hooks"]["handlers"]["on_pre_tool_use"]
+    assert hook.__qualname__ == "_Step.pre_tool"  # #864: the guard's warnings
 
     off = ["plugin"] if on else ["linked", "root", "plugin"]
     assert [step[0] for step in order] == ["off", "shell", "send", "delivered"]

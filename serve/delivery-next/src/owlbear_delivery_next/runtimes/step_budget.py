@@ -13,7 +13,7 @@ from owlbear_delivery_next.runtimes.step_input import reminder
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from copilot.session import CopilotSession
+    from copilot import CopilotSession
 
     from owlbear_delivery_next.runtimes.sdk_adapter import _Step
 

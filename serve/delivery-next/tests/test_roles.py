@@ -126,21 +126,27 @@ def test_sdk_options_carry_the_model_reasoning_effort_and_context_tier():
         model=rm.model, effort=rm.effort, context=rm.context,
     )  # fmt: skip
     opts = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None)).options()  # noqa: SLF001
-    assert (opts["model"], opts["reasoning_effort"], opts["context_tier"]) == ("claude-opus-5.5", "medium", None)
+    inference = opts["inference"]
+    assert (opts["model"], inference["reasoning_effort"], inference["context_tier"]) == (
+        "claude-opus-5.5",
+        "medium",
+        None,
+    )
     long = roles.chosen(resolve(None, Layer(agents={"builder": Agent(context="long")})), StepKind.BUILD)
     cfg = dataclasses.replace(cfg, context=long.context)
     opts = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None)).options()  # noqa: SLF001
-    assert opts["context_tier"] == "long_context"  # the default tier is left to the runtime, as before
+    assert opts["inference"]["context_tier"] == "long_context"  # the default tier is left to the runtime, as before
 
 
 @pytest.mark.parametrize("kind", sorted(sdk_adapter.ROLES))
 def test_every_role_runs_autopilot_and_only_delivery_can_ask_the_owner(kind):
     cfg = sdk_adapter.Session(kind, Path(), "s1", "m", resume=True, policy=Policy(Path()), observe=Worktree, checks=())
     opts = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None)).options()  # noqa: SLF001
-    assert opts["excluded_tools"] == ["ask_user"]  # the runtime's own question tool; N10's request is ask_question
-    assert "on_user_input_request" not in opts
-    assert opts["agent"] == f"owlbear-{sdk_adapter.ROLES[kind]}"  # TD-169
-    assert tools.ASK.name in {t.name for t in opts["tools"]}
+    # The runtime's own question tool; N10's request is ask_question.
+    assert opts["tools"]["excluded_tools"] == ["ask_user"]
+    assert "on_user_input_request" not in opts.get("interaction", {})
+    assert opts["agents"]["selected"] == f"owlbear-{sdk_adapter.ROLES[kind]}"  # TD-169
+    assert tools.ASK.name in {t.name for t in opts["tools"]["definitions"]}
     st = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None))  # noqa: SLF001
     question = {
         "question": "Which key?",

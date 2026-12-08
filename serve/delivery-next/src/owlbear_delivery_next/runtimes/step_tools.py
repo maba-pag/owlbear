@@ -19,7 +19,7 @@ import asyncio
 from functools import partial
 from typing import TYPE_CHECKING
 
-from copilot.tools import Tool, ToolInvocation, ToolResult
+from copilot import Tool, ToolInvocation, ToolResult
 
 from owlbear_delivery_next.change_contracts import tool_schema, tools
 from owlbear_delivery_next.improvement import acts, spotter

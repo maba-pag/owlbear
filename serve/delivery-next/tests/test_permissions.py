@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from copilot.generated.session_events import PermissionRequestShell
+from copilot.session_events import PermissionRequestShell
 
 from owlbear_delivery_next.change_contracts.permissions import Policy, Request, decide, view
 from owlbear_delivery_next.local_system.shell_parse import parse

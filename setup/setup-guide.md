@@ -19,7 +19,7 @@ Before running setup, ensure the following are installed on your Mac:
 | [uv](https://docs.astral.sh/uv/) | Installs OwlBear's dependencies and launches its tool servers | [Installation guide](https://docs.astral.sh/uv/getting-started/installation/) |
 | Git with configured hooks (`git hook list`), and `user.name` and `user.email` set | Clone, Change commits and read-only ref-write attribution | [git-scm.com](https://git-scm.com/) |
 | [GitHub CLI](https://cli.github.com/), signed in (`gh auth login`) to every account that writes to a project | Pushes, pull requests and merges, made as the account the Settings page's GitHub account names (by default the repository owner's when `gh` has it, else `maba-pag`); that account needs push access, over an HTTPS `origin` with no token in its URL | [Installation guide](https://cli.github.com/manual/installation) |
-| GitHub Copilot CLI | Runs OwlBear's agent sessions | `brew install --cask copilot-cli`, or set `COPILOT_CLI_PATH` to its absolute path |
+| GitHub Copilot CLI | Runs OwlBear's agent sessions | `brew install --cask copilot-cli`, or set `COPILOT_CLI_PATH` to its absolute path. OwlBear runs this CLI without its self-update and needs version 1.0.113 or newer that way: `"$(brew --prefix)/bin/copilot" --no-auto-update --version` shows it for Homebrew's (plain `--version` can name a newer one), and `brew upgrade --cask --greedy copilot-cli` updates it; ask the file `COPILOT_CLI_PATH` names the same way. |
 | VS Code | New Change's shaping chat opens there | [code.visualstudio.com](https://code.visualstudio.com/) |
 | GitHub Copilot extension | Chat and agents | VS Code Extensions marketplace |
 

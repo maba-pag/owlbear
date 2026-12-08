@@ -35,31 +35,32 @@ def step(
     return st
 
 
-def event(kind: str, **data: object) -> SimpleNamespace:
-    return SimpleNamespace(type=SimpleNamespace(value=kind), data=SimpleNamespace(**data))
+def event(kind: str, *, agent_id: str | None = None, **data: object) -> SimpleNamespace:
+    return SimpleNamespace(type=SimpleNamespace(value=kind), agent_id=agent_id, data=SimpleNamespace(**data))
 
 
 def started(cid: str, name: str = "explore", model: str = HELPER) -> SimpleNamespace:
-    return event("subagent.started", tool_call_id=cid, agent_name=name, model=model)
+    return event("subagent.started", tool_call_id=cid, agent_id=f"agent-{cid}", agent_name=name, model=model)
 
 
-def usage(parent: str | None, nano: float | None, model: str = HELPER) -> SimpleNamespace:
+def usage(agent_id: str, nano: float | None, model: str = HELPER) -> SimpleNamespace:
     billed = None if nano is None else SimpleNamespace(total_nano_aiu=nano)
-    return event("assistant.usage", model=model, parent_tool_call_id=parent, is_auto=False, copilot_usage=billed)
+    return event("assistant.usage", model=model, agent_id=agent_id, is_auto=False, copilot_usage=billed)
 
 
 def test_an_allowed_role_runs_a_builtin_and_each_of_its_calls_is_counted(tmp_path):
     st = step(tmp_path)
-    assert st.options()["excluded_builtin_agents"] == []
-    assert "task" in st.options()["custom_agents"][0]["tools"]  # the launcher, or none can ever start (live)
+    assert st.options()["agents"]["excluded_builtin_agents"] == []
+    assert "task" in st.options()["agents"]["definitions"][0]["tools"]  # the launcher, or none can ever start (live)
     for ev in (
         started("c1"),
-        event("assistant.message", content="", model=HELPER, parent_tool_call_id="c1"),
-        usage("c1", 2.5e9),
-        usage("c1", 0.5e9),
+        event("assistant.message", content="", model=HELPER, agent_id="agent-c1"),
+        usage("agent-c1", 2.5e9),
+        usage("agent-c1", 0.5e9),
         event(
             "subagent.completed",
             tool_call_id="c1",
+            agent_id="agent-c1",
             agent_name="explore",
             model=HELPER,
             total_tokens=900,
@@ -81,7 +82,7 @@ def test_an_allowed_role_runs_a_builtin_and_each_of_its_calls_is_counted(tmp_pat
 def test_a_call_whose_credits_are_not_reported_is_unknown_not_zero(tmp_path):
     st = step(tmp_path)
     st.on_event(started("c1"))
-    st.on_event(usage("c1", None))
+    st.on_event(usage("agent-c1", None))
     (seen,) = st.watch.report()
     assert (seen["credits"], seen["credits_known"], seen["outcome"]) == (0.0, False, "unfinished")
 
@@ -90,7 +91,8 @@ def test_several_builtins_may_run_at_once_each_counted_as_its_own(tmp_path):
     st = step(tmp_path, kind=StepKind.REVIEW, role="challenger")  # a read-only judge too (TD-375)
     luna = "gpt-6-luna"
     for ev in (
-        started("c1", "code-review"), started("c2", "general-purpose", luna), usage("c1", 1e9), usage("c2", 2e9, luna)
+        started("c1", "code-review"), started("c2", "general-purpose", luna),
+        usage("agent-c1", 1e9), usage("agent-c2", 2e9, luna),
     ):  # fmt: skip
         st.on_event(ev)
     assert st.gate.done is False
@@ -108,7 +110,7 @@ def test_several_builtins_may_run_at_once_each_counted_as_its_own(tmp_path):
         ([started("c1", "my-agent")], "a subagent started: my-agent; only a built-in with a call id may run"),
         ([started("", "explore")], "a subagent started: explore; only a built-in with a call id may run"),
         ([started("c1", model="auto")], "wrong model: a subagent ran on auto"),
-        ([usage("c9", 1e9, PLANNER)], "a subagent ran; no allowed start announced it"),  # a parent nobody started
+        ([usage("agent-c9", 1e9, PLANNER)], "a subagent ran; no allowed start announced it"),  # an unannounced agent
     ],
 )
 def test_anything_but_a_builtin_still_voids_the_step(tmp_path, events, detail):
@@ -130,15 +132,15 @@ def test_anything_but_a_builtin_still_voids_the_step(tmp_path, events, detail):
 )
 def test_a_role_whose_setting_is_off_may_start_none(tmp_path, kind, role):
     st = step(tmp_path, kind=kind, allowed=False, role=role)
-    assert st.options()["excluded_builtin_agents"] == list(subagents.BUILTINS)
-    assert "task" not in st.options()["custom_agents"][0]["tools"]
+    assert st.options()["agents"]["excluded_builtin_agents"] == list(subagents.BUILTINS)
+    assert "task" not in st.options()["agents"]["definitions"][0]["tools"]
     st.on_event(started("c1"))
     assert (st.run.ending, st.run.detail) == ("error", "a subagent started: explore; no subagent may run")
 
 
 def test_a_hard_credit_limit_reaches_the_runtime(tmp_path):
-    assert step(tmp_path).options()["session_limits"] is None  # no limit unless an experiment's ledger sets one
-    assert step(tmp_path, limit=30.0).options()["session_limits"] == {"max_ai_credits": 30.0}
+    assert step(tmp_path).options()["execution"] is None  # no limit unless an experiment's ledger sets one
+    assert step(tmp_path, limit=30.0).options()["execution"]["limits"] == {"max_ai_credits": 30.0}
 
 
 @pytest.mark.parametrize(

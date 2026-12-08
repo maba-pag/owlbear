@@ -19,8 +19,8 @@ from typing import Any, ClassVar
 from urllib.parse import parse_qsl
 
 import pytest
+from copilot import CopilotSession
 from copilot.rpc import PermissionDecisionReject
-from copilot.session import CopilotSession
 from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Scope, write
@@ -237,7 +237,7 @@ def through_step(tmp_path):
         st = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None))  # noqa: SLF001
         sdk = CopilotSession.__new__(CopilotSession)  # only its hook dispatch, as the runtime's call reaches it
         sdk._hooks_lock, sdk.session_id = threading.Lock(), "s1"  # noqa: SLF001
-        sdk._register_hooks(st.options()["hooks"])  # noqa: SLF001
+        sdk._register_hooks(st.options()["hooks"]["handlers"])  # noqa: SLF001
         called = {"sessionId": "s1", "timestamp": 0, "cwd": str(at), "toolName": "bash", "toolArgs": {"command": text}}
         out = asyncio.run(sdk._handle_hooks_invoke("preToolUse", called))  # noqa: SLF001
         command = SimpleNamespace(identifier=text.split(maxsplit=1)[0] if text.split() else "")

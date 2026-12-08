@@ -74,9 +74,9 @@ class Watch:
         s.seconds = took.total_seconds() if took is not None else None
         return {"call": cid, **asdict(s)}
 
-    def call(self, data: object) -> bool:
+    def call(self, data: object, parent: str | None) -> bool:
         """Count one billed call of an allowed subagent; False when its parent is none (the gate then decides)."""
-        s = self.seen.get(getattr(data, "parent_tool_call_id", None) or "")
+        s = self.seen.get(parent or "")
         if s is None or not s.allowed:
             return False
         s.calls += 1

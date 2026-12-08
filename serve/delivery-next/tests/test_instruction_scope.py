@@ -23,7 +23,7 @@ class _Rpc:
         return SimpleNamespace(sources=[SimpleNamespace(id=i, source_path=p, location=at) for i, p, at in listed])
 
     async def update(self, params):
-        self.updates.append(params.disabled_instruction_sources)
+        self.updates.append(params.instructions.disabled_sources)
         return SimpleNamespace(success=self.applied)
 
 

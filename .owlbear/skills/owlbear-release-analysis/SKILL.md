@@ -20,7 +20,7 @@ and tool namespaces. Read what actually changed, never one component's notes alo
 
 | Update | Run it |
 | --- | --- |
-| SDK (`github-copilot-sdk`) | On its Renovate pull request, before it merges |
+| SDK (`microsoft-copilot-sdk`) | On its Renovate pull request, before it merges |
 | AHP spec (`microsoft/agent-host-protocol`) | On its Renovate pull request, before it merges |
 | Copilot CLI | Before `brew upgrade` installs it |
 | VS Code | Before installing the release |
@@ -39,7 +39,7 @@ Name the from and to versions, and each source with its exact version or ref. Wo
 `.owlbear/scratch/release-<component>-<to>/`, and delete only that folder at the end: `.owlbear/scratch/` holds other
 tools' data.
 
-- **SDK:** for each version, `https://pypi.org/pypi/github-copilot-sdk/<version>/json` gives the
+- **SDK:** for each version, `https://pypi.org/pypi/microsoft-copilot-sdk/<version>/json` gives the
   `py3-none-any` wheel's URL and SHA-256. Fetch both with `curl`, check each hash, unpack with
   `uv run python -m zipfile -e <wheel> <folder>` (no pip), then `diff -ru` the two `copilot/` folders. Read every
   changed file, not only the notes. Note the CLI each pins (`copilot/_cli_version.py` `CLI_VERSION`) and its protocol

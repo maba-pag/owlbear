@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
-from copilot.generated.session_events import PermissionRequestWrite, SessionEvent
+from copilot.session_events import PermissionRequestWrite, SessionEvent
 
 from owlbear_delivery_next.change_contracts.models import Change, StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
@@ -38,11 +38,13 @@ def event(kind: str, data: dict[str, Any], *, agent: str | None = None, second: 
     return SessionEvent.from_dict(raw | ({"agentId": agent} if agent else {}))
 
 
-def start(cid: str, tool: str = "bash", *, parent: str | None = None, second: int = 0, **kw: Any) -> SessionEvent:
-    args = {"command": f"make {cid}"} if tool == "bash" else {"path": kw.pop("path", "x.py")}
+def start(
+    cid: str, tool: str = "bash", *, agent: str | None = None, path: str = "x.py", second: int = 0
+) -> SessionEvent:
+    args = {"command": f"make {cid}"} if tool == "bash" else {"path": path}
     data = {"toolCallId": cid, "toolName": tool, "arguments": args}
     data |= {"shellToolInfo": {"hasWriteFileRedirection": False, "possiblePaths": []}} if tool == "bash" else {}
-    return event("tool.execution_start", data | ({"parentToolCallId": parent} if parent else {}), second=second, **kw)
+    return event("tool.execution_start", data, second=second, agent=agent)
 
 
 def shell(cid: str, *, read_only: bool, redirect: bool = False, second: int = 0, **kw: Any) -> SessionEvent:
@@ -150,21 +152,21 @@ def test_a_file_tools_writes_are_reported_by_their_canonical_path_and_its_own_fo
     assert rows(place)["e2"]["tool"] == "edit"
 
 
-def test_the_agent_is_the_events_else_the_subagent_its_parent_call_launched_else_the_steps_own(place) -> None:
+def test_a_started_call_names_its_announced_agent_its_agent_id_or_the_steps_own(place) -> None:
     stepped(
         place,
-        start("m1"),  # the main agent's events carry no ids and no parent call: the step's own agent (TD-94)
-        launched("t1", "explore"), start("s1", parent="t1"),  # launched by the main agent's task call
-        launched("t2", "general-purpose", agent="a-explore"), start("s2", parent="t2", agent="a-general"),
-        start("s3", parent="t2"),  # nested: launched by the explore subagent's own task call
+        start("m1"),  # the main agent's events carry no agent id: the step's own agent (TD-94)
+        launched("t1", "explore", agent="a-explore"), start("s1", agent="a-explore"),
+        launched("t2", "general-purpose", agent="a-general"), start("s2", agent="a-general"),
+        start("s3", agent="t2"),
         start("s4", agent="t1"),  # an agent id that names a launcher
-        start("s5", parent="t9"), launched("t9", "rubber-duck"),  # its launch announced after its first call
+        start("s5", agent="a-duck"), launched("t9", "rubber-duck", agent="a-duck"),  # first call before launch
         shell("s5", read_only=False),
-        start("s6", parent="gone"),
+        start("s6", agent="gone"),
     )  # fmt: skip
     found = {c: r["agent"] for c, r in rows(place).items()}
-    assert found == {"m1": "main", "s1": "explore", "s2": "a-general", "s3": "general-purpose", "s4": "explore",
-                     "s5": "rubber-duck", "s6": "unknown"}  # fmt: skip
+    assert found == {"m1": "main", "s1": "explore", "s2": "general-purpose", "s3": "general-purpose", "s4": "explore",
+                     "s5": "rubber-duck", "s6": "gone"}  # fmt: skip
 
 
 def test_a_permission_request_without_a_call_id_is_a_call_of_its_own(place) -> None:
@@ -184,7 +186,7 @@ def test_events_after_the_intake_closed_are_counted_never_written(place) -> None
 def test_an_observation_or_a_launch_that_fails_is_told_whole_at_once_and_in_the_summary_row(
     place, monkeypatch, whole_error
 ) -> None:
-    st = stepped(place, start("s1", parent="t1"), close=False)
+    st = stepped(place, start("s1", agent="a-explore"), close=False)
     failures = iter([RuntimeError(whole_error), ValueError(whole_error)])
 
     def judge(*_a: Any) -> None:
@@ -192,7 +194,7 @@ def test_an_observation_or_a_launch_that_fails_is_told_whole_at_once_and_in_the_
 
     monkeypatch.setattr(watch_feed.watch_policy, "judge", judge)
     st.on_event(start("s2"))  # an observation
-    st.on_event(launched("t1", "explore"))  # the launch judges s1 again
+    st.on_event(launched("t1", "explore", agent="a-explore"))  # the launch judges s1 again
     said = [f"RuntimeError: {whole_error}", f"ValueError: {whole_error}"]
     assert place.notes == [f"watcher c1: a report was not recorded: {e}" for e in said]  # before the close
     st.feed.close()
@@ -232,10 +234,10 @@ def test_a_run_closes_its_watcher_after_the_teardown_and_its_outcome_and_guard_a
             raise RuntimeError
 
         async def send(self, *_a, **_k) -> None:
-            self.opts["on_event"](start("c1", "edit", path=outside))
+            self.opts["events"]["on_event"](start("c1", "edit", path=outside))
             request = PermissionRequestWrite.from_dict(write("c1", outside).to_dict()["data"]["permissionRequest"])
-            Client.decided.append(type(self.opts["on_permission_request"](request, None)).__name__)
-            self.opts["on_event"](write("c1", outside))
+            Client.decided.append(type(self.opts["permissions"]["on_request"](request, None)).__name__)
+            self.opts["events"]["on_event"](write("c1", outside))
 
     class Client:
         decided: ClassVar[list[str]] = []
@@ -252,7 +254,7 @@ def test_a_run_closes_its_watcher_after_the_teardown_and_its_outcome_and_guard_a
             return Client.sessions[-1]
 
     async def teardown(_client, session, _st) -> Termination:
-        session.opts["on_event"](start("c2"))  # a call the runtime reports while it is stopped
+        session.opts["events"]["on_event"](start("c2"))  # a call the runtime reports while it is stopped
         return Termination(confirmed=True)
 
     monkeypatch.setattr(sdk_adapter, "CopilotClient", Client)
@@ -341,7 +343,7 @@ def test_a_checkout_whose_git_folder_lives_elsewhere_is_guarded_with_it(place, t
 
 def test_a_call_reported_before_its_launcher_was_announced_gets_its_subagent_without_another_event(place) -> None:
     outside = str(place.elsewhere / "y.py")
-    stepped(place, start("e7", "edit", parent="t8", path=outside), launched("t8", "explore"))
+    stepped(place, start("e7", "edit", agent="a-explore", path=outside), launched("t8", "explore", agent="a-explore"))
     assert rows(place)["e7"]["agent"] == "explore"
 
 

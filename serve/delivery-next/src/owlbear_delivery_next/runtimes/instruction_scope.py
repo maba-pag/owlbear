@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from copilot.rpc import InstructionLocation, SessionUpdateOptionsParams
+from copilot.rpc import InstructionLocation, SessionUpdateInstructionOptions, SessionUpdateOptionsParams
 
 from owlbear_delivery_next.local_system import preload
 from owlbear_delivery_next.runtimes.sdk_teardown import call as _call
@@ -23,8 +23,8 @@ from owlbear_delivery_next.runtimes.sdk_teardown import call as _call
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from copilot import CopilotSession
     from copilot.rpc import InstructionSource
-    from copilot.session import CopilotSession
 
     from owlbear_delivery_next.change_contracts.user_config import UserConfig
 
@@ -57,7 +57,9 @@ async def own(
     user = [s.id for s in listed if s.id in out and admitted(s, allowed)]
     off = [i for i in out if i not in user]
     if off:
-        update = session.rpc.options.update(SessionUpdateOptionsParams(disabled_instruction_sources=off))
+        update = session.rpc.options.update(
+            SessionUpdateOptionsParams(instructions=SessionUpdateInstructionOptions(disabled_sources=off))
+        )
         if not (await _call(update, "instruction scope")).success:
             msg = f"the runtime kept instruction sources outside the worktree on: {', '.join(off)}"
             raise RuntimeError(msg)

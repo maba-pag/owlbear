@@ -35,7 +35,7 @@ class _Session:
         return SimpleNamespace(sources=[])
 
     async def _update(self, params):
-        self.scripts += [s.path for s in params.shell.init_scripts]
+        self.scripts += [s.path for s in params.tools.shell.init_scripts]
         return SimpleNamespace(success=True)
 
     async def send(self, _message, **_extra):

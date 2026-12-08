@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from copilot.generated.session_events import PermissionRequestMemory, PermissionRequestMemoryAction
+from copilot.session_events import PermissionRequestMemory, PermissionRequestMemoryAction
 
 from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.models import StepKind
@@ -65,13 +65,13 @@ def test_the_sdk_agent_is_offered_its_own_tools_and_the_result_tools() -> None:
         approval = ["request_approval", "judge_exceptions"] if role == "builder" else []
         assert sdk_adapter.agent(kind)["tools"] == [*preload.tools(role), *RESULT_TOOLS, tools.LOOKUP, *approval]
     reviewer = [*preload.tools("reviewer"), *RESULT_TOOLS, tools.LOOKUP]
-    assert options(kind=StepKind.REVIEW)["custom_agents"][0]["tools"] == reviewer
+    assert options(kind=StepKind.REVIEW)["agents"]["definitions"][0]["tools"] == reviewer
 
 
 def test_the_projects_memory_folder_and_global_memory_are_given_to_the_memory_server(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)  # the agent list comes from the package, not the folder the host runs in
     mine = tmp_path / "shop-site" / "memory"
-    server = options(memory=mine)["mcp_servers"][preload.MEMORY]
+    server = options(memory=mine)["mcp"]["servers"][preload.MEMORY]
     agents = set(server["env"].pop(preload.MEMORY_AGENTS).split(","))
     assert server["args"] == ["-m", "owlbear_delivery_next", "serve", "memory"]
     assert server["env"] == {preload.MEMORY_DIR: str(mine), preload.MEMORY_GLOBAL: str(tmp_path / "memory")}
@@ -86,10 +86,10 @@ def test_the_projects_memory_folder_and_global_memory_are_given_to_the_memory_se
 
 
 def test_without_a_memory_folder_or_the_memory_server_the_agents_go_on_without_memory(tmp_path, monkeypatch) -> None:
-    assert options()["mcp_servers"] == {}
-    assert options()["enable_file_hooks"] is False  # the project's agent hooks stay off too (TD-142)
+    assert options()["mcp"]["servers"] == {}
+    assert options()["hooks"]["enable_repository_hooks"] is False  # the project's agent hooks stay off too (TD-142)
     monkeypatch.setattr(preload, "find_spec", lambda _name: None)
-    assert options(memory=tmp_path)["mcp_servers"] == {}
+    assert options(memory=tmp_path)["mcp"]["servers"] == {}
 
 
 def test_the_sdk_approves_only_the_mcp_tools_the_role_is_offered(tmp_path) -> None:
@@ -137,17 +137,17 @@ def test_the_hosted_check_finder_cannot_use_the_preparers_memory_tools() -> None
     )
     prepare = options(kind=StepKind.CHECK, user=user)
     find = options(kind=StepKind.CHECK, user=user, job="check-proposal", judging=True)
-    assert type(prepare["on_permission_request"](request, None)).__name__ == "PermissionDecisionApproveOnce"
-    assert type(find["on_permission_request"](request, None)).__name__ == "PermissionDecisionReject"
-    assert find["mcp_servers"] == {}
+    assert type(prepare["permissions"]["on_request"](request, None)).__name__ == "PermissionDecisionApproveOnce"
+    assert type(find["permissions"]["on_request"](request, None)).__name__ == "PermissionDecisionReject"
+    assert find["mcp"]["servers"] == {}
 
 
 def test_each_role_is_offered_only_its_own_agent_and_the_builtins_follow_its_setting() -> None:
     for kind, role in sdk_adapter.ROLES.items():
         off, on = options(kind=kind), options(kind=kind, subagents=True)
         for offered in (off, on):
-            assert [(a["name"], a["infer"]) for a in offered["custom_agents"]] == [(f"owlbear-{role}", False)]
-        assert (off["excluded_builtin_agents"], on["excluded_builtin_agents"]) == (list(subagents.BUILTINS), [])
-        granted = [o["custom_agents"][0]["tools"] for o in (off, on)]
+            assert [(a["name"], a["infer"]) for a in offered["agents"]["definitions"]] == [(f"owlbear-{role}", False)]
+        assert tuple(o["agents"]["excluded_builtin_agents"] for o in (off, on)) == (list(subagents.BUILTINS), [])
+        granted = [o["agents"]["definitions"][0]["tools"] for o in (off, on)]
         assert [subagents.LAUNCHER in g for g in granted] == [False, True]
     assert "general-purpose" in subagents.BUILTINS

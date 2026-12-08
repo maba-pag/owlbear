@@ -164,7 +164,7 @@ def test_fetched_tags_keep_the_result_but_the_steps_own_remote_matching_tag_and_
         scripts = []
 
         async def update(params):
-            scripts.extend(s.path for s in params.shell.init_scripts)
+            scripts.extend(s.path for s in params.tools.shell.init_scripts)
             return SimpleNamespace(success=True)
 
         session = SimpleNamespace(

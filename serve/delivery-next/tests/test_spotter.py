@@ -20,8 +20,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
-from copilot.generated.session_events import SessionEvent
-from copilot.tools import ToolInvocation
+from copilot import ToolInvocation
+from copilot.session_events import SessionEvent
 
 from owlbear_delivery_next.change_contracts import pick_tools
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Plan, Step, StepKind, Task
@@ -80,8 +80,10 @@ def said(text: str, second: int = 0) -> SessionEvent:
     return event("assistant.message", {"messageId": str(uuid.uuid4()), "content": text}, second=second)
 
 
-def started(cid: str, tool: str, args: dict[str, Any], second: int = 0, **kw: Any) -> SessionEvent:
-    return event("tool.execution_start", {"toolCallId": cid, "toolName": tool, "arguments": args} | kw, second=second)
+def started(cid: str, tool: str, args: dict[str, Any], second: int = 0, *, agent: str | None = None) -> SessionEvent:
+    return event(
+        "tool.execution_start", {"toolCallId": cid, "toolName": tool, "arguments": args}, second=second, agent=agent
+    )
 
 
 def done(cid: str, result: str, *, ok: bool = True, second: int = 0) -> SessionEvent:
@@ -162,7 +164,7 @@ def test_the_intake_reads_sdk_events_keeps_the_main_agent_only_and_freezes_a_sna
         asked("Build greet()."),
         said("I will edit a.py, then test."),
         started("c1", "bash", {"command": "uv run pytest"}, second=5),
-        started("s1", "bash", {"command": "rm -rf x"}, second=6, parentToolCallId="task-1"),
+        started("s1", "bash", {"command": "rm -rf x"}, second=6, agent="sub"),
         event("tool.execution_start", {"toolCallId": "s2", "toolName": "view", "arguments": {}}, agent="sub"),
     ):
         kept.add(ev)  # fmt: skip
@@ -485,8 +487,8 @@ def test_a_look_is_one_toolless_session_noted_in_the_chatlogs_manifest(look_runt
 
         async def send_and_wait(self, message: str, **kw: Any) -> None:
             made["message"], made["timeout"] = message, kw["timeout"]
-            made["on_event"](usage(nano))
-            made["on_event"](said('{"category": "none"}'))
+            made["events"]["on_event"](usage(nano))
+            made["events"]["on_event"](said('{"category": "none"}'))
 
         async def disconnect(self) -> None:
             made["disconnected"] = True
@@ -503,11 +505,13 @@ def test_a_look_is_one_toolless_session_noted_in_the_chatlogs_manifest(look_runt
     assert made["noted"]
     assert spend.report()["sdk_sessions"] == [sid]
     assert Path(made["working_directory"]).parent == spotter.place() / "looks"  # in OwlBear's own folder: never a chat
-    chosen = (
-        "available_tools", "mcp_servers", "enable_config_discovery", "memory", "model", "reasoning_effort", "timeout"
-    )  # fmt: skip
-    assert [made[k] for k in chosen] == [[], {}, False, {"enabled": False}, "gpt-6-luna", "medium", spotter.LOOK]
-    assert "session_limits" not in made  # no SDK credit cap: a look is bounded by its deadline and teardown
+    chosen = [
+        made["tools"]["available_tools"], made["mcp"]["servers"], made["enable_config_discovery"],
+        made["state"]["memory"], made["model"], made["inference"]["reasoning_effort"], made["timeout"],
+    ]  # fmt: skip
+    assert chosen == [[], {}, False, {"enabled": False}, "gpt-6-luna", "medium", spotter.LOOK]
+    # No SDK credit cap: a look is bounded by its deadline and teardown.
+    assert "limits" not in made.get("execution", {})
     assert "rationale" in made["message"]
     assert made["message"].startswith(cases.snapshot(verbose=True).text + "\n\n## The card")  # exactly the bytes hashed
     assert '{"step": "build"}' in made["message"]
@@ -719,9 +723,9 @@ def test_a_resumed_session_gets_its_history_without_looks_and_subagent_completio
         spot.history([asked("The original task."), said("My plan."), started("h1", "bash", {"command": "ls"}),
                       done("h1", "ok")])  # fmt: skip
         spot.seen(asked("Continue."))
-        spot.seen(started("p1", "bash", {"command": "ls"}, parentToolCallId="task-1"))
-        spot.seen(event("tool.execution_complete", {"toolCallId": "p1", "success": True, "parentToolCallId": "task-1",
-                                                    "result": {"content": "ok"}}))  # fmt: skip
+        spot.seen(started("p1", "bash", {"command": "ls"}, agent="sub"))
+        spot.seen(event("tool.execution_complete", {"toolCallId": "p1", "success": True,
+                                                    "result": {"content": "ok"}}, agent="sub"))  # fmt: skip
         assert not spot.tasks
         return spot
 
@@ -922,8 +926,8 @@ def test_an_unread_total_keeps_the_answer_and_its_spend_is_the_calls_reported(lo
 
         async def send_and_wait(self, *_a: Any, **_kw: Any) -> None:
             for nano in calls:
-                made["on_event"](usage(nano))
-            made["on_event"](said('{"category": "course-and-constraints", "note": "Run the tests."}'))
+                made["events"]["on_event"](usage(nano))
+            made["events"]["on_event"](said('{"category": "course-and-constraints", "note": "Run the tests."}'))
 
         async def disconnect(self) -> None:
             pass
@@ -1160,7 +1164,7 @@ class TwoSessions:
         pass
 
     async def create_session(self, **kw: Any) -> Billed:
-        self.hear, name = kw["on_event"], next(self.made)
+        self.hear, name = kw["events"]["on_event"], next(self.made)
         self.ids[name] = kw["session_id"]
         return Billed(kw["session_id"], self.spends[name], self)
 

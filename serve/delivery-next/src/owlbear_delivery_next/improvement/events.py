@@ -17,7 +17,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from copilot.generated.session_events import SessionEvent
+    from copilot.session_events import SessionEvent
 
 type Event = SessionEvent | dict[str, Any]
 

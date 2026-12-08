@@ -32,7 +32,7 @@ import dataclasses
 import functools
 from typing import TYPE_CHECKING, Any
 
-from copilot.session import AgentMessageSource
+from copilot import AgentMessageSource
 
 from owlbear_delivery_next.improvement import acts, spotter
 from owlbear_delivery_next.runtimes import sdk_spend
@@ -41,8 +41,8 @@ from owlbear_delivery_next.runtimes.sdk_teardown import CALL, call
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine
 
-    from copilot.generated.session_events import SessionEvent
-    from copilot.session import CopilotSession
+    from copilot import CopilotSession
+    from copilot.session_events import SessionEvent
 
     from owlbear_delivery_next.runtimes.sdk_adapter import _Step
 

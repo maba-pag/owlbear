@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from copilot.generated.session_events import SessionEvent
+    from copilot.session_events import SessionEvent
 
     from owlbear_delivery_next.improvement.credit_meter import Meter
 

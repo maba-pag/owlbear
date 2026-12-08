@@ -38,8 +38,8 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
-    from copilot.generated.session_events import PermissionRequestedData, SessionEvent
-    from copilot.session import PermissionRequest
+    from copilot import PermissionRequest
+    from copilot.session_events import PermissionRequestedData, SessionEvent
 
     from owlbear_delivery_next.runtimes.subagents import Watch
 
@@ -75,7 +75,6 @@ class _Seen:
     at: str
     call: watch_policy.Call = field(default_factory=watch_policy.Call)
     agent_id: str = ""
-    parent: str = ""
     started: bool = False
     command: str = ""
     reported: bool = False
@@ -167,7 +166,6 @@ class Feed:
             redirect = bool(getattr(info, "has_write_file_redirection", False))
             seen.call = replace(seen.call, tool=tool, arguments=args, redirect=redirect)
             seen.at, seen.started, seen.command = stamp, True, summary(tool, args)
-            seen.parent = getattr(data, "parent_tool_call_id", None) or ""
         else:
             request = cast("PermissionRequestedData", data).permission_request  # one without a call id is its own
             cid = getattr(request, "tool_call_id", None) or f"request {getattr(data, 'request_id', '')}"
@@ -179,14 +177,17 @@ class Feed:
         return (self.session(), cid), seen
 
     def _launched(self, ev: SessionEvent) -> None:
-        """Name a subagent's launcher, and report again the calls already reported under it as "unknown"."""
+        """Name a subagent and report its calls again if they arrived before its name."""
         launcher, name = getattr(ev.data, "tool_call_id", "") or "", getattr(ev.data, "agent_name", "") or ""
         if not (launcher and name) or not self.open:
             return
         self.launched[launcher] = name
+        aid = getattr(ev, "agent_id", None)
+        if aid:
+            self.launched[aid] = name
         try:
             for key, seen in list(self.calls.items()):
-                if seen.reported and launcher in {seen.parent, seen.agent_id}:
+                if seen.reported and seen.agent_id in {launcher, aid}:
                     self._judged(key, seen)
         except Exception as exc:  # noqa: BLE001 - an observation never ends the step
             self.writer.lost(failure(exc))
@@ -208,19 +209,10 @@ class Feed:
         seen.reported = True
 
     def _agent(self, seen: _Seen) -> str:
-        """The event's agent id, named when it is a launcher's; else the subagent the parent call launched.
-
-        A started call under no parent call is the step's own agent's, as the model check counts it (TD-94); one
-        under a parent this session never saw launch, or seen only in a permission request naming no agent, is
-        "unknown".
-        """
+        """Name the event's agent; a started call without an agent id belongs to the step."""
         if seen.agent_id:
             return self._named(seen.agent_id) or seen.agent_id
-        if not seen.started:  # only a start shows whether a call has a parent
-            return "unknown"
-        if not seen.parent:
-            return "main"
-        return self._named(seen.parent) or "unknown"
+        return "main" if seen.started else "unknown"
 
     def _named(self, launcher: str) -> str:
         """The subagent *launcher* started, by the step's subagent record or this feed's; "" when neither saw it."""

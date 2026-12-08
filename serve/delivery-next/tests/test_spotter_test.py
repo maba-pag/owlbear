@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from copilot.generated.session_events import SessionEvent
+from copilot.session_events import SessionEvent
 
 from owlbear_delivery_next.change_contracts.models import Change
 from owlbear_delivery_next.commands import cases_cli
@@ -68,7 +68,8 @@ class Layers:
     def looks(self, step: str) -> list[tuple[Any, ...]]:
         """Each look of *step*: what the SDK was asked for, and what its record says it sent."""
         kept = {r["sdk_sessions"][0]: r for r in records() if r["step"] == step and r["sdk_sessions"]}
-        return [(kw["model"], kw["reasoning_effort"], kw["context_tier"], kw["message"].split("\n\n## The card")[0],
+        return [(kw["model"], kw["inference"]["reasoning_effort"], kw["inference"]["context_tier"],
+                 kw["message"].split("\n\n## The card")[0],
                  kept[kw["session_id"]]["prompt"], kept[kw["session_id"]]["cases"], kept[kw["session_id"]]["test"])
                 for kw in self.sent if kw["session_id"] in kept]  # fmt: skip
 
@@ -90,7 +91,7 @@ def layers(tmp_path, monkeypatch) -> Layers:
             self.kw["message"] = message
             said = {"id": str(next(N)), "timestamp": "2026-11-02T00:00:00.000Z", "type": "assistant.message",
                     "data": {"messageId": str(next(N)), "content": '{"category": "none"}'}}  # fmt: skip
-            self.kw["on_event"](SessionEvent.from_dict(said))
+            self.kw["events"]["on_event"](SessionEvent.from_dict(said))
 
         async def metrics(self) -> Any:
             return SimpleNamespace(total_nano_aiu=1e8)

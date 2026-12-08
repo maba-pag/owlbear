@@ -107,7 +107,7 @@ def bridge(tmp_path, monkeypatch):
     monkeypatch.setattr(sdk_adapter.preload, "missing", lambda *_a, **_k: [])
     monkeypatch.setattr(processes, "started", lambda pid: BIRTH.get(pid, 1.0))
     monkeypatch.setattr(sdk_adapter, "cli_path", lambda: "fake-copilot")
-    monkeypatch.setattr(sdk_adapter, "RuntimeConnection", SimpleNamespace(for_stdio=lambda **_: None))
+    monkeypatch.setattr(sdk_adapter, "RuntimeConnection", SimpleNamespace(for_spawned_stdio=lambda **_: None))
 
     async def usage(_session, _model):
         return {}

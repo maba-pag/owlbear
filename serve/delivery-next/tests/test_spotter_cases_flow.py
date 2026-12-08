@@ -999,7 +999,7 @@ def review_client(monkeypatch):
 
     async def created(**kw: Any) -> Session:
         wire.made.append({**kw, "noted": kw.get("session_id") in (chatlogs.own() or set())})
-        return Session(kw["on_event"])
+        return Session(kw["events"]["on_event"])
 
     monkeypatch.setattr(
         retro_review, "CopilotClient", lambda **_kw: SimpleNamespace(start=_fine, create_session=created, stop=_fine)
@@ -1026,7 +1026,7 @@ def test_a_retro_review_session_is_charged_as_it_reports_and_aborted_at_its_runs
     assert wire.aborted is True
     [made] = wire.made
     assert str(made["working_directory"]).startswith(str(spotter.place() / "looks"))
-    assert made["memory"] == {"enabled": False}
+    assert made["state"]["memory"] == {"enabled": False}
     report = run_meter.report()
     assert (report["credits"], report["stopped"], report["stopped_by"]) == (pytest.approx(1.2), "reached", "retro-run")
     with pytest.raises(RuntimeError, match="no review starts"):
