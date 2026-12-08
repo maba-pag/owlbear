@@ -287,7 +287,13 @@ def test_a_judges_session_is_watched_in_the_folder_it_runs_in(place, tmp_path, m
 
     monkeypatch.setattr(sessions, "isolated", isolated)
     with pytest.raises(_MadeError):
-        sessions.judges(place.store, Lock("c1"), None, place.own, lambda _at: [("review", config(place, watch=False))])
+        sessions.judges(
+            place.store,
+            Lock("c1"),
+            SimpleNamespace(brief=SimpleNamespace(ui=False)),
+            place.own,
+            lambda _at: [("review", config(place, watch=False))],
+        )
     (cfg,) = built
     assert (cfg.worktree, cfg.watch.slug, cfg.watch.step) == (tmp_path / "read-only", "c1", "review")
 

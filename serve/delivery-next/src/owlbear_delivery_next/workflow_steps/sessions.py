@@ -258,6 +258,7 @@ def judges(  # noqa: PLR0913, PLR0917 - the round's settings snapshot
                     resume=False, checks=(), model=model, effort=effort, context=role.context, fresh=cfg.message,
                     limit=roles.limit(settings, label), subagents=roles.subagents(settings, label),
                     user=roles.user_config(settings), previous={}, journal=journal, worktree=at,
+                    ui=cfg.ui or change.brief.ui,
                     policy=Policy(at, write=False), judging=label in tools.VERDICTS, job=label,
                     watch=watched.watching(store, lock, label, settings, at, out, look_limit, asked),
                 )
