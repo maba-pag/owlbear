@@ -24,7 +24,7 @@ MARKS = (  # a PDS CDN bundle's name, or the header OwlBear's vendored files car
     r"porsche-design-system\.v([0-9]+\.[0-9]+\.[0-9]+)|@porsche-design-system/components-js ([0-9]+\.[0-9]+\.[0-9]+)"
 )
 NOTE = "This is a PDS project, but no PDS knowledge skill is loaded: "  # a first message's opening line
-ROLES = frozenset({"design-judge", "reviewer", "challenger"})  # and the builder of a Change with a user interface
+UI_ROLES = frozenset({"builder", "reviewer", "challenger"})
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ def pinned(root: Path | None = None) -> str:
 
 def wanted(role: str, *, ui: bool) -> bool:
     """Whether a session of *role* preloads a project's PDS skill."""
-    return role in ROLES or (role == "builder" and ui)
+    return role == "design-judge" or (ui and role in UI_ROLES)
 
 
 def choose(worktree: Path, root: Path | None = None) -> Choice | None:

@@ -234,7 +234,8 @@ def test_a_judge_runs_as_its_labels_role(label, role, monkeypatch) -> None:
         resolve(None, Layer(spotter=Spotter(switch="off"))),
     )  # no database
     with pytest.raises(_Made):
-        sessions.judges(store, SimpleNamespace(slug="c1"), None, PLAIN, lambda _at: [(label, _session(label))],
+        sessions.judges(store, SimpleNamespace(slug="c1"), SimpleNamespace(brief=SimpleNamespace(ui=False)), PLAIN,
+                        lambda _at: [(label, _session(label))],
                         settings)  # fmt: skip
     (cfg,) = built
     assert sdk_adapter.role_of(cfg) == role
@@ -265,7 +266,12 @@ def test_an_amendment_job_runs_as_the_shaper_on_its_own_role_text(label, monkeyp
     store, settings = SimpleNamespace(read_profile=lambda: None), resolve(None, Layer(spotter=Spotter(switch="off")))
     with pytest.raises(_Made):
         sessions.judges(
-            store, SimpleNamespace(slug="c1"), None, PLAIN, lambda _at: [(label, _session(label))], settings
+            store,
+            SimpleNamespace(slug="c1"),
+            SimpleNamespace(brief=SimpleNamespace(ui=False)),
+            PLAIN,
+            lambda _at: [(label, _session(label))],
+            settings,
         )
     (cfg,) = built
     assert sdk_adapter.role_of(cfg) == roles.SESSIONS[label] == CHAT
