@@ -1823,15 +1823,19 @@ def finding(ident: str, state: str, *, owner: bool) -> brief_review.BriefFinding
     ("findings", "reason"),
     [
         (
-            [finding("F1", "open", owner=False), finding("F2", "open", owner=True),
-             finding("F3", "settled", owner=True), finding("F5", "escalated", owner=True)],
+            [
+                finding("F1", "open", owner=False),
+                finding("F2", "open", owner=True),
+                finding("F3", "settled", owner=True),
+                finding("F5", "escalated", owner=True),
+            ],
             CHOICE,
         ),
         (None, "challenge brief v3, then approve it"),
         ([finding("F1", "open", owner=False)], "challenge brief v3, then approve it"),
         ([finding("F3", "settled", owner=True)], "challenge brief v3, then approve it"),
     ],
-)  # fmt: skip
+)
 def test_a_saved_revision_names_the_owners_choice_while_a_finding_marked_for_him_waits(
     store, tmp_path, findings, reason
 ):
