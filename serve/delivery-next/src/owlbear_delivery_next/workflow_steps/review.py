@@ -10,7 +10,7 @@ from owlbear_delivery_next.change_contracts import round_records, tools
 from owlbear_delivery_next.change_contracts.failures import signature
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Inputs, Review, Score, StepKind, Task
 from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK, ReviewNote
-from owlbear_delivery_next.change_flow import disputes, loop, rebuilds, worktree
+from owlbear_delivery_next.change_flow import disputes, loop, worktree
 from owlbear_delivery_next.change_flow.moves import loop_of, subject_of
 from owlbear_delivery_next.settings import rounds
 from owlbear_delivery_next.workflow_steps import retry
@@ -42,7 +42,6 @@ def started(c: Change, task: Task | None, path: Path, settings: Settings) -> Non
         task.base = head
     if _subject(c, task) == task.id and task.id not in c.loops:
         rounds.loop(c, task.id, settings).since = len(c.plan.tasks) if c.plan else 0
-    rebuilds.refresh(c, task)
 
 
 def _final(c: Change, settings: Settings) -> None:

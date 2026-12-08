@@ -174,7 +174,7 @@ def plan_challenge(
             *handed_on_proof(change, "These findings are evidence for your question, not sources."),
             "",
             "## Packages (project profile; check choices are complete repository-root commands)",
-            *wt.package_lines(profile, worktree, check_hint.UNCHECKED_JUDGE),
+            *wt.package_lines(profile, check_hint.UNCHECKED_JUDGE),
             *_others(others),
             "",
             "## Judge",

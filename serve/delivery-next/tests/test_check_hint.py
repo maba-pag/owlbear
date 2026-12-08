@@ -42,18 +42,12 @@ def test_the_hint_needs_the_profile_s_packages():
     assert errors(CHOICE) == ([CHOICE], [])
     target = "cd ./packages/app && {\nnpm test -- tests/metrics.test.js\n}"
     assert errors(target) == ([target], [])
-    root = check_hint.qualified(".", "uv run test --changed")
-    target = check_hint.qualified(".", "uv run test --changed -- serve/tools/tests/test_todo.py")
+    root = check_hint.qualified(".", "uv run pytest")
+    target = check_hint.qualified(".", "uv run pytest -- serve/tools/tests/test_todo.py")
     plan, _ = tool_schema.parse(
         PlanResult, {"tasks": [{"title": "t", "goal": "AC-1", "scope": ["serve/tools"], "checks": [target]}]}
     )
-    assert tools.check_plan(plan, Worktree("a", "a"), [root], (), ((".", "uv run test --changed"),)) == []
-    frozen = check_hint.freeze(plan.tasks[0].checks[0], ["before..after"])
-    assert check_hint.task_command(frozen, "base", "target") == check_hint.qualified(
-        ".",
-        "uv run test --changed serve/tools/tests/test_todo.py --task-base base --target target"
-        " --keep-span before..after",
-    )
+    assert tools.check_plan(plan, Worktree("a", "a"), [root], (), ((".", "uv run pytest"),)) == []
 
 
 def test_the_hint_names_the_profile_s_command_as_written():

@@ -473,11 +473,11 @@ def plan(change: Change, profile: Profile, worktree: Path, others: Mapping[str, 
         ),
         "",
         "## Packages (project profile)",
-        *wt.package_lines(profile, worktree, check_hint.UNCHECKED),
+        *wt.package_lines(profile, check_hint.UNCHECKED),
         "Keep each check's runner and directory prefix; append only literal test targets, including consumers.",
         (
             "Inspect the runner's targeting interface. If it cannot select touched tests, report setup; never run the "
-            "full suite per task. Root changed checks receive task scope from Delivery. Lint runs at submission."
+            "full suite per task. Lint runs at submission."
         ),
         *_others(others),
     ]
@@ -512,7 +512,7 @@ def session(
     s, tasks = change.step, change.plan.tasks if change.plan else []
     task = next((t for t in tasks if t.id == s.task), None)
     if s.kind == StepKind.PLAN:
-        pairs, message = tuple(wt.plan_checks(profile, path)), plan(change, profile, path, others)
+        pairs, message = tuple(wt.checks(profile)), plan(change, profile, path, others)
         checks = tuple(dict.fromkeys(check_hint.qualified(p, c) for p, c in pairs))
         return Parts(message, write=False, checks=checks, submit=tools.PLAN, task=None, packages=pairs)
     if s.kind == StepKind.REVIEW:
@@ -528,7 +528,7 @@ def session(
         person = next((p for p in change.checks if p.id == s.task), None) or _visual_check(change)
         message = check(change, person, path, pairs, preparing)
         return Parts(message, write=True, checks=(), submit=tools.RECIPE, task=task)
-    checks = wt.task_checks(task, path, change.names.target)
+    checks = wt.task_checks(task)
     message = build(change, task.model_copy(update={"checks": checks}), path, pairs)
     message, submit = integration_input.result(change, task, message)
     return Parts(message, write=True, checks=tuple(checks), submit=submit, task=task)
