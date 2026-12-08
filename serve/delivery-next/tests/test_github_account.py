@@ -246,7 +246,9 @@ def _fill(repo, options, environment, host="github.com"):
         (git_executable, "-C", str(repo), *options, "credential", "fill"),
         input=asked, capture_output=True, text=True, env=environment, check=True,
     )  # fmt: skip
-    return dict(line.split("=", 1) for line in done.stdout.splitlines())["password"]
+    password = dict(line.split("=", 1) for line in done.stdout.splitlines())["password"]
+    # A failed comparison prints this value: a fixture's token may show, a real credential never.
+    return password if password.startswith("tok-") else "<not a fixture token>"
 
 
 @pytest.mark.parametrize("host", ["github.com", "acme.ghe.com", "ghe.acme.test"])
