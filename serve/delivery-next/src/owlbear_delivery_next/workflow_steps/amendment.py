@@ -140,6 +140,7 @@ def _made(store: Store, lock: Lock, change: Change, a: Amendment) -> Callable[[P
             policy=Policy(at, write=False),
             observe=lambda: worktree.observe(at, change.names.target),
             checks=(),
+            ui=any(i.field == "ui" and i.new.strip().lower() == "true" for i in a.items),
             rechecks=keys,
             cap=0 if phase in {"recheck", "reconsider"} or lp is None else lp.policy.max_findings,
             rejectable=tuple(f.id for f in lp.findings if f.state == "open") if shaper and lp else (),

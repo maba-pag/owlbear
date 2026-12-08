@@ -93,8 +93,10 @@ def step(cfg: sdk_adapter.Session) -> sdk_adapter._Step:
     [
         ({"kind": StepKind.BUILD, "ui": True}, True),
         ({"role": "design-judge"}, True),
-        ({}, True),  # the reviewer
-        ({"role": "challenger"}, True),
+        ({}, False),  # the reviewer
+        ({"role": "reviewer", "ui": True}, True),
+        ({"role": "challenger"}, False),
+        ({"role": "challenger", "ui": True}, True),
         ({"kind": StepKind.BUILD}, False),  # a builder without a user interface
         ({"kind": StepKind.PLAN}, False),
     ],
@@ -114,12 +116,12 @@ def event(kind: str, **data) -> SimpleNamespace:
 def test_installed_skill_reaches_sdk_and_only_its_own_load_counts(tmp_path, owlbear) -> None:
     chosen = react(tmp_path / "app")
     assert pds_skill.choose(tmp_path / "app", owlbear) == pds_skill.Choice("pds-knowledge-react", chosen)
-    opts = step(session(tmp_path / "app")).options()
+    opts = step(session(tmp_path / "app", ui=True)).options()
     assert str(chosen) in opts["skill_directories"]
     assert "pds-knowledge-react" in opts["custom_agents"][0]["skills"]
     elsewhere = skill(tmp_path / "copy" / "pds-knowledge-react", "pds-knowledge-react")
     for folder, done in ((elsewhere, True), (chosen, False)):
-        st = step(session(tmp_path / "app"))
+        st = step(session(tmp_path / "app", ui=True))
         st.created = True
         named = [(n, preload.directory() / n) for n in preload.REQUIRED["reviewer"]] + [("pds-knowledge-react", folder)]
         for name, path in named:
@@ -132,7 +134,7 @@ def test_installed_skill_reaches_sdk_and_only_its_own_load_counts(tmp_path, owlb
     assert pds_skill.choose(tmp_path / "bare", owlbear) == pds_skill.Choice(
         reason="the project's PDS package is not installed"
     )
-    st = step(session(tmp_path / "bare"))
+    st = step(session(tmp_path / "bare", ui=True))
     first = pds_skill.noted("Review the change.", st.pds)
     assert first.splitlines()[0] == f"{pds_skill.NOTE}the project's PDS package is not installed."
     transcript = [event("user.message", content=first)]
