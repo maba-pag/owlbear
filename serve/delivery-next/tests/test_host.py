@@ -1810,6 +1810,49 @@ def test_a_brief_version_saved_after_its_loop_ended_has_its_challenge_started_af
     assert (c.step.mode, c.brief.requested, c.brief_read.request.version, c.outcome) == ("challenge", 3, 3, None)
 
 
+CHOICE = "Your choice is needed for F2, F5. The shaper will ask you in the shaping chat."
+
+
+def finding(ident: str, state: str, *, owner: bool) -> brief_review.BriefFinding:
+    return brief_review.BriefFinding(
+        id=ident, reader="need", raised=1, state=state, owner=owner, place="AC-1", problem="p", ordinary_case="o"
+    )
+
+
+@pytest.mark.parametrize(
+    ("findings", "reason"),
+    [
+        (
+            [finding("F1", "open", owner=False), finding("F2", "open", owner=True),
+             finding("F3", "settled", owner=True), finding("F5", "escalated", owner=True)],
+            CHOICE,
+        ),
+        (None, "challenge brief v3, then approve it"),
+        ([finding("F1", "open", owner=False)], "challenge brief v3, then approve it"),
+        ([finding("F3", "settled", owner=True)], "challenge brief v3, then approve it"),
+    ],
+)  # fmt: skip
+def test_a_saved_revision_names_the_owners_choice_while_a_finding_marked_for_him_waits(
+    store, tmp_path, findings, reason
+):
+    c = briefed(Fake(store, tmp_path))
+    if findings is None:
+        c.brief_read = None
+    else:
+        c.brief_read.findings = findings
+    assert briefs.drafted(c, BriefDraft.model_validate(DRAFT), "c1", "c1", Profile()).outcome.reason == reason
+
+
+def test_the_changes_list_names_the_owners_choice_after_a_revision_is_saved_through_its_route(store, tmp_path):
+    fake = Fake(store, tmp_path)
+    c = briefed(fake)
+    c.brief_read.findings = [finding("F2", "open", owner=True), finding("F5", "escalated", owner=True)]
+    save(store, c)
+    assert briefs.save_brief(store, DRAFT | {"change": "c1"})[0] == 200
+    (row,) = client(store, fake).get("/api/next/changes").json()
+    assert (row["reading"]["why"], row["line"].endswith(CHOICE)) == (CHOICE, True)
+
+
 @pytest.mark.parametrize("pause", ["delivery", "change"])
 def test_no_brief_challenge_starts_by_itself_while_delivery_or_the_change_is_paused(store, tmp_path, pause):
     fake, flag, later = Fake(store, tmp_path), [True], NOW + timedelta(minutes=16)
