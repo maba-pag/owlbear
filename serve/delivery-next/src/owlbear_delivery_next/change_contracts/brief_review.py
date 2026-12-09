@@ -104,11 +104,13 @@ class Answer(Args):
     finding: Text = Field(description="The finding ID from the last read.")
     disposition: Disposition = Field(
         description="Use revised for a saved change to the affected item. Use no_change when the text stays: "
-        "the brief already answers the point, the finding's claim is false, or the owner chose to keep the wording."
+        "the brief already answers the point, the finding's claim is false, the owner chose to keep the wording, "
+        "or a second answer leaves the point to the owner because settling it needs his word."
     )
     reason: Text = Field(
         description="For revised, name the changed place and how it settles the problem. "
-        "For no_change, give the evidence, or say that the owner chose to keep the wording."
+        "For no_change, give the evidence, say that the owner chose to keep the wording, "
+        "or say what needs the owner's word."
     )
     owner_choice: str = Field(
         default="",
