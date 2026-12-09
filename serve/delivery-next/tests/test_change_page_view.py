@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 
 from owlbear_delivery_next.change_contracts import chat_contract
+from owlbear_delivery_next.change_contracts.brief_review import Answer
 from owlbear_delivery_next.change_contracts.models import BriefRecipe, PersonCheck, Step, StepKind
 from owlbear_delivery_next.change_contracts.round_records import Verdict
 from owlbear_delivery_next.change_contracts.visual_records import ShapingCapture, VisualResult
@@ -71,7 +72,14 @@ def revising(c: Change) -> None:
 def test_details_off_then_on(c1, pds) -> None:
     def handed_on(c: Change) -> None:
         finding = c.brief_read.findings[-1]
-        finding.kind, finding.state, finding.repeats = "proof", "handed_on", "F5"
+        finding.kind, finding.state = "commitment", "handed_on"
+        finding.problem = "The brief uses two names for the same timing chart."
+        checked = c.brief_read.findings[3]
+        checked.earlier_answer = Answer(finding=checked.id, disposition="no_change", reason="The chart is usable.")
+        checked.answer = Answer(
+            finding=checked.id, disposition="revised", reason="The revised check uses the keyboard."
+        )
+        checked.judgement = "The revised check covers the missing step."
 
     with opened(c1, pds, handed_on) as page:
         detail = page.locator("#detail")
@@ -99,6 +107,8 @@ def test_details_off_then_on(c1, pds) -> None:
         expect(detail.get_by_role("button", name=re.compile(r"^Approve v[1-3]$"))).to_have_count(0)  # past versions
         for hidden in ("Brief challenge findings", "Decisions this work follows", "Recent activity"):
             expect(detail.get_by_role("heading", name=hidden)).to_have_count(0)
+        expect(detail.get_by_text("route, F6:", exact=False)).to_have_count(0)
+        expect(detail.get_by_text("Goes to planning", exact=True)).to_have_count(0)
         expect(detail.locator(".actions")).to_have_count(0)  # v4 is named once, in its brief panel
 
         pds.settled(page)
@@ -113,11 +123,15 @@ def test_details_off_then_on(c1, pds) -> None:
         expect(detail.get_by_text("Goes to planning", exact=True)).to_be_visible()
         expect(detail.get_by_role("button", name="Revise the brief in a new chat")).to_be_visible()
         expect(detail).to_contain_text("Shaper's answer: Both decisions govern how a brief is shaped")
+        expect(detail).to_contain_text("Shaper's answer: The revised check uses the keyboard.")
+        expect(detail).to_contain_text("Route's judgement: The revised check covers the missing step.")
         expect(versions).to_have_count(4)  # what shows without the details stays
 
         switch.focus()
         page.keyboard.press("Space")  # the switch works from the keyboard
         expect(detail.get_by_text("Brief challenge findings", exact=True)).to_have_count(0)
+        expect(detail.get_by_text("route, F6:", exact=False)).to_have_count(0)
+        expect(detail.get_by_text("Goes to planning", exact=True)).to_have_count(0)
 
 
 @pytest.mark.browser

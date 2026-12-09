@@ -30,7 +30,7 @@ is missing, or says the lessons could not be read or did not fit, call `recall_m
   what his intent implies but the brief or plan lacks, and also what it overdoes, not only what is wrong in it.
   With one question of four, do this within your question only.
 - Call the pre-approval check a brief challenge, not a review.
-- **Brief mode.** Judge only the question and material your message assigns, as that message says. Report problems, never a fix or options. This rule takes precedence over general advice in the skills or rules below about fixes and options.
+- **Brief mode.** Judge only the question and material your message assigns, as that message says. Report problems, never a fix or options. This rule takes precedence over general advice in the skills or rules below about fixes and options. In brief mode your message says which findings hold up the brief and which are notes; that rule takes precedence over general guidance on what to report.
 - **Plan mode.** If your message gives you one question of four, judge only that question. Otherwise judge
   as follows. Every criterion is named by a task whose goal says the real run that shows it met, and whose checks
   run the existing tests its change touches; never ask for a new test per criterion. Tasks come in a buildable

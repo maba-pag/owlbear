@@ -14,7 +14,7 @@ from owlbear_delivery_next.runtimes.step_input import (
     CaseInput,
     _brief,
     _others,
-    handed_on_proof,
+    handed_on_findings,
 )
 
 if TYPE_CHECKING:
@@ -68,8 +68,7 @@ BRIEF_LEAD = (
     "Four readers challenge this version of the brief, each with one question: need, build, pipeline and Route. "
     "The question below is yours. Read the whole brief, and read the code and configuration your question needs. "
     "Report only problems with a consequence in ordinary use. Give each problem's place, what is wrong with "
-    "evidence, and the ordinary case in which it shows. Submit the problem, not a proposed fix. "
-    "Delivery sends every finding to the shaper."
+    "evidence, and the ordinary case in which it shows. Submit the problem, not a proposed fix."
 )
 ROUTE = (
     "## Route\n\n"
@@ -99,7 +98,17 @@ LATER = (
     "If a change brings back a problem that an earlier finding on that sentence named, or puts a different problem "
     "on such a sentence, report it as a new finding and identify the earlier finding. If you do not accept an "
     "answer to a proof finding because no automated proof available to Delivery can show the criterion, report "
-    "that as a new finding of kind `commitment`. Do not report a problem again that is listed as handed on."
+    "that as a new finding of kind `commitment`. Do not report a problem again that is listed as handed on, "
+    "unless changed text makes it one that holds up the brief."
+)
+BRIEF_STATE = (
+    "Give each finding its state. `open` holds up the brief: built as the brief is written, the owner would get "
+    "a result that differs from what he asked for, or would not get it because a gate of Delivery or of the project "
+    "stops it. Name who or what meets the problem and what they get instead. A criterion that no automated proof "
+    "available to Delivery can show and that no feasible person-only check covers is `open`. `handed_on` is a note "
+    "for planning: the result the owner gets stays the same, and the point is how a criterion that can be proven is "
+    "proven, or wording. A finding of kind `proof` is always `handed_on`. When unsure, `open`. The shaper answers "
+    "only `open` findings; planning receives the notes."
 )
 BRIEF_FINISH = (
     "Call `submit_result` once. Include no suggested fix. If a field is rejected, correct the field the error names "
@@ -171,7 +180,7 @@ def plan_challenge(
             *_brief(change, sources=cases),
             "Owner's checks after CI (not tasks):",
             *(proof_input.person_checks(change.checks) or ["- none"]),
-            *handed_on_proof(change, "These findings are evidence for your question, not sources."),
+            *handed_on_findings(change, "These findings are evidence for your question, not sources."),
             "",
             "## Packages (project profile; check choices are complete repository-root commands)",
             *wt.package_lines(profile, check_hint.UNCHECKED_JUDGE),
@@ -220,6 +229,7 @@ def brief_challenge(change: Change, worktree: Path, *, reviewer: str) -> str:
             "",
             "## Judge",
             LATER if later else BRIEF_LEAD,
+            BRIEF_STATE,
             *([proof_input.CONTEXT] if reviewer == "build" else []),
             question,
             "",

@@ -193,13 +193,16 @@ function readDetails(d) {
   const findings = d.brief.read?.findings ?? [];
   const state = { open: "To answer", escalated: "Your choice in the shaping chat", settled: "Settled",
     handed_on: "Goes to planning" };
-  return findings.length ? part("Brief challenge findings", ...findings.map((f) => html`
+  return findings.length ? part("Brief challenge findings", ...findings.map((f) => {
+    const reason = f.earlier_answer && (f.owner_answer || f.state === "answered") ? f.earlier_answer.reason : f.reason;
+    return html`
     ${text(`${f.reader}, ${f.id}: ${f.place}: ${f.problem}`, { weight: "semibold" })}
     ${text(state[f.state] ?? (f.disposition === "revised" ? "Revision to read" : "No-change answer to read"))}
     ${text(`Ordinary case: ${f.ordinary_case}`)}
-    ${f.earlier_answer || f.reason ? text(`Shaper's answer: ${f.earlier_answer?.reason ?? f.reason}`) : nothing}
+    ${reason ? text(`Shaper's answer: ${reason}`) : nothing}
     ${f.judgement ? text(`Route's judgement: ${f.judgement}`) : nothing}
-    ${f.owner_answer ? text(`Owner's choice: ${f.owner_answer}`) : nothing}`)) : nothing;
+    ${f.owner_answer ? text(`Owner's choice: ${f.owner_answer}`) : nothing}`;
+  })) : nothing;
 }
 
 export function approval(d) {
