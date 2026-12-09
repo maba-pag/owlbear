@@ -16,31 +16,12 @@ const AGENT_NAMES = {
   planner: "planner", builder: "builder", reviewer: "reviewer", challenger: "challenger",
   "design-judge": "design-judge", preparer: "preparer", shaper: "shaper (a recommendation)",
   picker: "picker", curator: "curator",
-  spotter: "spotter", retro: "retro", "retro-review": "retro-review",
   "quality-judge": "quality judge",
 };
 export function agentName(role) {
   if (!Object.hasOwn(AGENT_NAMES, role)) throw new Error(`No Settings name is known for the agent "${role}"`);
   return AGENT_NAMES[role];
 }
-
-// A Spotter row: its key, its name, its control's label.
-export const SPOTTER = [
-  ["switch", "On or off", "On or off"],
-  ["hand_off_fitness", "Hand-off fitness: the result should not be accepted as it stands", "Hand-off fitness"],
-  ["course_and_constraints", "Course and constraints: recoverable work heading materially wrong",
-    "Course and constraints"],
-  ["outside_state_changes", "Outside-state changes: a consequential change beyond the task's files",
-    "Outside-state changes"],
-  ["irreversible_harm", "Irreversible harm, in the Spotter's own judgement; it takes precedence", "Irreversible harm"],
-  ["steer_share", "Steered share (%)", "Steered share"],
-  ["intervention_cap", "Steering notes at most, per step or chat turn", "Notes at most"],
-  ["verbose", "Verbose", "Verbose"],
-  ["verbose_until", "Verbose until (YYYY-MM-DD; empty: no end)", "Verbose until"],
-  ["looks", "Looks (hand-off, plan, state-change, sample)", "Looks"],
-  ["sample_rate", "Sampled actions (%)", "Sampled actions"],
-  ["look_credit_limit", "Credit limit per look (credits)", "Credit limit per look"],
-];
 
 // A memory row: its key, its name, its control's label when that differs from the name, and its input mode.
 export const RATINGS = [
@@ -74,12 +55,6 @@ export const MACHINE_LABELS = {
   update_while_paused: "Update itself while paused", curate_after_merge: "Curate memory after a merge",
   curate_when_idle: "Curate memory when idle (the Maintenance button always runs)",
   sessions: "Agent sessions at once on this machine, across its projects",
-  retro_run_credit_limit: "Retro: credit limit per run (credits)",
-  replay_run_credit_limit: "Spotter cases: credit limit per paid replay run (credits)",
-  retro_after_change: "Retro after a Change ends (the Improvement button always runs)",
-  retro_when_idle: "Retro over finished enrolled chats when idle",
-  enrolled_chats: "Enrolled chats: workspace folders whose chats the Spotter and Retro may read, comma-separated; "
-    + "none for no chats",
   update_check_hours_owlbear: "Hours between checks for a newer OwlBear (it also checks at launch)",
 };
 
@@ -90,7 +65,7 @@ export const PLAIN_NAMES = { sessions: "Agent sessions at once in one project", 
   ...USER_NAMES };
 
 // A row name that means little without the heading of its section, which the name then starts with.
-const SECTION = { spotter: "Spotter", pr_labels: "Pull requests", pr_marker: "Pull requests" };
+const SECTION = { pr_labels: "Pull requests", pr_marker: "Pull requests" };
 
 // A setting's name in three parts: the section, the row and, in the agents and rounds tables, the column; null where
 // the page shows no row for it, undefined for a key the page knows nothing about.
@@ -98,19 +73,15 @@ function parts(key) {
   const [head, a, b] = key.split(".");
   const round = (f) => ROUNDS.find(([r]) => r === f);
   // no row: test preparations and data permissions (project-only, no editor yet), the round values of a role that runs
-  // no challenge loop, and the Spotter's minutes and subagents (shown as n/a)
+  // no challenge loop
   if (["data", "preparations"].includes(key)) return null;
   if (head === "agents" && Object.hasOwn(AGENT_NAMES, a) && b) {
-    if (COLUMN[b]) {
-      return a === "spotter" && ["minutes", "subagents"].includes(b) ? null : ["", agentName(a), COLUMN[b]];
-    }
+    if (COLUMN[b]) return ["", agentName(a), COLUMN[b]];
     const loop = LOOPS.find(([o]) => o === a);
     if (b === WAIT[0]) return a === "shaper" ? ["", loop[1], WAIT[1]] : null;
     if (round(b)) return loop ? ["", loop[1], round(b)[1]] : null;
   } else if (head === "final_review" && round(a)) {
     return ["", LOOPS.find(([o]) => o === "final_review")[1], round(a)[1]];
-  } else if (head === "spotter" && SPOTTER.some(([f]) => f === a)) {
-    return [SECTION.spotter, SPOTTER.find(([f]) => f === a)[1], ""];
   } else if (head === "memory" && [...RATINGS, ...RECALLS, ...PURGE].some(([f]) => f === a)) {
     return ["", [...RATINGS, ...RECALLS, ...PURGE].find(([f]) => f === a)[1], ""];
   } else if (head === "prefs" && PREF_NAMES[a]) {
@@ -140,8 +111,8 @@ export function hasRow(key) {
   return known(key) !== null;
 }
 
-// The words the owner finds on the page for *key*: "Spotter · On or off", "planner · Model", "Final review · Rounds
-// at most". A setting with no row is named as it is written.
+// The words the owner finds on the page for *key*: "planner · Model", "Final review · Rounds at most".
+// A setting with no row is named as it is written.
 export function nameOf(key) {
   const found = known(key);
   return found ? found.filter(Boolean).join(" · ") : key;

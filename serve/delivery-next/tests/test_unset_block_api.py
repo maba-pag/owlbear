@@ -20,13 +20,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.improvement import chatlogs
 from owlbear_delivery_next.local_system import codebase, local_home
 from owlbear_delivery_next.machine_host import app, project
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import Host, HostRecord
-from owlbear_delivery_next.runtimes import chat_contact, spend_reconcile
+from owlbear_delivery_next.runtimes import chat_contact, session_register, spend_reconcile
 from owlbear_delivery_next.runtimes.vscode_contract import Outcome
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import Layer, Prefs
@@ -176,7 +175,7 @@ def test_new_change_records_its_bound_shapers_spend_under_the_launching_project(
         ])  # fmt: skip
 
     def checkpoint(sid: str, minute: int, nano: int) -> None:
-        log = chatlogs.state() / sid / "events.jsonl"
+        log = session_register.state() / sid / "events.jsonl"
         log.parent.mkdir(parents=True, exist_ok=True)
         with log.open("a") as stream:
             stream.write(json.dumps({"type": "session.usage_checkpoint", "timestamp": f"2026-11-27T00:{minute:02}:00Z",

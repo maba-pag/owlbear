@@ -2,9 +2,8 @@
 
 Each command only parses: it returns the ``argparse.Namespace`` that :func:`commands.cli.run` runs, with the
 argparse names and defaults the handlers read. ``--repo PATH`` comes before the command and names the clone; the
-current folder by default. Loading this module imports no other OwlBear module but the other command definitions
-(``command_apps``, ``improvement_commands``), so ``owlbear --help`` and its completion stay fast (TD-263); a check that
-needs one imports it when the option is parsed.
+current folder by default. Loading this module imports no other OwlBear module except ``command_apps``, so
+``owlbear --help`` and its completion stay fast; a check that needs one imports it when the option is parsed.
 """
 
 from argparse import Namespace
@@ -14,7 +13,6 @@ from typing import Annotated, Literal
 from cyclopts import Parameter
 
 from owlbear_delivery_next.commands.command_apps import LAST, group, refuse
-from owlbear_delivery_next.commands.improvement_commands import improvement
 
 
 def _pairs(values: list[str] | None) -> list[tuple[str, ...]]:
@@ -22,35 +20,10 @@ def _pairs(values: list[str] | None) -> list[tuple[str, ...]]:
     return [tuple(v.split("=", 1)) for v in values or []]
 
 
-def _among(value: str, allowed: tuple[str, ...]) -> None:
-    if value not in allowed:
-        msg = f"invalid choice: {value!r} (choose from {', '.join(allowed)})"
-        raise ValueError(msg)
-
-
-def _call(_type: object, value: str) -> None:
-    from owlbear_delivery_next.improvement import cases  # noqa: PLC0415 - only a parsed --call needs it
-
-    _among(value, cases.CALLS)
-
-
-def _call_or_none(_type: object, value: str) -> None:
-    from owlbear_delivery_next.improvement import cases  # noqa: PLC0415 - only a parsed --call needs it
-
-    _among(value, ("", *cases.CALLS))
-
-
-def _stage(_type: object, value: str) -> None:
-    from owlbear_delivery_next.improvement import cases  # noqa: PLC0415 - only a parsed stage needs it
-
-    _among(value, (*cases.STAGES, "removed"))
-
-
 app = group("owlbear-next", "OwlBear's commands for one project's clone.")
 backlog = group("backlog", "The improvement backlog: issues in the shared repository (TD-84, TD-103).")
-cases = group("cases", "The Spotter cases: stages, versions, replays (Improvement design §4).")
 quality = group("quality", "The project's lint and format checks, without the host.")
-for _group in (backlog, cases, improvement, quality):
+for _group in (backlog, quality):
     app.command(_group)
 
 
@@ -284,112 +257,3 @@ def add(
 def migrate() -> Namespace:
     """Once: move the file entries into GitHub issues, then delete the files."""
     return Namespace(command="backlog", action="migrate")
-
-
-@cases.command(name="list")
-def list_cases(*, version: int | None = None) -> Namespace:
-    """The newest version's cases.
-
-    Args:
-        version: The version to list instead.
-    """
-    return Namespace(command="cases", action="list", version=version)
-
-
-@cases.command(name="seed")
-def seed_cases(*, pilot: Path | None = None, calls: Path | None = None, synthetic: bool = False) -> Namespace:
-    """Seed candidates: the pilot's moments, the synthetic cases, or both.
-
-    Args:
-        pilot: The pilot's folder (watcher-replay).
-        calls: JSON: each should moment's finding category.
-        synthetic: The synthetic cases (a marked assumption).
-    """
-    return Namespace(command="cases", action="seed", pilot=pilot, calls=calls, synthetic=synthetic)
-
-
-@cases.command(name="add")
-def add_case(record: str, /, *, call: Annotated[str, Parameter(validator=_call)], why: str) -> Namespace:
-    """A candidate from a Spotter record.
-
-    Args:
-        record: The Spotter record.
-        call: The finding category the case expects, or none.
-        why: Why the record makes that call.
-    """
-    return Namespace(command="cases", action="add", record=record, call=call, why=why)
-
-
-@cases.command
-def move(  # noqa: PLR0913 - one parameter per option
-    case: str,
-    stage: Annotated[str, Parameter(validator=_stage)],
-    /,
-    *,
-    call: Annotated[str, Parameter(validator=_call_or_none)] = "",
-    why: str = "",
-    example: str = "",
-    reviewed_by: str = "",
-    note: str = "",
-) -> Namespace:
-    """Change a case's stage, call, why or example; examples changed: a paid regression.
-
-    Args:
-        case: The case's id.
-        stage: Its new stage, or removed.
-        call: Its new call.
-        why: Its new why.
-        example: The minimised moment the prompt shows (an example).
-        reviewed_by: Who checked that the frozen card supports the call.
-        note: A note on the change.
-    """
-    fields = {"call": call, "why": why, "example": example, "reviewed_by": reviewed_by, "note": note}
-    return Namespace(command="cases", action="move", case=case, stage=stage, **fields)
-
-
-@cases.command
-def rollback(version: int, /) -> Namespace:
-    """A new version copying an earlier one.
-
-    Args:
-        version: The version to copy.
-    """
-    return Namespace(command="cases", action="rollback", version=version)
-
-
-@cases.command
-def check(ids: list[str] | None = None, /) -> Namespace:
-    """Retro-review checks candidates' cards against their calls (paid).
-
-    Args:
-        ids: Cases to check; every candidate when none.
-    """
-    return Namespace(command="cases", action="check", ids=ids or [])
-
-
-@cases.command
-def release() -> Namespace:
-    """Freeze the reviewed corpus as a release (a marked assumption)."""
-    return Namespace(command="cases", action="release")
-
-
-@cases.command
-def compare(a: int, b: int, /, *, release: str = "") -> Namespace:
-    """Two versions on a release's reserve, once per release (paid).
-
-    Args:
-        a: The first version.
-        b: The second version.
-        release: The release; the newest by default.
-    """
-    return Namespace(command="cases", action="compare", a=a, b=b, release=release)
-
-
-@cases.command
-def runs(*, last: int = 10) -> Namespace:
-    """Every run's result.
-
-    Args:
-        last: How many of the latest runs.
-    """
-    return Namespace(command="cases", action="runs", last=last)

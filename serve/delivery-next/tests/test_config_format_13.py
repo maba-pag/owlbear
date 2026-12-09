@@ -4,8 +4,8 @@ import json
 
 import pytest
 
+from owlbear_delivery_next.settings import migrations
 from owlbear_delivery_next.settings.config import Layer
-from owlbear_delivery_next.settings.improvement import Spotter
 from owlbear_delivery_next.state_store.store import StoreError, read_layer
 
 
@@ -18,36 +18,43 @@ def _written(tmp_path, data: dict, fmt: int) -> object:
 def test_a_published_format_12_layer_keeps_its_spotter_values_and_starts_without_preferences(tmp_path):
     spotter = {"mode": "learning", "steer_share": 20, "intervention_cap": 3, "verbose": "off", "looks": ["hand-off"]}
     agents = {"spotter": {"model": "gpt-6-luna", "effort": "medium"}}
-    layer = read_layer(_written(tmp_path, {"spotter": spotter, "agents": agents}, 12), Layer)
-    assert layer.format == 23
-    assert layer.spotter is not None
-    assert (layer.spotter.switch, layer.spotter.hand_off_fitness) == ("on", "record")
-    assert layer.spotter.steer_share == 20
-    assert layer.spotter.intervention_cap == 3
-    assert layer.agents["spotter"].model == "gpt-6-luna"
-    assert layer.prefs is None
+    path = _written(tmp_path, {"spotter": spotter, "agents": agents}, 12)
+    before = path.read_bytes()
+    migrated = migrations.spotter_switched(migrations.prefs_added(json.loads(before)))
+    assert (migrated["spotter"]["switch"], migrated["spotter"]["hand_off_fitness"]) == ("on", "record")
+    assert (migrated["spotter"]["steer_share"], migrated["spotter"]["intervention_cap"]) == (20, 3)
+    assert migrated["agents"] == agents
+    layer = read_layer(path, Layer)
+    assert (layer.format, layer.prefs, layer.agents) == (23, None, {})
+    assert "spotter" not in layer.model_dump()
+    assert path.read_bytes() == before
 
 
 def test_a_format_11_watcher_layer_gets_the_spotter_and_the_preferences_slot(tmp_path):
-    path = _written(tmp_path, {"watcher": False, "agents": {"watcher": {"model": "gpt-6-luna", "effort": "low"}}}, 11)
+    agent = {"model": "gpt-6-luna", "effort": "low"}
+    path = _written(tmp_path, {"watcher": False, "agents": {"watcher": agent}}, 11)
+    before = path.read_bytes()
+    migrated = migrations.spotter_switched(migrations.spotter_renamed(json.loads(before)))
+    assert migrated["spotter"] == {"switch": "off"}
+    assert migrated["agents"] == {"spotter": agent}
     layer = read_layer(path, Layer)
-    assert layer.format == 23
-    assert layer.spotter is not None
-    assert layer.spotter == Spotter(switch="off")
-    assert layer.agents["spotter"].model == "gpt-6-luna"
-    assert "watcher" not in layer.agents
-    assert layer.prefs is None
+    assert (layer.format, layer.prefs, layer.agents) == (23, None, {})
+    assert "spotter" not in layer.model_dump()
+    assert path.read_bytes() == before
 
 
 def test_an_existing_format_13_layer_keeps_its_preferences_and_its_mode_becomes_the_switch(tmp_path):
     prefs = {"merge_method": "squash", "delete_remote_branch": False}
-    layer = read_layer(_written(tmp_path, {"prefs": prefs, "spotter": {"mode": "off"}}, 13), Layer)
+    path = _written(tmp_path, {"prefs": prefs, "spotter": {"mode": "off"}}, 13)
+    before = path.read_bytes()
+    assert migrations.spotter_switched(json.loads(before))["spotter"] == {"switch": "off"}
+    layer = read_layer(path, Layer)
     assert layer.format == 23
     assert layer.prefs is not None
     assert layer.prefs.merge_method == "squash"
     assert layer.prefs.delete_remote_branch is False
-    assert layer.spotter is not None
-    assert layer.spotter == Spotter(switch="off")
+    assert "spotter" not in layer.model_dump()
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("fmt", [14.5, 15.0, True, "15", "abc"])  # "abc" is malformed today: the same refusal

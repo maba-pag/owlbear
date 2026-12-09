@@ -186,7 +186,6 @@ OWN_READS = {
     "backlog": ("/backlog", r"/api/next/backlog$", 1, "#page #status"),
     "memory": ("/memory", r"/api/next/memory(\?where=global)?$", 2, "#memory-settings"),
     "decisions": ("/decisions?project={id}", r"/api/next/decisions(/recovery|\?.*)$", 2, "#page #error"),
-    "improvement": ("/improvement", r"/api/next/improvement(/looks)?$", 2, "#spotter"),
     "settings": ("/config?project={id}#folder-title", r"/api/next/config$", 1, "#groups"),
     "maintenance": ("/maintenance?project={id}", r"/api/next/maintenance(/subagents)?$", 2, "#actions"),
     "update": ("/updates/owlbear", r"/api/next/update$", 1, "#owlbear"),

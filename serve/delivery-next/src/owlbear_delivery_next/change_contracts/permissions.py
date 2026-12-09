@@ -21,7 +21,7 @@ step's rules, file, MCP, memory and custom-tool requests.
 Documented limits, which no class reads: task runners (make, npm run, just), programs found by bare name on PATH,
 shell aliases, arithmetic subscripts, later loop iterations, startup variables set through builtins, startup-file input
 redirects, quoted descriptor words, swapped config files (GIT_CONFIG_GLOBAL, a fake HOME), git aliases already in
-config, ``git bisect run``, script files an interpreter runs, edits to hook files (left to the Spotter) and a step
+config, ``git bisect run``, script files an interpreter runs, edits to hook files and a step
 lowering ``guard_level`` for later steps. Changing ``core.hooksPath`` stays refused.
 """
 

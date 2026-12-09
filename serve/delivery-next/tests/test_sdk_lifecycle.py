@@ -25,12 +25,18 @@ from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.tools import BuildResult, Worktree
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.change_flow.status import Activity
-from owlbear_delivery_next.improvement import chatlogs
 from owlbear_delivery_next.local_system import processes
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.runtimes import loop_owner, sdk_adapter, sdk_spend, sdk_teardown, step_budget
+from owlbear_delivery_next.runtimes import (
+    loop_owner,
+    sdk_adapter,
+    sdk_spend,
+    sdk_teardown,
+    session_register,
+    step_budget,
+)
 from owlbear_delivery_next.runtimes.session_result import to_result
 from owlbear_delivery_next.state_store import spend_ledger
 from owlbear_delivery_next.state_store.database import StoreError
@@ -1132,17 +1138,17 @@ def test_a_failed_sessions_retry_shows_its_last_try_whole_on_the_changes_page(wo
 
 @pytest.mark.usefixtures("_opening")
 def test_a_session_that_cannot_be_noted_as_ours_is_never_created(world, monkeypatch):
-    """Provenance (Improvement design §4): the manifest still reads, but this session's line was not written."""
+    """Registration: the manifest still reads, but this session's line was not written."""
     created = []
 
     async def create_session(**kw):
         created.append(kw)
 
     world.create_session = create_session
-    monkeypatch.setattr(chatlogs, "note", lambda _event: False)
+    monkeypatch.setattr(session_register, "note", lambda _event: False)
     run = asyncio.run(sdk_adapter.run(world.cfg))
     assert created == []
-    assert (run.ending, run.detail) == ("error", f"UnnotedError: {chatlogs.UNNOTED}")
+    assert (run.ending, run.detail) == ("error", f"UnnotedError: {session_register.UNNOTED}")
 
 
 @pytest.mark.parametrize("status", ["read", "error", "hang"])
@@ -1158,7 +1164,7 @@ def test_the_real_open_records_the_cli_version_before_its_first_send(world, monk
         raise RuntimeError(msg)
 
     async def create_session(**kw):
-        assert kw["session_id"] in (chatlogs.own() or set())
+        assert kw["session_id"] in (session_register.own() or set())
         world.session.send = send
         return world.session
 
@@ -1189,20 +1195,22 @@ def test_a_replacement_session_is_noted_as_ours_naming_the_one_it_replaces_befor
     cfg = dataclasses.replace(world.cfg, resume=True, journal=sdk_adapter.Journal(event=world.event,
                               replaced=lambda: "synthetic-2"))  # fmt: skip
     noted = []
-    real = chatlogs.note
-    monkeypatch.setattr(chatlogs, "note", lambda e: noted.append(dict(e)) or real(e))
+    real = session_register.note
+    monkeypatch.setattr(session_register, "note", lambda e: noted.append(dict(e)) or real(e))
 
     run = asyncio.run(sdk_adapter.run(cfg))
     assert seen == ["synthetic-2"]
     assert run.session_id == "synthetic-2"
     first = next(e for e in noted if e["session"] == "synthetic-2")
     assert (first["event"], first["replaces"]) == ("started", "synthetic")
-    monkeypatch.setattr(chatlogs, "note", lambda _e: False)  # a replacement that cannot be noted is never created
+    monkeypatch.setattr(
+        session_register, "note", lambda _e: False
+    )  # a replacement that cannot be noted is never created
     seen.clear()
     cfg = dataclasses.replace(cfg, journal=sdk_adapter.Journal(event=world.event, replaced=lambda: "synthetic-3"))
     run = asyncio.run(sdk_adapter.run(cfg))
     assert seen == []
-    assert (run.ending, run.detail) == ("error", f"UnnotedError: {chatlogs.UNNOTED}")
+    assert (run.ending, run.detail) == ("error", f"UnnotedError: {session_register.UNNOTED}")
 
 
 @pytest.mark.usefixtures("_opening")

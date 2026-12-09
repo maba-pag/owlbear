@@ -50,7 +50,7 @@ def chosen(settings: Settings, session: str) -> RoleModel:
     """The model, effort and context tier a session kind or reviewer label runs with, from the resolved settings.
 
     A step's session also needs all four user-config settings set (D-01M5YE4P5317N1HWD0QN6N05E0): unset refuses here,
-    before any session opens. The shaper's chat and the Spotter read ``Settings.agent`` and do not need them.
+    before any session opens. The shaper's chat reads ``Settings.agent`` and does not need them.
     """
     settings.need(*USER_CONFIG)
     agent = settings.agent(SESSIONS[session])

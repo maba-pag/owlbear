@@ -17,7 +17,7 @@ from owlbear_delivery_next.change_flow.progress import progress
 from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told, unpublished
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import brief_view, release_look, stop_routes
-from owlbear_delivery_next.state_store import spend_ledger, tool_metrics, watch_reports
+from owlbear_delivery_next.state_store import spend_ledger, tool_metrics
 from owlbear_delivery_next.state_store.store import HANDLE, StoreError
 from owlbear_delivery_next.workflow_steps import approvals, handover, held
 
@@ -84,7 +84,7 @@ def _overlaps(store: Store, c: Change) -> dict[str, list[str]]:
 def summary(store: Store, slug: str, act: Activity, now: datetime, *, chat: bool = False) -> dict[str, Any]:
     """One Change's row in the list; its tool use only for a *chat*: a page reads that apart (`router`).
 
-    The watcher counts and the open question are the list's own: the detail holds both in full. A page's row also
+    The open question is the list's own: the detail holds it in full. A page's row also
     holds what the page reads (`row`), an unloadable one there the handle its record still names, else None, and
     ``waiting``: how long the owner has waited, where the status records when his wait began.
     """
@@ -100,7 +100,6 @@ def summary(store: Store, slug: str, act: Activity, now: datetime, *, chat: bool
     out = _row(store, c, act, now, view="list" if page else "chat")
     if chat:
         out["tool_use"] = tool_use(store, slug)
-    out["watcher"] = watch_reports.counts(store.db, slug)  # observed calls writing outside, unresolved ones apart
     if q := loop.open_question(c):
         out["question"] = _question(store, c, q)
     return out

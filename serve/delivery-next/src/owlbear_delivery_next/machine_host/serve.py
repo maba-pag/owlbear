@@ -50,8 +50,8 @@ SLOW = 2.0  # seconds: a read of the API that took longer gets a line in the hos
 def timed(served: ASGIApp, say: Callable[[str], None]) -> ASGIApp:
     """Say each unmarked read of the API that took over ``SLOW`` seconds: its path and how long it took.
 
-    The pages and the ``owlbear`` command read unmarked. A request with ``X-OwlBear-Use`` (a chat, a replay) is
-    left out: chats wait long by design.
+    The pages and the ``owlbear`` command read unmarked. A request with ``X-OwlBear-Use`` is left out:
+    chats wait long by design.
     """
 
     async def call(scope: Scope, receive: Receive, send: Send) -> None:
@@ -184,9 +184,6 @@ def serve(*, run: bool = False, handing: bool = False) -> int:
     threading.Thread(target=machine.checks.loop, daemon=True, name="update-checks").start()
     threading.Thread(target=machine.reads.loop, args=(machine.stopping,), daemon=True, name="settings-read").start()
     threading.Thread(target=idle_loops.curate, args=(machine, CURATE_EVERY), daemon=True, name="idle-curation").start()
-    machine.cases.start(machine.stopping, time.monotonic)  # drained when the host ends (``Machine.stop_all``)
-    machine.retro.start(machine.stopping, time.monotonic)  # drained when the host ends, too
-    machine.chats.start()  # the Spotter's looks at enrolled chats (Improvement design §4)
 
     def ended() -> None:  # the discovery file goes while this process still holds the lock; a handover keeps it
         if machine.handover is None:

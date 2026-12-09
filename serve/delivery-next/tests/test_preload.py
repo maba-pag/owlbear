@@ -11,10 +11,9 @@ from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.tools import Worktree
 from owlbear_delivery_next.impeccable import pack_files
-from owlbear_delivery_next.improvement import chatlogs
 from owlbear_delivery_next.local_system import preload
 from owlbear_delivery_next.local_system.processes import Termination
-from owlbear_delivery_next.runtimes import sdk_adapter
+from owlbear_delivery_next.runtimes import sdk_adapter, session_register
 from owlbear_delivery_next.settings.roles import UserConfig
 
 ROLES = ("builder", "planner", "reviewer")
@@ -157,7 +156,7 @@ def test_a_step_whose_skills_are_missing_never_starts_a_runtime(monkeypatch) -> 
         "Delivery's worker skills are missing: owlbear-acceptance-criteria, owlbear-module-design",
     )
     assert run.termination == Termination(confirmed=True)
-    lines = [json.loads(x) for x in (chatlogs.root() / "manifest.jsonl").read_text().splitlines()]  # design §5
+    lines = [json.loads(x) for x in (session_register.root() / "manifest.jsonl").read_text().splitlines()]  # design §5
     assert [(x["event"], x["session"], x.get("kind")) for x in lines] == [
         ("started", "s1", "plan"),
         ("ended", "s1", None),

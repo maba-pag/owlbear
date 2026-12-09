@@ -16,7 +16,6 @@ PAGES = (  # every page the host serves, as path, title and file; the menu links
     ("/backlog", "Backlog", "backlog.html"),
     ("/memory", "Memory", "memory.html"),
     ("/decisions", "Decisions", "decisions.html"),
-    ("/improvement", "Improvement", "improvement.html"),
     ("/projects", "Projects", "projects.html"),
     ("/config", "Settings", "config.html"),
     ("/maintenance", "Maintenance", "maintenance.html"),

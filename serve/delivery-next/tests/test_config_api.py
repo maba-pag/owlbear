@@ -21,7 +21,6 @@ from owlbear_delivery_next.runtimes import model_choices, settings_read
 from owlbear_delivery_next.settings import carried, config, roles
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT as F
 from owlbear_delivery_next.settings.config import Layer
-from owlbear_delivery_next.settings.improvement import ALLOWED, CATEGORIES, Spotter
 from owlbear_delivery_next.state_store import machine_settings, profile_share, project_home, roles_move
 from owlbear_delivery_next.state_store.store import Store, StoreError
 
@@ -65,7 +64,7 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
         "format": F, "prefs": None, "prefs_imported": False, "roles_moved": False, "agents": {}, "widths": None,
         "preparations": None, "data": None, "design_failures": None, "final_review": None, "pr_labels": None,
         "pr_marker": None, "load_user_instructions": None, "load_user_skills": None, "load_user_memory": None,
-        "guard_level": None, "github_account": None, "sessions": None, "spotter": None,
+        "guard_level": None, "github_account": None, "sessions": None,
     }  # fmt: skip
     assert (got["global"], got["global_location"]) == (None, False)
     assert got["settings"]["agents"]["builder"]["model"] == "claude-opus-5.5"
@@ -125,11 +124,9 @@ def test_recommendations_cover_current_required_settings_without_filling_any_lay
         "preflight_cap": 5, "preflight_budget": 2000, "recall_limit": 20, "explore_slots": 2, "challenge_slots": 2,
     }  # what the code held before the Memory group; none is a default: resolution never reads them  # fmt: skip
     assert machine_settings.resolve(config.MachineValues(), suggested.machine).missing == []
-    assert suggested.spotter.verbose_until is None  # optional, not an invented expiry date
     assert {name for name, agent in suggested.agents.items() if agent.context == "long"} == {"design-judge", "shaper"}
-    shaper, spotter = suggested.agents["shaper"], suggested.agents["spotter"]
-    assert ((shaper.minutes, shaper.subagents), (spotter.minutes, spotter.subagents)) == ((40, True), (None, None))
-    assert suggested.machine.retro_run_credit_limit == 61.0  # not the old carry's 20
+    shaper = suggested.agents["shaper"]
+    assert (shaper.minutes, shaper.subagents) == (40, True)
     assert suggested.github_account == "repository-owner"  # TD-402's rule, D-01M6G9XSXY0G5N65PBJ3RKKPK7
     assert suggested.preparations is None
     assert suggested.data is None  # no project-specific permissions invented
@@ -268,73 +265,6 @@ def test_an_invalid_project_layer_is_refused_and_nothing_changes(store, layer):
     assert not (store.root / "config.json").exists()
 
 
-def test_the_spotter_learns_by_global_and_a_project_may_turn_it_off() -> None:
-    on = config.resolve(None, config.Layer())
-    off = config.resolve(config.GlobalLayer(), config.Layer(spotter=Spotter(switch="off")))
-    spotter = on.agents["spotter"]
-    assert (on.spotter.switch, on.sources["spotter.switch"], spotter.model, spotter.effort) == (
-        "on", "default", "gpt-6-luna", "medium")  # fmt: skip
-    assert on.spotter.hand_off_fitness == "record"
-    assert (on.agents["spotter"].context, off.spotter.switch, off.sources["spotter.switch"]) == (
-        "default",
-        "off",
-        "project",
-    )
-    assert off.spotter.looks == ["hand-off"]  # the rest of the Spotter's settings still inherit, field by field
-
-
-def test_the_page_gets_each_categorys_allowed_actions_from_the_matrix(store):
-    got = client(store, headers=AUTH).get("/api/next/config").json()["settings"]["spotter_actions"]
-    assert got == {
-        "hand_off_fitness": ["record", "show-owner", "steer", "refuse-hand-off"],
-        "course_and_constraints": ["record", "show-owner", "steer", "stop-and-resume", "stop-and-ask"],
-        "outside_state_changes": ["record", "show-owner", "stop-and-resume", "stop-and-ask"],
-        "irreversible_harm": ["record", "show-owner", "stop-and-resume", "stop-and-ask"],
-    }
-    assert got == {CATEGORIES[c]: list(a) for c, a in ALLOWED.items()}
-
-
-def test_a_category_action_saves_survives_a_reload_and_clearing_it_inherits_the_wider_value(store, tmp_path):
-    path = tmp_path / "global" / "config.json"
-    c = client(store, path, headers=AUTH)
-    got = c.get("/api/next/config").json()
-    wide = {"format": F, "spotter": {"hand_off_fitness": "steer", "course_and_constraints": "stop-and-ask"}}
-    assert c.put("/api/next/config/global", json={"rev": got["global_rev"], "layer": wide}).status_code == 200
-    got = c.get("/api/next/config").json()
-    mine = {"format": F, "spotter": {"hand_off_fitness": "refuse-hand-off"}}
-    assert c.put("/api/next/config/project", json={"rev": got["project_rev"], "layer": mine}).status_code == 200
-
-    again = client(store, path, headers=AUTH).get("/api/next/config").json()  # a reload reads the files again
-    spot, sources = again["settings"]["spotter"], again["settings"]["sources"]
-    assert (spot["hand_off_fitness"], sources["spotter.hand_off_fitness"]) == ("refuse-hand-off", "project")
-    assert (spot["course_and_constraints"], sources["spotter.course_and_constraints"]) == ("stop-and-ask", "global")
-
-    cleared = {"format": F, "spotter": {"hand_off_fitness": None}}
-    r = c.put("/api/next/config/project", json={"rev": again["project_rev"], "layer": cleared}).json()
-    assert (r["settings"]["spotter"]["hand_off_fitness"], r["settings"]["sources"]["spotter.hand_off_fitness"]) == (
-        "steer", "global")  # fmt: skip
-
-
-@pytest.mark.parametrize(
-    "spotter",
-    [
-        {"hand_off_fitness": "stop-and-ask"},
-        {"mode": "live"},
-    ],
-)
-def test_an_action_its_category_does_not_allow_is_refused_and_the_layer_stays(store, spotter):
-    c = client(store, headers=AUTH)
-    got = c.get("/api/next/config").json()
-    kept = {"format": F, "spotter": {"hand_off_fitness": "record"}}
-    saved = c.put("/api/next/config/project", json={"rev": got["project_rev"], "layer": kept}).json()
-    before = (store.root / "config.json").read_bytes()
-    r = c.put(
-        "/api/next/config/project", json={"rev": saved["project_rev"], "layer": {"format": F, "spotter": spotter}}
-    )
-    assert r.status_code == 422
-    assert (store.root / "config.json").read_bytes() == before
-
-
 def test_the_global_layer_is_saved_only_where_a_location_is_configured(store, tmp_path):
     c = client(store, headers=AUTH)
     rev = c.get("/api/next/config").json()["global_rev"]
@@ -353,7 +283,7 @@ def test_the_global_layer_is_saved_only_where_a_location_is_configured(store, tm
                                                          "pr_marker": None, "load_user_instructions": None,
                                                          "load_user_skills": None, "load_user_memory": None,
                                                          "guard_level": None, "github_account": None,
-                                                         "sessions": None, "spotter": None,
+                                                         "sessions": None,
                                                          "curator_threshold": None, "memory": None,
                                                          "machine": None,
                                                          "machine_moved": None},

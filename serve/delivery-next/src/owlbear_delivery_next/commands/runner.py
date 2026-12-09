@@ -81,7 +81,6 @@ from owlbear_delivery_next.workflow_steps import (
     sessions,
     unset_settings,
     visual,
-    watched,
     worker_questions,
 )
 from owlbear_delivery_next.workflow_steps.sessions import UsageUnreadError
@@ -124,9 +123,6 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
     ):
         store.write(lock, loop.apply(change, stopped, now))
         return
-    look_limit = watched.needed(
-        settings
-    )  # before anything is recorded: an unset Spotter setting asks, leaving no open span
     review.started(change, task, path, settings)  # one snapshot, checked before anything is taken (TD-208)
     answer, accepted, repair, resume = session_choice.opening(store, lock, change, task)  # unset settings take nothing
     s.started_at = now
@@ -201,7 +197,6 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             ui=change.brief.ui,
             helpers=worker_input.helpers(change, at, asked, judged),
             preparing=ctx,
-            watch=watched.watching(store, lock, session, settings, at, _out, look_limit, asked),  # W1a's switch
         )
 
     run = accepted or asked.settled(lambda: judged.settled(partial(_kept, store, lock, change, path, config)))

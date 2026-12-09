@@ -25,7 +25,6 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import codebase, data_place, data_repo, leases, local_home
 from owlbear_delivery_next.machine_host import (
     control,
-    improvement_routes,
     onboarding_routes,
     update_routes,
     versions,
@@ -278,7 +277,6 @@ def _routes(machine: Machine) -> APIRouter:
     routes.add_api_route("/chat/contract", chat_routes.contract, methods=["GET"])  # what a chat server asks first
     _machine_routes(routes, machine)
     routes.include_router(maintenance_routes.router(machine))  # machine-wide: every project's held sessions
-    routes.include_router(improvement_routes.router(machine, _shared))  # the Spotter, Retro, cases and proposals
     _curation_routes(routes, machine)
     _update_routes(routes, machine)
     routes.include_router(update_routes.router(machine))  # the update checks (D-01M63CCVRK8ZKFENY9F4A2K11A)

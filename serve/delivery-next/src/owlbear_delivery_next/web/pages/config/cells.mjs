@@ -9,32 +9,22 @@ import { PLAIN_NAMES, PREF_NAMES, USER_NAMES } from "./names.mjs";
 
 // Code ships no defaults (2026-10-23): a value no layer sets is unset; its row's name says so in red (GW8RT6). While
 // the edited layer has an unsaved edit of it, the line says what the save would give (#809).
-function source(key, inUse, needed = true, format = (v) => v) {
+function source(key, inUse, format = (v) => v) {
   const next = preview(key), from = SOURCES[next ? next.from : state.loaded.settings.sources[key]];
   const said = (text) => html`<p-text size="xs" color="contrast-medium">${text}</p-text>`;
   const line = next ? said(from ? `in use: ${shown(format(next.value))}, from ${from}` : "in use: unset")
-    : !from && !needed ? said("unset; nothing applies it yet")
-      : !from ? nothing : said(inUse === undefined ? `from ${from}` : `in use: ${shown(format(inUse))}, from ${from}`);
+    : !from ? nothing : said(inUse === undefined ? `from ${from}` : `in use: ${shown(format(inUse))}, from ${from}`);
   return html`${line}${unsetWarning(key)}`;
 }
 
 // D-01M61SEXPFT9MXZGQHYVYFQ77C: what an unset Global value leaves to the layers below, while Global's own is unset.
 function unsetWarning(key) {
-  if (state.layer !== "global" || layerValue("global", key) !== null || !required(key)) return nothing;
+  if (state.layer !== "global" || layerValue("global", key) !== null) return nothing;
   const text = key === "curator_threshold" || key.startsWith("memory.")
     ? "Unset: no machine or project can set it, so it stays unset"
     : key.startsWith("final_review.") ? "Unset: it then takes the builder's value"
       : "Unset: every machine or project must then set its own";
   return html`<p-text size="sm" color="warning">${text}</p-text>`;
-}
-
-// Whether a step needs *key* set, as the server's unset list says (improvement.resolve): every setting, except the
-// Spotter's "verbose until" and its sample rate while the looks in use take no sample.
-function required(key) {
-  if (key === "spotter.verbose_until") return false;
-  if (key !== "spotter.sample_rate") return true;
-  const next = preview("spotter.looks");
-  return ((next ? next.value : state.loaded.settings.spotter?.looks) ?? []).includes("sample");
 }
 
 // What a blank field inherits, in words; "unset" where no layer below sets it.
@@ -198,7 +188,7 @@ export function widths() {
   const below = inherited().widths?.join(", ");
   return cell(typed("Screenshot widths in px, comma-separated (1280 to 2400)", own("widths"),
     (v) => edit("widths", v), { key: "widths", placeholder: clear(below), disabled: state.saving }),
-  source("widths", state.loaded.settings.widths, true,
+  source("widths", state.loaded.settings.widths,
     (v) => (Array.isArray(v) && v.some(Number.isNaN) ? own("widths") : v)));
 }
 
@@ -233,35 +223,6 @@ export function memoryValue(field, label, inputmode = "numeric") {
   return globalOnly(`memory.${field}`, label, state.loaded.settings.memory?.[field], inputmode);
 }
 
-// Improvement's Spotter (design §4): each setting layered field by field; a project may set its own (2026-10-25).
-// Each category's actions are the server's (``spotter_actions``): an action outside its category is refused there.
-const SPOT_CHOICES = {
-  switch: [["off", "off"], ["on", "on"]],
-  verbose: [["off", "off"], ["on", "on: a short rationale with its evidence per look"]],
-};
-const ACTION_NAMES = { record: "record", "show-owner": "show the owner", steer: "steer: a note into the running turn",
-  "refuse-hand-off": "refuse the hand-off", "stop-and-resume": "stop, then resume with the note",
-  "stop-and-ask": "stop and ask the owner" };
-
-function spotChoices(field) {
-  const actions = state.loaded.settings.spotter_actions?.[field];
-  return actions ? actions.map((a) => [a, ACTION_NAMES[a] ?? a]) : SPOT_CHOICES[field];
-}
-
-export function spotterCell(field, label) {
-  const key = `spot.${field}`, value = own(key), below = inherited().spotter?.[field];
-  const words = (v) => (Array.isArray(v) ? v.join(", ") : v);
-  const needed = (state.loaded.settings.missing ?? []).includes(`spotter.${field}`);  // the server's rule
-  const choices = spotChoices(field);
-  const control = choices
-    ? choose(label, [[INHERIT, clear(below)], ...choices], value || INHERIT,
-      (v) => edit(key, v), { key, disabled: state.saving })
-    : typed(label, value, (v) => edit(key, v, true), { key, placeholder: clear(words(below)),
-      inputmode: ["looks", "verbose_until"].includes(field) ? undefined
-        : field === "look_credit_limit" ? "decimal" : "numeric", disabled: state.saving });
-  return cell(control, source(`spotter.${field}`, state.loaded.settings.spotter?.[field], needed, words));
-}
-
 // TD-308: the labels on every pull request OwlBear opens; a project's list replaces the global one.
 export function prLabels() {
   const key = "pr_labels", below = inherited()[key] && (inherited()[key].join(", ") || "none");
@@ -285,7 +246,7 @@ export function githubAccount() {
     : rule.error ? `repository-owner: ${rule.error}` : `${rule.login || "no account"} (${rule.why})`;
   return cell(typed("GitHub account: a login, or repository-owner", own(key), (v) => edit(key, v, true),
     { key, placeholder: clear(inherited()[key]), disabled: state.saving }),
-  source(key, state.loaded.settings[key], true, named));
+  source(key, state.loaded.settings[key], named));
 }
 
 // D-01M5YE4P5317N1HWD0QN6N05E0: whether a Delivery step loads the owner's own instruction files or is offered his own
@@ -301,7 +262,7 @@ export const USER_KEYS = Object.keys(USER_CONFIG);
 export function userConfig(key) {
   const [on, off] = USER_CONFIG[key], below = onOff(inherited()[key]);
   return cell(choose(USER_NAMES[key], [[INHERIT, clear(below)], ["on", on], ["off", off]], own(key) || INHERIT,
-    (v) => edit(key, v), { key, disabled: state.saving }), source(key, state.loaded.settings[key], true, onOff));
+    (v) => edit(key, v), { key, disabled: state.saving }), source(key, state.loaded.settings[key], onOff));
 }
 
 // D-01M6DX04FRP680Z4GGHK5B9VRC: what the shell guard refuses or only warns about in a step's shell commands that

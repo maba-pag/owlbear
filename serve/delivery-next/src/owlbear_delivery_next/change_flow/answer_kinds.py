@@ -4,8 +4,7 @@ Whoever relays the owner's answer (a lead chat or the Changes page) classes it a
 brief change. A brief change, or a clarification its check found to change the brief, is never delivered: the brief's
 amendment runs first (TD-185, ``amending``), and its owner question may open the worker's question again.
 
-The Spotter's question (#717) asks whether to allow what it stopped, run the step again with the Spotter's reason, or
-replan. Allowing it starts the same amendment: the step goes on once the brief allows it.
+Allowing what a saved Spotter question stopped starts the same amendment: the step goes on once the brief allows it.
 """
 
 from __future__ import annotations
@@ -14,9 +13,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from owlbear_decisions import new_id
-from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
-from owlbear_delivery_next.change_contracts.models import Answer, ErrorKind, Exit, Option, Part, Question, StepKind
+from owlbear_delivery_next.change_contracts.models import Answer, Exit, Question, StepKind
 from owlbear_delivery_next.change_flow import amending
 
 if TYPE_CHECKING:
@@ -26,14 +24,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change
 
 SPOTTER, ALLOW = "spotter-ask", "allow"
-SPOTTER_OPTIONS = [
-    Option(id=ALLOW, label="Allow it: the brief is amended first, then the step goes on", short="Allow it",
-           effect="The brief is amended to allow it first, then the step goes on."),
-    Option(id="again", label="Run it again with the Spotter's reason", next="retry", short="Run it again",
-           effect="The step runs again with the Spotter's reason."),
-    Option(id="replan", label="Replan with the whole plan in view", next=StepKind.PLAN, short="Replan",
-           effect="The planner plans again with the whole plan in view."),
-]  # fmt: skip
 
 
 def answer_text(question: Question) -> str:
@@ -106,21 +96,6 @@ def unchecked(c: Change, q: Question) -> bool:
 def first_unchecked(c: Change) -> Question | None:
     """The oldest clarification not yet checked, at whatever step it was asked or the Change now is."""
     return next((q for q in c.questions if unchecked(c, q)), None)
-
-
-def spotter(kind: StepKind, text: str) -> Question:
-    """The owner's question of a *kind* step the Spotter stopped to ask, *text* saying why."""
-    return Question(
-        step=kind,
-        text=text,
-        headline=(
-            f"The Spotter stopped the {kind} step: allow what it stopped, run the step again with its reason, or "
-            "replan? The step waits on your answer."
-        ),
-        parts=[Part(label="What the Spotter said", text=text)],
-        options=[o.model_copy() for o in SPOTTER_OPTIONS],
-        cause=cause_key(ErrorKind.GATE, kind, SPOTTER),
-    )
 
 
 def held(c: Change, item: AnswerItem, now: datetime) -> bool:

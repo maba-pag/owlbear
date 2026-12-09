@@ -11,15 +11,14 @@ PAGES = [
     ("/backlog", "Backlog"),
     ("/memory", "Memory"),
     ("/decisions", "Decisions"),
-    ("/improvement", "Improvement"),
     ("/projects", "Projects"),
     ("/config", "Settings"),
     ("/maintenance", "Maintenance"),
     ("/updates/owlbear", "OwlBear"),
 ]
 WORK = PAGES[:4]  # the top row's links; every page is in the menu (D-01M63C8375KV9WA6NH8K2MB8PN)
-WORK_LEVEL = PAGES[:5]  # the menu's Work level: the top row's pages and Improvement (#716)
-UPDATES = PAGES[8:]  # the menu's Updates level (D-01M63C5VGFWJ709X2GA0CE8Q5B), each page titled as an update
+WORK_LEVEL = WORK
+UPDATES = PAGES[7:]  # the menu's Updates level (D-01M63C5VGFWJ709X2GA0CE8Q5B), each page titled as an update
 LINKED = r'\["(/[a-z/]*)", "([A-Za-z ]+)"\]'  # a menu link as menu.mjs lists it: path and label
 
 
@@ -28,7 +27,6 @@ ASKING = {
     "/backlog",
     "/memory",
     "/decisions",
-    "/improvement",
     "/projects",
     "/config",
     "/updates/owlbear",

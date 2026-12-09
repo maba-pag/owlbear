@@ -24,8 +24,6 @@ from owlbear_delivery_next.change_contracts.visual_records import (
 )
 from owlbear_delivery_next.github import account
 from owlbear_delivery_next.github.provider import MergeMethod  # noqa: TC001 - pydantic resolves it at runtime
-from owlbear_delivery_next.settings import improvement
-from owlbear_delivery_next.settings.improvement import Spotter
 
 CONFIG_FORMAT = 23  # 3 renamed the designer to design-judge (TD-169); 4 minutes; 5 PR labels; 6 subagents; 7 sessions;
 # 8 the test reviewer and curator roles; 9 the watcher's role and switch; 10 no code defaults; 11 Global's machine part;
@@ -45,7 +43,8 @@ CARRIED_FORMAT = 10  # a Global layer below it has not had the built-in values c
 ROLES: tuple[Role, ...] = tuple(
     role
     for role in get_args(Role.__value__)
-    if role not in {"repairer", "updater", "auditor", "project-auditor", "audit-verifier"}
+    if role
+    not in {"repairer", "updater", "auditor", "project-auditor", "audit-verifier", "spotter", "retro", "retro-review"}
 )
 type SettingsRole = Literal[*ROLES]
 type Source = Literal["default", "global", "machine", "project", "builder"]
@@ -139,7 +138,6 @@ class Layer(Record):
     guard_level: Level | None = None  # D-01M6DX04FRP680Z4GGHK5B9VRC: what the shell guard refuses or warns about
     github_account: str | None = None  # TD-402: a login, or ``repository-owner``; the account of GitHub writes
     sessions: int | None = Field(default=None, ge=1)  # TD-336: agent sessions at once in a project, layered
-    spotter: Spotter | None = None  # Improvement's Spotter (design §4); a project may set its own, e.g. switch it off
 
     @field_validator("format")
     @classmethod
@@ -204,22 +202,8 @@ class MachineValues(Record):
     curate_after_merge: Curate | None = None  # automatic memory curation per trigger (the owner, 2026-10-23)
     curate_when_idle: Curate | None = None
     sessions: int | None = Field(default=None, ge=1)  # TD-336: agent sessions at once on the machine, all projects
-    retro_run_credit_limit: improvement.Credits | None = (
-        None  # Improvement (design §5): credits one Retro run may spend
-    )
-    replay_run_credit_limit: improvement.Credits | None = None  # credits one paid replay run of Spotter cases may spend
-    retro_after_change: Curate | None = None  # Retro after a Change ends, like curation's triggers
-    retro_when_idle: Curate | None = None  # Retro over finished enrolled chats when idle
-    enrolled_chats: list[str] | None = None  # workspace folders whose chats the Spotter and Retro may read; [] is none
     # Hours between timed update checks. Unset: only launch and hand checks, and no project's work starts (#808).
     update_check_hours_owlbear: int | None = Field(default=None, ge=1, le=HOURS)
-
-    @field_validator("enrolled_chats")
-    @classmethod
-    def _folders(cls, v: list[str] | None) -> list[str] | None:
-        if v is not None and (len(set(v)) < len(v) or any(not x.startswith("/") or x != x.strip() for x in v)):
-            raise ValueError("enrolled chats are distinct absolute workspace folders")  # noqa: EM101, TRY003
-        return v
 
 
 class MemoryValues(Record):
@@ -278,7 +262,7 @@ class Effective(Record):
 
 
 LOOPED: tuple[Role, ...] = ("shaper", "planner", "builder")  # whose work runs a challenge loop (TD-209)
-UNTIMED: tuple[Role, ...] = ("shaper", "spotter")  # the shaping chat has no session limit; a Spotter look is no session
+UNTIMED: tuple[Role, ...] = ("shaper",)  # the shaping chat has no session limit
 TIMED = ("minutes", "subagents")
 
 
@@ -329,7 +313,6 @@ class Settings(Record):
     github_account: str | None = None
     sessions: int | None = None
     prefs: Prefs = Field(default_factory=Prefs)  # R15: each field None where no layer sets it
-    spotter: Spotter = Field(default_factory=Spotter)
     curator_threshold: int | None = None
     memory: MemoryValues = Field(default_factory=MemoryValues)
     sources: dict[str, Source]
@@ -348,11 +331,10 @@ class Settings(Record):
         return self.agents[role]
 
     def page(self) -> dict[str, Any]:
-        """The settings as the page reads them: every role, ``None`` where unset; and the Spotter's allowed actions."""
+        """The settings as the page reads them: every role, ``None`` where unset."""
         return self.model_dump(mode="json", exclude={"roles"}) | {
             "agents": self.roles,
             "final_review": self.final_values,
-            "spotter_actions": {improvement.CATEGORIES[c]: list(a) for c, a in improvement.ALLOWED.items()},
         }
 
 
@@ -419,7 +401,6 @@ def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | No
             "sessions",
         )
     }
-    spotter, unset = improvement.resolve(lambda key, *values: _pick(key, sources, *values), layers)
     general["curator_threshold"] = _pick(  # global only (TD-400)
         "curator_threshold", sources, *((s, layer.curator_threshold) for s, layer in wide if s != "machine")
     )
@@ -448,12 +429,10 @@ def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | No
     missing += [f"prefs.{k}" for k, v in prefs.items() if v is None]
     missing += [f"memory.{n}" for n, v in memory.items() if v is None]
     missing += [f"final_review.{n}" for n, v in final.items() if v is None]
-    missing += unset
     return Settings(
         **general,
         memory=MemoryValues.model_validate(memory),
         prefs=Prefs.model_validate(prefs),
-        spotter=spotter,
         agents=agents,
         roles=roles,
         preparations=prep,

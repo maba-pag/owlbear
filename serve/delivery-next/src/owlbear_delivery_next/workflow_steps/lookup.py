@@ -315,11 +315,11 @@ def _one(text: str) -> str:
 
 
 class Asked:
-    """A step's or a judges round's lookup, one at a time; a second at once is refused as busy.
+    """A step's lookup, one at a time; a second at once is refused as busy.
 
     A lookup reads the Change the runner holds and never writes it: its run waits until `settled` closes admission,
     waits for every lookup admitted and counts their spend on the Change the runner holds then. Its picker spends in
-    the place it was made in, whichever thread asks, the Spotter's conflict checks included.
+    the place it was made in, whichever thread asks.
     """
 
     def __init__(

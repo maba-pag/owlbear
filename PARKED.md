@@ -388,3 +388,140 @@ Under `serve/tools/src/owlbear_tools/`:
 - `test_evidence.py`
 - `test_impact.py`
 - `test_symbols.py`
+
+## improvement
+
+Retro, the Spotter, the watch feed and reports, enrolled chat observation and session copies, cases,
+proposals, the Improvement page and the steered-versus-silent test.
+
+Tag: `parked/improvement`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/improvement -- <paths>` with their full repository-relative paths. Read the tag for
+the old SDK, host, Settings, Changes page, CLI and test wiring rather than overwriting it.
+The tag also contains the old version 17 chat fixture; restoring a chat reply key needs a new contract.
+
+Delivery still registers its sessions in `~/.owlbear/retro/manifest.jsonl`. Spend still reads existing
+session logs and falls back to existing copies when the originals are missing. Memory and its curation
+remain. The release does not clean the parked stores or change the project database format.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `change_contracts/watch_policy.py`
+- `commands/cases_cli.py`
+- `commands/improvement_commands.py`
+- `improvement/__init__.py`
+- `improvement/acts.py`
+- `improvement/assumptions.py`
+- `improvement/card.py`
+- `improvement/case_check_prompt.md`
+- `improvement/case_edits.py`
+- `improvement/case_intake.py`
+- `improvement/case_publish_prompt.md`
+- `improvement/case_replay.py`
+- `improvement/case_review.py`
+- `improvement/cases.py`
+- `improvement/chatlog_contracts.py`
+- `improvement/chatlogs.py`
+- `improvement/credit_meter.py`
+- `improvement/events.py`
+- `improvement/followup_prompt.md`
+- `improvement/followups.py`
+- `improvement/improvement_view.py`
+- `improvement/pilot_seed.py`
+- `improvement/proposal_apply.py`
+- `improvement/proposal_targets.py`
+- `improvement/retro_bars.py`
+- `improvement/retro_calls.py`
+- `improvement/retro_confirm_prompt.md`
+- `improvement/retro_evidence.py`
+- `improvement/retro_grade_history.py`
+- `improvement/retro_judge.py`
+- `improvement/retro_judge_prompt.md`
+- `improvement/retro_proposals.py`
+- `improvement/retro_records.py`
+- `improvement/retro_redraft.py`
+- `improvement/retro_redraft_prompt.md`
+- `improvement/retro_regrade.py`
+- `improvement/retro_review_prompt.md`
+- `improvement/retro_segments.py`
+- `improvement/retro_sessions.py`
+- `improvement/retro_store.py`
+- `improvement/retro_units.py`
+- `improvement/spotter.py`
+- `improvement/spotter_prompt.md`
+- `improvement/spotter_store.py`
+- `improvement/spotter_test_run.py`
+- `improvement/synthetic_cases.json`
+- `machine_host/cases_job.py`
+- `machine_host/chat_acts.py`
+- `machine_host/chat_lock.py`
+- `machine_host/chat_looks.py`
+- `machine_host/chat_offsets.py`
+- `machine_host/chat_settings.py`
+- `machine_host/chats.py`
+- `machine_host/improvement_routes.py`
+- `machine_host/retro_block.py`
+- `machine_host/retro_inputs.py`
+- `machine_host/retro_job.py`
+- `machine_host/retro_more.py`
+- `machine_host/retro_restore.py`
+- `runtimes/chat_moments.py`
+- `runtimes/credit_limit.py`
+- `runtimes/retro_review.py`
+- `runtimes/spotter_act.py`
+- `runtimes/spotter_look.py`
+- `runtimes/watch_feed.py`
+- `settings/improvement.py`
+- `state_store/spotter_arms.py`
+- `state_store/spotter_test.py`
+- `state_store/watch_reports.py`
+- `web/improvement.html`
+- `web/pages/changes/improvement.mjs`
+- `web/pages/changes/reports.mjs`
+- `web/pages/changes/watcher.mjs`
+- `web/pages/improvement/cases.mjs`
+- `web/pages/improvement/followup.mjs`
+- `web/pages/improvement/looks.mjs`
+- `web/pages/improvement/main.mjs`
+- `web/pages/improvement/proposals.mjs`
+- `web/pages/improvement/record.mjs`
+- `web/pages/improvement/retro.mjs`
+- `web/pages/improvement/spotter.mjs`
+- `web/pages/improvement/state.mjs`
+- `web/pages/improvement/view.mjs`
+- `web/pages/improvement/widgets.mjs`
+- `workflow_steps/watched.py`
+
+Under `serve/delivery-next/tests/`:
+
+- `test_chat_acts.py`
+- `test_credit_limits.py`
+- `test_improvement_page.py`
+- `test_improvement_routes.py`
+- `test_proposal_apply.py`
+- `test_proposal_targets.py`
+- `test_retro_job.py`
+- `test_retro_judge.py`
+- `test_retro_more.py`
+- `test_retro_proposals.py`
+- `test_retro_segments.py`
+- `test_retro_store.py`
+- `test_retro_synthetic.py`
+- `test_retro_units.py`
+- `test_spotter.py`
+- `test_spotter_act.py`
+- `test_spotter_acts.py`
+- `test_spotter_cases.py`
+- `test_spotter_cases_flow.py`
+- `test_spotter_chats.py`
+- `test_spotter_test.py`
+- `test_unset_block_retro.py`
+- `test_watch_policy.py`
+- `test_watch_reports.py`
+- `test_watcher_page.py`
+
+Under `tests/`:
+
+- `retro_fixture.json`
+- `retro_fixture.py`

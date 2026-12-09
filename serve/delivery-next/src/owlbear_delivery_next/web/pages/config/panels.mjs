@@ -5,14 +5,14 @@ import { html } from "/assets/lit-html/3.3.3/lit-html.js";
 import { state } from "./state.mjs";
 import {
   cell, row, setting, table, numberCell, designFailures, widths, sessionsAtOnce, prLabels, prMarker, subagentsCell,
-  curatorThreshold, memoryValue, spotterCell, prefRows, USER_KEYS, userConfig, contextCell, editable,
+  curatorThreshold, memoryValue, prefRows, USER_KEYS, userConfig, contextCell, editable,
   guardLevel, githubAccount, more,
 } from "./cells.mjs";
 import {
-  COLUMN, LOOPS, PLAIN_NAMES, PURGE, RATINGS, RECALLS, ROUNDS, SPOTTER, USER_NAMES, WAIT, agentName,
+  COLUMN, LOOPS, PLAIN_NAMES, PURGE, RATINGS, RECALLS, ROUNDS, USER_NAMES, WAIT, agentName,
 } from "./names.mjs";
 
-const none = () => cell(html`<p-text color="contrast-medium">n/a</p-text>`);  // the shaper's chat and a Spotter look
+const none = () => cell(html`<p-text color="contrast-medium">n/a</p-text>`);
 
 export function agentsGroup() {
   const loop = (owner) => ROUNDS.map(([f]) =>
@@ -22,21 +22,18 @@ export function agentsGroup() {
       <p-heading size="lg"><h2 id="agents-title" tabindex="-1">Agents</h2></p-heading>
       ${table("Agents: they apply to the next session",
         ["Agent", ...Object.values(COLUMN)],
-        "agents-rows", Object.keys(state.loaded.settings.agents).map((role) => {
-          const timed = role !== "spotter";  // the shaper's apply to its amendment sessions (TD-185)
-          return setting(`set-agents-${role}`, agentName(role),
-          ["model", "effort", "context", ...(timed ? ["subagents", "minutes"] : [])].map((f) => `agents.${role}.${f}`),
+        "agents-rows", Object.keys(state.loaded.settings.agents).map((role) => setting(
+          `set-agents-${role}`, agentName(role),
+          ["model", "effort", "context", "subagents", "minutes"].map((f) => `agents.${role}.${f}`),
           editable(role, "model"), editable(role, "effort"), contextCell(role),
-          timed ? subagentsCell(role) : none(),
-          timed ? numberCell(role, "minutes", COLUMN.minutes, `set-agents-${role}-minutes`) : none());
-        }))}
+          subagentsCell(role), numberCell(role, "minutes", COLUMN.minutes, `set-agents-${role}-minutes`))))}
       ${more("What the columns mean",
         "Subagents: an agent may start the runtime's built-in subagents, such as explore or code-review, for side "
         + "questions. They work under the step's own permissions, and Delivery records each one; Maintenance shows "
         + "their use per agent.",
         "Minutes per session, 1 to 480: a session ends after this many minutes in total; its step then counts as a "
         + "failed attempt and runs again. The shaper's apply to its brief amendment sessions, not to the shaping "
-        + "chat. The Spotter's looks are no sessions of their own, so it shows n/a.",
+        + "chat.",
         "The credits under a model are its rates at the row's context tier.")}
       <p-text id="shaper-note" size="xs" color="contrast-medium">The shaper's model and effort are a recommendation
         (TD-328): Delivery's own turns in the shaping chat use them; what you type there runs on the chat's model
@@ -73,26 +70,6 @@ export function agentsGroup() {
 
 export function guardrailsGroup() {
   return html`
-    <section class="panel" aria-labelledby="spotter-title">
-      <p-heading size="lg"><h2 id="spotter-title" tabindex="-1">Spotter</h2></p-heading>
-      <p-text>The Spotter looks at an agent's work beside it: at hand-offs, plans, state changes and a sample of
-        actions. Its model, effort and context are the spotter row in Agents and runs.</p-text>
-      ${more("How the Spotter acts and stops",
-        "It files each finding under one of four categories and acts as that category's setting says, in Delivery's "
-        + "steps and in the VS Code chats of the enrolled folders (a terminal chat is not followed): it records it, "
-        + "steers the agent, refuses its hand-off, stops and resumes it with a note, stops it to ask you, or shows it "
-        + "to you on the Improvement page. Irreversible harm acts from any look, in every Change and chat. Otherwise "
-        + "sampled and state-change looks only record, and steering, refusing and stopping to resume act only in a "
-        + "Change or chat drawn into the steered share; steering notes stop at the set number per step or chat turn. "
-        + "Retro grades every record. The enrolled chats are a machine setting.",
-        "Each look stops at its own credit limit, also when replayed: once the spend the runtime reports reaches it, "
-        + "the look is stopped and its record says so; a call already under way still finishes, so a look may pass "
-        + "its limit a little. There is no daily budget.",
-        "Off stops its looks and the recording of new outside writes for each Change's page; the reports already "
-        + "recorded stay, and steps no longer need its other settings.")}
-      ${table("Spotter: it applies to the next look", ["Setting", "Value"], "spotter", SPOTTER.map(([field, name,
-        label]) => setting(`set-spotter-${field}`, name, [`spotter.${field}`], spotterCell(field, label))))}
-    </section>
     <section class="panel" aria-labelledby="user-config-title">
       <p-heading size="lg">
         <h2 id="user-config-title" tabindex="-1">Your instructions, skills and memory</h2>
@@ -105,8 +82,8 @@ export function guardrailsGroup() {
         + "followed), and is offered your own skills there (skills/), never one named as Delivery's. A plugin's files "
         + "and your agents stay off either way.",
         "Copilot Memory on lets every Delivery session recall the memories Copilot keeps for this repository, and "
-        + "the planner, preparer and builder may save or vote on them; the Spotter and Retro "
-        + "never use it. A memory saved this way skips OwlBear's memory curation and reaches your later hand-run "
+        + "the planner, preparer and builder may save or vote on them. "
+        + "A memory saved this way skips OwlBear's memory curation and reaches your later hand-run "
         + "chats in this repository, so off is recommended.")}
       ${table("Your instructions, skills and memory: they apply to the next session", ["Setting", "Value"],
         "user-config", USER_KEYS.map((key) => setting(`set-${key}`, USER_NAMES[key], [key], userConfig(key))))}

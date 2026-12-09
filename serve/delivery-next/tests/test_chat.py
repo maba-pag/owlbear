@@ -388,7 +388,6 @@ ROW_FIELDS = {
     "pullback",
     "release_look",
     "tool_use",
-    "watcher",
     "question",
 }
 

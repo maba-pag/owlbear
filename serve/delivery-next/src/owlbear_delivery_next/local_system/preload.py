@@ -29,9 +29,6 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "design-judge": ("owlbear-interface-design", "owlbear-design-review"),
     "preparer": (),  # its discovery order lives in its agent file, its only consumer (reuse study v2, 3.3)
     "curator": (),  # its automatic workflow lives in its agent file; it judges memory, not code
-    "spotter": (),  # one look at an agent's work, no code to design
-    "retro": (),  # whole finished tasks with hindsight, no code to design
-    "retro-review": ("owlbear-review-judgment",),  # challenges Retro's proposals
     "quality-judge": (),
 }
 UI: dict[str, tuple[str, ...]] = {"builder": ("owlbear-interface-design",)}  # added when the brief has a UI (TD-76)

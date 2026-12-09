@@ -368,8 +368,8 @@ function confirmView() {
         : "save no merge method: this repository and its rules allow none, so Delivery can't merge until they change");
   }
   const name = p.name;
-  const then = p.github ? `Delivery serves ${name}: its work starts when you approve a Change's brief, and the `
-    + "watcher decides when a real project's work may run." : `Nothing: OwlBear doesn't serve ${name} until you `
+  const then = p.github ? `Delivery serves ${name}: its work starts when you approve a Change's brief.`
+    : `Nothing: OwlBear doesn't serve ${name} until you `
     + "publish it with Publish on the Projects page.";
   const kept = p.entry === "E1" ? "the clone stays" : "the folder stays";
   const undo = !p.github ? "Nothing is registered. The folder and its first commit stay on this Mac for you to delete."

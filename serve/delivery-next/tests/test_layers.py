@@ -9,7 +9,7 @@ ROOT = Path(str(files("owlbear_delivery_next")))
 NAME = "owlbear_delivery_next"
 ORDER = [
     "git", "github", "local_system", "change_contracts", "change_flow", "impeccable", "settings", "state_store",
-    "improvement", "runtimes", "workflow_steps", "impeccable_runs", "project_host",
+    "runtimes", "workflow_steps", "impeccable_runs", "project_host",
     "commands", "machine_host",
 ]  # fmt: skip
 MODULES = {

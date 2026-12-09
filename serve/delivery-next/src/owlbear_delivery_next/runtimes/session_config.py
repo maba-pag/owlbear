@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.permissions import Policy
     from owlbear_delivery_next.change_contracts.preparation import Preparing
     from owlbear_delivery_next.local_system.processes import Pids
-    from owlbear_delivery_next.runtimes import watch_feed
 
 
 @dataclass(frozen=True)
@@ -78,4 +77,3 @@ class Session:
     reveal: str = ""  # what the first look's reply releases, such as the detector's findings
     helpers: tuple[tuple[tools.Spec, Callable[[tools.Args], str]], ...] = ()  # Delivery tools that answer, not end
     preparing: Preparing | None = None  # check preparation: the declared options a recipe is validated against
-    watch: watch_feed.Watching | None = None  # a Change-owned session's watcher; None when the master switch is off

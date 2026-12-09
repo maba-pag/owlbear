@@ -1,7 +1,7 @@
 """The command groups' shared parts (#679): argparse's usage line, its repeated options and its usage errors.
 
-``project_commands`` and ``improvement_commands`` build their groups here. Loading it imports no OwlBear module, so
-``owlbear --help`` and its completion stay fast (TD-263).
+``project_commands`` builds its groups here. Loading this module imports no other OwlBear module, so
+``owlbear --help`` and its completion stay fast.
 """
 
 import sys

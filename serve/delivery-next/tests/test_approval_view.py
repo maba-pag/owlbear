@@ -33,7 +33,7 @@ from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api, brief_view, runner_end
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings import config
-from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, watch_reports, work_block
+from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, work_block
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import check, decision_publication, engine, unset_settings
 
@@ -709,7 +709,6 @@ FIRST = {
     "the project's GitHub account setting",
 }
 DIAGNOSED = "the watcher lost a report: disk full"
-COUNTED = "1 call observed writing outside the worktree \u00b7 0 calls whose shell effects are not classified yet"
 
 
 def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
@@ -751,7 +750,7 @@ def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
 
 
 def evidenced(store: Store, c: m.Change) -> None:
-    """Diagnostics and watcher counts beside the stop: a diagnostic of its own and, where the stop holds evidence, one
+    """Diagnostics beside the stop: a diagnostic of its own and, where the stop holds evidence, one
     repeating it, as the stale decisions refresh's diagnostic repeats its stop's evidence. A stop's step logs its
     whole reason, as the host and the plan challenge log it."""
     evidence = (c.blocked or c.stop).evidence
@@ -761,21 +760,6 @@ def evidenced(store: Store, c: m.Change) -> None:
     if not c.blocked:
         step = {"event": "step", "kind": c.step.kind, "exit": "stop", "reason": c.stop.reason, "at": NOW.isoformat()}
         store.log(Lock("flip"), "flip", step)
-    report = watch_reports.Report(
-        "s",
-        "c-1",
-        "2026-10-16T01:00:01.000+00:00",
-        "build",
-        "builder",
-        "bash",
-        "cp a /x",
-        ("/x",),
-        "outside write (not judged yet)",
-        "",
-        "start",
-    )
-    with store.db.write() as connection:
-        watch_reports.put("flip", report)(connection)
 
 
 @contextlib.contextmanager
@@ -864,42 +848,40 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
 
 
 def _evidence_folds_once(detail: Any, note: Any, shown: m.Stop, why: str, expect: Any) -> None:
-    """One closed fold per source, each fact once: the stop's evidence, the diagnostics, the watcher's counts. A stop
-    recorded before its evidence was held apart reads whole, with no fold: its diagnostics listed as before, the
-    watcher's counts with the details. Recent activity keeps each diagnostic's entry, less what the page says. A
-    command the stop names to run first reads once, as what to do."""
+    """One closed fold per source, each fact once: the stop's evidence and the diagnostics. A stop
+    recorded before its evidence was held apart reads whole, with its diagnostics listed as before. Recent activity
+    keeps each diagnostic's entry, less what the page says. A command the stop names to run first reads once,
+    as what to do."""
 
     def fold(summary: str) -> Any:
         return detail.locator("details").filter(has=detail.page.locator("summary", has_text=re.compile(f"^{summary}")))
 
-    stop, diagnostics, watcher = note.locator("details"), fold("Diagnostics"), fold("Watcher")
+    stop, diagnostics = note.locator("details"), fold("Diagnostics")
     apart = bool(shown.explanation)
     expect(stop).to_have_count(1 if shown.evidence else 0)
-    for each in (diagnostics, watcher):
-        expect(each).to_have_count(1 if apart else 0)
+    expect(diagnostics).to_have_count(1 if apart else 0)
     logged = detail.locator(".log li > span").filter(has_text="Watcher failed")
     expect(logged).to_have_text("Watcher failed")
     if not apart:
         expect(detail.locator("ul.diagnostics")).to_contain_text(DIAGNOSED)
         whole = flat(detail.inner_text())
-        assert (whole.count(flat(why)), whole.count(DIAGNOSED), whole.count(COUNTED)) == (1, 1, 1), whole
+        assert (whole.count(flat(why)), whole.count(DIAGNOSED)) == (1, 1), whole
         return
-    for each in (stop, diagnostics, watcher):
+    for each in (stop, diagnostics):
         if each.count():
             expect(each).not_to_have_attribute("open", "")
     assert flat(detail.inner_text()).count(flat(why)) == 1  # outside any fold, once
-    for each in (stop, diagnostics, watcher):
+    for each in (stop, diagnostics):
         if each.count():
             each.locator("summary").click()
             expect(each).to_have_attribute("open", "")
     whole = flat(detail.inner_text())
-    for fact in (shown.evidence, DIAGNOSED, COUNTED, why, *re.findall(r"`([^`]+)`", shown.first)):
+    for fact in (shown.evidence, DIAGNOSED, why, *re.findall(r"`([^`]+)`", shown.first)):
         assert not fact or whole.count(flat(fact)) == 1, (fact, whole)
     if shown.evidence:
         expect(stop).to_contain_text(shown.evidence)
         expect(diagnostics.locator("li")).to_have_count(1)  # the diagnostic repeating the stop's evidence shows there
     expect(diagnostics).to_contain_text(DIAGNOSED)
-    expect(watcher).to_contain_text(COUNTED)
 
 
 def _confirmed(store: Store, c: m.Change, case: str, again: Any, expect: Any) -> None:

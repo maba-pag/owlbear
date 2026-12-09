@@ -21,8 +21,7 @@ from owlbear_delivery_next.local_system.slots import Slots
 from owlbear_delivery_next.machine_host import curation, curation_block
 from owlbear_delivery_next.settings import carried, config, profile, roles, rounds
 from owlbear_delivery_next.settings.config import GlobalLayer, Layer, Prefs, SettingsUnset, resolve
-from owlbear_delivery_next.settings.improvement import CATEGORIES, Spotter
-from owlbear_delivery_next.state_store import machine_settings, settings_carry
+from owlbear_delivery_next.state_store import settings_carry
 from owlbear_delivery_next.state_store.store import StoreError, read_layer
 from owlbear_delivery_next.workflow_steps import (
     cleanup,
@@ -31,7 +30,6 @@ from owlbear_delivery_next.workflow_steps import (
     engine,
     lookup,
     unset_settings,
-    watched,
 )
 
 SWITCHES = dict.fromkeys(roles.USER_CONFIG, False) | {"guard_level": "strict"}  # set by the owner, never carried
@@ -45,14 +43,10 @@ def no_base(monkeypatch):
 @pytest.mark.usefixtures("no_base")
 def test_a_setting_no_layer_sets_is_unset_and_listed_never_filled_from_code():
     empty = resolve(None, Layer())
-    assert (empty.agents, empty.sessions, empty.spotter.switch, empty.final_review) == ({}, None, None, None)
-    assert {"agents.builder.model", "agents.spotter.effort", "sessions", "spotter.switch"} <= set(empty.missing)
-    assert {"spotter.hand_off_fitness", "spotter.irreversible_harm"} <= set(empty.missing)
-    assert {"agents.retro.model", "agents.retro-review.minutes", "spotter.looks"} <= set(empty.missing)
+    assert (empty.agents, empty.sessions, empty.final_review) == ({}, None, None)
+    assert {"agents.builder.model", "sessions"} <= set(empty.missing)
     assert "agents.shaper.challenge_wait" in empty.missing
-    inactive = {"agents.spotter.minutes", "spotter.sample_rate"}
-    inactive |= {"spotter.verbose_until"}
-    inactive |= {"agents.picker.max_rounds", "agents.planner.challenge_wait"}
+    inactive = {"agents.picker.max_rounds", "agents.planner.challenge_wait"}
     assert not inactive & set(empty.missing)  # nothing reads them, and the page edits none of them
     assert empty.page()["agents"]["builder"]["model"] is None
     assert "sessions" not in empty.sources
@@ -121,8 +115,7 @@ def test_todays_built_in_values_are_carried_into_global_once_keeping_what_it_set
         "medium",
         [1440],
     )
-    assert (glob.agents["spotter"].model, glob.sessions, glob.pr_marker, glob.curator_threshold) == (
-        "gpt-6-luna", 2, True, 95)  # fmt: skip
+    assert (glob.sessions, glob.pr_marker, glob.curator_threshold) == (2, True, 95)
     assert json.loads(shared.global_path.read_text())["format"] == config.CONFIG_FORMAT >= config.CARRIED_FORMAT
     assert _git(shared.root, "log", "-1", "--format=%s") == "settings: today's built-in values carried into Global"
     assert _git(shared.root, "status", "--porcelain") == ""
@@ -136,10 +129,7 @@ def test_a_carried_global_resolves_every_setting(shared_repo):
     shared = DataRepo(shared_repo[0])
     settings_carry.carry(shared)  # no Global file yet: today's values in full
     prefs = {f"prefs.{key}" for key in config.Prefs.model_fields}  # owner-set, never carried (no code defaults)
-    later = {f"spotter.{k}" for k in ("steer_share", "intervention_cap", "verbose", "looks")}  # added after the carry
-    later |= {f"spotter.{k}" for k in CATEGORIES.values()}  # the categories' actions too (2026-10-26)
-    later |= {f"agents.{r}.{f}" for r in ("retro", "retro-review", "quality-judge")
-              for f in ("model", "effort", "context", "minutes", "subagents")}  # fmt: skip
+    later = {f"agents.quality-judge.{f}" for f in ("model", "effort", "context", "minutes", "subagents")}
     later |= set(roles.USER_CONFIG)  # the owner sets them; never carried (2026-10-27)
     later |= {f"memory.{name}" for name in config.MemoryValues.model_fields}  # the owner's numbers: saved once by him
     later.add("github_account")  # TD-402: set through "Use recommended" or by hand, never carried
@@ -150,14 +140,12 @@ def test_a_carried_global_resolves_every_setting(shared_repo):
 @pytest.mark.usefixtures("no_base")
 def test_a_role_needs_only_the_fields_its_work_reads():
     fields = ("model", "effort", "context")
-    spotter = carried.layer().agents["spotter"].model_dump(include=set(fields))
     shaper = carried.layer().agents["shaper"].model_dump(include={*fields, *config.RoundPolicy.model_fields})
     shaper["challenge_wait"] = 15  # the brief loop's wait before Delivery starts a missing challenge
-    agents = {"spotter": config.Agent.model_validate(spotter), "shaper": config.Agent.model_validate(shaper)}
+    agents = {"shaper": config.Agent.model_validate(shaper)}
     some = resolve(GlobalLayer(agents=agents), Layer())
-    assert (some.agent("spotter").model, some.agent("spotter").minutes) == (carried.MODELS["spotter"].model, None)
     assert some.agent("shaper").max_rounds is not None
-    assert not [k for k in some.missing if k.startswith(("agents.spotter.", "agents.shaper."))]
+    assert not [k for k in some.missing if k.startswith("agents.shaper.")]
     for limit, key in ((roles.limit, "minutes"), (roles.subagents, "subagents")):  # its amendment sessions (TD-185)
         with pytest.raises(SettingsUnset, match=rf"agents\.shaper\.{key}"):
             limit(some, "amendment-prepare")
@@ -206,7 +194,7 @@ def test_curation_never_starts_with_its_threshold_or_role_unset(shared_repo):
 
 
 @pytest.mark.parametrize("key", roles.USER_CONFIG)
-def test_each_unset_user_config_switch_refuses_every_step_session_but_not_the_page_shaper_or_spotter(key, monkeypatch):
+def test_each_unset_user_config_switch_refuses_every_step_session_but_not_the_page_or_shaper(key, monkeypatch):
     monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={key: None}))  # no test default for it
     settings = resolve(None, Layer())
     assert settings.missing == [key]  # otherwise complete
@@ -218,8 +206,6 @@ def test_each_unset_user_config_switch_refuses_every_step_session_but_not_the_pa
         roles.user_config(settings)
     assert key in curation_block.unset_block(settings).text()  # machine curation never starts either
     assert settings.agent("shaper").model  # the shaper's chat opens (project_host.api.start_chat)
-    assert settings.agent("spotter").model
-    assert watched.needed(settings) == settings.spotter.look_credit_limit  # the Spotter's check passes
     assert "unset" not in roles.table(settings)
     assert settings.page()[key] is None  # the Settings page shows it, unset
 
@@ -287,67 +273,6 @@ def test_the_page_shows_final_review_values_set_while_others_are_unset():
     assert some.final_review is None  # a loop needs all four
     assert some.page()["final_review"] == {"max_rounds": 5, "max_findings": None, "last_round_at": None,
                                            "ask_owner_at": None}  # fmt: skip
-
-
-ON = Spotter(switch="on", steer_share=0, intervention_cap=1, verbose="off", looks=["hand-off"], look_credit_limit=0.75,
-             **dict.fromkeys(CATEGORIES.values(), "record"))  # fmt: skip
-
-
-@pytest.mark.usefixtures("no_base")
-@pytest.mark.parametrize(
-    ("spot", "unset"),
-    [
-        (None, r"^settings unset: spotter\.switch;"),
-        (Spotter(switch="on"), r"spotter\.hand_off_fitness.*spotter\.looks.*spotter\.look_credit_limit"),
-        (ON.model_copy(update={"irreversible_harm": None}), r"^settings unset: spotter\.irreversible_harm;"),
-        (ON.model_copy(update={"look_credit_limit": None}), r"^settings unset: spotter\.look_credit_limit;"),
-    ],
-)
-def test_an_unset_spotter_setting_asks_before_a_step_records_anything(monkeypatch, tmp_path, spot, unset):
-    no_switch = resolve(carried.layer().model_copy(update={"spotter": spot, **SWITCHES}), Layer())
-    monkeypatch.setattr(machine_settings, "BASE", None)  # no machine setting is needed: no daily budget
-    recorded: list[object] = []
-    monkeypatch.setattr(runner.worktree, "ensure", lambda *_a: tmp_path)
-    monkeypatch.setattr(runner, "git_common_dir", lambda _repo: tmp_path / ".git")
-    monkeypatch.setattr(runner.review, "started", lambda *a: recorded.append(a))
-    store = SimpleNamespace(
-        root=tmp_path,
-        read=lambda _slug: c,
-        read_profile=lambda: None,
-        settings=lambda: no_switch,
-        write=lambda *a: recorded.append(a),
-    )
-    c = change(StepKind.BUILD)
-    with pytest.raises(SettingsUnset, match=unset):
-        runner._agent(store, SimpleNamespace(slug="c1"), c, tmp_path)  # noqa: SLF001
-    assert (recorded, c.plan.tasks[0].spans) == ([], [])  # no open span left behind
-
-
-class _PastTheSpotterError(Exception):
-    pass
-
-
-@pytest.mark.usefixtures("no_base")
-def test_a_spotter_switched_off_shows_its_unset_settings_but_never_blocks_a_step(monkeypatch, tmp_path):
-    agents = {r: a for r, a in carried.layer().agents.items() if r != "spotter"}  # the spotter role unset too
-    off = resolve(carried.layer().model_copy(update={"spotter": Spotter(switch="off"), "agents": agents, **SWITCHES}),
-                  Layer())  # fmt: skip
-    shown = {f"spotter.{k}" for k in (*CATEGORIES.values(), "steer_share", "intervention_cap", "verbose", "looks")}
-    assert shown <= set(off.missing)  # the Settings page still shows each as an error
-    assert "agents.spotter.model" in off.missing
-    monkeypatch.setattr(machine_settings, "BASE", None)
-    monkeypatch.setattr(runner.worktree, "ensure", lambda *_a: tmp_path)
-    monkeypatch.setattr(runner, "git_common_dir", lambda _repo: tmp_path / ".git")
-
-    def started(*_a: object) -> None:
-        raise _PastTheSpotterError
-
-    monkeypatch.setattr(runner.review, "started", started)
-    c = change(StepKind.BUILD)
-    store = SimpleNamespace(root=tmp_path, read=lambda _slug: c, read_profile=lambda: None, settings=lambda: off,
-                            write=lambda *_a: None)  # fmt: skip
-    with pytest.raises(_PastTheSpotterError):  # the step went on past the Spotter's check
-        runner._agent(store, SimpleNamespace(slug="c1"), c, tmp_path)  # noqa: SLF001
 
 
 def _target_ctx(settings, checks: tuple[Check, ...]) -> tuple[engine.Ctx, SimpleNamespace]:
