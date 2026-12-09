@@ -28,7 +28,7 @@ from owlbear_delivery_next.local_system import codebase
 from owlbear_delivery_next.machine_host import app, project
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.project_host import api
-from owlbear_delivery_next.project_host.host import Host, HostRecord
+from owlbear_delivery_next.project_host.host import Host, HostRecord, activity
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import lookup
 
@@ -88,7 +88,7 @@ def frozen() -> dict[str, object]:
 
 def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
     """A change a server of this contract could notice raises ``chat_contract.CHAT``, with its own fixture."""
-    assert sorted(chat_contract.SUPPORTED) == [17]
+    assert sorted(chat_contract.SUPPORTED) == [18]
     contract = frozen()
     assert tools() == contract["tools"]
     effect = brief_tools.Replacement.model_json_schema()["properties"]["effect"]["description"]
@@ -391,7 +391,14 @@ def test_a_host_reply_without_what_a_chat_reads_breaks_the_contract(chat_replied
 
 def test_a_saved_check_reads_back_whether_it_is_served_and_unstated_is_served(tmp_path, chat_replied):
     store = Store(tmp_path / "store")
-    host = SimpleNamespace(maintenance=None, wake=SimpleNamespace(set=lambda: None), record=record(), repo=tmp_path)
+    running = record()
+    host = SimpleNamespace(
+        maintenance=None,
+        wake=SimpleNamespace(set=lambda: None),
+        record=running,
+        repo=tmp_path,
+        activity=lambda slug: activity(store, slug, running),
+    )
     chat = AUTH | {chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
     http = TestClient(api.create_app(store, "t", host), base_url="http://127.0.0.1", headers=chat)
     checks = [
@@ -407,6 +414,12 @@ def test_a_saved_check_reads_back_whether_it_is_served_and_unstated_is_served(tm
     }
     saved = http.post("/api/next/briefs", json=body)
     assert saved.status_code == 200, saved.text
+
+    rows = http.get("/api/next/changes")
+    assert rows.status_code == 200, rows.text
+    chat_replied("GET", "/api/next/changes", rows.json())
+    (row,) = rows.json()
+    assert "watcher" not in row
 
     out = http.get(f"/api/next/chat/brief/{store.slugs()[0]}").json()
 
@@ -502,7 +515,7 @@ def test_a_lookup_longer_than_the_clients_cut_reaches_the_chat_as_running_then_i
     assert (len(told) > 2, max(t for _, t in told) < 170, slow.now >= 200) == (True, True, True)  # 180 s: the cut
     assert [p for m_, p, _ in slow.host.got if m_ == "POST"] == ["/decisions/lookups"]  # started once
 
-    direct = looking(monkeypatch, answer)  # a Python caller (chat_acts) waits for the answer, as before
+    direct = looking(monkeypatch, answer)  # a Python caller waits for the answer, as before
     assert direct.chat.lookup_decisions("q") == answer
     assert [p for _, p, _ in direct.host.got].count("/decisions/lookups") == 1
 

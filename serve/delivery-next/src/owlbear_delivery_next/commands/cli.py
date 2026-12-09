@@ -1,4 +1,4 @@
-"""Project commands, which `owlbear` runs too: ``setup``, ``status``, ``cases``; ``seed``, ``answer``, ``show``: dev."""
+"""Project commands, which `owlbear` runs too: `setup` and `status`; `seed`, `answer` and `show` are for development."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from owlbear_delivery_next.change_contracts.profile_record import (
 )
 from owlbear_delivery_next.change_flow import amend_apply
 from owlbear_delivery_next.change_flow.status import status, unloadable
-from owlbear_delivery_next.commands import cases_cli, project_commands, quality_cli, setup
+from owlbear_delivery_next.commands import project_commands, quality_cli, setup
 from owlbear_delivery_next.commands.answer_console import answer, describe
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.impeccable import pack_files
@@ -241,10 +241,8 @@ def main(argv: list[str] | None = None) -> int:
     return 0 if a is None else run(a)
 
 
-def run(a: argparse.Namespace) -> int:  # noqa: PLR0911 - one branch per command
+def run(a: argparse.Namespace) -> int:
     """Run the command *a* names, as :mod:`project_commands` parsed it."""
-    if a.command in {"cases", "improvement"}:
-        return cases_cli.main(a)
     if a.command in {"data", "home"}:
         code, said = show_data(a.target) if a.command == "data" else (0, show_home())
         sys.stdout.write(said + "\n")

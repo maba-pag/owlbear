@@ -38,7 +38,7 @@ def test_help_and_completion_load_no_command_module() -> None:
     loaded = done.stdout.strip().splitlines()[-1]
     assert loaded == (  # the command definitions only: they import cyclopts and each other, never a handler
         "['owlbear_delivery_next.commands', 'owlbear_delivery_next.commands.command_apps', "
-        "'owlbear_delivery_next.commands.improvement_commands', 'owlbear_delivery_next.commands.project_commands', "
+        "'owlbear_delivery_next.commands.project_commands', "
         "'owlbear_delivery_next.machine_host', 'owlbear_delivery_next.machine_host.command']"
     )
 
@@ -57,9 +57,7 @@ def test_owlbear_next_refuses_a_usage_error_and_takes_the_repo_before_the_comman
     assert (ran[2].repo, ran[2].yes, ran[2].folder) == (Path("/b"), True, "b")
 
 
-@pytest.mark.parametrize(
-    "argv", [[], ["--repo", "/r"], ["cases"], ["backlog"], ["improvement"], ["improvement", "retro"]]
-)
+@pytest.mark.parametrize("argv", [[], ["--repo", "/r"], ["backlog"]])
 def test_owlbear_next_without_a_command_exits_2_and_runs_nothing(monkeypatch, argv) -> None:
     monkeypatch.setattr(cli, "run", pytest.fail)
     with pytest.raises(SystemExit) as exc:

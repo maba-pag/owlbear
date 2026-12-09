@@ -21,7 +21,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Task,
 )
 from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy
-from owlbear_delivery_next.change_flow import answer_kinds, budgets, loop, moves, round_flow
+from owlbear_delivery_next.change_flow import budgets, loop, moves, round_flow
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.runtimes import session_result
@@ -369,11 +369,6 @@ def keys(store: Store) -> set[str]:
     with store.db.read() as db:
         (record,) = db.execute("SELECT record FROM changes WHERE slug = 'c1'").fetchone()
     return set(json.loads(record)["questions"][0])
-
-
-def test_a_step_the_spotter_stopped_asks_with_its_reason_as_a_part():
-    said = "The builder was about to delete the shop's product photos."
-    shaped(answer_kinds.spotter(K.BUILD, said), said)
 
 
 def test_a_delivery_defect_before_approval_asks_with_its_whole_error_and_cause():

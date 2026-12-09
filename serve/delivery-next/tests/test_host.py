@@ -396,9 +396,6 @@ def test_status_reads_the_host_lock_and_shows_host_down(store):
         "  shaper: claude-opus-5.5 effort medium",
         "  picker: gpt-6.1-sol effort medium",
         "  curator: gpt-6.1-sol effort high",
-        "  spotter: gpt-6-luna effort medium",
-        "  retro: gpt-6.1-sol effort medium",
-        "  retro-review: gpt-6.1-sol effort medium",
         "  quality-judge: gpt-6.1-sol effort medium",
     ]
 

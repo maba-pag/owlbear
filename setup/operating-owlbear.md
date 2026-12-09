@@ -104,61 +104,12 @@ even while paused; **Curate now** on the Maintenance page always runs.
 Existing audit findings remain in Backlog. Entries filed by the suppression review still have their own folded
 **Suppression reviews** section while untriaged.
 
-The Spotter looks at agents' work beside them, in Delivery's steps and in the VS Code chats of the folders listed in
-`enrolled_chats`, and acts on each finding as its settings in **Settings → Spotter** say: it records it, steers the
-agent, refuses its hand-off, stops it and resumes it with a note, stops it to ask you, or shows it to you on the
-Improvement page. A terminal `copilot` session in those folders is not followed: OwlBear cannot reach it to act, and
-the Improvement page lists it. Its steered-versus-silent test is run from the command line: `owlbear improvement test
-declare --outcome … --start-threshold … --promote-threshold …` declares it (refused once it has started), `owlbear
-improvement test start` freezes the Spotter's model, effort, context, prompt and cases for every look until `owlbear
-improvement test end`, and the cases cannot change meanwhile; `owlbear improvement test show` prints its state.
+A Change page's **Show details** switch, one setting for every Change of every project, adds its review rounds,
+read-backs, amendments, recent activity and tool calls.
 
-Retro looks back at finished work: it grades the Spotter's records against what happened later and
-proposes cases, lessons and fixes, each challenged before you see it. Its two switches sit beside
-curation's and work the same way: `retro_after_change` for a Change that ended, and `retro_when_idle`
-for chats in the folders listed in `enrolled_chats`, once a chat has been quiet for a day and only
-while OwlBear is idle. Each run stops at `retro_run_credit_limit`. `owlbear improvement retro run`
-with `--change PROJECT/SLUG` or `--chat SESSION` queues a run for the machine
-host, even while paused or switched off; `owlbear improvement retro status` lists the latest runs,
-and `--plan UNIT` shows how many judging calls a run would make, without spending credits.
-
-For historical grades affected by live event counts or omitted repair sessions, use
-`owlbear improvement retro status --plan PROJECT/SLUG --repair-grades` to inspect the affected record IDs without
-writing or paying. `owlbear improvement retro run --change PROJECT/SLUG --repair-grades` explicitly queues their
-rejudging. Originals remain in the append-only grade history. Until corrected, they show **Awaiting evidence
-correction** and count toward no current grade or proposal. Corrections preserve logical references and do not
-double count. This run only rejudges; it does not propose lessons or start the Spotter experiment. Each run keeps
-the configured credit limit. Registered grades left pending are picked up by later idle runs when
-`retro_when_idle` allows them, before ordinary chat reviews. Each run uses the same configured per-run limit
-and normal idle admission; no further repair request is needed.
-If a paid run corrects no grades, its result reports an automatic correction hold. That cohort waits for an
-explicit `--repair-grades` request instead of repeatedly spending without progress.
-Captures needed by pending corrections remain pinned until those corrections finish.
-Existing case proposals backed by those grades cannot be accepted or applied on their old review. An ordinary
-Retro proposal pass can refresh a still-open case proposal for review against the corrected grade.
-You can still reject or set aside a previously reviewed proposal whose grade awaits correction or no longer supports it.
-
-The **Improvement** page (menu, under Work) shows Retro's proposals waiting for you first, each with
-the findings it rests on, its risks and where it would land. **Accept** makes it there: a pending
-memory, a candidate Spotter case, an entry in the project's backlog, or an issue on GitHub for a change
-to OwlBear itself; if making it fails, the card says why and **Apply again** retries. **Reject** closes
-it for good, **Later** sets it aside, and **Redirect** takes your direction: Retro redrafts it at once
-and it comes back as a new proposal; if no redraft is queued or running, **Redraft again** asks once
-more. Earlier synthetic Retro proposals remain as history and cannot be acted on. Below them are the Spotter's test,
-its settings, where each
-comes from, its spend over the last week and the enrolled chats it does not follow; its looks, each with what it did
-(its act, whether its Change or chat was drawn steered or silent, and whether the act was delivered or why not) and the outside writes the watcher saw, by
-project and Change; Retro's switches, runs and findings, with **Run Retro** on a finished Change; and
-the Spotter cases, whose moves queue a regression run and wait until it has run. A look or a Retro
-finding can be followed up as one backlog entry. A Change page's switch **Show details**, one setting for every
-Change of every project, adds a Change's looks and findings to its page, with its review rounds and the rest of its
-record.
-
-An unreadable Improvement input says where and why beside the affected content; independent sections and readable
-looks still show. Counts based on skipped records are marked partial. Memory likewise keeps readable entries and
-names files it could not read; Maintenance shows those diagnostics beside the memory folder even when no curation
-has run. A memory path that exists but is not a readable directory is reported, not treated as absent.
-These notices do not change which work is admitted or repair the files.
+Memory keeps readable entries and names files it could not read; Maintenance shows those diagnostics beside
+the memory folder even when no curation has run. A memory path that exists but is not a readable directory is
+reported, not treated as absent. These notices do not change which work is admitted or repair the files.
 
 ### The shared settings repository
 
@@ -200,9 +151,9 @@ worktree fails, the move stops with the reason and nothing reads either copy unt
 
 OwlBear's code ships no settings defaults: every model, effort, limit and switch comes from the
 global settings in the shared repository, this machine's, or the project's. A setting no layer
-sets shows as unset on the Settings page. While one of a project's settings is unset, or its
-settings can't be read, nothing starts for that project: no Change step runs, and New Change,
-Retro and curation of its memory folder wait. On the Changes page the buttons that
+sets shows as unset on the Settings page.
+While one of a project's settings is unset, or its settings can't be read, nothing starts for that project:
+no Change step runs, and New Change and curation of its memory folder wait. On the Changes page the buttons that
 would start its work, such as Resume, Answer and the approvals, are disabled; Pause, Withdraw and
 Pull still work, and a draft answer stays. The page names each project that waits, with how many of its
 settings are unset (or why they can't be read) and a link to its settings, and shows an error once no
@@ -223,8 +174,7 @@ filling would turn values inherited from Global into overrides. The values are a
 Global, kept in the code and offered only here; settings never resolve from them. The button never changes saved
 values or existing drafts, including a value you just cleared. Review the suggestions, especially model
 availability, spending limits and automatic actions, then use the normal **Save** and its layer confirmation; the
-button itself writes nothing. The optional Spotter end date and project-specific test preparation stay empty. Code
-still supplies no automatic defaults.
+button itself writes nothing. Code still supplies no automatic defaults.
 
 The layer picker labels each layer's storage: Global and project settings are **synced to the shared repository**
 when one is set, with each Save committed and pushed; project settings are **this Mac only** without one.
@@ -248,14 +198,12 @@ outside the worktree and your agents stay off either way.
 
 **Copilot Memory in Delivery sessions** on lets every Delivery session recall the memories Copilot keeps for the
 repository, and lets the planner, preparer and builder save a new one or vote on one; other
-roles are refused a save. The Spotter and Retro never use it. A memory a step saves this way skips OwlBear's memory
-curation and reaches your later hand-run chats in that repository, so off is recommended: steps still have OwlBear's
-own memory either way.
+roles are refused a save. A memory a step saves this way skips OwlBear's memory curation and reaches your later
+hand-run chats in that repository, so off is recommended: steps still have OwlBear's own memory either way.
 
 None of the three has a default: while one is unset, the project's work waits as described above, and
-automatic memory curation ends without starting one; the Spotter does not need
-them. Right after the first install of a version that adds one, choose the Global layer, set it (off
-for Copilot Memory, as recommended), and save.
+automatic memory curation ends without starting one. Right after the first install of a version that adds one,
+choose the Global layer, set it (off for Copilot Memory, as recommended), and save.
 
 **Shell guard level**, in **Settings → Shell guard**, sets what Delivery does with a step's shell commands that would
 skip Git hooks or signing, or force-push. **strict** refuses the ways the guard knows and their new variants, such as
@@ -263,9 +211,8 @@ a git alias or a `rebase --exec` text, and warns on weak signs such as inline Py
 **standard** refuses only the known ways and warns on the variants and weak signs; **lenient** warns on all of them
 and refuses none; **off** checks none of them. A warning reaches the agent and shows in the step's journal. At every
 level a read-only step's writes stay refused, and so do the step's folder, tool and file rules. A step takes the level
-when it starts. Like those three, it has no default and the Spotter does not need it: while it is unset, the project's
-work waits, and automatic memory curation ends without starting one. Set it on the Global layer
-right after the first install of the version that adds it.
+when it starts. Like those three, it has no default: while it is unset, the project's work waits, and automatic memory
+curation ends without starting one. Set it on the Global layer right after the first install of the version that adds it.
 
 **Memory**, in **Settings → Memory**, holds the numbers memory management uses. Each is Global's alone, one value for
 every project and machine, and shows read-only on the other layers. An agent's rating of a memory entry moves its

@@ -54,7 +54,7 @@ from owlbear_delivery_next.runtimes import chat_contact, readiness, spend_logs
 from owlbear_delivery_next.runtimes.vscode_adapter import open_chat
 from owlbear_delivery_next.runtimes.window_files import HARNESS
 from owlbear_delivery_next.settings.config import SettingsUnset
-from owlbear_delivery_next.state_store import spend_ledger, watch_reports, work_block
+from owlbear_delivery_next.state_store import spend_ledger, work_block
 from owlbear_delivery_next.state_store.briefs import save_brief, save_visual
 from owlbear_delivery_next.state_store.database import DIAGNOSTIC_EVENTS
 from owlbear_delivery_next.state_store.store import StoreError
@@ -180,16 +180,6 @@ def display_prefs(store: Store) -> tuple[dict[str, bool | None], str | None]:
     except StoreError as exc:
         return {"asks_merge": None, "deletes_branch": None}, str(exc)
     return {"asks_merge": prefs.ask_before_merge, "deletes_branch": prefs.delete_remote_branch}, None
-
-
-def watcher(store: Store, slug: str) -> dict[str, Any]:
-    """The Change's watcher list: its newest reports, their counts and whether the Spotter watches (None: unknown)."""
-    try:
-        switch = store.settings().spotter.switch
-    except StoreError:
-        switch = None
-    on = None if switch is None else switch == "on"
-    return {"on": on, "reports": watch_reports.reports(store.db, slug)} | watch_reports.counts(store.db, slug)
 
 
 def new_chat(
@@ -428,7 +418,6 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
                 "recovery": recovery,  # #754: the stop the owner may clear, or None
                 "activity": events[-20:],
                 "diagnostics": [e for e in events if e.get("event") in DIAGNOSTIC_EVENTS],
-                "watcher": watcher(store, slug),
             }
         )
 

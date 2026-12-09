@@ -37,11 +37,13 @@ from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import answers
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.runtimes import session_result, step_answers, step_decisions, step_input
+from owlbear_delivery_next.runtimes import step_answers, step_decisions, step_input
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store import decision_archive
 from owlbear_delivery_next.state_store.store import Lock
 from owlbear_delivery_next.workflow_steps import clarification, session_choice, worker_questions
+
+from .test_spotter_question_page import with_stored_stop
 
 AT = datetime(2026, 10, 22, 9, tzinfo=UTC)
 ASKED = "Which language does the greeting use?"
@@ -805,8 +807,7 @@ def test_allowing_what_the_spotter_stopped_amends_the_brief_and_leaves_the_proje
     """#717: "Allow it" runs a brief amendment: a Change-scoped exception, never an edit of the project decision."""
     run = Asking(picking, monkeypatch)
     project = {p: p.read_text() for p in picking.shared.root.rglob("*.md")}
-    stopped = Run("s", ending="spotter-ask", detail=STOPPED, termination=DONE)
-    c = loop.apply(picking.change(), session_result.to_result(stopped, StepKind.BUILD, AT), AT)
+    c = with_stored_stop(picking.change(), STOPPED, AT)
     picking.store.write(Lock(picking.slug), c)
     assert run.answer(c.outcome.question, option="allow").status_code == 200
     run.fold()

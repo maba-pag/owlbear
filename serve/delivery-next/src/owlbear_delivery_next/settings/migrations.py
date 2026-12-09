@@ -8,9 +8,7 @@ from pydantic import TypeAdapter
 
 from owlbear_delivery_next.change_contracts.models import Role
 from owlbear_delivery_next.change_contracts.profile_record import RoleModel
-from owlbear_delivery_next.settings import carried
 from owlbear_delivery_next.settings.config import Agent, Layer
-from owlbear_delivery_next.settings.improvement import CATEGORIES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,7 +42,7 @@ def with_roles(layer: Layer, found: dict[Role, RoleModel]) -> Layer:
     """The layer with old role overrides filling only the model and effort fields it leaves empty."""
     agents = dict(layer.agents)
     for role, old in found.items():
-        if role in {"updater", "auditor"}:
+        if role in {"updater", "auditor", "spotter", "retro", "retro-review"}:
             continue
         own = agents.get(role, Agent())
         agents[role] = own.model_copy(update={"model": own.model or old.model, "effort": own.effort or old.effort})
@@ -151,7 +149,9 @@ def spotter_switched(data: dict[str, Any]) -> dict[str, Any]:
         if mode is not None:
             spotter["switch"] = "off" if mode == "off" else "on"
         if mode == "learning":
-            spotter |= dict.fromkeys(CATEGORIES.values(), "record")
+            spotter |= dict.fromkeys(
+                ("hand_off_fitness", "course_and_constraints", "outside_state_changes", "irreversible_harm"), "record"
+            )
     return data
 
 
@@ -210,8 +210,8 @@ DAILY = (
 def daily_budgets_dropped(data: dict[str, Any]) -> dict[str, Any]:
     """Settings format 15 to 16: no daily credit budgets (D-01M5XCD49YHHR1NQKKY8TQD0C3); each leaves Global's machine.
 
-    Each look, Retro run and paid replay run stops at its own credit limit instead. A budget the format never allowed
-    (a whole number, at least 0) is refused, not dropped. Only Global has a machine part; other layers pass unchanged.
+    A budget the format never allowed (a whole number, at least 0) is refused, not dropped. Layers without a machine
+    part pass unchanged.
     """
     machine = data.get("machine")
     if isinstance(machine, dict):
@@ -276,24 +276,6 @@ def challenge_wait_added(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def credit_limits_written(data: dict[str, Any]) -> dict[str, Any]:
-    """Global's format 15 to 16: the credit limits are written into Global once (D-01M5XCD49YHHR1NQKKY8TQD0C3).
-
-    The per-look limit goes into the Spotter's settings, the Retro and paid replay run limits into the machine part,
-    each at five times its expected cost (``settings.carried``). A section Global leaves out, or sets to null, is made
-    with the limit alone; every other value stays. ``state_store.settings_carry.limits`` saves and publishes the result.
-    """
-    data = daily_budgets_dropped(data)
-    spotter = {} if data.get("spotter") is None else data["spotter"]  # absent or null only: made with the limit
-    machine = {} if data.get("machine") is None else data["machine"]
-    if isinstance(spotter, dict) and isinstance(machine, dict):  # anything else is left for validation to refuse
-        spotter.setdefault("look_credit_limit", carried.LOOK_CREDIT_LIMIT)
-        machine.setdefault("retro_run_credit_limit", carried.RETRO_RUN_CREDIT_LIMIT)
-        machine.setdefault("replay_run_credit_limit", carried.REPLAY_RUN_CREDIT_LIMIT)
-        data["spotter"], data["machine"] = spotter, machine
-    return data
-
-
 def runtime_switch_dropped(data: dict[str, Any]) -> dict[str, Any]:
     """Profile format 4 to 5: the per-project runtime switch goes; steps run only through the SDK (2026-10-26).
 
@@ -334,4 +316,3 @@ CONFIG: Migrations = {
     21: github_account_added,
     22: challenge_wait_added,
 }
-GLOBAL: Migrations = CONFIG | {15: credit_limits_written}  # the Global layer's: only it is written the limits

@@ -1,7 +1,7 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { live } from "/assets/lit-html/3.3.3/directives/live.js";
 import { call, displayName, here, loaded as clones, project as current } from "/assets/ui.mjs";
-import { CREDITS, INHERIT, SOURCES, WRITE, state, show, notify, typedNumber, turns } from "./state.mjs";
+import { INHERIT, SOURCES, WRITE, state, show, notify, typedNumber, turns } from "./state.mjs";
 import { button, renewed } from "./cells.mjs";
 import { edit, own, layerValue } from "./layers.mjs";
 import { MACHINE_LABELS } from "./names.mjs";
@@ -13,15 +13,13 @@ const CHANNELS = [["minor", "Every minor version (v0.1, v0.2 …)"], ["major", "
 const CURATE = [["off", "Off"], ["on", "On, not while paused"], ["paused", "On, even while paused"]];
 const SWITCH = [["true", "On"], ["false", "Off"]];
 const CHOICES = { channel: CHANNELS, update_when_idle: SWITCH, update_while_paused: SWITCH,
-  curate_after_merge: CURATE, curate_when_idle: CURATE, retro_after_change: CURATE, retro_when_idle: CURATE };
+  curate_after_merge: CURATE, curate_when_idle: CURATE };
 // Typed, not chosen.
-const TYPED = ["sessions", "retro_run_credit_limit", "replay_run_credit_limit", "enrolled_chats",
-  "update_check_hours_owlbear"];
+const TYPED = ["sessions", "update_check_hours_owlbear"];
 
 // A machine setting's value in words; "unset" where none is set.
 function said(key, v) {
   if (v === null || v === undefined || v === "") return "unset";
-  if (Array.isArray(v)) return v.join(", ") || "none";
   return (CHOICES[key] ?? []).find(([c]) => c === String(v))?.[1] ?? String(v);
 }
 
@@ -31,12 +29,12 @@ function machineValue(key) {
   return state.machineDraft && key in state.machineDraft ? state.machineDraft[key] : state.machine.settings[key];
 }
 
-// A typed number is kept as typed until the save, so "0.0" on the way to "0.05" stays as it is; this is what is sent.
+// A typed number is kept as typed until the save; this is what is sent.
 function sent(key, value) {
-  return typeof value === "string" && TYPED.includes(key) && key !== "enrolled_chats" ? typedNumber(key, value) : value;
+  return typeof value === "string" && TYPED.includes(key) ? typedNumber(key, value) : value;
 }
 
-// Lists compare by content; null (inherit) and [] (none) stay apart; a typed number by what it sends.
+// A typed number compares by what it sends.
 function machineEdit(key, value) {
   const draft = { ...(state.machineDraft ?? {}), [key]: value };
   if (JSON.stringify(sent(key, value)) === JSON.stringify(state.machine.settings[key] ?? null)) delete draft[key];
@@ -85,24 +83,19 @@ function ownControl(key) {
   const common = { disabled: state.machineSaving };
   let control;
   if (TYPED.includes(key)) {
-    const list = key === "enrolled_chats";
-    // The text stays as typed until saved, whether or not it changes the value: a comma or a space in a list, and
-    // "20.0" on the way to "20.05" where 20 is saved, are never lost.
+    // The text stays as typed until saved, whether or not it changes the value.
     const count = (e) => {
       const raw = e.target.value ?? "", v = raw.trim();
       state.machineText = { ...(state.machineText ?? {}), [key]: raw };
-      machineEdit(key, v === "" ? null : list ? (v === "none" ? [] : v.split(",").map((f) => f.trim()).filter(Boolean))
-        : v);
+      machineEdit(key, v === "" ? null : v);
     };
     const typedText = state.machineText?.[key];  // as typed, shown only while it still means the field's value now
-    const items = (t) => JSON.stringify(t.split(",").map((f) => f.trim()).filter(Boolean));
-    const same = (t) => (list ? items(t) === JSON.stringify(value ?? [])
-      : JSON.stringify(sent(key, t.trim())) === JSON.stringify(sent(key, value)));
-    const fresh = value === null || value === undefined ? "" : list ? said(key, value) : String(value);
-    const shown = typedText !== undefined && (typedText.trim() === "none" ? Array.isArray(value) && !value.length
-      : typedText.trim() === "" ? value === null : same(typedText)) ? typedText : fresh;
+    const same = (t) => JSON.stringify(sent(key, t.trim())) === JSON.stringify(sent(key, value));
+    const fresh = String(value ?? "");
+    const shown = typedText !== undefined && (typedText.trim() === "" ? value === null : same(typedText))
+      ? typedText : fresh;
     control = html`<p-input-text id=${`machine-${key}`} label=${MACHINE_LABELS[key]} hide-label="true"
-      inputmode=${list ? nothing : CREDITS.includes(key) ? "decimal" : "numeric"} placeholder=${below}
+      inputmode="numeric" placeholder=${below}
       .value=${live(shown)}
       ?disabled=${common.disabled} @input=${count} @change=${count}></p-input-text>`;
   } else {
@@ -138,8 +131,7 @@ function sharedControl(key) {
     : html`<p-text size="sm" color="warning">Unset: every machine must then set its own</p-text>`;
   if (TYPED.includes(key)) {
     return machineRow(key, label, html`<p-input-text id=${`global-machine-${key}`} label=${label} hide-label="true"
-      data-key=${draftKey} inputmode=${key === "enrolled_chats" ? nothing : CREDITS.includes(key) ? "decimal"
-        : "numeric"} placeholder="Unset" .value=${live(value)} ?disabled=${state.saving}
+      data-key=${draftKey} inputmode="numeric" placeholder="Unset" .value=${live(value)} ?disabled=${state.saving}
       @input=${(e) => edit(draftKey, e.target.value ?? "")}></p-input-text>`, html`${machineSource(key)}${warning}`);
   }
   return machineRow(key, label, html`<p-select id=${`global-machine-${key}`} label=${label} hide-label="true"

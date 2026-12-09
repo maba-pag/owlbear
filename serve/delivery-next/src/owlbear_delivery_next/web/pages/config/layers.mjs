@@ -1,5 +1,5 @@
 import { call } from "/assets/ui.mjs";
-import { CREDITS, INHERIT, LAYERS, NUMBERS, POINTS, WRITE, state, drafts, page, show, showIdle, notify, typedNumber,
+import { INHERIT, LAYERS, NUMBERS, POINTS, WRITE, state, drafts, page, show, showIdle, notify, typedNumber,
   turns } from "./state.mjs";
 import { USER_KEYS, mismatch, tierMismatch } from "./cells.mjs";
 import { draftGroup } from "./groups.mjs";
@@ -18,10 +18,6 @@ function saved(layer, key) {
   if (["design_failures", "guard_level", "github_account", "sessions", "curator_threshold"].includes(key)) {
     return String(loaded[layer]?.[key] ?? "");
   }
-  if (key.startsWith("spot.")) {  // the Spotter's settings (design §4)
-    const v = loaded[layer]?.spotter?.[key.slice(5)];
-    return v === null || v === undefined ? "" : Array.isArray(v) ? v.join(", ") : String(v);
-  }
   if (key.startsWith("memory.")) {  // the memory values, Global's only
     return String(loaded[layer]?.memory?.[key.slice(7)] ?? "");
   }
@@ -37,19 +33,13 @@ function saved(layer, key) {
   return Array.isArray(value) ? value.join(", ") || "none" : String(value);
 }
 
-// A list's text as typed, shown only while its items are what the field holds now: an edit's, else the saved
-// ones; display only, never an edit itself (so a reload or a conflict never turns old text into one).
-const typing = { project: {}, machine: {}, global: {} };
-
 // Before a refused publication, the local file already took the draft values. Keep their earlier values for the
 // pending list and confirmation without relying on those older values to build the next save.
 const unpublished = { project: new Map(), machine: new Map(), global: new Map() };
 
 // The edited layer's value of *key*: the draft as typed, else the saved value.
 export function own(key) {
-  const value = key in drafts[state.layer] ? drafts[state.layer][key] : saved(state.layer, key);
-  const text = typing[state.layer][key];
-  return text !== undefined && canonical(key, text) === canonical(key, value) ? text : value;
+  return key in drafts[state.layer] ? drafts[state.layer][key] : saved(state.layer, key);
 }
 
 export function inherited() {
@@ -71,10 +61,9 @@ function keepEdit(key, raw, literal = false) {
   const field = key.split(".")[1] ?? key;
   // even a no-op clear is a review
 if (state.layer === "project" && key.startsWith("prefs.")) state.prefsReview = true;
-  const value = !literal && !NUMBERS.includes(field) && !CREDITS.includes(field) && !POINTS.includes(field)
+  const value = !literal && !NUMBERS.includes(field) && !POINTS.includes(field)
     && raw === INHERIT ? "" : raw;
-  if (LISTS.includes(key)) typing[state.layer][key] = value;  // shown as typed: a comma, a space
-  if (!unpublished[state.layer].has(key) && canonical(key, value) === saved(state.layer, key)) {
+  if (!unpublished[state.layer].has(key) && value.trim() === saved(state.layer, key)) {
     delete drafts[state.layer][key];
   } else drafts[state.layer][key] = value;
 }
@@ -88,8 +77,8 @@ export function useRecommended() {
       for (const [role, fields] of Object.entries(value)) {
         for (const [field, v] of Object.entries(fields)) values[`${role}.${field}`] = v;
       }
-    } else if (["prefs", "spotter", "machine", "memory"].includes(key)) {
-      for (const [field, v] of Object.entries(value)) values[`${key === "spotter" ? "spot" : key}.${field}`] = v;
+    } else if (["prefs", "machine", "memory"].includes(key)) {
+      for (const [field, v] of Object.entries(value)) values[`${key}.${field}`] = v;
     } else values[key] = value;
   }
   let count = 0;
@@ -115,32 +104,24 @@ function prefValue(field, value) {
   return value;
 }
 
-// A list's text as it is saved: items trimmed, empty ones dropped, joined alike; other text trimmed.
-const LISTS = ["spot.looks", "machine.enrolled_chats"];
 const SWITCHES = ["update_when_idle", "update_while_paused"];  // Global's machine on/off settings
-function canonical(key, text) {
-  const value = text.trim();
-  if (!LISTS.includes(key) || value === "none") return value;
-  return value.split(",").map((i) => i.trim()).filter(Boolean).join(", ");
-}
 
 // The edited layer's drafts that still need a write or publication.
 function dirty(layer) {
   return Object.entries(drafts[layer]).filter(([key, value]) =>
-    unpublished[layer].has(key) || canonical(key, value) !== saved(layer, key));
+    unpublished[layer].has(key) || value.trim() !== saved(layer, key));
 }
 
 // Whether the edited layer has an unsaved edit of the setting at *path* ("agents.builder.model"), as the pending line
-// counts it: the page keeps a draft under "builder.model" and the Spotter's under "spot.".
+// counts it: the page keeps the draft under "builder.model".
 export function drafted(path) {
-  const key = path.replace(/^agents\./, "").replace(/^spotter\./, "spot.");
+  const key = path.replace(/^agents\./, "");
   return dirty(state.layer).some(([draft]) => draft === key);
 }
 
 // The setting a draft key is for, as the server and the lists name it: the inverse of drafted()'s mapping
-// ("builder.model" is agents.builder.model, "spot.looks" is spotter.looks).
+// ("builder.model" is agents.builder.model).
 function settingOf(draft) {
-  if (draft.startsWith("spot.")) return `spotter.${draft.slice(5)}`;
   const own = !draft.includes(".") || ["final_review", "memory", "prefs", "machine"].includes(draft.split(".")[0]);
   return own ? draft : `agents.${draft}`;
 }
@@ -220,26 +201,16 @@ function edited(layer) {
       next.memory = Object.values(mine).some((v) => v !== null) ? mine : null;
       continue;
     }
-    if (key.startsWith("spot.")) {
-      const field = key.slice(5), mine = { ...(next.spotter ?? {}) };
-      const number = NUMBERS.includes(field) || CREDITS.includes(field);
-      mine[field] = value === "" ? null : number ? typedNumber(field, value)
-        : field === "looks" ? value.split(",").map((l) => l.trim()).filter(Boolean) : value;
-      next.spotter = Object.values(mine).some((v) => v !== null) ? mine : null;
-      continue;
-    }
     if (key === "pr_marker" || USER_KEYS.includes(key)) {
       next[key] = value ? value === "on" : null;
       continue;
     }
     const [role, field] = key.split(".");
-    const number = (!NUMBERS.includes(field) && !CREDITS.includes(field)) || value === "" ? null
+    const number = !NUMBERS.includes(field) || value === "" ? null
       : typedNumber(field, value);
     if (role === "machine") {  // Global's machine settings (2026-10-23): "true"/"false" for the switches
       const flag = value === "" ? null : value === "true";
-      const list = value === "" ? null : value === "none" ? [] : value.split(",").map((f) => f.trim()).filter(Boolean);
-      const mine = { ...(next.machine ?? {}), [field]: SWITCHES.includes(field) ? flag
-        : field === "enrolled_chats" ? list : number ?? (value || null) };
+      const mine = { ...(next.machine ?? {}), [field]: SWITCHES.includes(field) ? flag : number ?? (value || null) };
       next.machine = Object.values(mine).some((v) => v !== null) ? mine : null;
       continue;
     }

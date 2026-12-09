@@ -20,8 +20,6 @@ from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.permissions import decide, identities, view
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.improvement import chatlogs
-from owlbear_delivery_next.improvement.chatlogs import around as chatlogged
 from owlbear_delivery_next.local_system import data_repo, pds_skill, preload, processes
 from owlbear_delivery_next.local_system.mask import redact
 from owlbear_delivery_next.local_system.processes import Termination, verdict
@@ -31,13 +29,12 @@ from owlbear_delivery_next.runtimes import (
     sdk_spend,
     sdk_teardown,
     session_config,
-    spotter_act,
+    session_register,
     step_budget,
     step_decisions,
     step_input,
     subagents,
     tool_workers,
-    watch_feed,
 )
 from owlbear_delivery_next.runtimes.command_marks import opened as session_options
 from owlbear_delivery_next.runtimes.copilot_cli import cli_path
@@ -89,9 +86,6 @@ def role_of(cfg: Session) -> str:
 
 
 class _Step(StepTools):
-    actor: spotter_act.StepActor | None = None  # its Spotter's actuator, once the session is open
-    aborted = False  # the Spotter aborted the turn: its idle is no wrong choice (``step_budget.idled``)
-
     def __init__(self, cfg: Session, loop: asyncio.AbstractEventLoop) -> None:
         self.cfg, self.loop, self.run, self.proc = cfg, loop, Run(cfg.session_id, checks=cfg.checks), None
         self.session_errors: list[str] = []
@@ -111,7 +105,6 @@ class _Step(StepTools):
         self.pds = pds_skill.choose(cfg.worktree) if wanted else None  # the project's PDS skill (#777)
         self.watch = subagents.Watch(allowed=cfg.subagents)
         self.launch = dict[str, str]()  # a subagent's agent id -> the call that launched it
-        self.feed: watch_feed.Feed | None = None  # its watcher, for the run only
         self.requests: set[asyncio.Task[None]] = set()
         self.workers = tool_workers.Workers()
         self.metered = ""  # this run's id in the spend ledger once its session opened (``sdk_spend``)
@@ -142,8 +135,6 @@ class _Step(StepTools):
 
     def on_event(self, ev: SessionEvent) -> None:  # noqa: C901 - one branch per family
         kind = getattr(ev.type, "value", str(ev.type))
-        for seer in filter(None, (self.feed, self.actor)):  # its watcher and Spotter note
-            seer.seen(kind, ev)
         if kind == "assistant.turn_start":
             self.turn = True
             self.preload_checked()
@@ -236,7 +227,7 @@ class _Step(StepTools):
         self.shown = t
         at = datetime.now(UTC).isoformat(timespec="seconds")
         with contextlib.suppress(OSError):  # the now line is a hint; a failed write never ends the step
-            self.cfg.journal.now({"tool": tool, "summary": watch_feed.summary(tool, arguments), "at": at})
+            self.cfg.journal.now({"tool": tool, "summary": summary(tool, arguments), "at": at})
 
     def pre_tool(self, data: PreToolUseHookInput, _invocation: object) -> PreToolUseHookOutput | None:
         return guard_hook.pre_tool(self, data)
@@ -361,6 +352,18 @@ class _Step(StepTools):
         )
 
 
+NOW_LIMIT = 80  # characters of the now line's summary
+
+
+def summary(tool: str, arguments: object) -> str:
+    """One short, redacted line for a tool call: ``ran <command>`` or ``<tool> <target>``."""
+    args = arguments if isinstance(arguments, dict) else {}
+    target = next((args[k] for k in ("path", "file_path", "pattern", "query", "url") if args.get(k)), "")
+    text = f"ran {args['command']}" if args.get("command") else f"{tool} {target}"
+    text = " ".join(redact(str(text)).split())
+    return text if len(text) <= NOW_LIMIT else text[: NOW_LIMIT - 1] + "…"
+
+
 async def _open(client: CopilotClient, st: _Step) -> CopilotSession | None:
     """Resume or create the session and send the first message; the answer counts as delivered once acknowledged.
 
@@ -377,7 +380,6 @@ async def _open(client: CopilotClient, st: _Step) -> CopilotSession | None:
         st.session, resumed = session, True
         try:
             events = await _call(session.get_events(), "transcript read")
-            watch_feed.spotted(st.feed, lambda s: s.history(events))  # the task and evidence it had before
         except Exception as exc:  # noqa: BLE001 - an unobserved transcript never authorizes a resend
             said = "transcript read failed ({}); the answer was not resent"
             st.finish("unread", detail=said.format(sdk_spend.failed(exc)), classified=said.format(type(exc).__name__))
@@ -389,13 +391,12 @@ async def _open(client: CopilotClient, st: _Step) -> CopilotSession | None:
             if (new := st.replace()) is None:
                 return None
             sid, message = new, cfg.fresh
-        who = chatlogs.owner(cfg.kind.value, cfg.role, cfg.job, cfg.worktree)  # noted before it exists (design §4)
-        st.run.session_id = sid = await asyncio.to_thread(chatlogs.claimed, sid, who, cfg.session_id)
+        who = session_register.owner(cfg.kind.value, cfg.role, cfg.job, cfg.worktree)  # noted before it exists
+        st.run.session_id = sid = await asyncio.to_thread(session_register.claimed, sid, who, cfg.session_id)
         session = await _call(client.create_session(session_id=sid, **opts), "session create", START)
         st.session, st.created = session, True
         message, exposure = lessons.opening(role_of(cfg), cfg.memory, pds_skill.noted(message, st.pds), st.log)
     await session_options(session, cfg.worktree, cfg.user, st.log)  # D-01M5YE55W7P4A6PS8YZV8K7J6A
-    spotter_act.bind(st, session)
     st.log(event="session", id=sid, resumed=resumed, resent=resent, runtime=st.run.runtime_pid)
     st.billed = await usage_read(session, cfg.model) if resumed else {}
     await sdk_spend.meter(client, st, sid, role_of(cfg))
@@ -417,12 +418,10 @@ def _refused(cfg: Session) -> str:
 
 
 async def run(cfg: Session) -> Run:
-    """Open or resume the session, send the message, await its result, tear down within bounds, then the watcher."""
+    """Open or resume the session, send the message, await its result and tear down within bounds."""
     st = _Step(cfg, asyncio.get_running_loop())
-    st.feed = watch_feed.opened(
-        cfg.watch, cfg.worktree, lambda: st.run.session_id, st.watch, log=lambda event: st.log(**event)
-    )
-    return await chatlogged(cfg, watch_feed.around(st.feed, _run(st)), lambda: st.run.session_id)  # design §5
+    who = session_register.owner(cfg.kind.value, cfg.role, cfg.job, cfg.worktree)
+    return await session_register.around(cfg.session_id, who, _run(st), lambda: st.run.session_id)
 
 
 async def _run(st: _Step) -> Run:

@@ -21,15 +21,12 @@ from owlbear_delivery_next.runtimes.results import Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import roles
 from owlbear_delivery_next.settings.config import Layer, resolve
-from owlbear_delivery_next.settings.improvement import Spotter
 from owlbear_delivery_next.workflow_steps import sessions
 
 AGENTS = (
     "builder", "planner", "reviewer", "challenger", "design-judge", "preparer",
     "picker", "curator", "quality-judge",
 )  # fmt: skip
-PENDING: set[str] = {"spotter", "retro", "retro-review"}  # every worker role has its own agent file (TD-106);
-# Improvement's come with their slices (item 9)
 CHAT = "shaper"  # the owner's chat agent, checked with the chat (TD-93), not a worker role
 SDK_TOOLS = {  # the SDK runtime's built-in tools (tools.list, runtime research P24)
     *("bash", "read_bash", "list_bash", "stop_bash", "view", "create", "edit", "glob", "grep", "web_fetch"),
@@ -121,8 +118,8 @@ def granted(role: str) -> list[str]:
 def test_every_worker_role_has_its_own_agent_file_or_is_explicitly_pending() -> None:
     folder = files("owlbear_delivery_next").joinpath("agents")
     for role in set(roles.ROLES) - {CHAT}:
-        assert folder.joinpath(f"owlbear-{role}.agent.md").is_file() == (role not in PENDING), role
-    assert set(AGENTS) == set(roles.ROLES) - PENDING - {CHAT}
+        assert folder.joinpath(f"owlbear-{role}.agent.md").is_file(), role
+    assert set(AGENTS) == set(roles.ROLES) - {CHAT}
     assert {r for k, r in roles.SESSIONS.items() if "challenge" in k} == {"challenger"}
     files_ = {p.name for p in folder.iterdir()}
     hosted = set(preload.AGENT_JOBS.values())  # a hosted job's own role text, checked with its job
@@ -231,7 +228,7 @@ def test_a_judge_runs_as_its_labels_role(label, role, monkeypatch) -> None:
     monkeypatch.setattr(sessions, "isolated", isolated)
     store, settings = (
         SimpleNamespace(read_profile=lambda: None),
-        resolve(None, Layer(spotter=Spotter(switch="off"))),
+        resolve(None, Layer()),
     )  # no database
     with pytest.raises(_Made):
         sessions.judges(store, SimpleNamespace(slug="c1"), SimpleNamespace(brief=SimpleNamespace(ui=False)), PLAIN,
@@ -263,7 +260,7 @@ def test_an_amendment_job_runs_as_the_shaper_on_its_own_role_text(label, monkeyp
         raise _Made
 
     monkeypatch.setattr(sessions, "isolated", isolated)
-    store, settings = SimpleNamespace(read_profile=lambda: None), resolve(None, Layer(spotter=Spotter(switch="off")))
+    store, settings = SimpleNamespace(read_profile=lambda: None), resolve(None, Layer())
     with pytest.raises(_Made):
         sessions.judges(
             store,

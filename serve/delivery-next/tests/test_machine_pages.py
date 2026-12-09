@@ -104,7 +104,6 @@ from owlbear_delivery_next.settings import carried, config, profile
 from owlbear_delivery_next.state_store import (
     curation_runs,
     registry,
-    watch_reports,
 )
 from owlbear_delivery_next.state_store.store import Store, StoreError
 from owlbear_delivery_next.workflow_steps import captures, decision, design, judges, publish, retry, visual
@@ -1783,7 +1782,7 @@ def test_the_menu_reaches_every_page_moves_focus_into_each_level_and_back_to_the
         overview = menu.get_by_role("link", name="Overview")  # Settings' group shown, in Settings' level
         expect(overview).to_be_focused()
         expect(overview).to_have_attribute("aria-current", "page")
-        served = ["/", "/backlog", "/memory", "/decisions", "/improvement", "/projects", "/maintenance"]
+        served = ["/", "/backlog", "/memory", "/decisions", "/projects", "/maintenance"]
         served += ["/updates/owlbear"]
         groups = ["overview", "agents", "guardrails", "memory", "checks", "project", "this-machine"]
         hrefs = menu.locator("a").evaluate_all("as => as.map(a => a.getAttribute('href'))")
@@ -2598,24 +2597,6 @@ def test_decisions_under_all_projects_sum_up_each_scope_and_open_its_view_even_w
 
 
 @pytest.mark.browser
-def test_the_spotter_lists_owlbears_own_project_first_as_owlbear_with_its_tag(
-    tmp_path: Path, monkeypatch, pds, shared_repo
-) -> None:
-    """D-01M6JZQEEAXBNNH9P05HT7JNH2: Improvement's Spotter cards, added after a consumer, list OwlBear first, tagged."""
-    monkeypatch.setenv(data_place.VIEW, str(shared_repo[0]))
-    alpha = registry.register(clone(tmp_path / "alpha"))
-    own = registry.register(clone(tmp_path / "mine", origin=OWLBEAR_ORIGIN))
-    with browsing(monkeypatch, pds, 1280) as (page, base):
-        said = errors(page)
-        page.goto(f"{base}/improvement#token=t")
-        cards = page.locator("#spotter li.panel")
-        expect(cards.locator("h3")).to_have_text(["OwlBear", "alpha"])
-        expect(page.locator(f"#spotter-{own.id} p-tag")).to_have_text(["OwlBear's own"])
-        expect(page.locator(f"#spotter-{alpha.id} p-tag")).to_have_count(0)
-        assert said == []
-
-
-@pytest.mark.browser
 def test_owlbears_fixed_scope_stays_its_one_row_once_its_own_project_is_registered(
     tmp_path: Path, monkeypatch, pds, shared_repo
 ) -> None:
@@ -3277,24 +3258,17 @@ def test_a_visual_round_shows_whole_errors(tmp_path: Path, monkeypatch, pds, cap
 
 @pytest.mark.browser
 @pytest.mark.timeout(90)  # git, a real capture and a real browser
-def test_a_failed_shot_and_the_watchers_failures_show_whole_on_the_changes_page(  # noqa: PLR0913, PLR0917 - its fixtures
+def test_a_failed_shot_shows_whole_on_the_changes_page(  # noqa: PLR0913, PLR0917 - its fixtures
     tmp_path: Path, monkeypatch, pds, failed_shots, capsys, whole_error: str
 ) -> None:
-    """#921 C: Playwright's whole error in the log, "Before and after", the repair task and the status line; the
-    watcher's."""
+    """Playwright's whole error in the log, "Before and after", the repair task and the status line."""
     store, c, of = ui_change(tmp_path, "true")
     head, now = _git(Path(c.names.worktree), "rev-parse", "HEAD"), datetime.now(UTC)
     c, result = visual.judged(c, head, "t", failed_shots, verdict=None, now=now)
     found = [f"gone at 1280px: /gone did not answer: Error: {whole_error}",
              f"go at 1280px: state go step 1 (click 'Go'): Error: {whole_error}"]  # fmt: skip
-    lost = [f"RuntimeError: {whole_error}", f"StoreError: {whole_error}\nanother"]
-    verdict = f"not recorded: 2 failed ({'; '.join(lost)})"
     with store.lock("c1") as lock:
         store.write(lock, loop.apply(c, result, now))
-    with store.db.write() as connection:
-        watch_reports.put("c1", watch_reports.summary_row("s1", "build", verdict.removeprefix("not recorded: ")))(
-            connection
-        )
     out = capsys.readouterr().out
     assert all(f"visual check: {f}\n" in out for f in found), out
     reason = f"Fix: the visual check of {head[:7]} failed: {found[0]} (see gone at 1280px)"
@@ -3305,8 +3279,6 @@ def test_a_failed_shot_and_the_watchers_failures_show_whole_on_the_changes_page(
         expect(pictures).to_be_visible()
         assert pictures.locator("li").all_text_contents() == found
         assert page.locator("ol.plan > li").last.text_content() == f"to do{reason} from review"
-        watcher = page.locator("section.info").filter(has=page.get_by_role("heading", name="Watcher"))
-        assert watcher.locator("p-text", has_text="not recorded").text_content() == verdict
         with store.lock("c1") as lock:  # a capture that fails before any shot is retried, its reason on the status line
             store.write(lock, loop.apply(c, visual.broken(f"Error: {whole_error}"), now))
         page.locator("#machine").get_by_role("button", name="Resume").click()

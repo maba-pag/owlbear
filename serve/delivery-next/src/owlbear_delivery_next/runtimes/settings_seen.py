@@ -73,7 +73,7 @@ def flatten(layer: Layer | None) -> dict[str, str]:
         if key == "agents":
             out |= {f"agents.{role}.{field}": _text(v) for role, agent in value.items() for field, v in agent.items()}
         # one key per field, as Settings names them
-        elif key in {"prefs", "final_review", "spotter", "machine", "memory"}:
+        elif key in {"prefs", "final_review", "machine", "memory"}:
             out |= {f"{key}.{field}": _text(v) for field, v in value.items()}
         else:
             out[key] = _text(value)

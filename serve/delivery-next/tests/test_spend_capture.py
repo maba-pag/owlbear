@@ -9,7 +9,6 @@ import json
 import logging
 import threading
 import time
-from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,12 +19,11 @@ import pytest
 from owlbear_delivery_next.change_contracts.models import Change, Step, StepKind
 from owlbear_delivery_next.change_contracts.spend import Spend
 from owlbear_delivery_next.commands import runner
-from owlbear_delivery_next.improvement import cases, chatlogs, spotter
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.machine_host import project as machine_project
 from owlbear_delivery_next.machine_host import serve
 from owlbear_delivery_next.project_host.host import Host
-from owlbear_delivery_next.runtimes import sdk_spend, spend_logs, spend_reconcile, subagents
+from owlbear_delivery_next.runtimes import sdk_spend, session_register, spend_logs, spend_reconcile, subagents
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store import spend_ledger, spend_shares
 from owlbear_delivery_next.state_store.spend_ledger import Where
@@ -124,11 +122,12 @@ def test_legacy_spotter_looks_are_measured_only_when_reported_and_named_by_their
 
 
 def look_record(rid: str, **spend: object) -> dict:
-    """A Spotter record as the Spotter writes it today (``spotter.Record``), with its meter's *spend*."""
-    rec = spotter.Record(id=rid, at="2026-10-28T09:00:00+00:00", project="0123456789abcdef", change="", step="chat",
-                         session="chat-1", look="hand-off", call="c1", cutoff=3, probability=1.0,
-                         model="m1")  # fmt: skip
-    return asdict(rec) | spend
+    """A stored Spotter record and its meter's spend."""
+    return {
+        "id": rid, "at": "2026-10-28T09:00:00+00:00", "project": "0123456789abcdef", "change": "",
+        "step": "chat", "session": "chat-1", "look": "hand-off", "call": "c1", "cutoff": 3,
+        "probability": 1.0, "model": "m1", "credits": 0.0, "credits_known": False, "sdk_sessions": [], **spend,
+    }  # fmt: skip
 
 
 def records(*looks: dict, day: str = "2026-10-28", tail: bytes = b"") -> None:
@@ -138,8 +137,8 @@ def records(*looks: dict, day: str = "2026-10-28", tail: bytes = b"") -> None:
 
 
 def manifest(*owners: dict) -> None:
-    chatlogs.root().mkdir(parents=True, exist_ok=True)
-    (chatlogs.root() / "manifest.jsonl").write_text("".join(json.dumps(owner) + "\n" for owner in owners))
+    session_register.root().mkdir(parents=True, exist_ok=True)
+    (session_register.root() / "manifest.jsonl").write_text("".join(json.dumps(owner) + "\n" for owner in owners))
 
 
 def test_a_skipped_look_imports_nothing_and_unknown_or_zero_spend_still_counts(project) -> None:
@@ -149,7 +148,6 @@ def test_a_skipped_look_imports_nothing_and_unknown_or_zero_spend_still_counts(p
         look_record("lost", credits=0.3),  # spend reported, then not known, its session not named
         look_record("free", credits_known=True, sdk_sessions=["s-f"]),  # a session that cost nothing
     ]
-    assert (looks[0]["credits"], looks[0]["credits_known"], looks[0]["sdk_sessions"]) == (0.0, False, [])
     records(*looks)
     spend_reconcile.run([(project, None)])
     found = {p["run"]: (p["kind"], p["credits"]) for p in spend_shares.derive(spend_ledger.lines())
@@ -591,8 +589,8 @@ def test_a_run_whose_initial_and_final_reads_failed_is_recovered_from_its_runtim
     spend_ledger.started("r", "unread", agent="builder", job="", model="m1", before=None)
     spend_ledger.ended("r", "unread", usage={"error": "TimeoutError"}, ending="result")
     assert run_piece("r") == (None, False, "unknown")
-    chatlogs.root().mkdir(parents=True)  # Retro's manifest names the session too: it is left to its run
-    (chatlogs.root() / "manifest.jsonl").write_text(json.dumps({"event": "started", "session": "unread",
+    session_register.root().mkdir(parents=True)  # Retro's manifest names the session too: it is left to its run
+    (session_register.root() / "manifest.jsonl").write_text(json.dumps({"event": "started", "session": "unread",
                                                                  "kind": "build", "job": ""}) + "\n")  # fmt: skip
     runtime_log("unread", checkpoint("2026-10-27T01:00:00Z", 2e9))
     assert spend_reconcile.run([(project, None)])["imported"]["logs"] == 1
@@ -693,9 +691,9 @@ def test_a_recorded_ending_keeps_its_time_whatever_the_logs_checkpoint_says(proj
 
 
 def look_session(sid: str, look: str, *checkpoints: str) -> None:
-    """A Spotter look's SDK session, noted in Retro's manifest as ``spotter_look`` notes it, and its runtime's log."""
+    """A stored Spotter session and its original runtime journal."""
     who = {"kind": "spotter", "role": "spotter", "job": "", "worktree": "/looks/look-x", "look": look}
-    assert chatlogs.registered(sid, who)
+    assert session_register.registered(sid, who)
     runtime_log(sid, *checkpoints)
 
 
@@ -761,7 +759,10 @@ def test_a_known_owner_places_recovered_spend_after_reconciliation(project, owne
         else:
             report = {"id": "L1", "sdk_sessions": ["spotter-a"], "credits": 0.3, "credits_known": True, "limit": 1.0,
                       "stopped": "", "stopped_by": ""}  # fmt: skip
-            cases.append("runs.jsonl", {"id": "r-1", "kind": "regression", "looks": [report], "result": "passed"})
+            folder = local_home.root() / "spotter" / "cases"
+            folder.mkdir(parents=True, exist_ok=True)
+            run = {"id": "r-1", "kind": "regression", "looks": [report], "result": "passed"}
+            (folder / "runs.jsonl").write_text(json.dumps(run) + "\n")
 
     if when == "before recovery":
         write_owner()

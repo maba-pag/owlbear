@@ -26,7 +26,15 @@ if TYPE_CHECKING:
 
 _DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 # These keys belong to parked sets and are ignored in files written by earlier versions.
-PARKED_MACHINE_KEYS = ("update_check_hours_pds", "update_check_hours_impeccable")
+PARKED_MACHINE_KEYS = (
+    "update_check_hours_pds",
+    "update_check_hours_impeccable",
+    "retro_run_credit_limit",
+    "replay_run_credit_limit",
+    "retro_after_change",
+    "retro_when_idle",
+    "enrolled_chats",
+)
 _PARKED_KEYS = (
     "agents.repairer",
     "agents.test-reviewer",
@@ -35,6 +43,10 @@ _PARKED_KEYS = (
     "agents.auditor",
     "agents.project-auditor",
     "agents.audit-verifier",
+    "spotter",
+    "agents.spotter",
+    "agents.retro",
+    "agents.retro-review",
     *(f"machine.{key}" for key in PARKED_MACHINE_KEYS),
 )
 
@@ -47,8 +59,10 @@ def parked(key: str) -> bool:
 def _validate[T: Record](model: type[T], data: dict) -> T:
     if issubclass(model, Layer):
         for key in _PARKED_KEYS:
-            section, field = key.split(".")
-            if isinstance(values := data.get(section), dict):
+            section, dot, field = key.partition(".")
+            if not dot:
+                data.pop(section, None)
+            elif isinstance(values := data.get(section), dict):
                 values.pop(field, None)
     return model.model_validate(data)
 
@@ -113,10 +127,7 @@ def read_layer[T: Layer](path: Path, model: type[T]) -> T:
 
 
 def read_layer_bytes[T: Layer](path: Path, model: type[T]) -> tuple[T, bytes]:
-    """One settings layer and the exact bytes it was parsed from; an absent file is the empty layer.
-
-    Global's own migrations write what only Global holds, such as the credit limits (format 16).
-    """
+    """One settings layer and the exact bytes it was parsed from; an absent file is the empty layer."""
     try:
         raw = path.read_bytes()
         text = raw.decode()
@@ -125,8 +136,7 @@ def read_layer_bytes[T: Layer](path: Path, model: type[T]) -> tuple[T, bytes]:
     except (OSError, ValueError) as exc:  # ValueError: bytes that are not UTF-8
         msg = f"state of {path.stem} is unreadable: {failure(exc)}"
         raise StoreError(msg) from exc
-    forward = migrations.GLOBAL if issubclass(model, GlobalLayer) else migrations.CONFIG
-    return _parse(text, path.stem, model, CONFIG_FORMAT, forward), raw
+    return _parse(text, path.stem, model, CONFIG_FORMAT, migrations.CONFIG), raw
 
 
 @contextlib.contextmanager

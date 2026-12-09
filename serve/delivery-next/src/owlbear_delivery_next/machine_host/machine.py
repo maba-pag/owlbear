@@ -18,14 +18,11 @@ from owlbear_delivery_next.change_flow.status import RESUME, status
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import data_repo, maintenance
 from owlbear_delivery_next.local_system.slots import Slots
-from owlbear_delivery_next.machine_host import cases_job, chats
 from owlbear_delivery_next.machine_host.auto_update import Auto
-from owlbear_delivery_next.machine_host.cases_job import CasesJob
 from owlbear_delivery_next.machine_host.curation import Curation
 from owlbear_delivery_next.machine_host.impeccable import Impeccable
 from owlbear_delivery_next.machine_host.onboarding import Onboarding
 from owlbear_delivery_next.machine_host.project import Project, recorded
-from owlbear_delivery_next.machine_host.retro_job import DRAIN, RetroJob
 from owlbear_delivery_next.machine_host.update import Updater
 from owlbear_delivery_next.machine_host.update_checks import Checks
 from owlbear_delivery_next.runtimes import settings_read, spend_reconcile
@@ -94,22 +91,6 @@ class Machine:
             admission=lambda: self.lock,  # the stop barrier pause_stop and idle_stop already use
             ownership=self.maintenance,
         )
-        self.cases = CasesJob(  # the Spotter cases' replays, checks and publication, on a slot of their own
-            self.slots,
-            fenced=self._curation_fence,
-            paused=lambda: self.paused,
-            admission=lambda: self.lock,
-            say=self.say,
-            ownership=self.maintenance,
-        )
-        self.chats = chats.Follower(  # started by ``serve``; each look admitted and leased like the cases job's runs
-            paused=lambda: self.paused,
-            say=self.say,
-            ownership=self.maintenance,
-            fenced=self._curation_fence,
-            admission=lambda: self.lock,
-        )
-        self.retro = RetroJob.attach(self, self._curation_fence)  # Retro's runs, each paid call admitted and leased
 
     def _curation_fence(self) -> str:
         """Why no memory curation starts now: an update's fence, a stop, or a stop when idle, which starts nothing."""
@@ -307,9 +288,6 @@ class Machine:
         return (
             [f"{p.name}: {w}" for p in list(self.projects.values()) for w in p.working(stopping=True)]
             + self.curation.working()
-            + self.cases.working()
-            + self.chats.working()
-            + self.retro.working()
             + self.onboarding.working()
             + self.impeccable.working()
             + self._held_maintenance()
@@ -331,9 +309,6 @@ class Machine:
         return (
             [f"{p.name}: {w}" for p in projects for w in p.working(stopping=True, requests=False)]
             + self.curation.working()
-            + self.cases.working()
-            + self.chats.working()
-            + self.retro.working()
             + self.onboarding.working()
             + self._held_maintenance()
         )
@@ -385,9 +360,6 @@ class Machine:
     def closing(self) -> None:
         """The machine stops: every gate closes at once, so nothing is admitted or launched from now on."""
         self.stopping.set()
-        self.cases.stop()
-        self.retro.stop()
-        self.chats.close()  # no chat look is admitted from now on
         for p in list(self.projects.values()):
             p.gate.close(0)
 
@@ -398,14 +370,8 @@ class Machine:
             for p in self.projects.values():
                 if p.state != "stopped":
                     p.stop()
-        if not self.cases.drain():  # its running session cancelled, so its result and spend are kept before the exit
-            self.say(f"the Spotter cases job did not end within {cases_job.DRAIN:.0f} s")
-        if not self.retro.drain():
-            self.say(f"Retro did not end within {DRAIN:.0f} s")
         if not self.spend.drain():  # a pass in flight writes what it found before the host's record goes
             self.say(f"the spend reconciliation pass did not end within {spend_reconcile.DRAIN:.0f} s")
-        if not self.chats.join(chats.CLOSE):  # outside the lock; the follower keeps its own lock until it ends
-            self.say("the chats follower is still ending; no other follower starts until it has")
         self.checks.drain()  # says itself when a check did not end
         self.reads.drain()  # a running read ends first; the stop is already set
         self.say("stopped: every project closed")
@@ -422,16 +388,16 @@ def _moving() -> registry.Settings:
 
 
 def _switched(say: Callable[[str], None]) -> str:
-    """The carry, this machine's move and the credit limits' upgrade, each once and silently; why not, else ''.
+    """The carry and this machine's move, each once and silently; why not, else ''.
 
-    D-01M5MZKEPWNASF6X3CNF4FEWZH for the carry and the move; D-01M5XCD49YHHR1NQKKY8TQD0C3 for the limits.
+    D-01M5MZKEPWNASF6X3CNF4FEWZH for the carry and the move.
     """
     shared, state = data_repo.locate(), registry.load()
     if shared is None:
         return ""  # without Global this machine keeps its own values
     why = settings_carry.sync(shared, state.global_written)  # every start: Global as the other machines left it
     settled = state.settings_moved and not state.global_written  # no write of this machine's waits to be reconciled
-    if settled and not settings_carry.due(shared) and not settings_carry.limits_due(shared):
+    if settled and not settings_carry.due(shared):
         if why:
             say(f"settings: the shared repository could not be brought current: {why}")
         return ""
@@ -441,17 +407,7 @@ def _switched(say: Callable[[str], None]) -> str:
         return f"carrying the built-in values into Global: {notice}"
     if not state.settings_moved and (notice := _move(shared, say)):
         return notice
-    return _limits(shared)
-
-
-def _limits(shared: data_repo.DataRepo) -> str:
-    """Save and publish Global in the credit limits' format once (D-01M5XCD49YHHR1NQKKY8TQD0C3); why not, else ''.
-
-    A git probe that fails raises, here and in ``limits_due``: the start keeps its pending reason and this machine's
-    last write, so the next start knows that write as its own and tries again.
-    """
-    notice = settings_carry.limits(shared, registry.load().global_written, _written)
-    return f"writing the credit limits into Global: {notice}" if notice else ""
+    return ""
 
 
 def _move(shared: data_repo.DataRepo, say: Callable[[str], None]) -> str:

@@ -19,7 +19,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 
 from owlbear_delivery_next.change_contracts import models as m
 from owlbear_delivery_next.change_contracts.round_records import FINAL, RoundFinding, RoundLoop, RoundPolicy
-from owlbear_delivery_next.change_flow import answer_kinds, round_flow
+from owlbear_delivery_next.change_flow import round_flow
 from owlbear_delivery_next.change_flow.moves import ask
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.state_store.store import Lock, Store
@@ -40,7 +40,28 @@ def stopped() -> m.Change:
     brief = m.Brief(version=1, approved_version=1, challenged=1, outcome="The shop lists its products")
     brief.approved = [brief.model_copy(deep=True)]
     c = m.Change(slug=SLUG, brief=brief, step=m.Step(kind=m.StepKind.PLAN))
-    ask(c, answer_kinds.spotter(m.StepKind.PLAN, STOPPED), NOW)
+    return with_stored_stop(c, STOPPED, NOW)
+
+
+def with_stored_stop(c: m.Change, reason: str, at: datetime) -> m.Change:
+    kind = c.step.kind
+    cause = f"gate:{kind}:spotter-ask"
+    q = m.Question(
+        id=f"q{len(c.questions) + 1}", step=kind, text=reason, cause=cause,
+        headline=(f"The Spotter stopped the {kind} step: allow what it stopped, run the step again with its reason, or "
+                  "replan? The step waits on your answer."),
+        parts=[m.Part(label="What the Spotter said", text=reason)],
+        options=[
+            m.Option(id="allow", label="Allow it: the brief is amended first, then the step goes on", short="Allow it",
+                     effect="The brief is amended to allow it first, then the step goes on."),
+            m.Option(id="again", label="Run it again with the Spotter's reason", next="retry", short="Run it again",
+                     effect="The step runs again with the Spotter's reason."),
+            m.Option(id="replan", label="Replan with the whole plan in view", next=m.StepKind.PLAN, short="Replan",
+                     effect="The planner plans again with the whole plan in view."),
+        ],
+    )  # fmt: skip
+    c.questions.append(q)
+    c.outcome = m.Outcome(exit=m.Exit.ASK, cause=cause, reason=reason, who="you", question=q.id, at=at)
     return c
 
 

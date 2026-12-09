@@ -39,18 +39,16 @@ from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github import account
 from owlbear_delivery_next.github.provider import MergeMethod
 from owlbear_delivery_next.impeccable import pack_files
-from owlbear_delivery_next.improvement import spotter
 from owlbear_delivery_next.local_system import data_repo, git_run, local_home
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.runtimes import model_choices, sdk_adapter, spend_reconcile, spotter_look
+from owlbear_delivery_next.runtimes import model_choices, sdk_adapter, spend_reconcile
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import carried, config, profile
 from owlbear_delivery_next.settings.config import MemoryValues
-from owlbear_delivery_next.settings.improvement import CATEGORIES, Spotter
 from owlbear_delivery_next.state_store import (
     backlog,
     backlog_issues,
@@ -180,13 +178,9 @@ def _carried_settings(monkeypatch):
         ask_before_merge=False,
     )
     monkeypatch.setattr(config, "BASE", complete_layer().model_copy(update={"prefs": prefs}))
-    monkeypatch.setattr(machine_settings, "BASE", carried.MACHINE.model_copy(update=IMPROVEMENT_MACHINE))
+    monkeypatch.setattr(machine_settings, "BASE", carried.MACHINE.model_copy(update={"update_check_hours_owlbear": 24}))
 
 
-IMPROVEMENT_MACHINE = {  # tests only: settings added after the carry start unset in production (2026-10-25)
-    "retro_after_change": "on", "retro_when_idle": "on", "enrolled_chats": [],
-    "update_check_hours_owlbear": 24,
-}  # fmt: skip
 INTERVALS = ("update_check_hours_owlbear",)
 
 
@@ -197,25 +191,20 @@ def intervals_unset(monkeypatch):
 
 
 def complete_layer():
-    """The carried values plus test values for what came later: the Spotter's settings, the retro roles and the
-    user-config switches, off (D-01M5YE4P5317N1HWD0QN6N05E0), the shell guard at strict (D-01M6DX04FRP680Z4GGHK5B9VRC),
+    """The carried values plus the quality judge,
+    user-config switches off (D-01M5YE4P5317N1HWD0QN6N05E0), the shell guard at strict (D-01M6DX04FRP680Z4GGHK5B9VRC),
     the memory values, as they once stood in code, GitHub writes by the repository owner's account (TD-402) and the
     shaper's 15 minutes before Delivery starts a missing brief challenge."""
     base = carried.layer()
-    spotter = Spotter(
-        switch="on", steer_share=0, intervention_cap=1, verbose="off", looks=["hand-off"], look_credit_limit=0.75,
-        **dict.fromkeys(CATEGORIES.values(), "record"),
-    )  # fmt: skip
     agents = base.agents | {
-        role: base.agents["curator"].model_copy(update={"model": "gpt-6.1-sol", "effort": "medium"})
-        for role in ("retro", "retro-review", "quality-judge")
+        "quality-judge": base.agents["curator"].model_copy(update={"model": "gpt-6.1-sol", "effort": "medium"})
     }
     agents["shaper"] = base.agents["shaper"].model_copy(update={"challenge_wait": 15})
     memory = MemoryValues(
         outstanding_boost=0.1, unremarkable_penalty=0.01, stale_factor=50, purge_days=30, preflight_cap=5,
         preflight_budget=2000, recall_limit=20, explore_slots=2, challenge_slots=2,
     )  # fmt: skip
-    update = {"spotter": spotter, "agents": agents, "guard_level": "strict", "memory": memory}
+    update = {"agents": agents, "guard_level": "strict", "memory": memory}
     update |= {"github_account": "repository-owner"}
     update |= dict.fromkeys(("load_user_instructions", "load_user_skills", "load_user_memory"), False)
     return base.model_copy(update=update)
@@ -295,7 +284,6 @@ def _no_shared_settings(tmp_path_factory, monkeypatch):
     root = tmp_path_factory.mktemp("worktrees").resolve()
     monkeypatch.setattr(worktree, "data_root", lambda: root)  # never the machine's worktrees
     monkeypatch.setattr(sdk_adapter, "CopilotClient", _no_runtime)  # never a real model session; fakes replace it
-    monkeypatch.setattr(spotter_look, "judged", _silent_look)  # nor a real Spotter look
     monkeypatch.setattr(sdk_adapter, "session_options", _no_instructions)  # fakes list no instruction sources
     # git never reaches GitHub (#804): a fixture's own GIT_CONFIG_GLOBAL hides HOME's .gitconfig but not this
     # environment's rule; the host's start drops the environment's, but every git it runs reads HOME's .gitconfig.
@@ -316,10 +304,9 @@ def _no_shared_settings(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _spotter_writes_end(_no_shared_settings):
-    """Every Spotter write a test queued ends before the test's home and patches go."""
+def _spend_writes_end(_no_shared_settings):
+    """Spend writes finish before the test's home and patches go."""
     yield
-    assert spotter.WORK.settled(10), "Spotter writes still running after the test"
     assert spend_reconcile.settled(10), "a spend reconciling pass still running after the test"
     assert spend_ledger.WRITER.settled(10), "spend ledger writes still running after the test"
     spend_ledger.WRITER.unwritten.clear()
@@ -335,10 +322,6 @@ def _update_checks_end(_no_shared_settings):
         t.join(max(0.0, deadline - time.monotonic()))
     left = sorted(t.name for t in threading.enumerate() if t.name in names)
     assert not left, f"update check threads still running after the test: {left}"
-
-
-async def _silent_look(_card: dict, _ctx: object, _meter: object) -> str:
-    return '{"category": "none", "note": "", "evidence": [], "state_change": null}'
 
 
 async def _no_instructions(*_args: object) -> None:

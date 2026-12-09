@@ -9,8 +9,6 @@ import { decisionForm, visualSection, beforeSection, roundRefused } from "./visu
 import { spendLines, planInfo, roundsInfo, stepper } from "./progress.mjs";
 import { activityLog, split } from "./activity.mjs";
 import { approval, briefInfo } from "./brief.mjs";
-import { watcherParts, watcherSection } from "./watcher.mjs";
-import { improvementSection } from "./improvement.mjs";
 import { detailsOn, detailsSwitch } from "./details.mjs";
 import { actionItems } from "./actions.mjs";
 import { toolUse } from "./tooluse.mjs";
@@ -112,12 +110,11 @@ function diagnosed(list) {
     <li>Recorded ${new Date(e.at).toLocaleString()}: ${e.reason}</li>`)}</ul>` : nothing;
 }
 
-// The evidence beside a shown stop that holds its own apart, after that stop's fold in the notice: one closed fold per
-// source, each fact once. A diagnostic that is the stop's evidence shows in the stop's fold only.
-function folds(d, r, watched) {
+// The diagnostics beside a shown stop that holds its evidence apart, after that stop's fold in the notice.
+// A diagnostic that is the stop's evidence shows in the stop's fold only.
+function folds(d, r) {
   const kept = (d.diagnostics ?? []).filter((e) => !r.evidence || e.reason !== r.evidence);
-  return html`${kept.length ? toggle(`${d.key}:diagnostics`, `Diagnostics (${kept.length})`, diagnosed(kept))
-    : nothing}${watched ? toggle(`${d.key}:watcher`, "Watcher", watcherParts(d.watcher)) : nothing}`;
+  return kept.length ? toggle(`${d.key}:diagnostics`, `Diagnostics (${kept.length})`, diagnosed(kept)) : nothing;
 }
 
 // The card's now line, less the failure being waited out (reading.failing): what happened names it already.
@@ -198,8 +195,6 @@ export function detailView(d) {
   const told = d.reading ?? { happened: d.line }, stop = Boolean(told.record || d.recovery);
   // the shown record decides: one holding its evidence apart folds each source; one with a single reason, as before
   const apart = stop && Boolean(told.apart), now = nowLine(d);
-  // beside such a stop, the watcher's counts show in their fold only: with the details, also where none were observed
-  const watched = apart && d.watcher && (on || d.watcher.outside || d.watcher.unresolved || d.watcher.reports.length);
   // a usage gate's question panel, unchanged, follows its stop notice and comes before the gate's evidence
   const grouped = stop && asking(d) && question !== nothing;
   const facts = [...(stop ? [told.why, told.evidence, ...(told.logged ?? []), ...(d.diagnostics ?? [])
@@ -221,7 +216,7 @@ export function detailView(d) {
     ${d.checks.filter((c) => c.waiting).map((c) => checkForm(c, d))}
     ${actionItems(d)}
     ${approvingNow ? approval(d) : nothing}
-    ${apart ? folds(d, told, watched) : diagnosed(d.diagnostics)}
+    ${apart ? folds(d, told) : diagnosed(d.diagnostics)}
     ${pictures && !deciding && !waiving ? info("Before and after", pictures.lines, unjudged,
       toggle("screenshots", `Screenshots (${pictures.count})`, pictures.shots))
       : unjudged !== nothing ? info("Before and after", unjudged) : nothing}
@@ -231,8 +226,6 @@ export function detailView(d) {
     ${on && d.rounds ? roundsInfo(d.rounds) : nothing}
     ${!approvingNow && (d.brief.outcome || d.criteria.length) ? briefInfo(d) : nothing}
     ${d.pullback && !behind ? pullbackNote(d.pullback, d) : nothing}
-    ${on && !apart ? watcherSection(d.watcher) : nothing}
-    ${improvementSection(d)}
     ${on ? info("Recent activity", activityLog(activity)) : nothing}
     ${spendLines(d.spend)}
     ${on ? toolUse(d) : nothing}`;

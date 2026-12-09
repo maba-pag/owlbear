@@ -22,7 +22,6 @@ from owlbear_delivery_next.machine_host import versions
 from owlbear_delivery_next.runtimes import model_choices, settings_read, settings_seen
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
-from owlbear_delivery_next.settings.improvement import ALLOWED, CATEGORIES
 from owlbear_delivery_next.state_store import machine_settings, registry, settings_carry
 from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, Store, read_layer
 
@@ -35,7 +34,6 @@ if TYPE_CHECKING:
     from playwright.sync_api import Page
 
 SESSIONS = "Agent sessions at once in one project"  # the row's name; its key is `sessions`
-LOOKS = "Spotter · Looks (hand-off, plan, state-change, sample)"
 TOKEN = {"authorization": "Bearer t"}
 READS_TIME = 60
 
@@ -189,27 +187,6 @@ def _unset_count(page, group: str) -> int:
     return int(page.locator(f"#unset-{group}").inner_text().split(", ", 1)[1].split(" ", 1)[0])
 
 
-def a_look_s_credit_limit_is_typed_as_an_amount(page) -> None:
-    """D-01M5XCD49YHHR1NQKKY8TQD0C3: it inherits Global's, and keystrokes keep a fraction as typed."""
-    look_limit = page.get_by_label("Credit limit per look", exact=True)
-    expect(look_limit).to_have_attribute("placeholder", "inherit (0.75)")
-    look_limit.press_sequentially("0.05")
-    expect(look_limit).to_have_value("0.05")
-
-
-def the_spotter_is_edited(page, pds) -> Any:
-    """The spotter's switch, looks, sample and credit limit, edited in the Guardrails group; returns the looks field."""
-    pds.group(page, "guardrails")
-    expect(page.locator("#spotter")).to_contain_text("inherit (on)")  # the switch, as Global sets it
-    pds.pick(page, "On or off", "off")
-    looks = page.get_by_label("Looks", exact=True)
-    expect(looks).to_have_attribute("placeholder", "inherit (hand-off)")
-    looks.fill("hand-off, sample")
-    page.get_by_label("Sampled actions", exact=True).fill("5")
-    a_look_s_credit_limit_is_typed_as_an_amount(page)
-    return looks
-
-
 def the_global_layer_kept_its_edit_and_takes_one_more(page, pds) -> None:
     """Global's draft stays through a project save; the curator's threshold is Global's alone (TD-400)."""
     pds.pick(page, "Layer", "global")
@@ -229,25 +206,12 @@ def the_global_layer_kept_its_edit_and_takes_one_more(page, pds) -> None:
     expect(threshold).to_have_value("95")
 
 
-def a_list_keeps_its_text_as_typed_and_counts_only_new_items(page, looks) -> None:
-    """Copilot, #662: a saved list written differently is no edit; extending it by keyboard keeps the comma."""
-    looks.fill("hand-off,sample")
-    expect(page.locator("#pending")).to_contain_text("No unsaved edits.")  # the global edit stays apart
-    looks.press_sequentially(",")
-    expect(looks).to_have_value("hand-off,sample,")
-    looks.press_sequentially(" plan")
-    expect(page.locator("#pending")).to_contain_text(f"{LOOKS}: hand-off, sample → hand-off,sample, plan")
-    looks.fill("hand-off, sample")
-
-
 @pytest.mark.browser
 def test_a_model_choice_brings_its_efforts_and_an_effort_it_lacks_blocks_the_save(store, pds) -> None:
     with settings_page(store, pds) as page:
-        rows = page.locator("#agents-rows")  # TD-286: a worker role's minutes; a look has none
+        rows = page.locator("#agents-rows")  # TD-286: each worker role's minutes
         expect(rows.locator("#set-agents-builder-minutes")).to_be_visible()
         expect(rows.locator("#set-agents-shaper-minutes")).to_be_visible()  # its amendment sessions' (TD-185)
-        expect(rows.locator("#set-agents-spotter-minutes")).to_have_count(0)
-        expect(rows.locator("#set-agents-spotter")).to_contain_text("n/a")
         minutes = rows.get_by_label("Minutes per session, builder")
         expect(minutes).to_have_attribute("placeholder", "inherit (40)")
         pds.pick(page, "Model for builder", "tiny")
@@ -305,7 +269,6 @@ def test_each_layer_keeps_its_own_drafts_and_a_save_sends_only_the_shown_layer(s
         labels.fill("inherit")  # a label may be named so: typing it never means "inherit"
         expect(labels).to_have_value("inherit")
         pds.pick(page, "The line Opened by OwlBear Delivery", "off")
-        looks = the_spotter_is_edited(page, pds)
         pds.group(page, "agents")
         at_once = page.get_by_label("Agent sessions at once in one project")  # TD-336
         expect(at_once).to_have_attribute("placeholder", "inherit (2)")
@@ -314,8 +277,6 @@ def test_each_layer_keeps_its_own_drafts_and_a_save_sends_only_the_shown_layer(s
         pds.answer(page, "Save project settings")
         expect(page.locator("#status")).to_have_text("Saved this-project's settings. They apply to the next session.")
         saved_merge_method_is_cleared_without_losing_preferences(page, pds, store)
-        pds.group(page, "guardrails")
-        a_list_keeps_its_text_as_typed_and_counts_only_new_items(page, looks)
         the_global_layer_kept_its_edit_and_takes_one_more(page, pds)
     project = store.read_config()
     assert (project.agents["builder"].max_rounds, project.design_failures, project.agents["builder"].minutes) == (
@@ -330,13 +291,6 @@ def test_each_layer_keeps_its_own_drafts_and_a_save_sends_only_the_shown_layer(s
         "ci_start_window_seconds": 320,
         "ask_before_merge": True,
     }
-    assert (project.spotter.switch, project.spotter.looks, project.spotter.sample_rate) == (
-        "off",
-        ["hand-off", "sample"],
-        5,
-    )
-    assert project.spotter.look_credit_limit == 0.05
-    assert project.spotter.steer_share is None  # the rest still inherit
     assert not store.global_path.exists()
 
 
@@ -385,7 +339,7 @@ def test_a_save_refused_by_a_newer_save_keeps_the_edits_and_the_next_save_lands(
         page.get_by_label("Minutes per session, builder").fill("35")
         page.get_by_label("Rounds at most, builder").fill("4")
         pds.group(page, "guardrails")
-        page.get_by_label("Steered share", exact=True).fill("10")
+        pds.pick(page, GUARD, "lenient")
         pds.group(page, "checks")  # D-01M63C92B83D61XFXTRXG8JAVB: edits in several groups, each group's counted
         pds.pick(page, "Merge method", "squash")
         unsaved = page.locator("#groups p-tag")
@@ -411,7 +365,7 @@ def test_a_save_refused_by_a_newer_save_keeps_the_edits_and_the_next_save_lands(
     minutes = (saved["agents"]["reviewer"]["minutes"], saved["agents"]["builder"]["minutes"])
     assert (saved["widths"], *minutes) == ([1600], 25, 35)
     assert (saved["agents"]["builder"]["max_rounds"], saved["prefs"]["merge_method"]) == (4, "squash")  # one save
-    assert saved["spotter"]["steer_share"] == 10
+    assert saved["guard_level"] == "lenient"
 
 
 def hold_linked_judge_control(page):
@@ -501,7 +455,7 @@ def test_an_address_opens_its_group_and_an_unset_setting_s_link_its_row(local_st
             ("set-prefs-merge_method", "checks", pds.select(page, "Merge method").get_by_role("combobox")),
             ("folder-title", "project", page.locator("#folder-title")),
             ("machine-title", "this-machine", page.locator("#machine-title")),
-            ("spotter-title", "guardrails", page.locator("#spotter-title")),
+            ("user-config-title", "guardrails", page.locator("#user-config-title")),
             ("curation-title", "memory", page.locator("#curation-title")),  # moved from Guardrails
             ("set-curator_threshold", "memory", page.locator("#set-curator_threshold")),  # read-only here: the row
             ("rounds-title", "agents", page.locator("#rounds-title")),
@@ -600,9 +554,7 @@ def test_the_filter_shows_only_the_unset_set_or_unsaved_rows_and_a_link_to_a_row
         expect(none).to_have_text("No setting in this group is unset.")
         pds.pick(page, "Show", "all")
         expect(none).to_be_hidden()
-        expect(panels).to_have_text(
-            ["Where you edit", "Spotter", "Your instructions, skills and memory", "Shell guard"]
-        )
+        expect(panels).to_have_text(["Where you edit", "Your instructions, skills and memory", "Shell guard"])
         pds.group(page, "agents")
         sessions, row = unset_link_reveals_a_row_and_undo_keeps_its_focus(page, pds, rows)
         page.get_by_label("Rounds at most, builder").fill("4")
@@ -901,10 +853,10 @@ def test_with_no_layer_setting_anything_the_page_names_every_unset_value_and_a_s
         at_once = page.get_by_label("Agent sessions at once in one project")
         expect(at_once).to_have_attribute("placeholder", "inherit (unset)")
         at_once.fill("3")
-        pds.pick(page, "Model for spotter", "tiny")  # one tier and no efforts: both still fillable
+        pds.pick(page, "Model for builder", "tiny")  # one tier and no efforts: both still fillable
         expect(page.locator("#agents-rows")).to_contain_text("no layer sets a context tier")
         page.locator("#agents-rows").get_by_role("button", name="Use the default tier").click()
-        pds.pick(page, "Effort for spotter", "medium")
+        pds.pick(page, "Effort for builder", "medium")
         pds.pick(page, "Model for reviewer", "claude-opus-5.5")  # its effort unset: listed, never blocking the save
         page.get_by_role("button", name="Save project settings").click()
         pds.answer(page, "Save project settings")
@@ -912,17 +864,14 @@ def test_with_no_layer_setting_anything_the_page_names_every_unset_value_and_a_s
         pds.group(page, "overview")
         expect(page.locator("#unset-agents")).to_contain_text(
             f"Agents and runs, {agents - 5} unset:"
-        )  # sessions, spotter's three, a model
+        )  # sessions, builder's three, reviewer's model
         expect(page.locator("#unset-guardrails")).to_contain_text(f"Guardrails, {guardrails} unset:")
-        pds.group(page, "guardrails")
-        for key in ("switch", "irreversible_harm"):  # its settings start unset too: their names stay red
-            expect(page.locator(f"#set-spotter-{key} p-text[color='error']")).to_have_count(1)
         pds.group(page, "agents")
-        expect(page.locator("#set-agents-spotter p-text[color='error']")).to_have_count(0)
+        expect(page.locator("#set-sessions p-text[color='error']")).to_have_count(0)
         assert errors == []  # a name that stops being red keeps a valid colour
     assert store.read_config().sessions == 3
-    spotter = store.settings().agent("spotter")  # a look needs only its model, effort and context
-    assert (spotter.model, spotter.effort, spotter.context) == ("tiny", "medium", "default")
+    builder = store.read_config().agents["builder"]
+    assert (builder.model, builder.effort, builder.context) == ("tiny", "medium", "default")
 
 
 def _layered(store: Store, monkeypatch, glob: dict, machine: dict, project: dict) -> None:
@@ -939,7 +888,6 @@ def _layered(store: Store, monkeypatch, glob: dict, machine: dict, project: dict
 GLOBAL = {
     "sessions": 2,
     "pr_marker": True,
-    "spotter": {"looks": ["hand-off"]},
     "agents": {"builder": {"model": "claude-opus-5.5", "effort": "high", "context": "long", "minutes": 40}},
 }
 
@@ -950,7 +898,7 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
 ) -> None:
     saved = {
         "sessions": 3, "pr_marker": False, "pr_labels": [], "load_user_memory": False,
-        "spotter": {"steer_share": 0}, "agents": {"builder": {"minutes": 55}},
+        "agents": {"builder": {"minutes": 55}},
     }  # fmt: skip
     _layered(store, monkeypatch, saved, {"sessions": 5}, {"sessions": 6})
     paths = {"project": store.config_path, "machine": store.machine_path, "global": store.global_path}
@@ -974,7 +922,6 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
         assert {name: path.read_bytes() for name, path in paths.items()} == before
         pds.group(page, "guardrails")
         expect(pds.select(page, MEMORY)).to_have_js_property("value", "off")
-        expect(page.get_by_label("Steered share", exact=True)).to_have_value("0")
         pds.group(page, "checks")
         expect(page.get_by_label(LABELS)).to_have_value("none")
         expect(pds.select(page, "The line Opened by OwlBear Delivery")).to_have_js_property("value", "off")
@@ -998,7 +945,7 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
     assert written["memory"]["outstanding_boost"] == 0.1
     assert (written["agents"]["builder"]["minutes"], written["agents"]["quality-judge"]["minutes"]) == (66, None)
     assert (written["sessions"], written["load_user_memory"]) == (None, False)
-    assert (written["pr_marker"], written["pr_labels"], written["spotter"]["steer_share"]) == (False, [], 0)
+    assert (written["pr_marker"], written["pr_labels"]) == (False, [])
     assert all(paths[name].read_bytes() == before[name] for name in ("project", "machine"))
 
 
@@ -1082,13 +1029,6 @@ def test_preview_and_unset_lines_follow_the_shown_layer(store, pds, monkeypatch)
         expect(_option(page, pds, "Effort for builder")).to_have_text("Unset")
         expect(page.locator("#set-agents-builder").get_by_role("button", name="Unset")).to_be_visible()
         expect(page.locator("#set-rounds-final_review")).to_contain_text("Unset: it then takes the builder's value")
-        pds.group(page, "guardrails")
-        looks, sample = page.get_by_label("Looks", exact=True), page.locator("#set-spotter-sample_rate")
-        expect(sample.locator("p-text[color='warning']")).to_have_count(0)
-        looks.fill("hand-off, sample")
-        expect(sample).to_contain_text(WARNED)
-        looks.fill("hand-off")
-        expect(sample.locator("p-text[color='warning']")).to_have_count(0)
         pds.group(page, "checks")
         expect(_option(page, pds, "Merge method")).to_have_text("Unset")
         expect(page.locator("#set-pr_labels")).to_contain_text(WARNED)
@@ -1192,12 +1132,6 @@ def _saved_by_keyboard(page, pds, button: str, whose: str) -> None:
 
 @pytest.mark.browser
 def test_guardrail_controls_serialize(local_store, pds, monkeypatch) -> None:
-    actions = {
-        "hand_off_fitness": "refuse-hand-off",
-        "course_and_constraints": "stop-and-ask",
-        "outside_state_changes": "stop-and-resume",
-        "irreversible_harm": "stop-and-ask",
-    }
     monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update=dict.fromkeys((*USER_KEYS, "guard_level"))))
     with settings_page(local_store, pds) as page:
         pds.group(page, "overview")
@@ -1206,14 +1140,6 @@ def test_guardrail_controls_serialize(local_store, pds, monkeypatch) -> None:
         pds.group(page, "guardrails")
         for key in (*USER_KEYS, "guard_level"):
             expect(page.locator(f"#set-{key} p-text[color='error']")).to_have_count(1)
-        for field, label in CATEGORY_LABELS.items():
-            select = pds.select(page, label)
-            category = next(c for c, f in CATEGORIES.items() if f == field)
-            assert select.locator("p-select-option").evaluate_all("os => os.map(o => o.value)") == [
-                "inherit",
-                *ALLOWED[category],
-            ]
-            pds.pick(page, label, actions[field])
         for label, value in ((INSTRUCTIONS, "on"), (SKILLS, "off"), (MEMORY, "on"), (GUARD, "lenient")):
             pds.pick(page, label, value)
             big_enough(pds.select(page, label).get_by_role("combobox"))
@@ -1222,7 +1148,6 @@ def test_guardrail_controls_serialize(local_store, pds, monkeypatch) -> None:
     saved = local_store.read_config()
     assert [getattr(saved, key) for key in USER_KEYS] == [True, False, True]
     assert saved.guard_level == "lenient"
-    assert {field: getattr(saved.spotter, field) for field in CATEGORY_LABELS} == actions
 
 
 GUARD = "Shell guard level"
@@ -1275,14 +1200,6 @@ def test_the_github_account_shows_the_account_it_resolves_to_in_each_layer(store
         )
     layers = (store.read_config(), read_layer(store.global_path, config.GlobalLayer))
     assert [layer.github_account for layer in layers] == [None, "repository-owner"]
-
-
-CATEGORY_LABELS = {
-    "hand_off_fitness": "Hand-off fitness",
-    "course_and_constraints": "Course and constraints",
-    "outside_state_changes": "Outside-state changes",
-    "irreversible_harm": "Irreversible harm",
-}
 
 
 def _refuse_config_once(monkeypatch, config_path: Path) -> None:

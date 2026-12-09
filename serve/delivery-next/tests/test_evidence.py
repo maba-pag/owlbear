@@ -19,8 +19,7 @@ from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system.mask import redact
 from owlbear_delivery_next.runtimes import sdk_adapter
-from owlbear_delivery_next.runtimes.sdk_adapter import Journal
-from owlbear_delivery_next.runtimes.watch_feed import NOW_LIMIT, summary
+from owlbear_delivery_next.runtimes.sdk_adapter import NOW_LIMIT, Journal, summary
 from owlbear_delivery_next.workflow_steps import check, publish
 
 

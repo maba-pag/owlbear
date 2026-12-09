@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from owlbear_delivery_next.change_flow import worktree
-from owlbear_delivery_next.improvement import cases, chatlogs
 from owlbear_delivery_next.local_system import local_home
+from owlbear_delivery_next.runtimes import session_register
 from owlbear_delivery_next.settings import roles
 from owlbear_delivery_next.state_store import spend_shares
 from owlbear_delivery_next.state_store.spend_ledger import Where
@@ -121,11 +121,11 @@ class Owners:
 
     def _read(self) -> dict[str, tuple[Where, str, str, str, str]]:
         out: dict[str, tuple[Where, str, str, str, str]] = {}
-        for run in _lines(cases.place() / "runs.jsonl"):  # a replay is machine-wide work, as its own lines say
+        folder = local_home.root() / "spotter"
+        for run in _lines(folder / "cases" / "runs.jsonl"):  # a replay is machine-wide work, as its own lines say
             for report in run.get("looks") or ():
                 if isinstance(report, dict) and report.get("id"):
                     out[str(report["id"])] = (Where(), "", "", "look", "import:cases")
-        folder = local_home.root() / "spotter"
         for path in sorted(folder.glob("records-*.jsonl")) if folder.is_dir() else ():
             for rec in _lines(path):
                 if rec.get("id"):
@@ -251,7 +251,7 @@ def _manifest() -> dict[str, dict[str, Any]]:
     """Each OwlBear session Retro's manifest names, with its first owner line."""
     out: dict[str, dict[str, Any]] = {}
     with contextlib.suppress(OSError):
-        for raw in (chatlogs.root() / "manifest.jsonl").read_text().splitlines():
+        for raw in (session_register.root() / "manifest.jsonl").read_text().splitlines():
             with contextlib.suppress(ValueError, TypeError, AttributeError):
                 line = json.loads(raw)
                 if line.get("event") == "started" and line.get("session"):
@@ -278,7 +278,10 @@ def _checkpoints(sid: str, checked: dict[str, Any], pending: dict[str, str]) -> 
     The latest is final when the session shut down, was not resumed since, and reported no less than its high.
     A log read and written before, and unchanged since, is not read again; this read is noted in *pending*.
     """
-    for path in (chatlogs.state() / sid / "events.jsonl", chatlogs.root() / "chatlogs" / sid / "log.jsonl.gz"):
+    for path in (
+        session_register.state() / sid / "events.jsonl",
+        session_register.root() / "chatlogs" / sid / "log.jsonl.gz",
+    ):
         try:
             seen = path.stat()
         except OSError:

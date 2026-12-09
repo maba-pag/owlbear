@@ -26,7 +26,6 @@ from owlbear_delivery_next.change_contracts.memory_curation_tools import MemoryC
 from owlbear_delivery_next.change_contracts.models import Change, Environment, Step, StepKind
 from owlbear_delivery_next.commands import chat_client, cli, mcp_server, setup
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.improvement import improvement_view
 from owlbear_delivery_next.local_system import codebase, data_place, local_home, maintenance, processes
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.machine_host import app, curation, project, serve
@@ -40,7 +39,6 @@ from owlbear_delivery_next.state_store import (
     profile_share,
     project_home,
     registry,
-    spotter_test,
 )
 from owlbear_delivery_next.state_store.store import Store, StoreError
 
@@ -78,14 +76,6 @@ def add(http, path: Path) -> dict:
     return r.json()
 
 
-def test_the_hosts_stop_drains_the_spotter_cases_job_whose_leases_are_on_the_machines_ledger(machine, monkeypatch):
-    assert machine.cases.maintenance is machine.maintenance
-    drained: list[bool] = []
-    monkeypatch.setattr(machine.cases, "drain", lambda: drained.append(True) or True)
-    machine.stop_all()
-    assert drained == [True]
-
-
 def test_one_host_serves_each_project_under_its_id_and_each_clone_finds_it(tmp_path, http, machine):
     a, b = add(http, clone(tmp_path / "a")), add(http, clone(tmp_path / "b"))
     listed = http.get("/api/next/projects").json()
@@ -114,22 +104,13 @@ def test_one_host_serves_each_project_under_its_id_and_each_clone_finds_it(tmp_p
     [
         (maintenance.Maintenance, "read", "GET", "/maintenance/sessions", None),
         (maintenance.Maintenance, "recover", "POST", "/maintenance/sessions/x/recover", {"rebooted": True}),
-        (spotter_test, "current", "GET", "/improvement", None),
-        (improvement_view, "looks", "GET", "/improvement/looks", None),
-        (improvement_view, "change_detail", "GET", "/improvement/change?project={id}&slug=a-1", None),
     ],
-    ids=["sessions", "recover", "overview", "looks", "change"],
+    ids=["sessions", "recover"],
 )
 def test_an_error_no_machine_route_catches_answers_whole_to_the_token(  # noqa: PLR0913, PLR0917 - its fixtures
-    tmp_path, http, monkeypatch, whole_error, seam, name, method, path, body
+    http, monkeypatch, whole_error, seam, name, method, path, body
 ):
     """#971: the machine's reads and the owner's recovery answer an error nothing catches whole, notes included."""
-    if "{id}" in path:
-        a = clone(tmp_path / "a")
-        store = Store.open(a)
-        with store.lock("a-1") as lock:
-            store.write(lock, Change(slug="a-1", step=Step(kind=StepKind.BUILD)))
-        path = path.format(id=add(http, a)["id"])
     note = "NOTE added on the way up"
 
     def fails(*_args: object, **_kwargs: object) -> None:
@@ -1001,9 +982,7 @@ def test_the_machine_s_settings_are_saved_against_the_revision_the_page_read(htt
     assert (read["settings"]["channel"], read["resolved"]["channel"], read["resolved"]["sources"]["channel"]) == (
         None, "minor", "default"
     )  # fmt: skip
-    unset = dict.fromkeys(("retro_run_credit_limit", "replay_run_credit_limit", "retro_after_change",
-                           "retro_when_idle", "enrolled_chats",  # Improvement's: none chosen here
-                           "update_check_hours_owlbear"))  # fmt: skip
+    unset = {"update_check_hours_owlbear": None}
     assert (saved.json()["settings"], registry.load().settings.channel) == (chosen | unset, "major")
     assert saved.json()["resolved"]["sources"]["channel"] == "machine"
     assert (stale.status_code, "changed since" in stale.json()["detail"], wrong.status_code) == (409, True, 422)

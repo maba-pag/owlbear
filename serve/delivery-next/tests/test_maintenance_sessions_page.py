@@ -8,10 +8,10 @@ import pytest
 from playwright.sync_api import expect
 from tests.maintenance_page import opened
 
-from owlbear_delivery_next.improvement import case_edits, cases
+from owlbear_delivery_next.local_system.maintenance import Maintenance
+from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.local_system.slots import Slots
-from owlbear_delivery_next.machine_host import cases_job
-from owlbear_delivery_next.runtimes import spotter_look
+from owlbear_delivery_next.runtimes.session_result import Run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -67,42 +67,19 @@ def test_a_held_session_is_released_only_after_a_confirmed_reboot_by_its_capture
         assert '"rebooted":true' in body.replace(" ", "")
 
 
-class Stuck:
-    """A session's runtime that neither stops nor can be forced to."""
-
-    async def stop(self) -> None:
-        msg = "the runtime does not answer"
-        raise RuntimeError(msg)
-
-    force_stop = stop
-
-
 @pytest.mark.browser
-def test_a_held_session_shows_its_whole_reason(tmp_path: Path, monkeypatch, pds, whole_error) -> None:
-    names = whole_error.splitlines()  # the sessions whose end was not confirmed: far over 300 characters together
-
-    async def asked(_text: str, _meter: object, _role: object) -> str:
-        for name in names:
-            await spotter_look.teardown(Stuck(), None, name)
-        return "{}"
-
-    monkeypatch.setattr(cases_job, "limits", lambda: {"replay": 10.0, "retro": 5.0, "look": 1.0})
-    monkeypatch.setattr(cases_job, "role", lambda _name: cases_job.RoleModel(model="m", effort="medium"))
-    said: list[str] = []
+def test_a_held_session_shows_its_whole_reason(tmp_path: Path, pds, whole_error) -> None:
     slots = Slots(lambda: 1)
     slots.open()
-    job = cases_job.CasesJob(slots, asked=asked, shared=lambda: None, say=said.append)
-    cid = cases.freeze({"intent": {"task": "t"}}, {"source": "pilot", "family": "f"})
-    entry = {"stage": "candidate", "call": "none", "why": "why", "example": "", "review": None}
-    cases.commit(cases.current()["n"], {cid: entry}, "t", "add")
-    case_edits.check_request([cid], "t")
-    job.tick(0.0)
-    reason = f"the end of Spotter cases sessions was not confirmed: {', '.join(names)}"
-    assert said == [f"Spotter cases: {reason}; the job waits until Maintenance recovers it"]
+    ledger = Maintenance(slots)
+    lease = ledger.begin("p", "pack", "pack", str(tmp_path))
+    reason = f"the end of the pack session was not confirmed: {whole_error}"
+    ledger.finished(lease, Run("s", "error", termination=Termination(confirmed=False, problems=(reason,))))
+    assert ledger.read()["sessions"][0]["state"] == "held"
 
     with opened(tmp_path, pds) as (page, base):
-        page.route("**/maintenance/sessions**", lambda route: route.fulfill(json=job.maintenance.read()))
+        page.route("**/maintenance/sessions**", lambda route: route.fulfill(json=ledger.read()))
         page.goto(f"{base}/maintenance#token=tok")
-        shown = page.locator("#sessions > li p-text", has_text="The end of Spotter cases")
+        shown = page.locator("#sessions > li p-text", has_text="The end of the pack session")
         shown.wait_for()
         assert shown.evaluate("e => e.textContent") == f"T{reason[1:]}."

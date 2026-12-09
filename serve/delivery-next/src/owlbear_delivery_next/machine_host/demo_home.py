@@ -26,7 +26,6 @@ from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.machine_host import demo_changes
 from owlbear_delivery_next.settings import carried
 from owlbear_delivery_next.settings.config import GlobalLayer, MemoryValues, Prefs
-from owlbear_delivery_next.settings.improvement import CATEGORIES, Spotter
 from owlbear_delivery_next.state_store import registry
 
 GITHUB, OFFLINE = "https://github.com/", "/nonexistent/offline-in-demo/"
@@ -98,14 +97,10 @@ def _global() -> GlobalLayer:
     """A complete Global layer: the carried values and every setting that came later, so nothing is unset."""
     base = carried.layer()
     agents = base.agents | {
-        role: base.agents["curator"].model_copy(update={"model": "gpt-6.1-sol", "effort": "medium"})
-        for role in ("retro", "retro-review", "quality-judge")
+        "quality-judge": base.agents["curator"].model_copy(update={"model": "gpt-6.1-sol", "effort": "medium"}),
     }
     agents["shaper"] = base.agents["shaper"].model_copy(update={"challenge_wait": 15})
-    machine = carried.MACHINE.model_copy(update={
-        "retro_after_change": "on", "retro_when_idle": "on", "enrolled_chats": [],
-        "update_check_hours_owlbear": 24,
-    })  # fmt: skip
+    machine = carried.MACHINE.model_copy(update={"update_check_hours_owlbear": 24})
     return base.model_copy(update={
         "agents": agents, "machine": machine, "machine_moved": True, "guard_level": "strict",
         "github_account": "repository-owner",
@@ -115,8 +110,6 @@ def _global() -> GlobalLayer:
         "memory": MemoryValues(outstanding_boost=0.1, unremarkable_penalty=0.01, stale_factor=50, purge_days=30,
                                preflight_cap=5, preflight_budget=2000, recall_limit=20, explore_slots=2,
                                challenge_slots=2),
-        "spotter": Spotter(switch="on", steer_share=0, intervention_cap=1, verbose="off", looks=["hand-off"],
-                           look_credit_limit=0.75, **dict.fromkeys(CATEGORIES.values(), "record")),
     })  # fmt: skip
 
 
