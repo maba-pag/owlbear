@@ -291,12 +291,9 @@ def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shap
         if f["state"] == "open"
     ]
     assert {a["finding"] for a in answers} == {f"F{i}" for i in range(2, 13)}
-    for key in ("F1", "F13"):
-        rejected = shaping.ask_challenge(1, answers=[*answers, answers[0] | {"finding": key}])
-        assert (rejected.status_code, rejected.json()["detail"]) == (
-            422,
-            f"answers: {key} are not outstanding findings",
-        )
+    notes = [answers[0] | {"finding": key} for key in ("F1", "F13")]
+    rejected = shaping.ask_challenge(1, answers=[*answers, *notes])
+    assert (rejected.status_code, rejected.json()["detail"]) == (422, "answers: F1, F13 are not outstanding findings")
     assert chat.challenge_brief("c1", 1, answers[:-1])["requested"] is False
     shaping.verdicts.append(verdict(upheld={a["finding"]: False for a in answers}))
     clean = chat.challenge_brief("c1", 1, answers)

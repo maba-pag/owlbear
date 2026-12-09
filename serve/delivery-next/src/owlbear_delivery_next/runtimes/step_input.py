@@ -468,11 +468,10 @@ def plan(change: Change, profile: Profile, worktree: Path, others: Mapping[str, 
         proof_input.CONTEXT,
         *handed_on_proof(
             change,
-            "Shaping did not answer these. Check a claim against the approved brief and the source when it affects "
-            "a task or the proof of an approved criterion. If it holds, choose a feasible witness at the same "
-            "boundary for the same case under the usual proof rules. A handed-on finding is not a new requirement, "
-            "a test order or a gate. Do not add work merely to clear one or change the approved brief to "
-            "accommodate it.",
+            "Check a claim against the approved brief and the source when it affects a task or the proof of an "
+            "approved criterion. If it holds, choose a feasible witness at the same boundary for the same case "
+            "under the usual proof rules. A handed-on finding is not a new requirement, a test order or a gate. "
+            "Do not add work merely to clear one.",
         ),
         "",
         "## Packages (project profile)",
