@@ -186,7 +186,7 @@ def _new_findings(read: review.BriefRead, active: review.Request, current: revie
             reader, f = item
             place = brief_snapshot.key_of(f.place, current.items)
             keys = brief_snapshot.keys_at(f.place, current.items)
-            state: review.State = "handed_on" if f.repeats and f.kind == "proof" else "open"
+            state: review.State = "handed_on" if f.kind == "proof" else "open"
             found = review.BriefFinding(
                 **f.model_dump(),
                 id=f"F{len(read.findings) + 1}",
@@ -198,6 +198,17 @@ def _new_findings(read: review.BriefRead, active: review.Request, current: revie
             )
             read.findings.append(found)
     return any(streams)
+
+
+def _apply_check(f: review.BriefFinding, check: review.Checked) -> None:
+    if check.settled:
+        f.state = "settled"
+    elif f.kind == "proof":
+        f.state = "handed_on"
+    else:
+        f.state = "escalated" if f.earlier_answer is not None else "open"
+    f.owner = f.state == "escalated"
+    f.judgement = check.reason
 
 
 def complete(c: Change, active: review.Request, now: datetime) -> None:
@@ -218,23 +229,22 @@ def complete(c: Change, active: review.Request, now: datetime) -> None:
             else:
                 f.attached = False
         if (check := checks.get(f.id)) is not None:
-            f.owner = not check.settled and f.kind != "proof"
-            f.state = "settled" if check.settled else "escalated" if f.owner else "handed_on"
-            f.judgement = check.reason
+            _apply_check(f, check)
     raised = _new_findings(read, active, current)
+    outstanding = addressing(c)
     read.snapshot, read.request = current, None
     read.verdicts.append(
         Verdict(
             round=active.round,
             version=active.version,
-            upheld=sum(f.id in checks and f.state == "escalated" for f in read.findings),
+            upheld=sum(f.id in checks for f in outstanding),
         )
     )
     b = c.brief
     b.requested = None
     if raised:
         b.approve_if_clean = None
-    if addressing(c):
+    if outstanding:
         b.challenged = b.approve_if_clean = None
     else:
         b.challenged = active.version

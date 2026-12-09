@@ -476,9 +476,8 @@ An exhausted merge-check inventory stop offers **Pause or abandon the Change**, 
 The recorded stop remains visible even while paused.
 
 A brief's findings are settled in its shaping chat, not on the Changes page. A finding about automated proof
-that shaping does not settle goes to planning and needs nothing from you. When the brief panel says that
-findings wait or that your choice is needed, use **Continue in the shaping chat**. Delivery posts nothing into a
-chat for this.
+goes to planning as a note and needs nothing from you. When the brief panel says that findings wait or that
+your choice is needed, use **Continue in the shaping chat**. Delivery posts nothing into a chat for this.
 
 Cleanup verifies the preservation of work held only in a Change's worktree before removing it.
 Archives retain regular-file permissions and symbolic links, including dangling links, without

@@ -15,7 +15,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.round_records import Verdict
-from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, loop, status
+from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, loop, status, versions
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import chat_client, runner
 from owlbear_delivery_next.local_system.codebase import CURRENT
@@ -157,21 +157,23 @@ def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(
     shaping.verdicts.append(verdict("AC-1", upheld={"F1": False, "F2": True}, kind="proof"))
     c = shaping.step()
     assert "the scope is the source folder" in shaping.told[-1].message
-    assert (c.brief_read.findings[1].state, c.brief_read.findings[1].owner) == ("escalated", True)
-    proof = c.brief_read.findings[2]
-    assert (proof.id, proof.kind, proof.state, proof.owner) == ("F3", "proof", "open", False)
-    assert "AC-1" in c.brief.specified
-    bad_answer = [
-        {"finding": key, "disposition": "no_change", "reason": "see the brief", "owner_choice": "What should it say?"}
-        for key in ("F3", "F2")
-    ]
-    assert (
-        "answers: F3 is automated proof: answer it without the owner"
-        in (shaping.ask_challenge(2, answers=bad_answer).json()["detail"])
-    )
-    assert action(c) == status.CONTINUE
-    assert shaping.ask_challenge(2, {"F2": "still no"}).status_code == 422
+    f2 = c.brief_read.findings[1]
+    assert (f2.state, f2.owner, f2.judgement) == ("open", False, "see the brief")
+    assert versions.brief(c)["versions"][-1]["state"] == "findings"
     assert c.brief_read.verdicts == [Verdict(round=1, version=1), Verdict(round=2, version=2, upheld=1)]
+    proof = c.brief_read.findings[2]
+    assert (proof.id, proof.kind, proof.state, proof.owner, proof.answer) == ("F3", "proof", "handed_on", False, None)
+    assert "AC-1" in c.brief.specified
+    assert action(c) == status.CONTINUE
+    assert shaping.ask_challenge(2).status_code == 422
+    assert shaping.ask_challenge(2, {"F2": "the source folder excludes the generated files"}).status_code == 200
+    shaping.verdicts.append(verdict(upheld={"F2": True}))
+    c = shaping.step()
+    f2 = c.brief_read.findings[1]
+    assert (f2.state, f2.owner, f2.judgement) == ("escalated", True, "see the brief")
+    assert f2.earlier_answer.reason == "the scope is the source folder"
+    assert shaping.ask_challenge(2, {"F2": "still no"}).status_code == 422
+    assert c.brief_read.verdicts[-1] == Verdict(round=3, version=2, upheld=1)
 
 
 @pytest.mark.parametrize("kind", ["proof", "commitment"])
@@ -242,6 +244,7 @@ def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping
     )
     assert (brief_rounds.clean(c), c.brief.challenged) == (proof, 5 if proof else None)
     assert c.brief.approve_if_clean is None
+    assert not proof or shaping.approve(5).json() == {"accepted": "brief-approval"}
 
 
 def test_a_stale_or_approved_version_is_refused_and_nothing_changes(shaping):
@@ -264,9 +267,11 @@ def test_a_stale_or_approved_version_is_refused_and_nothing_changes(shaping):
 def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shaping, monkeypatch, chat_replied):
     shaping.save()
     shaping.host.paused = lambda: True  # TD-287: the challenge the owner's chat asks for runs while paused
-    shaping.verdicts += [
-        verdict(*([place] * n), kind="proof") for place, n in [("AC-1", 4), ("scope", 3), ("outcome", 3), ("title", 3)]
-    ]
+    counts = [("AC-1", 4), ("scope", 3), ("outcome", 3), ("title", 3)]
+    need, build, pipeline, route = [verdict(*([place] * n)) for place, n in counts]
+    need.findings[0] = verdict("AC-1", kind="proof").findings[0]
+    need.findings[-1] = verdict("AC-1", kind="proof").findings[0]
+    shaping.verdicts += [need, build, pipeline, route]
     chat, _ = chat_of(shaping, chat_replied)
     monkeypatch.setattr(chat_client, "POLL", 0)
     monkeypatch.setattr(chat_client, "_pause", lambda _s: shaping.step())  # the host runs meanwhile
@@ -283,9 +288,14 @@ def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shap
     answers = [
         {"finding": f["id"], "disposition": "no_change", "reason": "the equality check covers exact text"}
         for f in out["findings"]
+        if f["state"] == "open"
     ]
+    assert {a["finding"] for a in answers} == {f"F{i}" for i in range(2, 13)}
+    notes = [answers[0] | {"finding": key} for key in ("F1", "F13")]
+    rejected = shaping.ask_challenge(1, answers=[*answers, *notes])
+    assert (rejected.status_code, rejected.json()["detail"]) == (422, "answers: F1, F13 are not outstanding findings")
     assert chat.challenge_brief("c1", 1, answers[:-1])["requested"] is False
-    shaping.verdicts.append(verdict(upheld={a["finding"]: a["finding"] in {"F1", "F13"} for a in answers}))
+    shaping.verdicts.append(verdict(upheld={a["finding"]: False for a in answers}))
     clean = chat.challenge_brief("c1", 1, answers)
     assert clean["approvable"] is True
     assert clean["next"] == (
@@ -294,10 +304,9 @@ def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shap
     )
     handed = [f for f in clean["findings"] if f["state"] == "handed_on"]
     assert [(f["id"], f["kind"], f["owner"], f["judgement"]) for f in handed] == [
-        ("F1", "proof", False, "see the brief"),
-        ("F13", "proof", False, "see the brief"),
+        ("F1", "proof", False, ""),
+        ("F13", "proof", False, ""),
     ]
-    assert "Kind: proof" in shaping.told[-1].message
     assert shaping.change().brief_read.verdicts[-1].upheld == 0
     assert chat.await_challenge("c1", 1)["findings"] == clean["findings"]
     assert chat.show_status("c1")["brief"]["challenge"]["findings"] == clean["findings"]
@@ -459,7 +468,7 @@ def test_a_challenge_asked_for_by_the_tool_ends_with_who_must_act_when_the_chang
 def test_three_brief_reviewers_pass_and_an_operational_failure_keeps_their_results(shaping):
     shaping.save()
     shaping.ask_challenge(1)
-    shaping.verdicts += [verdict(), verdict(), verdict(), None, verdict()]
+    shaping.verdicts += [verdict("AC-1", kind="proof"), verdict(), verdict(), None, verdict()]
     c = shaping.step()
     lp = c.brief_read
     assert (lp.verdicts, c.brief.challenged, c.brief.approved_version) == ([], None, None)
@@ -468,6 +477,7 @@ def test_three_brief_reviewers_pass_and_an_operational_failure_keeps_their_resul
     assert c.step.mode == brief_rounds.CHALLENGE
     c = shaping.step()
     assert (len(c.brief_read.verdicts), c.brief.challenged, c.brief_read.request) == (1, 1, None)
+    assert [(f.id, f.state, f.owner) for f in c.brief_read.findings] == [("F1", "handed_on", False)]
     assert len(shaping.told) == 5
     assert [cfg.message.split("Your question: ")[1].split(".")[0].split(",")[0] for cfg in shaping.told] == [
         "need",
@@ -476,3 +486,23 @@ def test_three_brief_reviewers_pass_and_an_operational_failure_keeps_their_resul
         "can this brief go from approval to merge as written?\n\n1",
         "can this brief go from approval to merge as written?\n\n1",
     ]
+    c.brief_read.findings[0].state = "open"  # as on a draft whose proof finding was read before the update
+    c.brief.challenged = None
+    shaping.store.write(Lock(shaping.slug), c)
+    owner_answer = {
+        "finding": "F1",
+        "disposition": "no_change",
+        "reason": "see the brief",
+        "owner_choice": "What should it say?",
+    }
+    assert (
+        "answers: F1 is automated proof: answer it without the owner"
+        in shaping.ask_challenge(1, answers=[owner_answer]).json()["detail"]
+    )
+    assert shaping.ask_challenge(1, {"F1": "the equality check covers exact text"}).status_code == 200
+    shaping.verdicts.append(verdict(upheld={"F1": True}))
+    c = shaping.step()
+    assert "Kind: proof" in shaping.told[-1].message
+    f1 = c.brief_read.findings[0]
+    assert (f1.state, f1.owner, f1.judgement) == ("handed_on", False, "see the brief")
+    assert (c.brief.challenged, c.brief_read.verdicts[-1].upheld) == (1, 0)

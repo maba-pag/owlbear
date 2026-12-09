@@ -69,7 +69,7 @@ BRIEF_LEAD = (
     "The question below is yours. Read the whole brief, and read the code and configuration your question needs. "
     "Report only problems with a consequence in ordinary use. Give each problem's place, what is wrong with "
     "evidence, and the ordinary case in which it shows. Submit the problem, not a proposed fix. "
-    "Delivery sends every finding to the shaper."
+    "Delivery hands a finding of kind `proof` on to planning as a note; the shaper answers every other finding."
 )
 ROUTE = (
     "## Route\n\n"
