@@ -111,13 +111,7 @@ def verdict(
 ) -> review.BriefReadResult:
     checked = [review.Checked(finding=k, settled=not u, reason="see the brief") for k, u in (upheld or {}).items()]
     found = [
-        review.Finding(
-            kind=kind,
-            state="handed_on" if kind == "proof" else "open",
-            place=p,
-            problem="Untestable output",
-            ordinary_case="Ada cannot check the output",
-        )
+        review.Finding(kind=kind, place=p, problem="Untestable output", ordinary_case="Ada cannot check the output")
         for p in places
     ]
     return review.BriefReadResult(findings=found, checked=checked)
@@ -138,13 +132,7 @@ def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(
     unclassified = review.BriefReadResult(
         findings=[review.Finding(place="AC-1", problem="Untestable output", ordinary_case="Ada cannot check it")]
     )
-    assert review.Expectation().errors(unclassified) == [
-        "findings[0].kind: give proof or commitment",
-        "findings[0].state: give open or handed_on",
-    ]
-    bad_proof = verdict("AC-1", kind="proof")
-    bad_proof.findings[0].state = "open"
-    assert review.Expectation().errors(bad_proof) == ["findings[0].state: proof must be handed_on"]
+    assert review.Expectation().errors(unclassified) == ["findings[0].kind: give proof or commitment"]
     assert action(shaping.change()) == status.CONTINUE
     assert "needs its first challenge" in shaping.approve(1).json()["detail"]
     assert shaping.ask_challenge(1).status_code == 200
@@ -235,7 +223,6 @@ def test_a_save_after_the_loop_ended_needs_one_more_round_on_the_changes(shaping
     assert shaping.approve(5).json() == {"accepted": "brief-challenge"}
     repeat = review.Finding(
         kind=kind,
-        state="handed_on" if kind == "proof" else "open",
         place="AC-1",
         problem="The changed title promises a kind farewell the criterion does not check",
         ordinary_case="Ada receives an abrupt farewell that passes the criterion",
@@ -283,8 +270,7 @@ def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shap
     counts = [("AC-1", 4), ("scope", 3), ("outcome", 3), ("title", 3)]
     need, build, pipeline, route = [verdict(*([place] * n)) for place, n in counts]
     need.findings[0] = verdict("AC-1", kind="proof").findings[0]
-    need.findings[-1].state = "handed_on"
-    need.findings[-1].problem = "The criterion has an awkward phrase."
+    need.findings[-1] = verdict("AC-1", kind="proof").findings[0]
     shaping.verdicts += [need, build, pipeline, route]
     chat, _ = chat_of(shaping, chat_replied)
     monkeypatch.setattr(chat_client, "POLL", 0)
@@ -316,12 +302,13 @@ def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shap
     clean = chat.challenge_brief("c1", 1, answers)
     assert clean["approvable"] is True
     assert clean["next"] == (
-        "Nothing is left to settle in brief v1. Planning receives F1 and F13. You can approve this version."
+        "Nothing is left to settle in brief v1. Planning checks the automated proof of F1 and F13. "
+        "You can approve this version."
     )
     handed = [f for f in clean["findings"] if f["state"] == "handed_on"]
     assert [(f["id"], f["kind"], f["owner"], f["judgement"]) for f in handed] == [
         ("F1", "proof", False, ""),
-        ("F13", "commitment", False, ""),
+        ("F13", "proof", False, ""),
     ]
     assert shaping.change().brief_read.verdicts[-1].upheld == 0
     assert chat.await_challenge("c1", 1)["findings"] == clean["findings"]
@@ -491,11 +478,9 @@ def test_three_brief_reviewers_pass_and_an_operational_failure_keeps_their_resul
     assert list(lp.request.readers) == ["need", "build", "pipeline"]
     assert "route" in c.outcome.reason.lower()
     assert c.step.mode == brief_rounds.CHALLENGE
-    lp.request.readers["need"].findings[0].state = None  # as an accepted result from before the field
-    shaping.store.write(Lock(shaping.slug), c)
     c = shaping.step()
-    assert (len(c.brief_read.verdicts), c.brief.challenged, c.brief_read.request) == (1, None, None)
-    assert [(f.id, f.state, f.owner) for f in c.brief_read.findings] == [("F1", "open", False)]
+    assert (len(c.brief_read.verdicts), c.brief.challenged, c.brief_read.request) == (1, 1, None)
+    assert [(f.id, f.state, f.owner) for f in c.brief_read.findings] == [("F1", "handed_on", False)]
     assert len(shaping.told) == 5
     assert [cfg.message.split("Your question: ")[1].split(".")[0].split(",")[0] for cfg in shaping.told] == [
         "need",
@@ -504,6 +489,9 @@ def test_three_brief_reviewers_pass_and_an_operational_failure_keeps_their_resul
         "can this brief go from approval to merge as written?\n\n1",
         "can this brief go from approval to merge as written?\n\n1",
     ]
+    c.brief_read.findings[0].state = "open"  # as on a draft whose proof finding was read before the update
+    c.brief.challenged = None
+    shaping.store.write(Lock(shaping.slug), c)
     owner_answer = {
         "finding": "F1",
         "disposition": "no_change",

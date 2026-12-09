@@ -825,7 +825,6 @@ class Picking:
                     findings=[
                         brief_review.Finding(
                             kind="commitment",
-                            state="open",
                             place=f.place,
                             problem=f.problem,
                             ordinary_case="The brief gives no way to check the result.",

@@ -33,11 +33,6 @@ class Finding(Args):
             "`commitment`. A problem that is both is two findings."
         ),
     )
-    state: Literal["open", "handed_on"] | None = Field(
-        default=None,
-        description="Required. `open`: the problem holds up this brief under the rule in your message. "
-        "`handed_on`: a note for planning. A `proof` finding is always `handed_on`. When unsure, `open`.",
-    )
     place: Text = Field(
         description="Give the criterion ID, check key, state key or brief field. "
         "Quote the sentence if the place names more than one sentence."
@@ -89,10 +84,6 @@ class Expectation:
         for i, finding in enumerate(result.findings):
             if finding.kind is None:
                 errors.append(f"findings[{i}].kind: give proof or commitment")
-            if finding.state is None:
-                errors.append(f"findings[{i}].state: give open or handed_on")
-            elif finding.kind == "proof" and finding.state == "open":
-                errors.append(f"findings[{i}].state: proof must be handed_on")
             if finding.repeats and finding.repeats not in self.earlier:
                 errors.append(f"findings[{i}].repeats: name an earlier finding from this Change")
         return errors

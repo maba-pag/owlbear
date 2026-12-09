@@ -72,8 +72,7 @@ def revising(c: Change) -> None:
 def test_details_off_then_on(c1, pds) -> None:
     def handed_on(c: Change) -> None:
         finding = c.brief_read.findings[-1]
-        finding.kind, finding.state = "commitment", "handed_on"
-        finding.problem = "The brief uses two names for the same timing chart."
+        finding.kind, finding.state, finding.repeats = "proof", "handed_on", "F5"
         checked = c.brief_read.findings[3]
         checked.earlier_answer = Answer(finding=checked.id, disposition="no_change", reason="The chart is usable.")
         checked.answer = Answer(
@@ -107,8 +106,6 @@ def test_details_off_then_on(c1, pds) -> None:
         expect(detail.get_by_role("button", name=re.compile(r"^Approve v[1-3]$"))).to_have_count(0)  # past versions
         for hidden in ("Brief challenge findings", "Decisions this work follows", "Recent activity"):
             expect(detail.get_by_role("heading", name=hidden)).to_have_count(0)
-        expect(detail.get_by_text("route, F6:", exact=False)).to_have_count(0)
-        expect(detail.get_by_text("Goes to planning", exact=True)).to_have_count(0)
         expect(detail.locator(".actions")).to_have_count(0)  # v4 is named once, in its brief panel
 
         pds.settled(page)
@@ -123,15 +120,16 @@ def test_details_off_then_on(c1, pds) -> None:
         expect(detail.get_by_text("Goes to planning", exact=True)).to_be_visible()
         expect(detail.get_by_role("button", name="Revise the brief in a new chat")).to_be_visible()
         expect(detail).to_contain_text("Shaper's answer: Both decisions govern how a brief is shaped")
-        expect(detail).to_contain_text("Shaper's answer: The revised check uses the keyboard.")
-        expect(detail).to_contain_text("Route's judgement: The revised check covers the missing step.")
+        reviewed = detail.get_by_text("Shaper's answer: The revised check uses the keyboard.", exact=True)
+        expect(reviewed).to_be_visible()
+        expect(reviewed.locator("xpath=following-sibling::*[1]")).to_have_text(
+            "Route's judgement: The revised check covers the missing step."
+        )
         expect(versions).to_have_count(4)  # what shows without the details stays
 
         switch.focus()
         page.keyboard.press("Space")  # the switch works from the keyboard
         expect(detail.get_by_text("Brief challenge findings", exact=True)).to_have_count(0)
-        expect(detail.get_by_text("route, F6:", exact=False)).to_have_count(0)
-        expect(detail.get_by_text("Goes to planning", exact=True)).to_have_count(0)
 
 
 @pytest.mark.browser

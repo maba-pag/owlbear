@@ -66,7 +66,10 @@ def _clean_reason(c: Change) -> str:
     if not ids:
         return f"No findings remain for brief v{version}. You can approve this version."
     names = " and ".join((", ".join(ids[:-1]), ids[-1])) if len(ids) > 1 else ids[0]
-    return f"Nothing is left to settle in brief v{version}. Planning receives {names}. You can approve this version."
+    return (
+        f"Nothing is left to settle in brief v{version}. Planning checks the automated proof of {names}. "
+        "You can approve this version."
+    )
 
 
 def next_reason(c: Change) -> str:
@@ -183,9 +186,9 @@ def _new_findings(read: review.BriefRead, active: review.Request, current: revie
             reader, f = item
             place = brief_snapshot.key_of(f.place, current.items)
             keys = brief_snapshot.keys_at(f.place, current.items)
-            state = f.state or ("handed_on" if f.repeats and f.kind == "proof" else "open")
+            state: review.State = "handed_on" if f.kind == "proof" else "open"
             found = review.BriefFinding(
-                **f.model_dump(exclude={"state"}),
+                **f.model_dump(),
                 id=f"F{len(read.findings) + 1}",
                 reader=reader,
                 raised=active.round,
@@ -198,13 +201,13 @@ def _new_findings(read: review.BriefRead, active: review.Request, current: revie
 
 
 def _apply_check(f: review.BriefFinding, check: review.Checked) -> None:
-    f.owner = not check.settled and f.kind != "proof" and f.earlier_answer is not None
     if check.settled:
         f.state = "settled"
     elif f.kind == "proof":
         f.state = "handed_on"
     else:
-        f.state = "escalated" if f.owner else "open"
+        f.state = "escalated" if f.earlier_answer is not None else "open"
+    f.owner = f.state == "escalated"
     f.judgement = check.reason
 
 
