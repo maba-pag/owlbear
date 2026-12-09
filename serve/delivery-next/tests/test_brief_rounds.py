@@ -25,8 +25,6 @@ from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store.store import Lock, Store
 
-from .test_chat_contract import frozen
-
 NOW = datetime(2026, 10, 18, 4, tzinfo=UTC)
 K = StepKind
 DRAFT = {
@@ -317,8 +315,8 @@ def test_the_chat_tool_waits_for_the_verdict_and_returns_the_findings_by_id(shap
     shaping.verdicts.append(verdict(upheld={a["finding"]: False for a in answers}))
     clean = chat.challenge_brief("c1", 1, answers)
     assert clean["approvable"] is True
-    assert clean["next"] == " ".join(frozen()["wording"]["GET /chat/challenge/{slug}.next.handed_on"]).format(
-        version=1, names="F1 and F13"
+    assert clean["next"] == (
+        "Nothing is left to settle in brief v1. Planning receives F1 and F13. You can approve this version."
     )
     handed = [f for f in clean["findings"] if f["state"] == "handed_on"]
     assert [(f["id"], f["kind"], f["owner"], f["judgement"]) for f in handed] == [
@@ -493,7 +491,7 @@ def test_three_brief_reviewers_pass_and_an_operational_failure_keeps_their_resul
     assert list(lp.request.readers) == ["need", "build", "pipeline"]
     assert "route" in c.outcome.reason.lower()
     assert c.step.mode == brief_rounds.CHALLENGE
-    del lp.request.readers["need"].findings[0].state
+    lp.request.readers["need"].findings[0].state = None  # as an accepted result from before the field
     shaping.store.write(Lock(shaping.slug), c)
     c = shaping.step()
     assert (len(c.brief_read.verdicts), c.brief.challenged, c.brief_read.request) == (1, None, None)
