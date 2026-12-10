@@ -50,7 +50,8 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
      for a concrete input; a second boundary gets its own criterion;
    - the exact cases it applies to: the closed list from step 3, cited, or the cases by name.
      Names that do not fit the criterion go into one decision of the brief, and the criterion names
-     that decision. "Each", "every" or a kind of thing without its set is not a criterion;
+     that decision: which cases a criterion covers is a choice, also where the code supplied their
+     names. "Each", "every" or a kind of thing without its set is not a criterion;
    - where it is about what a free text says (that a headline names the decision, that a message is
      clear), no set of inputs is closed: have the text's author supply that part as a field of its
      own, or state the rule with the inputs it is proven on and say that other wording is not
