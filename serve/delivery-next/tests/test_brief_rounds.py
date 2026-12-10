@@ -174,6 +174,18 @@ def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(
     assert f2.earlier_answer.reason == "the scope is the source folder"
     assert shaping.ask_challenge(2, {"F2": "still no"}).status_code == 422
     assert c.brief_read.verdicts[-1] == Verdict(round=3, version=2, upheld=1)
+    approved = {"question": "Which folder?", "answer": "packages/app", "origin": "approved"}
+    left = {"question": "Which source folder?", "answer": "packages/app/src", "origin": "autonomous", "reason": "Near"}
+    assert shaping.save(criteria=added, scope=["packages/app/src"], decisions=[approved, left])["version"] == 3
+    keep = {"finding": "F2", "disposition": "no_change", "reason": "he left it to the agent"}
+    refused = shaping.ask_challenge(3, answers=[keep | {"owner_choice": approved["question"]}])
+    assert (refused.status_code, refused.json()["detail"]) == (
+        422,
+        "answers: F2 needs owner_choice: the exact saved question of a decision the owner decided or left to the agent",
+    )
+    assert shaping.ask_challenge(3, answers=[keep | {"owner_choice": left["question"]}]).status_code == 200
+    f2 = shaping.change().brief_read.findings[1]
+    assert (f2.state, f2.answer.owner_choice, f2.owner_answer) == ("settled", left["question"], left["answer"])
 
 
 @pytest.mark.parametrize("kind", ["proof", "commitment"])
