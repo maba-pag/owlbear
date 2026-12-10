@@ -117,12 +117,17 @@ def _answers(c: Change, answers: Sequence[review.Answer]) -> str:
     return _validate_answers(c, found, given) if found else ""
 
 
+def _owner_choices(c: Change) -> dict[str, str]:
+    """The saved answers that settle a finding he owns: his own pick, or a choice he left to the agent."""
+    return {d.question: d.answer for d in c.brief.decisions if d.origin in {"decided", "autonomous"}}
+
+
 def _validate_answers(c: Change, found: dict[str, review.BriefFinding], given: dict[str, review.Answer]) -> str:
     if c.brief_read is None or c.brief_read.snapshot is None:
         msg = "outstanding brief findings have no last-read snapshot"
         raise ValueError(msg)
     old = c.brief_read.snapshot
-    choices = {d.question: d.answer for d in c.brief.decisions if d.origin == "decided"}
+    choices = _owner_choices(c)
     current = brief_snapshot.snapshot(c)
     edits = brief_snapshot.edits(old, current)
     changed = {x.before for x in edits if x.before == x.after or not x.after}
@@ -149,7 +154,7 @@ def request(c: Change, version: int, answers: Sequence[review.Answer], policy: R
     if c.brief_read is None:
         c.brief_read = review.BriefRead(policy=policy)
     read = c.brief_read
-    choices = {d.question: d.answer for d in c.brief.decisions if d.origin == "decided"}
+    choices = _owner_choices(c)
     found = {f.id: f for f in addressing(c)}
     for answer in answers:
         f = found[answer.finding]
