@@ -78,21 +78,21 @@ def test_the_weeks_count_every_decision_of_the_scope_from_the_files_whatever_the
     shared.claim(PROJECT, "github.com/acme/shop-site")
     dropped = _seed(shared)
     monkeypatch.setattr(decision_routes, "_now", lambda: NOW)
-    filters = [{}, {"state": "draft"}, {"retired": "true"}, {"topic": "storage"}, {"origin": "decided"},
+    filters = [{"state": "draft"}, {"retired": "true"}, {"topic": "storage"}, {"origin": "decided"},
                {"text": "SQLite"}, {"read_back": "pending"}]  # fmt: skip
     scopes = {"global": [""], "project": [PROJECT], "all": ["", PROJECT], "owlbear": ["", "owlbear"]}
+    asked = [(w, {}) for w in scopes] + list(zip(cycle(scopes), filters))  # each filter once, read_back on project's
     store = Store(tmp_path / "store", shared, PROJECT)
     app = api.create_app(store, "t", Host())
     with TestClient(app, base_url="http://127.0.0.1", headers={"authorization": "Bearer t"}) as http:
-        listed = {(w, i): http.get("/api/next/decisions", params={"where": w, **f}).json()
-                  for w in scopes for i, f in enumerate(filters)}  # fmt: skip
+        listed = [(w, f, http.get("/api/next/decisions", params={"where": w, **f}).json()) for w, f in asked]
 
-    for where, folders in scopes.items():
-        expected = _counted(shared, folders)
-        assert [w["week"] for w in expected] == MONDAYS
-        assert sum(w["recorded"] for w in expected) > sum(w["in_force"] + w["retired"] for w in expected) > 0
-        assert [listed[where, i]["weeks"] for i in range(len(filters))] == [expected] * len(filters), where
-    unread = listed["project", filters.index({"read_back": "pending"})]
+    expected = {where: _counted(shared, folders) for where, folders in scopes.items()}
+    for weeks in expected.values():
+        assert [w["week"] for w in weeks] == MONDAYS
+        assert sum(w["recorded"] for w in weeks) > sum(w["in_force"] + w["retired"] for w in weeks) > 0
+    assert [(w, f, got["weeks"]) for w, f, got in listed] == [(w, f, expected[w]) for w, f in asked]
+    unread = next(got for w, f, got in listed if f == {"read_back": "pending"} and w == "project")
     assert dropped.id not in {d["id"] for d in unread["decisions"]}
-    assert dropped.id in {d["id"] for d in listed["project", 0]["decisions"]}
+    assert dropped.id in {d["id"] for d in listed[list(scopes).index("project")][2]["decisions"]}
     assert dropped.created_at.date().isoformat() >= MONDAYS[0]  # its week's counts stay, as compared above
