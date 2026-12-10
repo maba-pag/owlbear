@@ -13,7 +13,9 @@ The demo replaces `HOME` with a fresh temporary folder, drops `OWLBEAR_DATA` and
 off GitHub and seeds its own example data there; it removes that folder when it stops. It runs no scheduler and
 refuses every request that would start work, with one plain sentence. Its pages seed the token themselves, so a state
 path such as `/config?layer=machine` opens without `#token=`, and `/backlog?reviews=open` unfolds the Suppression
-reviews section. `test_demo.py` guards that boundary and the served Backlog rows.
+reviews section. `test_demo.py` guards that boundary and the served Backlog rows. `machine_host/demo_decisions.py`
+seeds example decisions in Global and OwlBear's own folder, dated over the eight weeks before each start, so the
+Decisions page's Global and OwlBear views show their weekly table.
 
 A visual check launches only on a declared test preparation. The owner declares `demo-example-data` in the project's
 settings before the first follow-on Change is shaped:

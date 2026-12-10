@@ -24,6 +24,7 @@ export const linked = new URLSearchParams(location.search).get("decision") ?? ""
 export const state = {
   loaded: null, error: "", receipts: [], notice: "",
   listed: false,  // whether a read of the list has ended; until then a scope's view shows only the loading indicator
+  failed: false,  // whether the last read of the list failed: the list kept from an earlier read still shows
   opened: null,  // the id of the decision shown in full
   from: "list",  // where it is shown: under its read-back in the queue, or in the list
   address: null,

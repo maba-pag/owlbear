@@ -7,13 +7,14 @@ retires what he confirmed retiring, queues and records read-backs; only the page
 exception, resolves a conflict or ignores a read-back for now. ``where=owlbear`` reads and acts on OwlBear's own
 decisions (owlbear-data's ``owlbear/`` folder) and Global, though OwlBear's repository is not a registered project
 (TD-435); the machine host mounts the same routes for them, the folder fixed, for chats in OwlBear's workspace. The
-list leads with the read-back queue of its scope (TD-427).
+list leads with the read-back queue of its scope (TD-427) and carries the scope's decisions recorded per week.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -60,6 +61,8 @@ Statement = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 type Where = Literal["project", "global", "all", "owlbear"]
 type ReadBack = Literal["", "none", "pending", "done"]
 OWLBEAR = "owlbear"  # OwlBear's own folder in owlbear-data, shown beside Global without registering it (TD-435)
+WEEKS = 8  # the Decisions page's growth table: the current week and the seven before
+WEEK_COUNTS = (*(str(o) for o in Origin), "recorded", "in_force", "retired")
 
 
 class Shown(BaseModel):
@@ -226,6 +229,37 @@ def _within(d: dict[str, Any], where: Where) -> bool:
     return where in {"all", OWLBEAR} or (d["scope"] == "global") == (where == "global")
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _weeks(view: DataView, where: Where) -> list[dict[str, Any]]:
+    """The scope's decisions recorded in each of the last `WEEKS` calendar weeks (Monday to Sunday, UTC), newest first.
+
+    Every decision within the scope filter counts, whatever the list's other filters say: by its origin as stored,
+    as still in force, or as no longer in force (retired); a draft counts as recorded only.
+    """
+    today = _now().astimezone(UTC).date()
+    monday = today - timedelta(days=today.weekday())
+    rows = {
+        start: {"week": start.isoformat(), **dict.fromkeys(WEEK_COUNTS, 0)}
+        for start in (monday - timedelta(weeks=n) for n in range(WEEKS))
+    }
+    for entry in view.snapshot.entries:
+        d = entry.decision
+        day = d.created_at.astimezone(UTC).date()
+        row = rows.get(day - timedelta(days=day.weekday()))
+        if row is None or not _within({"scope": str(d.scope)}, where):
+            continue
+        row[str(d.origin)] += 1
+        row["recorded"] += 1
+        if d.state is State.IN_FORCE:
+            row["in_force"] += 1
+        elif d.state in decision_actions.RETIRED:
+            row["retired"] += 1
+    return list(rows.values())
+
+
 def _receipts(work: Callable[[], list[Receipt]]) -> dict[str, Any]:
     try:
         done = work()
@@ -337,7 +371,7 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
         return {
             "available": True, "project": project, "commit": view.commit, "topics": topics,
             "states": [str(s) for s in State], "total": len(view.snapshot.entries), "decisions": kept,
-            "queue": _queue(store, view, where),
+            "queue": _queue(store, view, where), "weeks": _weeks(view, where),
         }  # fmt: skip
 
     @routes.get("/decisions/{decision_id}")
