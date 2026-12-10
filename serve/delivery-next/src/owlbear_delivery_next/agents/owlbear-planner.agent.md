@@ -48,7 +48,9 @@ on without them.
   a reviewer must not be the first to name one.
 - **Prove the witness is executable.** Verify a finding that a criterion has no executable witness
   against the runtime, authentication and isolation available to the step, and any approved
-  person-only checks covering it. If meeting it needs
+  person-only checks covering it. A criterion about what a free text says has no such witness where
+  the brief gives neither a field its author fills for that part nor the inputs its rule is proven
+  on: never meet it with a rule that guesses from the wording. If meeting it needs
   changed acceptance or timing, call `report_wrong_premise` stage `brief`, naming that criterion in
   `amendment`, the proposed change and the evidence. Never turn it into a workaround task for an
   owner token, live `HOME`, replacing the installed runtime or work the owner must do. A missing
