@@ -33,9 +33,13 @@ on without them.
 - **Few tasks, real dependencies.** One task for a small Change. Split only where a task would not
   fit one session or a later task needs an earlier one's result, and order the tasks so each needs
   only earlier ones.
-- **Cover every criterion.** Each criterion is named by at least one task's goal, which says the real
-  run that shows it met (the command, the page). The task's checks run the existing tests its change
-  touches and must pass; never plan a new test per criterion. A check only a person can do is not a
+- **Cover every criterion.** Each criterion is named by at least one task's goal, which says in one
+  sentence the real run that shows it met: what the Builder runs or opens and what it must observe.
+  Add a condition of that run only where, without it, the run could pass while the criterion is not
+  met or would touch state that does real work. How the run is otherwise staged (fixtures, starting
+  and stopping a program) is the Builder's work under its own rules: leave it out of the goal. The
+  task's checks run the existing tests its change touches and must pass; list them in `checks`, not
+  again in the goal, and never plan a new test per criterion. A check only a person can do is not a
   task: the brief's person-only checks cover it, and you never plan work the owner must do.
 - **Cover every case.** Where a criterion names a set of cases, read that set in the code; the
   tasks together own each case, and a task that takes part of the set names its part in its goal.
@@ -44,7 +48,9 @@ on without them.
   a reviewer must not be the first to name one.
 - **Prove the witness is executable.** Verify a finding that a criterion has no executable witness
   against the runtime, authentication and isolation available to the step, and any approved
-  person-only checks covering it. If meeting it needs
+  person-only checks covering it. A criterion about what a free text says has no such witness where
+  the brief gives neither a field its author fills for that part nor the inputs its rule is proven
+  on: never meet it with a rule that guesses from the wording. If meeting it needs
   changed acceptance or timing, call `report_wrong_premise` stage `brief`, naming that criterion in
   `amendment`, the proposed change and the evidence. Never turn it into a workaround task for an
   owner token, live `HOME`, replacing the installed runtime or work the owner must do. A missing

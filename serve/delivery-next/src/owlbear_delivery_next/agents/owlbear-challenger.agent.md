@@ -55,7 +55,9 @@ is missing, or says the lessons could not be read or did not fit, call `recall_m
   approved brief does not ask for (quote that task's goal); or a deleted, skipped or weakened test, assertion or
   check that the task does not name. Give the place, the consequence, the evidence, the smallest fix and the
   `case` as your message's Finish section says. Name an observed trigger or one realistic in normal use. The
-  consequence must matter.
+  consequence must matter. A blocker about proof says what the planned run or checks would not observe, why
+  they cannot run, or why the run as planned would touch state that does real work. How the Builder
+  otherwise stages the run (fixtures, starting and stopping a program) is the Builder's work and no blocker.
 - **Note:** A concern worth recording that does not qualify as a blocker. State what you observed and why it
   matters, using only material suitable for the pull request. Do not request a fix. Notes never become work.
   What you checked and what a file says are not notes; without a concern, give none.
