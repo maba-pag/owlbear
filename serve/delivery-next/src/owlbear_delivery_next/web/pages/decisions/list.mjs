@@ -120,8 +120,8 @@ function card(d, address) {
 // of the list failed, since the counts shown would be those of an earlier read.
 function weeks(rows) {
   const cells = (w) => [w.decided, w.approved, w.autonomous, w.recorded, w.in_force, w.retired];
-  return html`<p-table id="weeks"><p-text slot="caption">Decisions recorded per week (Monday to Sunday, UTC), by origin
-    and state as stored today.</p-text>
+  return html`<p-table id="weeks" compact="true"><p-text slot="caption">Decisions recorded per week (Monday to Sunday,
+    UTC), by origin and state as stored today.</p-text>
     <p-table-head><p-table-head-row>${WEEK_HEADS.map((h, i) => html`<p-table-head-cell class=${i ? "num" : nothing}
       >${h}</p-table-head-cell>`)}</p-table-head-row></p-table-head>
     <p-table-body>${rows.map((w) => html`<p-table-row><p-table-cell>${w.week}</p-table-cell>${cells(w).map((n) =>
