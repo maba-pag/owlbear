@@ -2631,6 +2631,7 @@ def test_a_view_that_cannot_be_read_says_why_without_widening_a_phone(tmp_path: 
             "available": False, "reason": reason, "decisions": [], "topics": [], "total": 0}))  # fmt: skip
         page.goto(f"{base}/decisions?view=global#token=t")
         expect(page.locator("#unavailable")).to_contain_text(reason)
+        expect(page.locator("#weeks")).to_have_count(0)
         assert page.evaluate("document.documentElement.scrollWidth") <= 390
 
 
