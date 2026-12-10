@@ -137,7 +137,10 @@ def _validate_answers(c: Change, found: dict[str, review.BriefFinding], given: d
         if f.kind == "proof" and answer.owner_choice:
             return f"answers: {key} is automated proof: answer it without the owner"
         if (f.owner or answer.owner_choice) and answer.owner_choice not in choices:
-            return f"answers: {key} needs the exact saved question the owner decided"
+            return (
+                f"answers: {key} needs owner_choice: the exact saved question of a decision"
+                " the owner decided or left to the agent"
+            )
         before = brief_snapshot.keys_at(f.place, old.items)
         new = added.intersection(brief_snapshot.keys_at(f.place, current.items))
         if brief_snapshot.key_of(f.place, old.items) in old.items:

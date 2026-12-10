@@ -181,7 +181,7 @@ def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(
     refused = shaping.ask_challenge(3, answers=[keep | {"owner_choice": approved["question"]}])
     assert (refused.status_code, refused.json()["detail"]) == (
         422,
-        "answers: F2 needs the exact saved question the owner decided",
+        "answers: F2 needs owner_choice: the exact saved question of a decision the owner decided or left to the agent",
     )
     assert shaping.ask_challenge(3, answers=[keep | {"owner_choice": left["question"]}]).status_code == 200
     f2 = shaping.change().brief_read.findings[1]
