@@ -31,7 +31,8 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
-from owlbear_delivery_next.change_flow import asking, brief_rounds, brief_snapshot, loop
+from owlbear_delivery_next.change_contracts.visual_records import ShapingCapture, VisualResult
+from owlbear_delivery_next.change_flow import asking, brief_rounds, brief_snapshot, loop, shaping_capture
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import worker_questions
 
@@ -116,6 +117,8 @@ def _disputed(now: datetime) -> Change:
         VisualState(name="applied", path="/checkout", expect="The total shows the gift card's amount taken off")
     ]
     c.brief.ui = True
+    nothing = VisualResult(head="", tree="", findings=["the demo starts no preview"], at=now - timedelta(days=2))
+    c.shaped = ShapingCapture(key=shaping_capture.key(c.brief), result=nothing)  # else approval waits on a capture
     c.checks = [
         PersonCheck(
             id="real-card",
