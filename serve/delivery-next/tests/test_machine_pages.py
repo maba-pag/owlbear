@@ -2538,6 +2538,7 @@ def publish_decisions(shared: Path) -> None:
 
 
 @pytest.mark.browser
+@pytest.mark.timeout(90)  # publishing decisions and opening five scope views: 12 s alone, over 30 s on a loaded machine
 def test_decisions_under_all_projects_sum_up_each_scope_and_open_its_view_even_with_a_project_unread(
     tmp_path: Path, monkeypatch, pds, shared_repo
 ) -> None:
