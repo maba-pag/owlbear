@@ -24,7 +24,7 @@ from owlbear_delivery_next.change_contracts.models import Change
 from owlbear_delivery_next.commands.chat_client import Chat
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import local_home
-from owlbear_delivery_next.machine_host import command, demo, demo_backlog, demo_changes, demo_home
+from owlbear_delivery_next.machine_host import command, demo, demo_backlog, demo_changes, demo_decisions, demo_home
 from owlbear_delivery_next.state_store import project_home, registry
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import worker_questions
@@ -159,6 +159,16 @@ def _answer(url: str) -> str | None:
         return None
 
 
+def _decisions(base: str, token: str) -> list[str]:
+    """Global's and OwlBear's views as served: each reads its seeded decisions, counted in their weeks, unflawed."""
+    said = [_get(f"{base}/api/next/owlbear/decisions?where={w}", token) for w in ("global", "project")]
+    for listed, seeded in zip(map(json.loads, said), (demo_decisions.GLOBAL, demo_decisions.OWNED), strict=True):
+        assert listed["available"], listed
+        assert sum(w["recorded"] for w in listed["weeks"]) == len(seeded)
+        assert [d["title"] for d in listed["decisions"] if d["findings"]] == []
+    return said
+
+
 def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch) -> None:
     home, data, copilot, tmp = (tmp_path / n for n in ("owner-home", "owner-data", "owner-copilot", "tmp"))
     _owner(home, data, copilot, monkeypatch)
@@ -201,6 +211,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
             _show_status(base, ids[demo_changes.SHOP], token, tmp_path / "chat-home"),
         )
         backlogs = [_get(f"{base}/p/{p['id']}/api/next/backlog", token) for p in projects]
+        decisions = _decisions(base, token)
         links = [_get(f"{base}/config?layer=machine"), _get(f"{base}/backlog?reviews=open")]  # no token
         spent = [p for p in (ran / ".owlbear" / "spend").rglob("*") if p.is_file()]  # no pass ran: no spend
         refused = httpx.post(
@@ -214,7 +225,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     finally:
         demo_run.stop()
     assert [str(p) for p, b in stored.items() if TRAP.encode() in b] == []
-    shown = [*answers, *configs, *backlogs, *links, *details, "".join(said)]
+    shown = [*answers, *configs, *backlogs, *decisions, *links, *details, "".join(said)]
     assert [a for a in shown if TRAP in a] == []
     _changes(details, [json.loads(a) for a in answers[2::3]], status)  # each project's /changes
     after = _files(home, data, copilot)
