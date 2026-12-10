@@ -38,6 +38,12 @@ def states(c: Change) -> dict[str, str]:
     return {s.key: s.state for s in progress(c).stages}
 
 
+def badge(c: Change) -> tuple[int, int]:
+    """The build stage's round badge and the round of the progress line."""
+    p = progress(c)
+    return next(s.rounds for s in p.stages if s.key == "build"), p.round
+
+
 def reviewing(fix_rounds: int) -> Change:
     """Task 2 of 4 after *fix_rounds* review verdicts sent it back to fixing, each fix repairing the last."""
     fixes = [
@@ -101,6 +107,17 @@ def test_build_task_two_of_four_in_its_fourth_review_round():
     assert progress(c).line == "Build · Task 2 of 4 · Fixing review findings · round 4"
 
 
+def test_the_build_badge_shows_the_running_tasks_own_round_and_the_most_once_the_build_is_done():
+    c = reviewing(3)  # task 2's scope needed three review rounds
+
+    c.step = Step(kind=StepKind.BUILD, task="t3")
+    assert badge(c) == (1, 1)
+    c.step = Step(kind=StepKind.REVIEW, task="t3")
+    assert badge(c) == (1, 1)
+    c.step = Step(kind=StepKind.REVIEW)  # on to the final review
+    assert badge(c)[0] == 4
+
+
 @pytest.mark.parametrize(
     "cause",
     [
@@ -143,7 +160,9 @@ def test_a_final_review_repair_counts_the_final_reviews_round():
     c = Change(slug="c1", plan=Plan(tasks=[*FOUR, fix]), step=Step(kind=StepKind.BUILD, task="t5"))
     c.budgets.loops["final"] = 1
 
-    assert progress(c).line == "Build · Fixing final review findings · round 2"
+    p = progress(c)
+    assert p.line == "Build · Fixing final review findings · round 2"
+    assert badge(c) == (2, 2)  # the scope round is 1
     c.step = Step(kind=StepKind.REVIEW, mode="final")
     assert progress(c).line == "Final review · round 2"
 

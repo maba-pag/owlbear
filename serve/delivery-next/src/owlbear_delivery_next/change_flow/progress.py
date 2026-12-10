@@ -89,7 +89,7 @@ def _current(c: Change) -> str:
 
 
 def _rounds(c: Change) -> dict[str, int]:
-    r = c.budgets.loops  # never reset, so a round shown never goes down and a finished stage keeps its badge
+    r = c.budgets.loops  # never reset, so a finished stage keeps its badge; the build's is the most any scope needed
     return {
         "plan": r.get("plan", 0) + c.budgets.replans + 1,
         "build": max((n for k, n in r.items() if k not in _OWN), default=0) + 1,
@@ -112,8 +112,8 @@ def _root(c: Change, task: Task | None) -> Task | None:
     return task
 
 
-def _position(c: Change) -> tuple[int | None, int | None]:
-    """The planned task being worked on, as its place among the planned tasks."""
+def position(c: Change) -> tuple[int | None, int | None]:
+    """The planned task being worked on, as its place among the planned tasks and their count; else ``(None, None)``."""
     planned = [t.id for t in c.plan.tasks if t.origin == "plan"] if c.plan else []
     root = _root(c, _task(c)) if c.step.task and c.step.kind != StepKind.CHECK else None
     return (planned.index(root.id) + 1, len(planned)) if root and root.id in planned else (None, None)
@@ -166,6 +166,9 @@ def progress(c: Change) -> Progress:
         unused = set(keys)
     finished = c.finished_at is not None and not gone
     current = None if gone or finished else _current(c)
+    sub, n = _work(c, rounds) if current else (None, 1)
+    if current == "build" and (_task(c) if c.step.kind == StepKind.BUILD else c.step.task):
+        rounds["build"] = n  # while a task builds or is reviewed, the badge is that task's own round
     at = keys.index(current) if current else len(keys)
     stages = [
         Stage(k, STAGES[k], _state(at, i, skipped=k in unused, finished=finished), rounds.get(k, 1))
@@ -173,7 +176,6 @@ def progress(c: Change) -> Progress:
     ]
     if current is None:
         return Progress(stages, None, None, None, None, 1, None)
-    task, tasks = _position(c)
-    sub, n = _work(c, rounds)
+    task, tasks = position(c)
     parts = [STAGES[current], f"Task {task} of {tasks}" if task else None, sub, f"round {n}" if n > 1 else None]
     return Progress(stages, current, task, tasks, sub, n, " · ".join(p for p in parts if p))
