@@ -209,6 +209,7 @@ def confirmed_reason(owner, shared, current, why, kind="uncertain"):
     return now(shared, ident)
 
 
+@pytest.mark.timeout(90)  # five real decision publications and a fresh clone: 8 s alone, 53 s beside other workers
 def test_a_then_b_confirmation_remembers_a_after_real_shared_clone_and_host_reload(
     owner, shared, shared_repo, tmp_path
 ):
