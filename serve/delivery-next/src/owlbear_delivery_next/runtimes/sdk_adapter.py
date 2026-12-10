@@ -30,6 +30,7 @@ from owlbear_delivery_next.runtimes import (
     sdk_teardown,
     session_config,
     session_register,
+    shell_waits,
     step_budget,
     step_decisions,
     step_input,
@@ -230,7 +231,10 @@ class _Step(StepTools):
             self.cfg.journal.now({"tool": tool, "summary": summary(tool, arguments), "at": at})
 
     def pre_tool(self, data: PreToolUseHookInput, _invocation: object) -> PreToolUseHookOutput | None:
-        return guard_hook.pre_tool(self, data)
+        warning, wait = guard_hook.pre_tool(self, data), shell_waits.capped(data)
+        if warning and wait:  # a command the guard warns about that also asks for a long wait: both texts
+            wait["additionalContext"] = f"{warning['additionalContext']}\n\n{wait['additionalContext']}"
+        return wait or warning
 
     def permission(
         self, request: PermissionRequest, _invocation: object
@@ -292,7 +296,8 @@ class _Step(StepTools):
             "permissions": {"on_request": self.permission},
             "hooks": {
                 "handlers": {
-                    "on_pre_tool_use": self.pre_tool,  # the shell guard's warnings (D-01M6DX04FRP680Z4GGHK5B9VRC)
+                    # the shell guard's warnings (D-01M6DX04FRP680Z4GGHK5B9VRC) and the cap on shell waits
+                    "on_pre_tool_use": self.pre_tool,
                 },
                 "enable_repository_hooks": False,  # a project's agent hooks never run in a step (TD-142)
                 "enable_host_hooks": False,  # nor the owner's own Copilot-folder hooks or a plugin's hooks
