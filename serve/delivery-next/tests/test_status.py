@@ -21,7 +21,8 @@ from owlbear_delivery_next.change_contracts.models import (
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.spend import ModelSpend, Spend
-from owlbear_delivery_next.change_flow.status import Activity, Status, card, status, told
+from owlbear_delivery_next.change_flow.progress import progress
+from owlbear_delivery_next.change_flow.status import Activity, Status, card, stage, status, told
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 PLAN = Plan(tasks=[Task(id="t1", title="parser"), Task(id="t2", title="rate limiter")])
@@ -344,6 +345,25 @@ def test_pause_wins_over_a_question():
     assert (out["step_time"], out["waiting"]) == ("1 h", "1 day 1 h")  # the step's own time stays beside the wait
     assert waiting(HELD, up) == "1 day 22 h"  # the blocker's, never the older stop's it displaces
     assert waiting(asked, Activity(host_up=False)) is None  # Delivery not running: nothing records that wait
+
+
+def test_the_build_position_counts_planned_tasks_and_a_repair_as_the_task_it_repairs():
+    planned = [Task(id=f"t{i}", title=f"part {i}", done=i < 3) for i in range(1, 8)]
+    repairs = [
+        Task(id="t8", title="Fix 1 review finding(s)", origin="review", fixes="t3"),
+        Task(id="t9", title="Fix 1 review finding(s)", origin="review", fixes="t8"),
+        Task(id="t10", title="Fix CI", origin="ci"),
+        Task(id="t11", title="Fix 1 review finding(s)", origin="review", fixes="t10"),
+    ]
+    c = Change(slug="c1", plan=Plan(tasks=planned + repairs), step=Step(kind=StepKind.BUILD, task="t3"))
+
+    for step in (Step(kind=StepKind.BUILD, task="t3"), Step(kind=StepKind.REVIEW, task="t9")):
+        c.step = step
+        p = progress(c)
+        assert stage(c) == f"Build {p.task}/{p.tasks}" == "Build 3/7"
+    for step in (Step(kind=StepKind.BUILD, task="t11"), Step(kind=StepKind.REVIEW)):
+        c.step = step
+        assert stage(c) == "Build"
 
 
 def test_spend_accumulates_every_usage_report_by_model():

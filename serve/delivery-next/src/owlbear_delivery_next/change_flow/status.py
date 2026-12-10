@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from owlbear_delivery_next.change_contracts.failures import QUOTA, USAGE, WRONG_MODEL
 from owlbear_delivery_next.change_contracts.merge_records import QUEUE_UNSEEN
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Waiting
-from owlbear_delivery_next.change_flow import brief_starts, loop, shaping_capture, step_stages
+from owlbear_delivery_next.change_flow import brief_starts, loop, progress, shaping_capture, step_stages
 from owlbear_delivery_next.change_flow.brief_rounds import MODES, clean
 from owlbear_delivery_next.change_flow.budgets import EPISODE_QUIET, RETRY_LIMIT, WRONG_MODEL_LIMIT, episode
 from owlbear_delivery_next.change_flow.loop import CONSENT
@@ -209,13 +209,14 @@ def _waited(delta: timedelta) -> str:
 
 
 def stage(c: Change) -> str:
-    """Return the stage shown for the current step, with the task position while building."""
+    """Return the stage shown for the current step, with the planned task's position while building."""
     if shaping_capture.owed(c):
         return "Capturing pages"
     kind = c.step.kind
-    if kind in {StepKind.BUILD, StepKind.REVIEW} and c.plan and c.plan.tasks:
-        ids = [t.id for t in c.plan.tasks]
-        return f"Build {ids.index(c.step.task) + 1 if c.step.task in ids else len(ids)}/{len(ids)}"
+    if kind in {StepKind.BUILD, StepKind.REVIEW}:
+        task, tasks = progress.position(c)
+        if task:
+            return f"Build {task}/{tasks}"
     return _WORK[kind][0]
 
 
