@@ -3,6 +3,7 @@ import functools
 import hashlib
 import http.server
 import json
+import logging
 import os
 import re
 import shutil
@@ -926,7 +927,8 @@ class Pds:
         cancelled = any("has been closed" in e or "disposed" in e for e in errors)
         said = "PDS fetch cancelled with its page:" if cancelled else "PDS CDN fetch of"
         for e in errors:
-            print(f"{said} {r.request.url} failed: {e}")  # noqa: T201 - shown with the failed test
+            # logged, not printed: a test may read stdout as the host's log; pytest shows it with the failed test
+            logging.getLogger(__name__).warning("%s %s failed: %s", said, r.request.url, e)
         return None
 
     @classmethod
