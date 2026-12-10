@@ -1,7 +1,7 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { here, machineState } from "/assets/ui.mjs";
 import { DIALOG, state, send, starts, draft } from "./state.mjs";
-import { button, field, hd, text, list, panel, info, refusal, row, toggle } from "./widgets.mjs";
+import { button, field, hd, text, list, panel, info, refusal, row } from "./widgets.mjs";
 import { beside } from "./beside.mjs";
 import { merging } from "./forms.mjs";
 import { reviseBrief } from "./shaping.mjs";
@@ -12,12 +12,6 @@ import { currentPages } from "./visual.mjs";
 function screen(s) {
   const steps = s.steps.map((x) => (x.do === "type" ? `type "${x.text}" into ${x.target}` : `click ${x.target}`));
   return `${s.name} (${s.path}${steps.length ? `, then ${steps.join(", ")}` : ""}): ${s.expect}`;
-}
-
-// Who stated a technical item (TD-179 rule 1): the owner himself, or the shaper, whose proposal the approval accepts.
-// Keys: a criterion's id, `screen:<name>`, `check:<name>`.
-function yours(d, key) {
-  return (d.brief.specified || []).includes(key);
 }
 
 // Each entry: what was asked (or what kind of item it is) as a small label, then the answer.
@@ -38,31 +32,26 @@ function said(x) {
   return [x.question, how.length ? `${x.answer} (${how.join("; ")})` : x.answer];
 }
 
-// The agreement the owner approves (TD-122, TD-179 rule 2): his decisions with their origins and what he specified
-// among the technical details, the shaper's own choices that the approval accepts, and what is out; each folded
-// under its count, the outcome above them.
+// What the owner does himself for a brief with screens, on the panel and in the approval dialog.
+const JUDGE = "Judge the screens when Delivery asks.";
+
+// The agreement the owner approves (TD-122, TD-179 rule 2), open under the outcome: his decisions with their origins,
+// the shaper's own choices that the approval accepts, what is out and what he checks himself. Only a decision he made
+// or accepted is shown as his; the criteria, screens and checks stay the shaper's wording in the technical details.
 function agreement(d, approved = false) {
   const decisions = d.brief.decisions || [], out = d.brief.non_goals || [], parts = [];
+  const section = (name, n, ...inside) => part(`${name} (${n})`, ...inside);
   const mine = decisions.filter((x) => x.origin in ORIGINS).map(said);
-  const specified = [
-    ...d.criteria.filter((k) => yours(d, k.id)).map((k) => ["Acceptance criterion", k.text]),
-    ...d.brief.visual.filter((s) => yours(d, `screen:${s.name}`)).map((s) => ["Screen the visual check takes",
-      screenSaid(s)]),
-    ...d.checks.filter((c) => yours(d, `check:${c.id}`)).map((c) => ["Check you do yourself", checkSaid(c)]),
-  ];
-  const fold = (name, n, ...inside) => html`<section>${toggle(`${d.key}:${name}`, `${name} (${n})`, inside)}
-    </section>`;
-  if (mine.length || specified.length) {
-    parts.push(fold("Your decisions", mine.length + specified.length, mine.length ? saidList(mine) : nothing,
-      specified.length ? [hd(5, "You specified", "xs"), saidList(specified)] : nothing));
-  }
+  if (mine.length) parts.push(section("Your decisions", mine.length, saidList(mine)));
   const proposed = decisions.filter((x) => !(x.origin in ORIGINS)).map(said);
   if (proposed.length) {
     const accepts = approved ? "Your approval accepted these choices." : "Approving accepts these choices.";
-    parts.push(fold("Shaper's choices", proposed.length, text(accepts), saidList(proposed)));
+    parts.push(section("Shaper's choices", proposed.length, text(accepts), saidList(proposed)));
   }
-  if (!decisions.length && !specified.length) parts.push(text("No separate decisions recorded."));
-  if (out.length) parts.push(fold("Out of scope", out.length, list(out)));
+  if (!decisions.length) parts.push(text("No separate decisions recorded."));
+  if (out.length) parts.push(section("Out of scope", out.length, list(out)));
+  if (d.checks.length) parts.push(section("Checks you do yourself", d.checks.length, list(d.checks.map(checkSaid))));
+  if (d.brief.visual.length) parts.push(text(JUDGE));
   return parts;
 }
 
@@ -82,12 +71,6 @@ function unread(got) {
   return got instanceof Error ? got.message : got?.unavailable;
 }
 
-// A screen as the owner reads it: what it must show, then where and after which clicks.
-function screenSaid(s) {
-  const steps = s.steps.map((x) => (x.do === "type" ? `type "${x.text}" into ${x.target}` : `click ${x.target}`));
-  return `${s.expect} (at ${s.path}${steps.length ? `, after: ${steps.join(", ")}` : ""})`;
-}
-
 function counted(n, one, many) {
   return n ? `${n} ${n === 1 ? one : many}` : "";
 }
@@ -98,19 +81,19 @@ function detailCount(d) {
     counted(d.checks.length, "check for you", "checks for you")].filter(Boolean).join(" \u00b7 ");
 }
 
-// The technical details, collapsed (TD-122); an item the owner stated says so (TD-179 rule 1).
+// The technical details, collapsed (TD-122), in the shaper's exact wording for the planner and builder.
 function technical(d) {
-  const scope = d.brief.scope || [], mark = (key) => (yours(d, key) ? " (you specified)" : ""), inside = [];
+  const scope = d.brief.scope || [], inside = [];
   if (d.criteria.length) {
-    inside.push(hd(5, "Acceptance criteria", "sm"), list(d.criteria.map((k) => `${k.id}: ${k.text}${mark(k.id)}`)));
+    inside.push(hd(5, "Acceptance criteria", "sm"), list(d.criteria.map((k) => `${k.id}: ${k.text}`)));
   }
   if (d.brief.visual.length) {
     inside.push(hd(5, "Screens the visual check captures", "sm"),
-      list(d.brief.visual.map((s) => `${screen(s)}${mark(`screen:${s.name}`)}`)));
+      list(d.brief.visual.map(screen)));
   }
   if (d.checks.length) {
     inside.push(hd(5, "Checks you do yourself", "sm"),
-      list(d.checks.map((c) => `${c.id}: ${checkSaid(c)}${mark(`check:${c.id}`)}`)));
+      list(d.checks.map((c) => `${c.id}: ${checkSaid(c)}`)));
   }
   if (d.brief.ui) {
     inside.push(text(d.brief.visual.length ? "This Change has a user interface: the visual check captures its screens."
@@ -189,8 +172,11 @@ function challengeFirst(d) {
     instead: `The read starts by itself ${startsWhen(d)}; you approve after it.` };
 }
 
+// A finding settled by a choice the owner left to the shaper shows no "Owner's choice": the panel lists it among the
+// shaper's choices. One settled before that was possible names no such decision and keeps its line.
 function readDetails(d) {
-  const findings = d.brief.read?.findings ?? [];
+  const findings = d.brief.read?.findings ?? [], decisions = d.brief.decisions || [];
+  const left = (f) => decisions.find((x) => x.question === f.owner_choice)?.origin === "autonomous";
   const state = { open: "To answer", escalated: "Your choice in the shaping chat", settled: "Settled",
     handed_on: "Goes to planning" };
   return findings.length ? part("Brief challenge findings", ...findings.map((f) => {
@@ -201,7 +187,7 @@ function readDetails(d) {
     ${text(`Ordinary case: ${f.ordinary_case}`)}
     ${reason ? text(`Shaper's answer: ${reason}`) : nothing}
     ${f.judgement ? text(`Route's judgement: ${f.judgement}`) : nothing}
-    ${f.owner_answer ? text(`Owner's choice: ${f.owner_answer}`) : nothing}`;
+    ${f.owner_answer && !left(f) ? text(`Owner's choice: ${f.owner_answer}`) : nothing}`;
   })) : nothing;
 }
 
@@ -235,7 +221,7 @@ function approving(d) {
   if (screens) then.push(`It captures ${screens} screen${screens > 1 ? "s" : ""} for the visual check.`);
   then.push(`${merging(d)}. It takes on no new product commitment without you. AI credits are used `
     + `${d.paused ? "once you resume" : "from now on"}.`);
-  if (screens) you.push("Judge the screens when Delivery asks.");
+  if (screens) you.push(JUDGE);
   if (checks) you.push(checks > 1 ? `Do your ${checks} checks once the pull request's checks pass.`
     : "Do your check once the pull request's checks pass.");
   return {

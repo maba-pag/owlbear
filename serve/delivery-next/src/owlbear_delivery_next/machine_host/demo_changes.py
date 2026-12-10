@@ -10,20 +10,24 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
+from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import brief_review, pick_tools, tools
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
+    BriefDecision,
     Change,
     Criterion,
     ErrorKind,
     Exit,
     Names,
     Outcome,
+    PersonCheck,
     Plan,
     Step,
     StepKind,
     Task,
+    VisualState,
     Waiting,
 )
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
@@ -93,10 +97,32 @@ def _disputed(now: datetime) -> Change:
     c = _change(
         1,
         "Gift cards at checkout",
-        "Shoppers can pay part or all of an order with a gift card code.",
+        "Shoppers can pay part or all of an order with a gift card code: a valid code lowers the order total by "
+        "the card's balance, at most to zero.",
         ["A valid gift card code lowers the order total by its balance, at most to zero."],
         approved=False,
     )
+    c.brief.non_goals = ["Selling gift cards in the shop"]
+    c.brief.decisions = [
+        BriefDecision(
+            id=new_id(), question="Where is the code entered?", answer="On the checkout page", origin="decided"
+        ),
+        BriefDecision(id=new_id(), question="Field label", answer="Gift card code", origin="approved"),
+        BriefDecision(
+            id=new_id(), question="Remaining balance", answer="Stays on the card for a later order", origin="autonomous"
+        ),
+    ]
+    c.brief.visual = [
+        VisualState(name="applied", path="/checkout", expect="The total shows the gift card's amount taken off")
+    ]
+    c.brief.ui = True
+    c.checks = [
+        PersonCheck(
+            id="real-card",
+            steps=["Pay a test order with a real gift card code"],
+            expect="The order total drops by the card's balance",
+        )
+    ]
     finding = brief_review.BriefFinding(
         id="F1",
         reader="route",

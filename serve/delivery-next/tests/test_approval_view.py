@@ -19,7 +19,7 @@ from playwright.sync_api import expect
 
 from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import models as m
-from owlbear_delivery_next.change_contracts.brief_review import BriefFinding, BriefRead, Snapshot
+from owlbear_delivery_next.change_contracts.brief_review import Answer, BriefFinding, BriefRead, Snapshot
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem
 from owlbear_delivery_next.change_contracts.round_records import RoundFinding, RoundLoop, RoundPolicy, Verdict
 from owlbear_delivery_next.change_contracts.tool_use import ToolUse
@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 
 NOW = datetime(2026, 10, 16, 2, tzinfo=UTC)
 MINE, LEFT_TO_SHAPER = "Turns the hero 180 degrees in under 300 ms", "A second press returns the hero"
+OUTCOME, JUDGE = "Visitors flip the hero image with one button.", "Judge the screens when Delivery asks."
 
 
 class Host:
@@ -75,18 +76,36 @@ def change() -> m.Change:
         m.BriefDecision(id=new_id(), question="Button label", answer="Flip", origin="approved"),
     ]
     brief = m.Brief(
-        version=2, challenged=2, title="Flip the hero", outcome="Visitors flip the hero image with one button.",
+        version=2, challenged=2, title="Flip the hero", outcome=OUTCOME, scope=["src/hero", "tests/hero"],
         criteria=[m.Criterion(id="AC-1", text=MINE), m.Criterion(id="AC-2", text=LEFT_TO_SHAPER)],
         visual=[m.VisualState(name="flipped", path="/", expect="The hero faces left")], ui=True,
-        decisions=decisions, non_goals=["Saving the direction"], specified=["AC-1"],
+        decisions=decisions, non_goals=["Saving the direction"], specified=["AC-1", "screen:flipped", "check:feel"],
     )  # fmt: skip
     checks = [m.PersonCheck(id="feel", steps=["Flip five times"], expect="No stutter")]
     shaped = ShapingCapture(
         key=shaping_capture.key(brief),
         result=VisualResult(head="", tree="", findings=["the fixture has no preview"], at=NOW),
     )
+    settled = [  # his own pick, and a choice he left to the shaper
+        BriefFinding(
+            id=f"F{n}",
+            reader="need",
+            place=place,
+            problem=f"{place} is open.",
+            ordinary_case="A visitor flips it.",
+            raised=1,
+            state="settled",
+            owner=True,
+            owner_answer=d.answer,
+            answer=Answer(finding=f"F{n}", disposition="revised", reason=f"Set {place}.", owner_choice=d.question),
+        )
+        for n, place, d in ((2, "AC-1", decisions[0]), (3, "AC-2", decisions[1]))
+    ]
     read = BriefRead(
-        policy=RoundPolicy(), snapshot=Snapshot(version=2, items={}), verdicts=[Verdict(round=1, version=2)]
+        policy=RoundPolicy(),
+        snapshot=Snapshot(version=2, items={}),
+        verdicts=[Verdict(round=1, version=2)],
+        findings=settled,
     )
     return m.Change(
         slug="flip",
@@ -147,26 +166,27 @@ def big(control: Any) -> None:
 STAGES = ["Shape", "Plan", "Build", "Final review", "Publish", "Visual check", "Your checks", "Merge"]
 
 
-def agreed(brief: Any) -> None:
-    """The outcome comes first; the owner's decisions, the shaper's choices and what is out fold under their counts."""
-    expect(brief.locator(":scope > *").first).to_have_text("Visitors flip the hero image with one button.")
-    folds = brief.locator(":scope > section > details > summary")
-    expect(folds).to_have_text(["Your decisions (4)", "Shaper's choices (1)", "Out of scope (1)"])
-    expect(brief.get_by_text("Top right of the hero")).to_be_hidden()  # folded until opened
-    for fold in folds.all():
-        big(fold)
-        fold.click()
-    yours = brief.locator("section", has_text="Your decisions")
-    expect(yours.locator(".said").first.locator("li")).to_have_text([
+def agreed(brief: Any, accepts: str = "Approving accepts these choices.") -> None:
+    """With no fold opened: the outcome first, then the owner's decisions, the shaper's choices that the approval
+    accepts, what is out, his own checks and the screens he judges; nothing the shaper wrote is shown as his."""
+    expect(brief.locator(":scope > *").first).to_have_text(OUTCOME)
+    yours = brief.locator(":scope > section", has_text="Your decisions (3)")
+    expect(yours.locator(".said li")).to_have_text([
         "Where does the button sit? Top right of the hero (you decided)",
         "Hero motion Never autoplay (you decided; lasting: applies to later Changes too)",  # C-14
         "Button label Flip (accepted as proposed)",
     ])  # fmt: skip
-    expect(yours.locator("p-heading", has_text="You specified").locator("+ ul.said")).to_contain_text(MINE)
-    shaper = brief.locator("section", has_text="Shaper's choices")
-    expect(shaper).to_contain_text("Approving accepts these choices.Animation length")
-    expect(shaper).not_to_contain_text("Flip")  # the recommendation he took is his
-    expect(brief.locator("section", has_text="Out of scope")).to_contain_text("Saving the direction")
+    shaper = brief.locator(":scope > section", has_text="Shaper's choices (1)")
+    expect(shaper).to_contain_text(f"{accepts}Animation length")
+    expect(shaper.locator(".said li")).to_have_text(["Animation length 250 ms ease-out"])  # not among his
+    out = brief.locator(":scope > section", has_text="Out of scope (1)").locator("li")
+    checks = brief.locator(":scope > section", has_text="Checks you do yourself (1)").locator("li")
+    expect(out).to_have_text(["Saving the direction"])
+    expect(checks).to_have_text(["Flip five times. Expected: No stutter"])
+    for shown in (yours.locator(".said li").first, shaper.locator(".said li"), out, checks):
+        expect(shown).to_be_visible()
+    expect(brief.get_by_text(JUDGE, exact=True)).to_be_visible()
+    expect(brief).not_to_contain_text("specified")  # neither the heading nor a mark, folded or not
     expect(brief.locator("section", has_text="Decisions this work follows")).to_have_count(0)
 
 
@@ -182,9 +202,23 @@ def test_the_agreement_keeps_details_collapsed_and_the_approved_brief_lists_the_
         expect(page.locator("ol.stepper .loops")).to_have_count(0)  # no stage looped yet
         brief = page.locator(".brief").first
         agreed(brief)
-        technical = brief.locator("summary", has_text="Technical details")
+        found = page.locator("xpath=./p-heading", has_text="Brief challenge findings")
+        read = page.locator("section").filter(has=found)
+        expect(read.get_by_text("Settled", exact=True)).to_have_count(2)
+        owners = read.get_by_text(re.compile(r"^Owner's choice: "))
+        expect(owners).to_have_text(["Owner's choice: Top right of the hero"])  # F3's was left to the shaper
+        details = brief.locator(":scope > details")
+        technical = details.locator("summary")
+        expect(technical).to_contain_text("Technical details")
         expect(technical).to_contain_text("2 criteria \u00b7 1 screen \u00b7 1 check for you")
         expect(page.get_by_text(LEFT_TO_SHAPER, exact=False)).to_be_hidden()  # collapsed until opened
+        technical.click()
+        expect(details.locator(":scope > :not(summary)")).to_have_text([
+            "Acceptance criteria", f"AC-1: {MINE}AC-2: {LEFT_TO_SHAPER}",
+            "Screens the visual check captures", "flipped (/): The hero faces left",
+            "Checks you do yourself", "feel: Flip five times. Expected: No stutter",
+            "This Change has a user interface: the visual check captures its screens.", "Scope: src/hero, tests/hero",
+        ])  # fmt: skip
         page.get_by_role("button", name="Approve v2").click()
         dialog = page.get_by_role("dialog")
         expect(dialog).to_be_visible()
@@ -194,6 +228,11 @@ def test_the_agreement_keeps_details_collapsed_and_the_approved_brief_lists_the_
         page.get_by_role("button", name="Keep it waiting").click()
         expect(dialog).to_be_hidden()
         assert store.read("flip").brief.approved_version is None  # declining approves nothing
+
+        store.write(Lock("flip"), change().model_copy(update={"checks": []}))  # screens, no checks of his own
+        page.reload()
+        expect(brief.get_by_text(JUDGE, exact=True)).to_be_visible()
+        expect(brief.locator("p-heading", has_text="Checks you do yourself")).to_have_count(0)
 
         built = change().model_copy(update={"step": m.Step(kind=m.StepKind.BUILD)})
         built.brief = built.brief.model_copy(update={"approved_version": 2, "approved_at": NOW})
@@ -205,7 +244,7 @@ def test_the_agreement_keeps_details_collapsed_and_the_approved_brief_lists_the_
         since = page.locator(".brief section", has_text="Changes since you approved")
         expect(since).to_contain_text("You added in visual round 1")
         expect(since).to_contain_text("The caption stays readable")
-        expect(page.locator(".brief").first).to_contain_text("Your approval accepted these choices.")
+        agreed(page.locator(".brief").first, "Your approval accepted these choices.")
         expect(current).to_contain_text("Build")
         expect(current.locator(".loops [aria-hidden=true]")).to_have_text("\u00d73")
         expect(current.locator(".loops .sr")).to_have_text("3 rounds")
