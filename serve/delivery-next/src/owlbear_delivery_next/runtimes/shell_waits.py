@@ -1,10 +1,8 @@
 """A step's shell waits stay under the prompt cache's lifetime.
 
 The provider keeps a session's context in its prompt cache for five minutes after a model call; a model call that
-comes later pays the whole context again at the write price. The runtime's ``bash`` waits up to ``initial_wait``
-seconds for a command and ``read_bash`` up to ``delay``: a call that asks for more than ``LIMIT`` runs with ``LIMIT``.
-The command is never stopped: after the wait the runtime answers that it is still running, and the agent reads it
-again.
+comes later pays the whole context again at the write price. A shell call that asks to wait longer than ``LIMIT``
+seconds waits ``LIMIT``; its command is never stopped.
 """
 
 from __future__ import annotations
