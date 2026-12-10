@@ -16,6 +16,8 @@ const WHERE = [["all", "This project and Global"], ["project", "This project"], 
 const SHOWN = [["", "In force and drafts"], ...Object.entries(STATES), ["all", "All, retired included"]];
 const ORIGINS = [["", "Any"], ["decided", "decided"], ["approved", "approved"], ["autonomous", "autonomous"]];
 const READ = [["", "Any"], ["none", "Not read back"], ["pending", "Waiting to be read back"], ["done", "Read back"]];
+const WEEK_HEADS = ["Week of", "Decided", "Approved", "Autonomous", "Recorded", "Still in force",
+  "No longer in force"];
 
 function query() {
   const q = new URLSearchParams({ where: filter.where });
@@ -39,9 +41,11 @@ export async function refresh() {
     if (turn !== listTurn) return;
     state.loaded = { ...list, address: addressOf(where, list.project) };
     state.error = "";
+    state.failed = false;
   } catch (error) {
     if (turn !== listTurn) return;
     state.error = error.message;
+    state.failed = true;
   }
   state.listed = true;
   show();
@@ -112,6 +116,18 @@ function card(d, address) {
   </li>`;
 }
 
+// The scope's decisions recorded per week, newest first, whatever the list's filters say; hidden while the last read
+// of the list failed, since the counts shown would be those of an earlier read.
+function weeks(rows) {
+  const cells = (w) => [w.decided, w.approved, w.autonomous, w.recorded, w.in_force, w.retired];
+  return html`<p-table id="weeks"><p-text slot="caption">Decisions recorded per week (Monday to Sunday, UTC), by origin
+    and state as stored today.</p-text>
+    <p-table-head><p-table-head-row>${WEEK_HEADS.map((h, i) => html`<p-table-head-cell class=${i ? "num" : nothing}
+      >${h}</p-table-head-cell>`)}</p-table-head-row></p-table-head>
+    <p-table-body>${rows.map((w) => html`<p-table-row><p-table-cell>${w.week}</p-table-cell>${cells(w).map((n) =>
+      html`<p-table-cell class="num">${n}</p-table-cell>`)}</p-table-row>`)}</p-table-body></p-table>`;
+}
+
 function listView(loaded) {
   const rows = loaded.decisions, e = state.entry;
   const apart = e && e.id === linked && state.opened === linked && sameAddress(state.address, loaded.address)
@@ -152,6 +168,7 @@ export function view() {
     </p-inline-notification>
     ${receipts()}
     ${available ? queue() : nothing}
+    ${available && !state.failed && loaded.weeks ? weeks(loaded.weeks) : nothing}
     ${available ? listView(loaded) : nothing}
     ${wide === "" ? scopesView() : nothing}`;
 }

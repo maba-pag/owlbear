@@ -3,7 +3,8 @@
 It serves the projects ``demo_home.seed`` registered without their schedulers or readiness checks, so no step,
 runner or AI session starts; every request that is not a GET or HEAD is refused before any route runs, with one plain
 sentence. It starts no spend reconciliation pass, so none writes. Settings' outside reads answer from example state:
-no Copilot runtime starts. Backlog shows the scenarios of ``demo_backlog`` under the same example projects. Only the
+no Copilot runtime starts. Backlog shows the scenarios of ``demo_backlog`` under the same example projects, and
+Decisions the example decisions of ``demo_decisions`` in Global and OwlBear's own folder. Only the
 demo's pages carry the token's bootstrap, so its addresses open without ``#token=``, and only its Backlog page the
 script that unfolds ``?reviews=open``.
 """
@@ -22,7 +23,7 @@ import uvicorn
 from starlette.responses import JSONResponse
 
 from owlbear_delivery_next.local_system import codebase
-from owlbear_delivery_next.machine_host import app, demo_backlog, demo_home
+from owlbear_delivery_next.machine_host import app, demo_backlog, demo_decisions, demo_home
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.project import Project
 from owlbear_delivery_next.project_host import pages
@@ -131,6 +132,7 @@ def run(home: Path, port: int, say: Callable[[str], None]) -> int:
     try:
         shared = demo_home.seed(home)
         demo_backlog.seed(shared, demo_home.PROJECTS[0][0])
+        demo_decisions.seed(shared, datetime.now(UTC))
         sock = socket.socket()
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", port))
