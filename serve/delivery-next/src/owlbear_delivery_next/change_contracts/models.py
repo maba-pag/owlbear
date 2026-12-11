@@ -360,6 +360,29 @@ class Plan(Record):
     tasks: list[Task] = Field(default_factory=list)
 
 
+class Report(Record):
+    """A builder's or reviewer's wrong-premise report, whole: its stage, reason, every evidence entry and case."""
+
+    role: Literal["builder", "reviewer"]
+    stage: str
+    reason: str
+    evidence: list[str] = Field(default_factory=list)
+    case: str = ""  # a reviewer's: what the report rests on
+
+
+class Return(Record):
+    """A return to planning that concerns one plan task: the plan as it stood and what sent it back.
+
+    ``task`` is the replanned plan task (``moves.subject_of`` of the stopped step's task). The source is a builder's or
+    reviewer's ``report``, or the id of the owner-approved ``amendment`` the planner reads from ``Change.amendments``.
+    """
+
+    task: str
+    plan: list[Task] = Field(default_factory=list)
+    report: Report | None = None
+    amendment: str = ""
+
+
 class Review(Record):
     """One review verdict and its recorded inputs; ``task`` is None for the final review."""
 
@@ -496,6 +519,7 @@ class Change(Record):
     decisions: list[Decision] = Field(default_factory=list)
     questions: list[Question] = Field(default_factory=list)
     plan: Plan | None = None
+    returned: Return | None = Field(default=None, exclude_if=_unset)  # while it plans after a one-task return
     overlaps: list[Overlap] = Field(default_factory=list)  # recorded with each plan kept: accepted or challenged
     reviews: list[Review] = Field(default_factory=list)
     step: Step = Field(default_factory=lambda: Step(kind=StepKind.SHAPE))

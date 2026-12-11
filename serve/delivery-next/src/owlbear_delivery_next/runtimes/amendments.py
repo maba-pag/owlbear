@@ -189,7 +189,7 @@ def challenge(c: Change, a: Amendment, at: Path, *, recheck: bool) -> str:
     old = next((b for b in c.brief.approved if b.version == ref), None)
     lines = [f"- {x}" for x in amend_apply.lines(old, old.checks)] if old is not None else ["- (not kept)"]
     since = [
-        f"- {x.id} (v{x.version}, {x.level}): {'; '.join(_item(i) for i in x.items)}" for x in amend_apply.since(c)
+        f"- {x.id} (v{x.version}, {x.level}): {'; '.join(worded(i) for i in x.items)}" for x in amend_apply.since(c)
     ]
     lp = c.loops[f"amendment:{a.id}"]
     pend = [f"- {f.id}: {f.text}\n  Shaper's reason: {f.reason}" for f in lp.findings if f.state == "rejected"]
@@ -253,18 +253,19 @@ def _current(c: Change) -> list[str]:
     return [f"## The current version v{c.brief.version}", *(f"- {x}" for x in amend_apply.lines(c.brief, c.checks))]
 
 
-def _item(i: AmendedItem) -> str:
+def worded(i: AmendedItem) -> str:
+    """One item as a session reads it: field and key, old and new wording with its shape, or its removal."""
     name = f"{i.field}:{i.key or '(new)'}"
     return f"{name} removed (was {i.old!r})" if i.remove else f"{name} {i.old!r} -> {i.new!r}{amend_apply.shape(i)}"
 
 
 def _items(a: Amendment) -> list[str]:
-    return [f"- {_item(i)}: {i.why}" for i in a.items] or ["- (none yet)"]
+    return [f"- {worded(i)}: {i.why}" for i in a.items] or ["- (none yet)"]
 
 
 def _declined(c: Change) -> list[str]:
     """Candidates the owner declined in this Change: not proposed again without new evidence."""
-    out = [f"- {x.id}: {'; '.join(_item(i) for i in x.items)} - declined: {x.declined}"
+    out = [f"- {x.id}: {'; '.join(worded(i) for i in x.items)} - declined: {x.declined}"
            for x in c.amendments if x.state == "declined" and x.declined]  # fmt: skip
     return (
         ["Declined before, with the owner's reason (don't propose them again without new evidence):", *out]

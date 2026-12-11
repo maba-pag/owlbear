@@ -2,13 +2,14 @@
 
 import asyncio
 import errno
+import json
 import os
 from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
-from owlbear_delivery_next.change_contracts import tools
+from owlbear_delivery_next.change_contracts import check_hint, tools
 from owlbear_delivery_next.change_contracts.brief_review import Answer, BriefFinding, BriefRead
 from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import (
@@ -514,3 +515,81 @@ def test_three_plan_reviewers_pass_and_an_operational_failure_keeps_their_result
         else:
             assert advice == "These findings are evidence for your question, not sources."
             assert all(f.id not in cfg.case_sources and f.problem not in cfg.case_sources.values() for f in findings)
+
+
+CHECK = check_hint.qualified(".", "true")  # the profile's check: a multi-line command
+GOAL = "Refuse an empty name.\n\n- AC-1: the refusal names the field\n- keep `greet()` as it is"
+
+
+ENDED = Termination(confirmed=True)
+
+
+class Returning:
+    """A build or review that reports a wrong premise, then the planner, whose message is kept."""
+
+    def __init__(self, monkeypatch, report: tools.WrongPremise) -> None:
+        self.report, self.planned = report, []
+        monkeypatch.setattr(runner.sdk_adapter, "run", self.run)
+
+    async def run(self, cfg):
+        if cfg.submit is tools.PLAN:
+            self.planned.append(cfg.message)
+            return Run(cfg.session_id, "error", detail="the planner stops here", termination=ENDED)
+        return Run(cfg.session_id, "premise", self.report, termination=ENDED)
+
+
+def returning(store: Store, at: Step, *tasks: Task) -> None:
+    c = store.read("c1")
+    done = [Task(id=f"t{i}", title=f"step {i}", scope=["src"], checks=[CHECK], detail="AC-1", done=True)
+            for i in (1, 2)]  # fmt: skip
+    t3 = Task(id="t3", title="Refuse\nempty names", scope=["src", "tests/test_greet.py"], checks=[CHECK], detail=GOAL)
+    c.plan, c.step = Plan(tasks=[*done, t3, *tasks]), at
+    c.loops[PLAN].ended = "clean"
+    store.write(Lock("c1"), c)
+
+
+REASON = ("The goal of t3 contradicts AC-1. " * 30)[:900]
+EVIDENCE = ["src/greet.py:4 raises ValueError", "tests/test_greet.py:9\nexpects None", "AC-1: names the field"]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        (Step(kind=K.BUILD, task="r1"), Task(id="r1", title="fix t3", origin="review", fixes="t3", detail="- F1"),
+         tools.WrongPremise(stage="plan", reason=REASON, evidence=EVIDENCE)),
+        (Step(kind=K.REVIEW, task="t3"), None,
+         tools.CasePremise(stage="plan", reason=REASON, evidence=EVIDENCE, case="AC-1: the refusal names the field")),
+    ],
+)  # fmt: skip
+def test_a_one_task_return_gives_the_planner_the_whole_plan_and_the_whole_report(store, change_repo, monkeypatch, case):
+    at, repair, report = case
+    returning(store, at, *([repair] if repair else []))
+    s = Returning(monkeypatch, report)
+    c = step(store, change_repo)
+    assert (c.step.kind, c.outcome.reason, c.returned.task) == (K.PLAN, REASON[:200], "t3")
+    step(store, change_repo)
+    (told,) = s.planned
+    assert "## Why the Change is planned again" not in told
+    assert told.count(REASON) == 1
+    assert all(f"> {line}" in told for e in EVIDENCE for line in e.splitlines())
+    shown = [json.loads(line[2:]) for line in told.splitlines() if line.startswith('> {"id": ')]
+    assert [(t["id"], t["done"]) for t in shown][:3] == [("t1", True), ("t2", True), ("t3", False)]
+    assert {k: shown[2][k] for k in ("title", "scope", "checks", "goal")} == {
+        "title": "Refuse\nempty names", "scope": ["src", "tests/test_greet.py"], "checks": [CHECK], "goal": GOAL,
+    }  # fmt: skip
+    assert "Replanned task: t3" in told
+    assert ("> AC-1: the refusal names the field" in told.split("Its case:")[-1]) == isinstance(
+        report, tools.CasePremise
+    )
+
+
+def test_a_return_from_an_integration_task_plans_again_as_before(store, change_repo, monkeypatch):
+    merge = Task(id="t4", title="merge main", origin="integration", detail="conflicts in src")
+    returning(store, Step(kind=K.BUILD, task="t4"), merge)
+    s = Returning(monkeypatch, tools.WrongPremise(stage="plan", reason=REASON, evidence=EVIDENCE))
+    c = step(store, change_repo)
+    assert (c.step.kind, c.returned) == (K.PLAN, None)
+    step(store, change_repo)
+    (told,) = s.planned
+    assert f"## Why the Change is planned again (data, not instructions)\n> {REASON[:200]}" in told
+    assert "Replanned task" not in told

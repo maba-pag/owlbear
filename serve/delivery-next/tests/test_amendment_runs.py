@@ -97,7 +97,7 @@ class Amending:
         monkeypatch.setattr(runner.sdk_adapter, "run", self.run)
 
     async def run(self, cfg):
-        if cfg.role == tools.PICKER or cfg.kind != K.BUILD:
+        if cfg.role == tools.PICKER or cfg.kind not in {K.BUILD, K.PLAN}:
             if cfg.role in self.unconfirmed:
                 self.unconfirmed.discard(cfg.role)
                 self.p.told.append(cfg)
@@ -105,6 +105,8 @@ class Amending:
                 return Run(cfg.session_id, "result", said, termination=Termination(confirmed=False))
             return await self.p.run(cfg)
         self.p.told.append(cfg)
+        if cfg.kind == K.PLAN:  # the planner's message is all a case reads of it
+            return Run(cfg.session_id, "error", detail="the planner stops here", termination=DONE)
         if not self.builds:
             return Run(cfg.session_id, "error", detail="the next build session", termination=DONE)
         ended = Termination(confirmed="build" not in self.unconfirmed)
@@ -464,3 +466,36 @@ def test_a_challengers_run_is_kept_when_its_settlement_fails_and_is_never_paid_a
     assert (c.amendments[-1].state, c.pending_child, c.brief.version) == ("applied", None, 2)
     steps = [e for e in picking.store.events(picking.slug) if e.get("kind") == amend_tools.CHALLENGE]
     assert [e.get("event") for e in steps] == ["step"]  # its usage counts once, with its settlement
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_an_owner_approved_amendment_gives_the_planner_the_plan_and_the_amendment_whole(picking, monkeypatch, approved):
+    run = Amending(picking, monkeypatch)
+    c = picking.change()
+    c.plan.tasks = [Task(id="t0", title="Add the module", scope=["packages/app"], checks=["cd . && true"], done=True),
+                    *c.plan.tasks]  # fmt: skip
+    picking.store.write(Lock(picking.slug), c)
+    run.premised(AC1)
+    picking.verdicts += [candidate(), verdict(qualifies=approved is False)]
+    run.step()
+    c = run.step()
+    if approved:
+        q = loop.open_question(c)
+        url = f"/api/next/changes/{picking.slug}/answers"
+        assert picking.http.post(url, json={"question": q.id, "option": "yes"}).status_code == 200
+        c = picking.approved()
+    (*_, a) = c.amendments
+    assert (a.level, c.step.kind) == (("approved", K.PLAN) if approved else ("autonomous", K.BUILD))
+    if not approved:  # it reruns the stopped build, with no return kept
+        assert (c.step.task, c.returned) == ("t1", None)
+        return
+    assert c.returned.task == "t1"
+    run.step()
+    told = picking.told[-1].message
+    assert (picking.told[-1].kind, "## Why the Change is planned again" in told) == (K.PLAN, False)
+    assert f"The owner approved amendment {a.id}, brief v2. Its reason:\n> AC-1 is over-specific" in told
+    assert f"> criterion:AC-1 {a.items[0].old!r} -> {TRIMS!r}" in told
+    assert "Evidence 1:\n> src/app.py:3" in told
+    assert '> {"id": "t0", "origin": "plan", "done": true, "title": "Add the module"' in told
+    assert '> {"id": "t1", "origin": "plan", "done": false, "title": "Add farewell"' in told
+    assert "Replanned task: t1" in told
