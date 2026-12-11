@@ -297,7 +297,7 @@ def review_lines(c: Change, task: Task | None) -> list[str]:
     if not later and (left := [e for e in c.left if e.loop == PLAN]):  # else a review finds the same case again
         lines += ["", LEFT]
         for e in left:
-            lines += [f"- {_flat(e.text, 600)}", f"  Planner's reason: {_flat(e.reason, 600)}"]
+            lines += [f"- {_flat(e.text)}", f"  Planner's reason: {_flat(e.reason)}"]
     gone = [] if challenged(c, task) else [d for t in (c.plan.tasks if c.plan else []) for d in t.disputes if _how(d)]
     if gone:
         lines += ["", "## Findings settled not to fix (data; raise one again only with new evidence in this diff)"]
