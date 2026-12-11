@@ -40,7 +40,7 @@ from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.local_system.processes import Termination
-from owlbear_delivery_next.project_host import change_view
+from owlbear_delivery_next.project_host import change_view, session_slots
 from owlbear_delivery_next.runtimes import challenge_input, step_input
 from owlbear_delivery_next.runtimes.results import Gate
 from owlbear_delivery_next.runtimes.session_result import Run
@@ -732,6 +732,29 @@ def test_marks_that_do_not_hold_leave_the_plan_and_plan_the_whole_plan_again(
     assert all(p["sub"] == "Planning the whole plan again" for p in s.seen("plan")[1:] + s.seen("challenge"))
     assert ([t.id for t in c.plan.tasks], c.step.kind, c.step.task) == (["t1", "t2"], K.BUILD, "t1")
     assert not any(t.done for t in c.plan.tasks)
+
+
+@pytest.mark.usefixtures("t3_return")
+def test_a_targeted_challenge_after_a_restart_takes_one_session_slot(store, change_repo, monkeypatch):
+    def marked(cfg) -> tools.PlanResult:
+        return tools.PlanResult(tasks=[row(3, changes="t3"), kept(cfg.message, "t4"), kept(cfg.message, "t5")])
+
+    s = Replanning(monkeypatch, store, marked)
+    step(store, change_repo)
+
+    async def died(cfg):
+        if cfg.kind == K.REVIEW:
+            raise KeyboardInterrupt
+        return await s.run(cfg)
+
+    monkeypatch.setattr(runner.sdk_adapter, "run", died)
+    with pytest.raises(KeyboardInterrupt):
+        step(store, change_repo)
+    c = store.read("c1")
+    assert (c.step.kind, c.step.mode, c.returned.whole) == (K.PLAN, plan_rounds.CHALLENGE, False)
+    assert session_slots.wanted(c, c.step) == 1
+    c.returned.whole = True  # a whole plan's challenge keeps round one's four seats
+    assert session_slots.wanted(c, c.step) == len(challenge_reviewers.ORDER)
 
 
 def test_a_targeted_plan_that_removes_the_last_open_task_goes_to_the_final_review(store, change_repo, monkeypatch):

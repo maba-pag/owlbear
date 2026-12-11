@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from owlbear_delivery_next.change_contracts import brief_review, tools
 from owlbear_delivery_next.change_contracts.models import Exit, StepKind
 from owlbear_delivery_next.change_contracts.round_records import PLAN, ReviewerVerdict
+from owlbear_delivery_next.change_flow import plan_rounds
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change, Step
@@ -28,7 +29,8 @@ def at_once(c: Change, step: Step) -> int:
     """The sessions *step*'s runner may use at once: round one's reviewers when it runs them, else one.
 
     A planner's challenge follows in the planner's own runner, so planning before the plan's first verdict counts,
-    and so does a plan step whose loop ended: its next challenge starts a new attempt at round one.
+    and so does a plan step whose loop ended: its next challenge starts a new attempt at round one. A challenge that
+    goes on by itself after a targeted replan's plan was taken uses one challenger, whatever attempt its loop shows.
     """
     if (
         step.kind == StepKind.SHAPE
@@ -38,6 +40,8 @@ def at_once(c: Change, step: Step) -> int:
     ):
         return max(1, len(brief_review.READERS) - len(active.readers))
     if step.kind != StepKind.PLAN:
+        return 1
+    if step.mode == "challenge" and plan_rounds.targeted(c) is not None:
         return 1
     planning = step.mode in {None, "challenge"}
     if (lp := c.loops.get(PLAN)) is None or (planning and lp.ended):
