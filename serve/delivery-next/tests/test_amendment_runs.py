@@ -566,10 +566,18 @@ def test_a_targeted_plan_after_an_amendment_keeps_the_finished_task_whose_path_i
             ]
         )
     )
-    picking.verdicts += [tools.CaseReviewResult(verdict="pass")] * 4
+    picking.verdicts.append(tools.CaseReviewResult(verdict="pass"))
     told = len(picking.told)
     c = run.step()
     assert (c.step.kind, c.step.task, [t.id for t in c.plan.tasks]) == (K.BUILD, "t2", ["t1", "t2"])
+    (narrow,) = [cfg for cfg in picking.told[told:] if cfg.kind == K.REVIEW]  # one challenger, not four
+    assert (narrow.case_sources["amendment-reason"], narrow.case_sources["amendment-item-1"]) == (
+        a.reason,
+        amendments.worded(a.items[0]),
+    )
+    assert f"amendment-reason (its reason):\n> {a.reason}" in narrow.message
+    assert f"amendment-item-1 (item 1):\n> {amendments.worded(a.items[0])}" in narrow.message
+    assert "Your question:" not in narrow.message
     assert c.plan.tasks[0] == t1
     assert c.loops["t1"].round == 1
     assert c.checks[0].answer.passed is True

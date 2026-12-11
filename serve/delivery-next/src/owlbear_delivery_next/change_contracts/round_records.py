@@ -142,6 +142,7 @@ class RoundLoop(_Record):
     batch: list[str] = Field(default_factory=list)  # the final loop's built repair, whose rejections it judges next
     head: str = ""  # the commit the latest verdict reviewed
     reentry: bool = False  # new work after the loop ended: this round focuses on it (TD-215)
+    targeted: bool = False  # a plan attempt that challenges a targeted replan after a one-task return, narrowly
     completion: Completion | None = None  # set when the final loop's last repair is built
     rebuild: list[str] = Field(default_factory=list)  # the plan tasks the owner ticked, until their undo is done
     undo: str = ""  # the head an undo of this loop's work started from, recorded before anything is promoted

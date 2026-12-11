@@ -510,8 +510,11 @@ def plan(change: Change, profile: Profile, worktree: Path, others: Mapping[str, 
     return "\n".join([*lines, "", "## Finish", PLAN_FINISH])
 
 
-def _returned(change: Change, r: Return) -> list[str]:
-    """A one-task return, whole: the plan as it stood, the replanned task and the report or amendment behind it."""
+def _returned(change: Change, r: Return, sources: dict[str, str] | None = None) -> list[str]:
+    """A one-task return, whole: the plan as it stood, the replanned task and the report or amendment behind it.
+
+    With *sources*, the report's or the amendment's texts are labelled as case sources for a challenger.
+    """
     tasks = [
         json.dumps(
             {
@@ -533,17 +536,26 @@ def _returned(change: Change, r: Return) -> list[str]:
         _quote("\n".join(tasks), None),
         f"Replanned task: {r.task}",
     ]
+
+    def text(key: str, name: str, said: str, intro: str = "") -> list[str]:
+        if sources is None:
+            return [f"{intro}{name}:", _quote(said, None)]
+        sources[key] = said
+        return [*([intro.strip()] if intro else []), f"{key} ({name.lower()}):", _quote(said, None)]
+
     if (p := r.report) is not None:
-        lines += [f"The {p.role}'s wrong-premise report, stage {p.stage}. Its reason:", _quote(p.reason, None)]
+        intro = f"The {p.role}'s wrong-premise report, stage {p.stage}. "
+        lines += text("return-reason", "Its reason", p.reason, intro)
         for i, e in enumerate(p.evidence, 1):
-            lines += [f"Evidence {i}:", _quote(e, None)]
-        lines += ["Its case:", _quote(p.case, None)] if p.case else []
+            lines += text(f"return-evidence-{i}", f"Evidence {i}", e)
+        lines += text("return-case", "Its case", p.case) if p.case else []
     elif (a := next((a for a in change.amendments if a.id == r.amendment), None)) is not None:
-        lines += [f"The owner approved amendment {a.id}, brief v{a.version}. Its reason:", _quote(a.reason, None)]
+        intro = f"The owner approved amendment {a.id}, brief v{a.version}. "
+        lines += text("amendment-reason", "Its reason", a.reason, intro)
         for i, item in enumerate(a.items, 1):
-            lines += [f"Item {i}:", _quote(amendments.worded(item), None)]
+            lines += text(f"amendment-item-{i}", f"Item {i}", amendments.worded(item))
         for i, e in enumerate(a.evidence, 1):
-            lines += [f"Evidence {i}:", _quote(e, None)]
+            lines += text(f"amendment-evidence-{i}", f"Evidence {i}", e)
     return lines
 
 

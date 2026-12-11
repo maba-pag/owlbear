@@ -46,9 +46,13 @@ def at_once(c: Change, step: Step) -> int:
 
 
 def first(lp: RoundLoop, mode: str | None) -> bool:
-    """Only a full first verdict with no rejected findings uses four reviewers; re-entry never does."""
+    """Only a full first verdict with no rejected findings uses four reviewers; re-entry and targeted replans never."""
     return (
-        lp.round == 0 and not lp.reentry and mode == "challenge" and not any(f.state == "rejected" for f in lp.findings)
+        lp.round == 0
+        and not lp.reentry
+        and not lp.targeted
+        and mode == "challenge"
+        and not any(f.state == "rejected" for f in lp.findings)
     )
 
 

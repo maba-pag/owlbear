@@ -29,6 +29,7 @@ from owlbear_delivery_next.change_contracts.round_records import (
     PLAN,
     UNJUDGED,
     ReviewNote,
+    RoundFinding,
     RoundLoop,
     RoundPolicy,
     Verdict,
@@ -40,7 +41,7 @@ from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import change_view
-from owlbear_delivery_next.runtimes import step_input
+from owlbear_delivery_next.runtimes import challenge_input, step_input
 from owlbear_delivery_next.runtimes.results import Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import config
@@ -618,6 +619,7 @@ class Replanning:
 
     def __init__(self, monkeypatch, store: Store, *plans) -> None:
         self.store, self.plans, self.told, self.status = store, list(plans), [], []
+        self.reviews: list[tools.ReviewResult] = []  # the challengers' results in turn, then passes
         monkeypatch.setattr(runner.sdk_adapter, "run", self.run)
 
     async def run(self, cfg):
@@ -632,7 +634,7 @@ class Replanning:
                 termination=ENDED,
             )
         if kind == "challenge":
-            return Run(cfg.session_id, "result", review(), termination=ENDED)
+            return Run(cfg.session_id, "result", self.reviews.pop(0) if self.reviews else review(), termination=ENDED)
         said = self.plans.pop(0)
         payload = said(cfg) if callable(said) else said
         return Run(cfg.session_id, "result", payload, termination=ENDED)
@@ -681,7 +683,7 @@ def test_a_targeted_plan_keeps_the_finished_and_kept_tasks_and_builds_the_replan
     )
     step(store, change_repo)
     c = step(store, change_repo)
-    assert s.kinds() == ["build", "plan", *(["challenge"] * 4)]
+    assert s.kinds() == ["build", "plan", "challenge"]
     assert (c.step.kind, c.step.task, c.returned) == (K.BUILD, "t3", None)
     before = {t.id: t for t in t3_return.plan.tasks}
     assert [t.id for t in c.plan.tasks] == ["t1", "t2", "t3", "t4", "t5"]
@@ -737,7 +739,7 @@ def test_a_targeted_plan_that_removes_the_last_open_task_goes_to_the_final_revie
     s = Replanning(monkeypatch, store, tools.PlanResult(tasks=[], removed=["t3"]))
     step(store, change_repo)
     c = step(store, change_repo)
-    assert s.kinds() == ["build", "plan", *(["challenge"] * 4)]
+    assert s.kinds() == ["build", "plan", "challenge"]
     assert ([t.id for t in c.plan.tasks], c.step.kind, c.step.task, c.step.mode) == (
         ["t1", "t2"],
         K.REVIEW,
@@ -767,3 +769,126 @@ def test_an_empty_plan_is_refused_at_the_gate_and_removing_one_task_of_two_plans
     assert s.kinds() == ["build", "plan"]
     assert (c.plan, c.step.kind, c.outcome.exit, c.returned.whole) == (before, K.PLAN, Exit.RETRY, True)
     assert "the unfinished t4 is neither kept, changed nor removed" in c.outcome.reason
+
+
+SETTLED = [
+    RoundFinding(id="F1", text="need: t2: AC-2 untested - fix: check it", raised=0, state="standing",
+                 reason="t2's check covers AC-2", judgement="its check runs AC-2"),
+    RoundFinding(id="F2", text="build: t4: wrong module - fix: name src/names.py", raised=0, state="left-open",
+                 reason="src is right", judgement="src/names.py holds the field"),
+    RoundFinding(id="F3", text="lean: t5: the docs are extra - fix: drop t5", raised=1, state="standing",
+                 reason="AC-3 asks for the docs", judgement=UNJUDGED),
+    RoundFinding(id="F4", text="pipeline: t1: too big - fix: split it", raised=0, state="fixed", repair="r1"),
+]  # fmt: skip
+
+
+def quoted(message: str, label: str) -> str:
+    """The text a label's quote shows in *message*, its lines joined."""
+    rows = message.splitlines()
+    at = next(i for i, line in enumerate(rows) if line.removeprefix("- ").startswith(f"{label} ("))
+    shown = []
+    for line in rows[at + 1 :]:
+        if not line.startswith("> "):
+            break
+        shown.append(line[2:])
+    return " ".join(" ".join(shown).split())
+
+
+def section(message: str, head: str) -> str:
+    return message.split(head, 1)[1].split("\n## ", 1)[0]
+
+
+def narrow_first(cfg) -> None:
+    """The first narrow challenge: the marked plan, the return, the earlier wording and what the first attempt settled.
+
+    The real gate admits quotes of those texts under their labels and refuses one none of them holds.
+    """
+    told = cfg.message
+    assert cfg.cap == FEW.max_findings
+    assert "Your question:" not in told
+    assert challenge_input.PLAN_LEAD not in told
+    assert all(question not in told for question in challenge_input.PLAN.values())
+    assert all(f"- {tid} ({mark}):" in told for tid, mark in (("t1", "done"), ("t3", "changed"), ("t5", "kept")))
+    assert quoted(told, "return-reason") == " ".join(REASON.split())
+    assert " ".join(GOAL.split()) in quoted(told, "earlier-t3")
+    assert " ".join(GOAL4.split()) in quoted(told, "earlier-t4")
+    settled = section(told, "## What the earlier challenges settled")
+    accepted, rest = settled.split("Rejected but not judged", 1)
+    unjudged, still = rest.split("Open (", 1)
+    assert ("attempt1-F1 (" in accepted, "attempt1-F3 (" in accepted) == (True, False)
+    assert ("attempt1-F3 (" in unjudged, "attempt1-F2 (" in still, "F4" in settled) == (True, True, False)
+    assert "its check runs AC-2" in quoted(told, "attempt1-F1")
+    sources = {
+        "return-reason": quoted(told, "return-reason").split()[2:8],
+        "earlier-t3": GOAL.split()[:3],
+        "earlier-t4": quoted(told, "earlier-t4").split()[:4],
+        "attempt1-F2": quoted(told, "attempt1-F2").split()[:5],
+    }
+    blockers = [finding("t3") | {"case": f"{label}: {' '.join(words)}"} for label, words in sources.items()]
+    gate = Gate(cfg, Run("narrow"), lambda **_event: None, lambda: None)
+    refused, ok = gate.call(tools.CASE_REVIEW, {"verdict": "fix", "findings": [*blockers, finding("t3") | {
+        "case": "return-reason: the plan is fine as it is"}]})  # fmt: skip
+    assert not ok
+    assert "findings[5].case: `return-reason` does not contain that quote" in refused
+    assert gate.call(tools.CASE_REVIEW, {"verdict": "fix", "findings": blockers})[1]
+
+
+@pytest.mark.usefixtures("t3_return")
+def test_a_targeted_replan_is_challenged_by_one_narrow_challenger_in_each_round(store, change_repo, monkeypatch):
+    c = store.read("c1")
+    c.loops[PLAN].findings = SETTLED
+    store.write(Lock("c1"), c)
+    marked = lambda cfg, **more: tools.PlanResult(  # noqa: E731
+        tasks=[row(3, changes="t3"), kept(cfg.message, "t5")], removed=["t4"], **more
+    )
+    rejecting = lambda cfg: marked(cfg, rejected=[{"finding": "F1", "reason": "t3's goal names the field"}])  # noqa: E731
+    s = Replanning(monkeypatch, store, marked, rejecting)
+    s.reviews += [review("t3"), review(upheld={"F1": False})]
+    step(store, change_repo)
+    c = step(store, change_repo)
+    assert s.kinds() == ["build", "plan", "challenge"]
+    lp = c.loops[PLAN]
+    assert (lp.attempt, lp.round, lp.targeted, c.step.kind) == (2, 1, True, K.PLAN)
+    narrow_first(s.told[2][1])
+    c = step(store, change_repo)
+    assert s.kinds() == ["build", "plan", "challenge", "plan", "challenge"]
+    revision, again = s.told[3][1].message, s.told[4][1]
+    assert "> F1. t3: AC-1 untested - fix: add a check" in revision
+    assert plan_rounds.REJECT_MARKED in revision
+    assert "Submit the whole plan again" not in revision
+    assert "## Rejections to judge" in again.message
+    assert "Planner's reason: t3's goal names the field" in again.message
+    assert "earlier-t3 (" in again.message
+    assert "Your question:" not in again.message
+    assert again.rechecks == ("F1",)
+    assert (c.step.kind, c.step.task, c.loops[PLAN].findings[0].state) == (K.BUILD, "t3", "standing")
+
+    c.plan.tasks[2].done = True
+    c.step = Step(kind=K.BUILD, task="t5")
+    store.write(Lock("c1"), c)
+    s.plans.append(lambda _cfg: tools.PlanResult(tasks=[row(5, changes="t5")]))
+    step(store, change_repo)
+    c = step(store, change_repo)
+    assert s.kinds()[5:] == ["build", "plan", "challenge"]
+    assert (c.loops[PLAN].attempt, c.returned) == (3, None)
+    last = s.told[-1][1].message
+    assert all(f"- {key} (" in last for key in ("attempt1-F1", "attempt1-F2", "attempt1-F3", "attempt2-F1"))
+    assert "- t3 (done):" in last
+    assert "Replanned task: t5" in last
+
+
+@pytest.mark.usefixtures("t3_return")
+def test_a_targeted_revision_whose_marks_fail_is_planned_whole_and_challenged_by_four(store, change_repo, monkeypatch):
+    marked = lambda cfg, **more: tools.PlanResult(  # noqa: E731
+        tasks=[row(3, changes="t3"), kept(cfg.message, "t4", **more), kept(cfg.message, "t5")]
+    )
+    s = Replanning(monkeypatch, store, marked, lambda cfg: marked(cfg, goal="Another goal"), plan(2))
+    s.reviews.append(review("t3"))
+    step(store, change_repo)
+    step(store, change_repo)
+    c = step(store, change_repo)
+    assert (c.returned.whole, c.step.kind, c.outcome.exit) == (True, K.PLAN, Exit.RETRY)
+    c = step(store, change_repo)
+    assert s.kinds() == ["build", "plan", "challenge", "plan", "plan", *(["challenge"] * 4)]
+    assert step_input.WHOLE in s.told[4][1].message
+    assert (c.loops[PLAN].attempt, c.loops[PLAN].targeted, c.step.kind) == (3, False, K.BUILD)
