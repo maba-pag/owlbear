@@ -33,6 +33,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Plan,
     Question,
     Record,
+    Report,
     Review,
     Score,
     Step,
@@ -123,6 +124,8 @@ class StepResult(Record):
     evidence_apart: bool = False  # a usage gate's question holds its evidence apart, in its details
     told: tuple[str, str] | None = None  # why it stops the step and the evidence, apart; its reason holds both
     root: str = ""  # the identity of the check or task that reported a missing tool
+    premise: Report | None = None  # a builder's or reviewer's wrong-premise report, whole, for a return to planning
+    amendment: str = ""  # the owner-approved amendment that sends a stopped task back to planning
 
     def evidence(self) -> str:
         """The reason and any separate raw error, without repeating an error already included."""
@@ -380,6 +383,8 @@ def _entered(c: Change, q: Question, target: str) -> None:
         held = StepResult(exit=Exit.RETRY, fix_task=q.repair[0], more_fixes=q.repair[1:])
         go(c, StepKind.BUILD, fix_task(c, held, c.step.task))
     else:
+        if target in {StepKind.PLAN, StepKind.SHAPE}:
+            c.returned = None  # the owner's move: the whole plan is planned again, as without a return
         enter(c, StepKind(target))
 
 
@@ -472,9 +477,13 @@ def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901
             c.budgets.rounds.pop(str(s.kind), None)
             if r and r.plan:
                 c.plan = r.plan
+            targeted = plan_rounds.targeted(c) is not None
             plan_rounds.accepted(c)
             task = open_task(c)
-            go(c, StepKind.BUILD, task.id if task else None)
+            if task is None and targeted:
+                go(c, StepKind.REVIEW, mode="final")  # every task it kept is finished: none is built again
+            else:
+                go(c, StepKind.BUILD, task.id if task else None)
         case StepKind.BUILD:
             round_flow.built(c, r, now)
         case StepKind.REVIEW:

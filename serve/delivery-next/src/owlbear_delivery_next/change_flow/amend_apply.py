@@ -29,7 +29,7 @@ from owlbear_delivery_next.change_contracts.models import (
     VisualStep,
 )
 from owlbear_delivery_next.change_contracts.round_records import FINAL
-from owlbear_delivery_next.change_flow import budgets
+from owlbear_delivery_next.change_flow import budgets, plan_rounds
 from owlbear_delivery_next.change_flow.moves import go
 
 if TYPE_CHECKING:
@@ -356,10 +356,14 @@ def resume(c: Change, a: Amendment, level: Level, now: datetime) -> None:
         cause = cause_key(ErrorKind.SCOPE, s.kind, "amendment")
         done = ", ".join(f"{t.id} ({t.title})" for t in c.plan.tasks if t.done) or "none"
         why = f"brief v{a.version} ({a.id}) stopped task {s.task}; done before it, their work on the branch: {done}"
-        r = StepResult(exit=Exit.BACK, back_to=StepKind.PLAN, cause=cause, reason=why)
+        r = StepResult(exit=Exit.BACK, back_to=StepKind.PLAN, cause=cause, reason=why, amendment=a.id)
         c.outcome = Outcome(exit=Exit.BACK, cause=cause, reason=r.reason, at=now)
         budgets.back(c, r, now)
         return
+    if level != "autonomous" and s.kind == StepKind.PLAN and c.returned is not None:
+        c.returned = None  # more than one task is concerned now: the amended brief is planned whole, anew
+        if (lp := plan_rounds.current(c)) is not None:
+            lp.ended = "replanned"
     if s.kind == StepKind.CHECK and (
         (not c.brief.visual or owner_look.approved(c)) if s.task == VISUAL else all(p.id != s.task for p in c.checks)
     ):

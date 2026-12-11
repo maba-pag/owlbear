@@ -36,6 +36,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Part,
     Plan,
     Question,
+    Report,
     StepKind,
     Stop,
     Task,
@@ -378,7 +379,10 @@ def _exit(  # noqa: C901, PLR0911, PLR0912, PLR0915 - one case per ending
         case "premise" if isinstance(p, tools.WrongPremise):
             cause = cause_key(ErrorKind.SCOPE, kind, p.stage)
             back = {StepKind.CHECK: StepKind.BUILD, StepKind.PLAN: StepKind.SHAPE}.get(kind, StepKind.PLAN)
-            return StepResult(exit=Exit.BACK, back_to=back, cause=cause, reason=p.reason[:200])
+            role = "builder" if kind == StepKind.BUILD else "reviewer"
+            case = p.case if isinstance(p, tools.CasePremise) else ""
+            report = Report(role=role, stage=p.stage, reason=p.reason, evidence=list(p.evidence), case=case)
+            return StepResult(exit=Exit.BACK, back_to=back, cause=cause, reason=p.reason[:200], premise=report)
         case "missing-tool" if isinstance(p, tools.MissingTool):
             return missing.classify(run, p, enclosing, now)
         case "deadline":  # an unanswered runtime start is the environment's; the step's own deadline is liveness

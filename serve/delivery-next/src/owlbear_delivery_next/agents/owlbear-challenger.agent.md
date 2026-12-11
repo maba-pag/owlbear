@@ -31,8 +31,9 @@ is missing, or says the lessons could not be read or did not fit, call `recall_m
   With one question of four, do this within your question only.
 - Call the pre-approval check a brief challenge, not a review.
 - **Brief mode.** Judge only the question and material your message assigns, as that message says. Report problems, never a fix or options. This rule takes precedence over general advice in the skills or rules below about fixes and options.
-- **Plan mode.** If your message gives you one question of four, judge only that question. Otherwise judge
-  as follows. Every criterion is named by a task whose goal says the real run that shows it met, and whose checks
+- **Plan mode.** If your message gives you one question of four, judge only that question. If it gives you a
+  narrow question about a replanned task, judge the plan on that question only. Otherwise judge as follows.
+  Every criterion is named by a task whose goal says the real run that shows it met, and whose checks
   run the existing tests its change touches; never ask for a new test per criterion. Tasks come in a buildable
   order, each fits one session, and their scopes match the code and stay off other open Changes' scopes unless the
   brief needs them. Place: the task number.

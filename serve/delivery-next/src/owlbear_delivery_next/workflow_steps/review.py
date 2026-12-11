@@ -8,7 +8,16 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import round_records, tools
 from owlbear_delivery_next.change_contracts.failures import signature
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Inputs, Review, Score, StepKind, Task
+from owlbear_delivery_next.change_contracts.models import (
+    ErrorKind,
+    Exit,
+    Inputs,
+    Review,
+    Score,
+    StepKind,
+    Task,
+    free_id,
+)
 from owlbear_delivery_next.change_contracts.round_records import FINAL, RECHECK, ReviewNote
 from owlbear_delivery_next.change_flow import disputes, loop, worktree
 from owlbear_delivery_next.change_flow.moves import loop_of, subject_of
@@ -166,7 +175,7 @@ def score(found: list[str], kind: str) -> Score:
 
 def repair(change: Change, task: Task | None, found: list[str]) -> list[Task]:
     """The repair task carrying every finding line: one task for a looped batch, else parts that fit a task."""
-    n = len(change.plan.tasks) + 1 if change.plan else 1
+    tasks_now = change.plan.tasks if change.plan else []
     whole = looped(change, task) is not None
     task = task or (change.plan.tasks[-1] if change.plan and change.plan.tasks else None)
     scope, checks = (task.scope, task.checks) if task else ([], [])
@@ -178,7 +187,7 @@ def repair(change: Change, task: Task | None, found: list[str]) -> list[Task]:
     parts, tasks = (["\n".join(found)] if whole else pack(found)) or [""], []
     for i, part in enumerate(parts):
         fix = Task(
-            id=f"t{n + i}",
+            id=free_id(tasks_now, i),
             title=title + (f" (part {i + 1} of {len(parts)})" if len(parts) > 1 else ""),
             scope=scope,
             checks=checks,

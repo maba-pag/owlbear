@@ -6,23 +6,42 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import approval_tools
 from owlbear_delivery_next.change_contracts.evidence import cover
-from owlbear_delivery_next.change_contracts.models import Exit, Outcome, Step, StepKind
+from owlbear_delivery_next.change_contracts.models import Exit, Outcome, Return, Step, StepKind
 from owlbear_delivery_next.change_contracts.round_records import FINAL, PLAN
 from owlbear_delivery_next.change_flow import asking, repairs
 
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from owlbear_delivery_next.change_contracts.models import Change, Plan, Question, Task
+    from owlbear_delivery_next.change_contracts.models import Change, Plan, Question, Report, Task
     from owlbear_delivery_next.change_contracts.round_records import RoundLoop
     from owlbear_delivery_next.change_flow.loop import StepResult
 
 
 def go(c: Change, kind: StepKind, task: str | None = None, mode: str | None = None) -> None:
-    """Make *kind* the Change's current step; leaving planning ends its challenge attempt (TD-190)."""
+    """Make *kind* the Change's current step; leaving planning ends its challenge attempt (TD-190) and its return.
+
+    A rerun of planning keeps the return it plans from.
+    """
     if c.step.kind == StepKind.PLAN != kind and (lp := c.loops.get(PLAN)) is not None and not lp.ended:
         lp.ended = "replanned"  # an accepted plan ended it already; any other way out makes the next plan anew
+    if not c.step.kind == kind == StepKind.PLAN:
+        c.returned = None
     c.step = Step(kind=kind, task=task, mode=mode)
+
+
+def returned(c: Change, task_id: str | None, report: Report | None = None, amendment: str = "") -> None:
+    """Keep the return to planning of the plan task *task_id* descends from, with the plan as it stood.
+
+    A task of another origin, a final-review repair or no task keeps none: that planning plans the whole plan again.
+    """
+    tasks = {t.id: t for t in c.plan.tasks} if c.plan else {}
+    subject = tasks.get(subject_of(c, tasks[task_id])) if task_id in tasks else None
+    if subject is None or subject.origin != "plan" or not (report or amendment):
+        return
+    plan = [t.model_copy(deep=True) for t in tasks.values()]
+    version = c.plan.version if c.plan else 0
+    c.returned = Return(task=subject.id, plan=plan, report=report, amendment=amendment, version=version)
 
 
 def enter(c: Change, kind: StepKind, task: str | None = None) -> None:

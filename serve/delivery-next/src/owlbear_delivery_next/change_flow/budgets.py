@@ -29,7 +29,7 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_contracts.round_records import FINAL
 from owlbear_delivery_next.change_flow import asking
-from owlbear_delivery_next.change_flow.moves import ask, enter, fix_task, go
+from owlbear_delivery_next.change_flow.moves import ask, enter, fix_task, go, returned
 from owlbear_delivery_next.change_flow.round_marks import problem, some
 
 if TYPE_CHECKING:
@@ -432,6 +432,9 @@ def back(c: Change, r: StepResult, now: datetime) -> None:
     if count > RETRY_LIMIT:
         _exhausted(c, r, now)
         return
+    task = c.step.task if c.step.kind in {StepKind.BUILD, StepKind.REVIEW} else None
     if target == StepKind.PLAN:
         c.budgets.replans += 1
     enter(c, target, fix_task(c, r) if target == StepKind.BUILD else None)
+    if target == StepKind.PLAN:
+        returned(c, task, r.premise, r.amendment)  # one plan task's return: the planner gets it whole

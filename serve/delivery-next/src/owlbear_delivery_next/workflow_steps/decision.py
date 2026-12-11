@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 
 from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.failures import VISUAL_MODEL, cause_key
-from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, Option, Part, StepKind
+from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, Option, Part, StepKind, free_id
 from owlbear_delivery_next.change_contracts.visual_records import OwnerCriterion
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.impeccable import pack_files
@@ -266,8 +266,9 @@ def waived(c: Change, head: str, tree_id: str, widths: Sequence[int]) -> tuple[C
 def repair(c: Change, title: str, found: Sequence[str]) -> StepResult:
     """Back to build with every line in repair tasks, packed, none cut."""
     parts = review.pack([f"- {f}" for f in found])
+    tasks = c.plan.tasks if c.plan else []
     fix = engine.task(c, title, "review", parts[0])
-    more = [engine.task(c, title, "review", d, f"t{int(fix.id[1:]) + i}") for i, d in enumerate(parts[1:], 1)]
+    more = [engine.task(c, title, "review", d, free_id(tasks, i)) for i, d in enumerate(parts[1:], 1)]
     cause = cause_key(ErrorKind.CHECKS, StepKind.CHECK, VISUAL)
     return StepResult(exit=Exit.BACK, back_to=StepKind.BUILD, cause=cause, reason=title, fix_task=fix, more_fixes=more)
 

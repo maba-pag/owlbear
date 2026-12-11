@@ -18,10 +18,22 @@ from owlbear_delivery_next.change_contracts import (
     tools,
 )
 from owlbear_delivery_next.change_contracts.amendment_records import Amendment
-from owlbear_delivery_next.change_contracts.models import Brief, Change, Criterion, Exit, Plan, Step, StepKind, Task
+from owlbear_delivery_next.change_contracts.inbox import ObjectionItem
+from owlbear_delivery_next.change_contracts.models import (
+    Answer,
+    Brief,
+    Change,
+    Criterion,
+    Exit,
+    PersonCheck,
+    Plan,
+    Step,
+    StepKind,
+    Task,
+)
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
-from owlbear_delivery_next.change_contracts.round_records import RoundPolicy
+from owlbear_delivery_next.change_contracts.round_records import RoundLoop, RoundPolicy
 from owlbear_delivery_next.change_flow import amending, loop
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
@@ -86,6 +98,7 @@ class Amending:
         c.brief.specified = []  # AC-1 is a generated criterion: Delivery may apply an equivalent rewording alone
         picking.store.write(Lock(picking.slug), c)
         self.builds: list[tools.Args] = []
+        self.plans: list[tools.PlanResult] = []
         self.unconfirmed: set[str] = set()  # the roles whose next session ends with its process left going
         self.head = subprocess.run(  # noqa: S603 - Fixed rev-parse HEAD argv reads the picking fixture's repository for fake build results; no shell.
             [resolve_git_executable(), "rev-parse", "HEAD"],
@@ -97,7 +110,7 @@ class Amending:
         monkeypatch.setattr(runner.sdk_adapter, "run", self.run)
 
     async def run(self, cfg):
-        if cfg.role == tools.PICKER or cfg.kind != K.BUILD:
+        if cfg.role == tools.PICKER or cfg.kind not in {K.BUILD, K.PLAN}:
             if cfg.role in self.unconfirmed:
                 self.unconfirmed.discard(cfg.role)
                 self.p.told.append(cfg)
@@ -105,6 +118,10 @@ class Amending:
                 return Run(cfg.session_id, "result", said, termination=Termination(confirmed=False))
             return await self.p.run(cfg)
         self.p.told.append(cfg)
+        if cfg.kind == K.PLAN and self.plans:
+            return Run(cfg.session_id, "result", self.plans.pop(0), termination=DONE)
+        if cfg.kind == K.PLAN:  # the planner's message is all a case reads of it
+            return Run(cfg.session_id, "error", detail="the planner stops here", termination=DONE)
         if not self.builds:
             return Run(cfg.session_id, "error", detail="the next build session", termination=DONE)
         ended = Termination(confirmed="build" not in self.unconfirmed)
@@ -464,3 +481,112 @@ def test_a_challengers_run_is_kept_when_its_settlement_fails_and_is_never_paid_a
     assert (c.amendments[-1].state, c.pending_child, c.brief.version) == ("applied", None, 2)
     steps = [e for e in picking.store.events(picking.slug) if e.get("kind") == amend_tools.CHALLENGE]
     assert [e.get("event") for e in steps] == ["step"]  # its usage counts once, with its settlement
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_an_owner_approved_amendment_gives_the_planner_the_plan_and_the_amendment_whole(picking, monkeypatch, approved):
+    run = Amending(picking, monkeypatch)
+    c = picking.change()
+    c.plan.tasks = [
+        Task(id="t0", title="Add the module", scope=["packages/app"], checks=["cd . && true"], done=True),
+        *c.plan.tasks,
+    ]
+    picking.store.write(Lock(picking.slug), c)
+    run.premised(AC1)
+    picking.verdicts += [candidate(), verdict(qualifies=approved is False)]
+    run.step()
+    c = run.step()
+    if approved:
+        q = loop.open_question(c)
+        url = f"/api/next/changes/{picking.slug}/answers"
+        assert picking.http.post(url, json={"question": q.id, "option": "yes"}).status_code == 200
+        c = picking.approved()
+    (*_, a) = c.amendments
+    assert (a.level, c.step.kind) == (("approved", K.PLAN) if approved else ("autonomous", K.BUILD))
+    if not approved:  # it reruns the stopped build, with no return kept
+        assert (c.step.task, c.returned) == ("t1", None)
+        return
+    assert c.returned.task == "t1"
+    run.step()
+    told = picking.told[-1].message
+    assert (picking.told[-1].kind, "## Why the Change is planned again" in told) == (K.PLAN, False)
+    assert f"The owner approved amendment {a.id}, brief v2. Its reason:\n> AC-1 is over-specific" in told
+    assert f"> criterion:AC-1 {a.items[0].old!r} -> {TRIMS!r}" in told
+    assert "Evidence 1:\n> src/app.py:3" in told
+    assert '> {"id": "t0", "origin": "plan", "done": true, "title": "Add the module"' in told
+    assert '> {"id": "t1", "origin": "plan", "done": false, "title": "Add farewell"' in told
+    assert "Replanned task: t1" in told
+
+
+def test_a_targeted_plan_after_an_amendment_keeps_the_finished_task_whose_path_it_removed(picking, monkeypatch):
+    run = Amending(picking, monkeypatch)
+    c = picking.change()
+    t1 = Task(
+        id="t1",
+        title="Add the module",
+        scope=["packages/old"],
+        checks=["cd . && true"],
+        detail="AC-1",
+        done=True,
+        base=run.head,
+        spans=[f"{run.head}..{run.head}"],
+        built_by="s-t1",
+    )
+    t2 = Task(id="t2", title="Add farewell", scope=["packages/app"], checks=["cd . && true"], detail="AC-1")
+    c.plan, c.step = Plan(tasks=[t1, t2]), Step(kind=K.BUILD, task="t2")
+    c.brief.scope = ["packages/app", "packages/old"]
+    policy = RoundPolicy(max_rounds=3, max_findings=5, last_round_at=0, ask_owner_at=4)
+    c.loops["t1"] = RoundLoop(subject="t1", policy=policy, round=1, ended="clean")
+    c.checks = [PersonCheck(id="P1", criteria=["AC-1"], answer=Answer(at=NOW, passed=True))]
+    picking.store.write(Lock(picking.slug), c)
+    gone = {"field": "scope", "key": "packages/old", "remove": True, "why": "the old package is not this Change's"}
+    run.premised(gone)
+    picking.verdicts += [amend_tools.CandidateResult(items=[gone]), verdict(qualifies=False)]
+    run.step()
+    q = loop.open_question(run.step())
+    assert (
+        picking.http.post(
+            f"/api/next/changes/{picking.slug}/answers", json={"question": q.id, "option": "yes"}
+        ).status_code
+        == 200
+    )
+    c = picking.approved()
+    (*_, a) = c.amendments
+    assert (a.level, c.brief.scope, c.step.kind, c.returned.task) == ("approved", ["packages/app"], K.PLAN, "t2")
+    run.plans.append(
+        tools.PlanResult(
+            tasks=[
+                {
+                    "title": "Add farewell",
+                    "goal": "AC-1 in packages/app",
+                    "scope": ["packages/app"],
+                    "checks": ["cd . && true"],
+                    "changes": "t2",
+                }
+            ]
+        )
+    )
+    picking.verdicts.append(tools.CaseReviewResult(verdict="pass"))
+    told = len(picking.told)
+    c = run.step()
+    assert (c.step.kind, c.step.task, [t.id for t in c.plan.tasks]) == (K.BUILD, "t2", ["t1", "t2"])
+    (narrow,) = [cfg for cfg in picking.told[told:] if cfg.kind == K.REVIEW]  # one challenger, not four
+    assert (narrow.case_sources["amendment-reason"], narrow.case_sources["amendment-item-1"]) == (
+        a.reason,
+        amendments.worded(a.items[0]),
+    )
+    assert f"amendment-reason (its reason):\n> {a.reason}" in narrow.message
+    assert f"amendment-item-1 (item 1):\n> {amendments.worded(a.items[0])}" in narrow.message
+    assert "Your question:" not in narrow.message
+    assert c.plan.tasks[0] == t1
+    assert c.loops["t1"].round == 1
+    assert c.checks[0].answer.passed is True
+    run.step()  # the next build is t2's: t1 is not built again
+    builds = [cfg.message for cfg in picking.told[told:] if cfg.kind == K.BUILD]
+    assert builds
+    assert all("## Task t2:" in m and "## Task t1:" not in m for m in builds)
+    asked = picking.change()
+    asked.outcome = None
+    amending.objected(asked, ObjectionItem(at=NOW, amendment=a.id), NOW)
+    (*_, objection) = asked.questions
+    assert "Built and judged on it since: tasks none" in objection.text

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import psutil
 
 from owlbear_delivery_next.change_contracts import evidence, failures
-from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, StepKind, Task, Waiting
+from owlbear_delivery_next.change_contracts.models import VISUAL, ErrorKind, Exit, StepKind, Task, Waiting, free_id
 from owlbear_delivery_next.change_flow import asking, loop, worktree
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import processes
@@ -446,7 +446,7 @@ def settle(c: Change, now: datetime, paths: Mapping[str, str]) -> Change:
     tasks = c.plan.tasks if c.plan else []
     last = tasks[-1] if tasks else Task(id="t0", title="")
     fix = Task(
-        id=f"t{len(tasks) + 1}",
+        id=free_id(tasks),
         title=f"Fix: the check {person.id} failed for the owner",
         scope=list(c.brief.scope),
         checks=last.checks,
