@@ -530,7 +530,7 @@ Under `tests/`:
 
 The reading of a step's shell commands: the refusal of writes in read-only steps, the refusal or warning of
 hook, signing and force-push bypasses by the guard level, the warning hook, the setting `guard_level` with
-its Settings row, and the check finder's admission of a proposed check command. A step's shell request is
+its Settings panel, and the check finder's admission of a proposed check command. A step's shell request is
 now allowed. Delivery still resets a Change's read-only worktree before each session and voids a run that
 moved a ref or changed shared Git settings; it does not see a write outside that worktree. A `guard_level`
 value in a settings file is ignored, and a save of that layer drops it; if the guard comes back, the level
