@@ -61,7 +61,7 @@ export const MACHINE_LABELS = {
 // The settings that sit alone in a row of their own.
 export const PLAIN_NAMES = { sessions: "Agent sessions at once in one project", widths: "Screenshot widths",
   design_failures: "Design failures", curator_threshold: "Curator's confidence threshold (%)",
-  guard_level: "Shell guard level", pr_labels: "Labels", pr_marker: "Marker line", github_account: "GitHub account",
+  pr_labels: "Labels", pr_marker: "Marker line", github_account: "GitHub account",
   ...USER_NAMES };
 
 // A row name that means little without the heading of its section, which the name then starts with.

@@ -211,7 +211,7 @@ def test_the_real_scope_keeps_the_owners_files_only_with_his_switch_on_before_th
 
     assert client.opts["state"]["memory"] == {"enabled": not on}  # the owner's switch, never the runtime's default
     hook = client.opts["hooks"]["handlers"]["on_pre_tool_use"]
-    assert hook.__qualname__ == "_Step.pre_tool"  # #864: the guard's warnings
+    assert hook.__qualname__ == "_Step.pre_tool"  # caps shell waits
     assert client.opts["hooks"]["enable_host_hooks"] is False
     assert client.opts["hooks"]["enable_repository_hooks"] is False
 

@@ -657,7 +657,7 @@ def test_the_selfcheck_reads_settings_in_format_23_and_refuses_the_next_one(tmp_
     folder.mkdir(exist_ok=True)
     switched = {
         "format": 23, "load_user_instructions": True, "load_user_skills": False, "load_user_memory": False,
-        "guard_level": "strict", "github_account": "boecht", "agents": {"shaper": {"challenge_wait": 15}},
+        "github_account": "boecht", "agents": {"shaper": {"challenge_wait": 15}},
     }  # fmt: skip
     (folder / "config.json").write_text(json.dumps(switched))
     assert selfcheck.problems() == []

@@ -47,6 +47,7 @@ _PARKED_KEYS = (
     "agents.spotter",
     "agents.retro",
     "agents.retro-review",
+    "guard_level",
     *(f"machine.{key}" for key in PARKED_MACHINE_KEYS),
 )
 

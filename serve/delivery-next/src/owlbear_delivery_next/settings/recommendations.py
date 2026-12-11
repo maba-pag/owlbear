@@ -62,7 +62,6 @@ def page() -> dict[str, object]:
         load_user_instructions=False,
         load_user_skills=False,
         load_user_memory=False,
-        guard_level="lenient",
         github_account=account.REPOSITORY_OWNER,
         sessions=2,
         curator_threshold=95,

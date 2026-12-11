@@ -232,17 +232,6 @@ def test_setup_finds_one_root_check_when_a_package_is_missing_one(change_repo, s
     assert store.read_profile() == prof
 
 
-def test_setup_guard_reads_the_committed_script_and_never_runs_a_refused_proposal(change_repo, store, monkeypatch):
-    committed(change_repo, {"check.sh": "git -c core.hooksPath=/dev/null status\n"})
-    (change_repo / "check.sh").write_text("printf 'an uncommitted safe script\\n'\n")
-    setup_session(monkeypatch, store, {"check": "sh check.sh", "reason": "The repository's test script."})
-    monkeypatch.setattr(project_checks.check, "measured", lambda *_a: pytest.fail("the refused command ran"))
-    result = setup_checks.discover(store, change_repo, Profile())
-    assert isinstance(result, str)
-    assert result.startswith("The shell guard refused the check finder's proposal:")
-    assert "core.hooksPath" in result
-
-
 def test_setup_keeps_failed_proof_output_and_never_asks_to_save_it(change_repo, store):
     output = "\n".join(f"line {i}" for i in range(30))
     committed(change_repo, {"package.json": '{"scripts":{"test":"cat failures.txt; exit 7"}}', "failures.txt": output})

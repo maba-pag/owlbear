@@ -205,15 +205,6 @@ None of the three has a default: while one is unset, the project's work waits as
 automatic memory curation ends without starting one. Right after the first install of a version that adds one,
 choose the Global layer, set it (off for Copilot Memory, as recommended), and save.
 
-**Shell guard level**, in **Settings → Shell guard**, sets what Delivery does with a step's shell commands that would
-skip Git hooks or signing, or force-push. **strict** refuses the ways the guard knows and their new variants, such as
-a git alias or a `rebase --exec` text, and warns on weak signs such as inline Python or a git word built at run time;
-**standard** refuses only the known ways and warns on the variants and weak signs; **lenient** warns on all of them
-and refuses none; **off** checks none of them. A warning reaches the agent and shows in the step's journal. At every
-level a read-only step's writes stay refused, and so do the step's folder, tool and file rules. A step takes the level
-when it starts. Like those three, it has no default: while it is unset, the project's work waits, and automatic memory
-curation ends without starting one. Set it on the Global layer right after the first install of the version that adds it.
-
 **Memory**, in **Settings → Memory**, holds the numbers memory management uses. Each is Global's alone, one value for
 every project and machine, and shows read-only on the other layers. An agent's rating of a memory entry moves its
 **score**: its confidence, plus the **points an outstanding rating adds** for each outstanding rating, minus the

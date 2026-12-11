@@ -102,7 +102,7 @@ def _global() -> GlobalLayer:
     agents["shaper"] = base.agents["shaper"].model_copy(update={"challenge_wait": 15})
     machine = carried.MACHINE.model_copy(update={"update_check_hours_owlbear": 24})
     return base.model_copy(update={
-        "agents": agents, "machine": machine, "machine_moved": True, "guard_level": "strict",
+        "agents": agents, "machine": machine, "machine_moved": True,
         "github_account": "repository-owner",
         **dict.fromkeys(("load_user_instructions", "load_user_skills", "load_user_memory"), False),
         "prefs": Prefs(merge_method=MergeMethod.SQUASH, delete_remote_branch=False, ci_poll_seconds=20,

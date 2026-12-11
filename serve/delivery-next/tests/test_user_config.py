@@ -74,25 +74,12 @@ def test_a_format_17_or_18_layer_keeps_its_switches_leaves_memory_unset_and_refu
         read_layer(path, Layer)
 
 
-@pytest.mark.usefixtures("no_base")
-def test_the_guard_level_is_unset_until_a_layer_sets_it_and_the_project_wins():
-    got = resolve(None, Layer())
-    assert ("guard_level" in got.missing, got.page()["guard_level"]) == (True, None)
-    got = resolve(GlobalLayer(guard_level="standard"), Layer(), MachineLayer(guard_level="off"))
-    assert (got.guard_level, got.sources["guard_level"]) == ("off", "machine")
-    got = resolve(GlobalLayer(guard_level="standard"), Layer(guard_level="lenient"), MachineLayer(guard_level="off"))
-    assert (got.guard_level, got.sources["guard_level"], got.page()["guard_level"]) == ("lenient", "project", "lenient")
-
-
-def test_a_format_19_layer_loads_with_the_guard_level_unset_and_refuses_an_unknown_level(tmp_path):
+def test_a_format_19_layer_migrates_and_keeps_the_memory_switch(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"format": 19, "load_user_memory": True}))
     for model in (Layer, MachineLayer, GlobalLayer):
         layer = read_layer(path, model)
-        assert (layer.format, layer.load_user_memory, layer.guard_level) == (config.CONFIG_FORMAT, True, None)
-    path.write_text(json.dumps({"format": 20, "guard_level": "loose"}))
-    with pytest.raises(StoreError):
-        read_layer(path, Layer)
+        assert (layer.format, layer.load_user_memory) == (config.CONFIG_FORMAT, True)
 
 
 @pytest.mark.usefixtures("no_base")
@@ -117,7 +104,7 @@ def test_a_github_account_that_is_neither_a_login_nor_the_rule_is_refused(tmp_pa
 
 def test_a_format_20_layer_loads_with_the_github_account_unset(tmp_path):
     path = tmp_path / "config.json"
-    path.write_text(json.dumps({"format": 20, "guard_level": "strict"}))
+    path.write_text(json.dumps({"format": 20}))
     for model in (Layer, MachineLayer, GlobalLayer):
         layer = read_layer(path, model)
-        assert (layer.format, layer.guard_level, layer.github_account) == (config.CONFIG_FORMAT, "strict", None)
+        assert (layer.format, layer.github_account) == (config.CONFIG_FORMAT, None)

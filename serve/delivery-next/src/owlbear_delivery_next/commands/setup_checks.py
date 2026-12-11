@@ -7,7 +7,6 @@ import subprocess
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from owlbear_delivery_next.change_contracts import check_proposal, permissions, tools
@@ -56,13 +55,6 @@ class Candidate:
             "commands": commands,
             "output": "\n".join(output.splitlines()[-20:]),
         }
-
-
-class RefusedError(RuntimeError):
-    """The shell guard refused a proposed check before anything ran."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(f"The shell guard refused the check finder's proposal: {reason}")
 
 
 def uncovered(prof: Profile) -> list[str]:
@@ -115,20 +107,12 @@ def _find(
         return exceptions.received(done, check_proposal.CheckProposal, "check finder")
 
 
-def _admit(command: str, level: permissions.Level, at: Path) -> None:
-    given = permissions.Request("shell", commands=(command,), text=command)
-    verdict = permissions.judge(permissions.Policy(at, write=True), given, level=level)
-    if verdict is not None and verdict.refuse:
-        raise RefusedError(verdict.reason)
-
-
 def discover(
     store: Store, repo: Path, prof: Profile, *, announce: Callable[[str], object] = lambda _text: None
 ) -> Candidate | str:
-    """Prove the detected commands or one guarded proposal, returning the full reason when none passes."""
+    """Prove the detected commands or one proposal, returning the full reason when none passes."""
     packages, commit = uncovered(prof), worktree.head(repo)
     commands = _detected(prof, packages)
-    admit = None
     if commands:
         evidence = ", ".join(prof.entries[f"check:{p}"].evidence for p in commands)
         source = f"Detected in {evidence}"
@@ -149,14 +133,10 @@ def discover(
             return found.reason
         commands = {ROOT: found.check}
         source = f"Proposed by the check finder ({role.model}): {found.reason}"
-        admit = partial(_admit, found.check, roles.user_config(settings).guard)
 
     proofs = []
     for package, command in commands.items():
-        try:
-            proof = project_checks.prove(repo, commit, (package, command), LOG.info, admit=admit)
-        except RefusedError as exc:
-            return str(exc)
+        proof = project_checks.prove(repo, commit, (package, command), LOG.info)
         if not proof.passed:
             return f"{proof.last.line()} in a clean copy of {commit}.\n{proof.output()}".rstrip()
         proofs.append(proof)

@@ -64,7 +64,7 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
         "format": F, "prefs": None, "prefs_imported": False, "roles_moved": False, "agents": {}, "widths": None,
         "preparations": None, "data": None, "design_failures": None, "final_review": None, "pr_labels": None,
         "pr_marker": None, "load_user_instructions": None, "load_user_skills": None, "load_user_memory": None,
-        "guard_level": None, "github_account": None, "sessions": None,
+        "github_account": None, "sessions": None,
     }  # fmt: skip
     assert (got["global"], got["global_location"]) == (None, False)
     assert got["settings"]["agents"]["builder"]["model"] == "claude-opus-5.5"
@@ -83,7 +83,7 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
         "agents.planner.minutes", "agents.builder.minutes", "agents.reviewer.minutes", "agents.challenger.minutes",
         "agents.design-judge.minutes", "agents.preparer.minutes", "agents.picker.minutes",
         "agents.quality-judge.minutes",
-        "pr_labels", "pr_marker", "load_user_instructions", "load_user_skills", "load_user_memory", "guard_level",
+        "pr_labels", "pr_marker", "load_user_instructions", "load_user_skills", "load_user_memory",
         "github_account", "prefs.merge_method",
         "prefs.delete_remote_branch", "prefs.ci_poll_seconds",
         "prefs.ci_start_window_seconds", "prefs.ask_before_merge",
@@ -282,7 +282,7 @@ def test_the_global_layer_is_saved_only_where_a_location_is_configured(store, tm
                                                          "final_review": None, "pr_labels": None,
                                                          "pr_marker": None, "load_user_instructions": None,
                                                          "load_user_skills": None, "load_user_memory": None,
-                                                         "guard_level": None, "github_account": None,
+                                                         "github_account": None,
                                                          "sessions": None,
                                                          "curator_threshold": None, "memory": None,
                                                          "machine": None,
@@ -595,7 +595,6 @@ def test_this_machine_s_layer_sits_between_global_and_project_and_stays_local(st
     glob = {"format": F, "agents": {"builder": {"effort": "high", "minutes": 50}, "planner": {"effort": "low"}}}
     switches = ("load_user_instructions", "load_user_skills", "load_user_memory")
     glob |= dict.fromkeys(switches, False) | {
-        "guard_level": "strict",
         "github_account": "repository-owner",
         "prefs": {
             "merge_method": "squash",
@@ -608,7 +607,6 @@ def test_this_machine_s_layer_sits_between_global_and_project_and_stays_local(st
     got = c.put("/api/next/config/global", json={"rev": got["global_rev"], "layer": glob}).json()
     machine = {"format": F, "agents": {"builder": {"effort": "xhigh", "minutes": 60}}}
     machine |= dict.fromkeys(switches, True) | {
-        "guard_level": "standard",
         "github_account": "machine-writer",
         "prefs": {
             "merge_method": "merge",
@@ -627,7 +625,6 @@ def test_this_machine_s_layer_sits_between_global_and_project_and_stays_local(st
     assert saved.json()["inherited"]["machine"]["agents"]["builder"]["minutes"] == 50  # a blank machine field
     project = {"format": F, "agents": {"builder": {"effort": "low"}}}
     project |= dict.fromkeys(switches, False) | {
-        "guard_level": "lenient",
         "github_account": "project-writer",
         "prefs": {
             "merge_method": "rebase",
@@ -644,7 +641,7 @@ def test_this_machine_s_layer_sits_between_global_and_project_and_stays_local(st
     assert json.loads(store.machine_path.read_text())["agents"]["builder"]["effort"] == "xhigh"
     assert store.settings().sources["agents.builder.minutes"] == "machine"  # the runners resolve it too
     reloaded = c.get("/api/next/config").json()
-    fields = (*switches, "guard_level", "github_account")
+    fields = (*switches, "github_account")
     for name, values, path in (
         ("global", glob, store.global_path),
         ("machine", machine, store.machine_path),

@@ -15,7 +15,7 @@ function saved(layer, key) {
     return typeof v === "boolean" ? (v ? "on" : "off") : String(v);
   }
   if (key === "widths") return (loaded[layer]?.widths ?? []).join(", ");
-  if (["design_failures", "guard_level", "github_account", "sessions", "curator_threshold"].includes(key)) {
+  if (["design_failures", "github_account", "sessions", "curator_threshold"].includes(key)) {
     return String(loaded[layer]?.[key] ?? "");
   }
   if (key.startsWith("memory.")) {  // the memory values, Global's only
@@ -183,7 +183,7 @@ function edited(layer) {
       next.widths = value ? value.split(",").map((w) => Number(w.trim())) : null;
       continue;
     }
-    if (["design_failures", "guard_level", "github_account"].includes(key)) {
+    if (["design_failures", "github_account"].includes(key)) {
       next[key] = value || null;
       continue;
     }

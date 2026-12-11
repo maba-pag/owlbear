@@ -339,7 +339,7 @@ def test_a_save_refused_by_a_newer_save_keeps_the_edits_and_the_next_save_lands(
         page.get_by_label("Minutes per session, builder").fill("35")
         page.get_by_label("Rounds at most, builder").fill("4")
         pds.group(page, "guardrails")
-        pds.pick(page, GUARD, "lenient")
+        pds.pick(page, INSTRUCTIONS, "on")
         pds.group(page, "checks")  # D-01M63C92B83D61XFXTRXG8JAVB: edits in several groups, each group's counted
         pds.pick(page, "Merge method", "squash")
         unsaved = page.locator("#groups p-tag")
@@ -365,7 +365,7 @@ def test_a_save_refused_by_a_newer_save_keeps_the_edits_and_the_next_save_lands(
     minutes = (saved["agents"]["reviewer"]["minutes"], saved["agents"]["builder"]["minutes"])
     assert (saved["widths"], *minutes) == ([1600], 25, 35)
     assert (saved["agents"]["builder"]["max_rounds"], saved["prefs"]["merge_method"]) == (4, "squash")  # one save
-    assert saved["guard_level"] == "lenient"
+    assert saved["load_user_instructions"] is True
 
 
 def hold_linked_judge_control(page):
@@ -554,7 +554,7 @@ def test_the_filter_shows_only_the_unset_set_or_unsaved_rows_and_a_link_to_a_row
         expect(none).to_have_text("No setting in this group is unset.")
         pds.pick(page, "Show", "all")
         expect(none).to_be_hidden()
-        expect(panels).to_have_text(["Where you edit", "Your instructions, skills and memory", "Shell guard"])
+        expect(panels).to_have_text(["Where you edit", "Your instructions, skills and memory"])
         pds.group(page, "agents")
         sessions, row = unset_link_reveals_a_row_and_undo_keeps_its_focus(page, pds, rows)
         page.get_by_label("Rounds at most, builder").fill("4")
@@ -1132,25 +1132,21 @@ def _saved_by_keyboard(page, pds, button: str, whose: str) -> None:
 
 @pytest.mark.browser
 def test_guardrail_controls_serialize(local_store, pds, monkeypatch) -> None:
-    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update=dict.fromkeys((*USER_KEYS, "guard_level"))))
+    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update=dict.fromkeys(USER_KEYS)))
     with settings_page(local_store, pds) as page:
         pds.group(page, "overview")
         expect(page.locator("#unset")).to_contain_text(f"{INSTRUCTIONS}, {SKILLS}, {MEMORY}")
-        expect(page.locator("#unset-guardrails")).to_contain_text("4 unset")
+        expect(page.locator("#unset-guardrails")).to_contain_text("3 unset")
         pds.group(page, "guardrails")
-        for key in (*USER_KEYS, "guard_level"):
+        for key in USER_KEYS:
             expect(page.locator(f"#set-{key} p-text[color='error']")).to_have_count(1)
-        for label, value in ((INSTRUCTIONS, "on"), (SKILLS, "off"), (MEMORY, "on"), (GUARD, "lenient")):
+        for label, value in ((INSTRUCTIONS, "on"), (SKILLS, "off"), (MEMORY, "on")):
             pds.pick(page, label, value)
             big_enough(pds.select(page, label).get_by_role("combobox"))
         _saved_by_keyboard(page, pds, "Save project settings", "this-project's")
         expect(page.locator("#user-config p-text[color='error']")).to_have_count(0)
     saved = local_store.read_config()
     assert [getattr(saved, key) for key in USER_KEYS] == [True, False, True]
-    assert saved.guard_level == "lenient"
-
-
-GUARD = "Shell guard level"
 
 
 ACCOUNT = "GitHub account: a login, or repository-owner"

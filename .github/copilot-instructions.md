@@ -28,8 +28,6 @@ direction. Reply and resolve fixed threads; ask the owner about an upheld reject
 the approved brief, or CI that still fails after repair retries.
 Reply to every human comment, whether or not it mentions OwlBear. Act on bot findings that pass that test and record
 "no action needed" for the others and for bot notices.
-For Delivery shell guard findings, fix regressions, incorrect denials and issues a worker could plausibly hit
-after a hook fails. For exotic shell constructs, point to the limits in issue #864.
 
 In each dependency round, merge waiting Renovate updates without asking once CI is green. Ask the owner
 first for major bumps. Fix new lint findings in code without relaxing rules or configuration.

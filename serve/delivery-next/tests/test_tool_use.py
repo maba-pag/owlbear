@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 
-from owlbear_delivery_next.change_contracts import permissions, tools
+from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.tool_use import ToolTally, ToolUse
@@ -36,14 +36,6 @@ def session(base: str = BASE, **fields: object) -> sdk_adapter.Session:
 
 def gate(base: str = BASE, **fields: object) -> Gate:
     return Gate(session(base, **fields), Run("s1"), lambda **_e: None, lambda: None)
-
-
-def shell(text: str) -> SimpleNamespace:
-    """One SDK shell permission request for *text*."""
-    command = SimpleNamespace(identifier=text.split(maxsplit=1)[0])
-    segment = SimpleNamespace(full_command_text=text)
-    return SimpleNamespace(kind="shell", commands=[command], command_segments=[segment], full_command_text=text,
-                           possible_paths=(), possible_urls=())  # fmt: skip
 
 
 def step() -> sdk_adapter._Step:
@@ -110,46 +102,35 @@ def test_a_runs_wrong_choices_add_to_the_changes_and_old_refusals_stay_unsplit()
     assert ToolUse.model_validate_json(use.model_dump_json()) == use
 
 
-def test_a_guard_denial_is_a_wrong_choice_unless_it_refused_a_bypass() -> None:
+def test_a_permission_denial_is_a_wrong_choice() -> None:
     st = step()
-    st.permission(shell("docker compose up > log"), None)  # writes in a read-only step
-    st.permission(shell("git commit --no-verify -m x"), None)
-    st.permission(shell("docker ps"), None)
-    assert permissions.bypass(st.run.denials[-1])
-    assert not permissions.bypass(st.run.denials[0])
-    assert (st.run.wrong, len(st.run.denials), st.run.denied) == ({"denied": 1}, 2, {"git": st.run.denials[-1]})
+    st.permission(SimpleNamespace(kind="write", resolved_path="log"), None)
+    reason = "writes are not allowed in this step"
+    assert (st.run.wrong, st.run.denials, st.run.denied) == ({"denied": 1}, [reason], {"write": reason})
 
 
-def test_a_script_the_guard_cant_read_is_a_wrong_choice_and_a_bypass_inside_a_read_one_is_not(tmp_path: Path) -> None:
-    (tmp_path / "fix.sh").write_text("git commit --no-verify -m x\n")
-    at = sdk_adapter.Session(StepKind.BUILD, tmp_path, "s1", "m", resume=False, policy=Policy(tmp_path), checks=(),
-                             journal=sdk_adapter.Journal(event=lambda _e: None),
-                             observe=lambda: Worktree(HEAD, BASE, changed=()))  # fmt: skip
-    st = sdk_adapter._Step(at, SimpleNamespace(call_soon_threadsafe=lambda *_: None))  # noqa: SLF001
-
-    unread = st.permission(shell("bash missing.sh"), None)
-    bypass = st.permission(shell("bash fix.sh"), None)
-
-    assert unread.feedback == f"Denied: {st.run.denials[0]}"
-    assert "`bash missing.sh` runs `missing.sh`, which can't be read" in unread.feedback
-    assert bypass.feedback == f"Denied: `fix.sh` uses --no-verify, {permissions.BYPASS}"
-    assert st.run.wrong == {"denied": 1}  # the unreadable script only
-
-
-def test_a_missing_tool_report_is_pointless_while_the_guard_denies_it_or_only_a_window_has_it() -> None:
+def test_a_missing_tool_report_is_pointless_while_permission_is_denied_or_only_a_window_has_it(monkeypatch) -> None:
     def reported(tool: str, *requests: str, after: tuple[str, ...] = ()) -> dict[str, int]:
         st = step()
-        for text in requests:
-            st.permission(shell(text), None)
+        offered = []
+        monkeypatch.setattr(sdk_adapter.preload, "tools", lambda *_: offered)
+        request = SimpleNamespace(kind="mcp", tool_name=tool, server_name="example")
+
+        def permission(outcome: str) -> None:
+            offered[:] = [f"example/{tool}"] if outcome == "allow" else []
+            st.permission(request, None)
+
+        for outcome in requests:
+            permission(outcome)
         assert st.gate.call(tools.MISSING, {"tool": tool, "need": "tests", "error": "not found"})[1] is True
-        for text in after:  # the turn may go on until the session is torn down
-            st.permission(shell(text), None)
+        for outcome in after:  # the turn may go on until the session is torn down
+            permission(outcome)
         sdk_spend.pointless(st.run)
         return {k: n for k, n in st.run.wrong.items() if k != "denied"}
 
-    assert reported("docker", "docker compose up > log") == {"missing_pointless": 1}
-    assert reported("docker", "docker compose up > log", "docker ps") == {}  # it ran: maybe really absent
-    assert reported("docker", "docker compose up > log", after=("docker ps",)) == {}  # as Delivery classifies it
+    assert reported("docker", "deny") == {"missing_pointless": 1}
+    assert reported("docker", "deny", "allow") == {}  # it ran: maybe really absent
+    assert reported("docker", "deny", after=("allow",)) == {}  # as Delivery classifies it
     assert reported("browser") == {"missing_pointless": 1}  # only a VS Code window has one
     assert reported("docker") == {}
 

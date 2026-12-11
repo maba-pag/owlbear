@@ -1,4 +1,3 @@
-import asyncio
 import functools
 import hashlib
 import http.server
@@ -20,16 +19,12 @@ from typing import Any, ClassVar
 from urllib.parse import parse_qsl
 
 import pytest
-from copilot import CopilotSession
-from copilot.rpc import PermissionDecisionReject
 from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Scope, write
 from owlbear_delivery_next.change_contracts import brief_review, chat_contract, pick_tools, tools
-from owlbear_delivery_next.change_contracts.models import Change, StepKind, VisualState, VisualStep
-from owlbear_delivery_next.change_contracts.permissions import Policy
+from owlbear_delivery_next.change_contracts.models import Change, VisualState, VisualStep
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_contracts.tools import Worktree
 from owlbear_delivery_next.change_contracts.user_config import UserConfig
 from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.change_flow.status import Activity
@@ -193,7 +188,7 @@ def intervals_unset(monkeypatch):
 
 def complete_layer():
     """The carried values plus the quality judge,
-    user-config switches off (D-01M5YE4P5317N1HWD0QN6N05E0), the shell guard at strict (D-01M6DX04FRP680Z4GGHK5B9VRC),
+    user-config switches off (D-01M5YE4P5317N1HWD0QN6N05E0),
     the memory values, as they once stood in code, GitHub writes by the repository owner's account (TD-402) and the
     shaper's 15 minutes before Delivery starts a missing brief challenge."""
     base = carried.layer()
@@ -205,42 +200,10 @@ def complete_layer():
         outstanding_boost=0.1, unremarkable_penalty=0.01, stale_factor=50, purge_days=30, preflight_cap=5,
         preflight_budget=2000, recall_limit=20, explore_slots=2, challenge_slots=2,
     )  # fmt: skip
-    update = {"agents": agents, "guard_level": "strict", "memory": memory}
+    update = {"agents": agents, "memory": memory}
     update |= {"github_account": "repository-owner"}
     update |= dict.fromkeys(("load_user_instructions", "load_user_skills", "load_user_memory"), False)
     return base.model_copy(update=update)
-
-
-@pytest.fixture
-def through_step(tmp_path):
-    """#864: one shell command as a real step's session meets it: its pre-tool hook through the SDK's own dispatch,
-    then its permission callback. Returns how it went (refused, warned, allowed), what the agent was told, the
-    hook's raw output, the step's journal events and its Run."""
-
-    def run(text: str, level: str = "strict", *, write: bool = True, user: UserConfig | None = None) -> SimpleNamespace:
-        at, events = tmp_path, []
-        cfg = sdk_adapter.Session(
-            StepKind.BUILD, at, "s1", "m", resume=False, policy=Policy(at, write=write), observe=Worktree, checks=(),
-            user=user or UserConfig(instructions=False, skills=False, memory=False, guard=level),
-            journal=sdk_adapter.Journal(event=events.append),
-        )  # fmt: skip
-        st = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None))  # noqa: SLF001
-        sdk = CopilotSession.__new__(CopilotSession)  # only its hook dispatch, as the runtime's call reaches it
-        sdk._hooks_lock, sdk.session_id = threading.Lock(), "s1"  # noqa: SLF001
-        sdk._register_hooks(st.options()["hooks"]["handlers"])  # noqa: SLF001
-        called = {"sessionId": "s1", "timestamp": 0, "cwd": str(at), "toolName": "bash", "toolArgs": {"command": text}}
-        out = asyncio.run(sdk._handle_hooks_invoke("preToolUse", called))  # noqa: SLF001
-        command = SimpleNamespace(identifier=text.split(maxsplit=1)[0] if text.split() else "")
-        request = SimpleNamespace(kind="shell", commands=[command], full_command_text=text, possible_paths=(),
-                                  command_segments=[SimpleNamespace(full_command_text=text)])  # fmt: skip
-        decision = st.permission(request, None)
-        refused = isinstance(decision, PermissionDecisionReject)
-        context = (out or {}).get("additionalContext", "")
-        outcome = "refused" if refused else "warned" if context else "allowed"
-        return SimpleNamespace(outcome=outcome, said=decision.feedback if refused else context, out=out,
-                               events=events, run=st.run, step=st)  # fmt: skip
-
-    return run
 
 
 @pytest.fixture
@@ -250,7 +213,6 @@ def user_on(monkeypatch, _carried_settings):
         "load_user_instructions": True,
         "load_user_skills": True,
         "load_user_memory": True,
-        "guard_level": "strict",
     }
     monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update=switched))
     return UserConfig(instructions=True, skills=True, memory=True)

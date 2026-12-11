@@ -896,16 +896,23 @@ def grouped_unset_overview(page, pds, base: str) -> None:
         count = int(item.inner_text().split(", ", 1)[1].split(" ", 1)[0])
         total += count
         links = item.locator("a")
-        expect(links).to_have_count(4)
-        expect(links.last).to_have_text(f"and {count - 3} more")
-        expect(links.last).to_have_attribute("href", f"#{group}")
+        if group == "guardrails":
+            expect(links).to_have_count(3)
+            expect(links.last).to_have_attribute("href", "#set-load_user_memory")
+        else:
+            expect(links).to_have_count(4)
+            expect(links.last).to_have_text(f"and {count - 3} more")
+            expect(links.last).to_have_attribute("href", f"#{group}")
     expect(page.locator("#unset > p-text").first).to_contain_text(f"{total} settings are unset.")
     expect(page.locator("#unset-agents a").first).to_have_attribute("href", "#set-agents-planner")
     for group, heading, row in (
         ("agents", "agents-title", "set-sessions"),
-        ("guardrails", "user-config-title", "set-guard_level"),
+        ("guardrails", "user-config-title", "set-load_user_memory"),
     ):
-        page.locator(f"#unset-{group} a").last.click()
+        if group == "guardrails":
+            page.evaluate("() => { document.activeElement.blur(); location.hash = 'guardrails'; }")
+        else:
+            page.locator(f"#unset-{group} a").last.click()
         expect(page).to_have_url(f"{base}/config?project={DOCS}#{group}")
         expect(page.locator(f"#groups a[href='#{group}']")).to_have_attribute("aria-current", "page")
         expect(page.locator(f"#{heading}")).to_be_focused()
