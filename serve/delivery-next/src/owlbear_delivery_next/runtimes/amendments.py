@@ -265,8 +265,11 @@ def _items(a: Amendment) -> list[str]:
 
 def _declined(c: Change) -> list[str]:
     """Candidates the owner declined in this Change: not proposed again without new evidence."""
-    out = [f"- {x.id}: {'; '.join(worded(i) for i in x.items)} - declined: {x.declined}"
-           for x in c.amendments if x.state == "declined" and x.declined]  # fmt: skip
+    out = [
+        f"- {x.id}: {'; '.join(worded(i) for i in x.items)} - declined: {x.declined}"
+        for x in c.amendments
+        if x.state == "declined" and x.declined
+    ]
     return (
         ["Declined before, with the owner's reason (don't propose them again without new evidence):", *out]
         if out

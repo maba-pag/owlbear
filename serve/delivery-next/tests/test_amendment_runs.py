@@ -472,8 +472,10 @@ def test_a_challengers_run_is_kept_when_its_settlement_fails_and_is_never_paid_a
 def test_an_owner_approved_amendment_gives_the_planner_the_plan_and_the_amendment_whole(picking, monkeypatch, approved):
     run = Amending(picking, monkeypatch)
     c = picking.change()
-    c.plan.tasks = [Task(id="t0", title="Add the module", scope=["packages/app"], checks=["cd . && true"], done=True),
-                    *c.plan.tasks]  # fmt: skip
+    c.plan.tasks = [
+        Task(id="t0", title="Add the module", scope=["packages/app"], checks=["cd . && true"], done=True),
+        *c.plan.tasks,
+    ]
     picking.store.write(Lock(picking.slug), c)
     run.premised(AC1)
     picking.verdicts += [candidate(), verdict(qualifies=approved is False)]

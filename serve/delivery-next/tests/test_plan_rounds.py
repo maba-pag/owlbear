@@ -540,8 +540,9 @@ class Returning:
 
 def returning(store: Store, at: Step, *tasks: Task) -> None:
     c = store.read("c1")
-    done = [Task(id=f"t{i}", title=f"step {i}", scope=["src"], checks=[CHECK], detail="AC-1", done=True)
-            for i in (1, 2)]  # fmt: skip
+    done = [
+        Task(id=f"t{i}", title=f"step {i}", scope=["src"], checks=[CHECK], detail="AC-1", done=True) for i in (1, 2)
+    ]
     t3 = Task(id="t3", title="Refuse\nempty names", scope=["src", "tests/test_greet.py"], checks=[CHECK], detail=GOAL)
     c.plan, c.step = Plan(tasks=[*done, t3, *tasks]), at
     c.loops[PLAN].ended = "clean"
@@ -555,12 +556,18 @@ EVIDENCE = ["src/greet.py:4 raises ValueError", "tests/test_greet.py:9\nexpects 
 @pytest.mark.parametrize(
     "case",
     [
-        (Step(kind=K.BUILD, task="r1"), Task(id="r1", title="fix t3", origin="review", fixes="t3", detail="- F1"),
-         tools.WrongPremise(stage="plan", reason=REASON, evidence=EVIDENCE)),
-        (Step(kind=K.REVIEW, task="t3"), None,
-         tools.CasePremise(stage="plan", reason=REASON, evidence=EVIDENCE, case="AC-1: the refusal names the field")),
+        (
+            Step(kind=K.BUILD, task="r1"),
+            Task(id="r1", title="fix t3", origin="review", fixes="t3", detail="- F1"),
+            tools.WrongPremise(stage="plan", reason=REASON, evidence=EVIDENCE),
+        ),
+        (
+            Step(kind=K.REVIEW, task="t3"),
+            None,
+            tools.CasePremise(stage="plan", reason=REASON, evidence=EVIDENCE, case="AC-1: the refusal names the field"),
+        ),
     ],
-)  # fmt: skip
+)
 def test_a_one_task_return_gives_the_planner_the_whole_plan_and_the_whole_report(store, change_repo, monkeypatch, case):
     at, repair, report = case
     returning(store, at, *([repair] if repair else []))
@@ -575,8 +582,11 @@ def test_a_one_task_return_gives_the_planner_the_whole_plan_and_the_whole_report
     shown = [json.loads(line[2:]) for line in told.splitlines() if line.startswith('> {"id": ')]
     assert [(t["id"], t["done"]) for t in shown][:3] == [("t1", True), ("t2", True), ("t3", False)]
     assert {k: shown[2][k] for k in ("title", "scope", "checks", "goal")} == {
-        "title": "Refuse\nempty names", "scope": ["src", "tests/test_greet.py"], "checks": [CHECK], "goal": GOAL,
-    }  # fmt: skip
+        "title": "Refuse\nempty names",
+        "scope": ["src", "tests/test_greet.py"],
+        "checks": [CHECK],
+        "goal": GOAL,
+    }
     assert "Replanned task: t3" in told
     assert ("> AC-1: the refusal names the field" in told.split("Its case:")[-1]) == isinstance(
         report, tools.CasePremise
