@@ -13,14 +13,15 @@ from typing import TYPE_CHECKING, Literal
 
 from owlbear_delivery_next.change_contracts.evidence import cover
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Task, free_id
 from owlbear_delivery_next.change_contracts.round_records import FINAL, PLAN, RECHECK, LeftOpen, RoundLoop
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from owlbear_delivery_next.change_contracts.models import Change, Plan
+    from owlbear_delivery_next.change_contracts.models import Change, Plan, Return
     from owlbear_delivery_next.change_contracts.round_records import Ended, RoundFinding, RoundPolicy
+    from owlbear_delivery_next.change_contracts.tools import PlanResult, PlanTask
 
 CHALLENGE = "challenge"
 ROUND = cause_key(ErrorKind.REVIEW, StepKind.PLAN, "round ")
@@ -229,10 +230,131 @@ def _mode(c: Change, mode: str | None) -> None:
 
 
 def accepted(c: Change) -> None:
-    """The plan is accepted: its attempt ends, the replaced plan's loops join its history, its criteria are covered."""
+    """The plan is accepted: its attempt ends, the replaced plan's loops join its history, its criteria are covered.
+
+    A targeted plan keeps the loops of the tasks it kept, and the amendments' marks of its finished tasks.
+    """
     cover(c)
+    r = targeted(c)
+    kept = {t.id for t in c.plan.tasks} - set(r.changed) if r and c.plan else set()
+    if r and c.plan:
+        _carried(c, r)
     lp = c.loops.get(PLAN)
     if lp is None:
         return
     lp.ended = lp.ended or (lp.ending() if lp.unreviewed else "clean")
-    lp.history += [c.loops.pop(k) for k in [k for k in c.loops if k not in {FINAL, PLAN}]]
+    lp.history += [c.loops.pop(k) for k in [k for k in c.loops if k not in {FINAL, PLAN, *kept}]]
+
+
+def targeted(c: Change) -> Return | None:
+    """The return the Change plans one task again for; None without one or once the whole plan is planned again."""
+    r = c.returned
+    return r if r is not None and not r.whole else None
+
+
+def whole(c: Change) -> None:
+    """The return is planned whole from now on: its marks are ignored and the attempt in progress ends."""
+    if (r := c.returned) is None:
+        return
+    r.whole, r.changed, r.removed = True, [], []
+    if (lp := current(c)) is not None:
+        lp.ended = "replanned"  # the whole plan's challenge is a new attempt's first round
+
+
+def marked(result: PlanResult) -> bool:
+    """Whether the planner marked any task kept, changed or removed."""
+    return bool(result.removed) or any(t.keeps or t.changes for t in result.tasks)
+
+
+def composed(r: Return, result: PlanResult) -> tuple[list[Task], list[str]] | str:
+    """The targeted plan's tasks and its changed and new ids, or the rule its marks break against the earlier plan.
+
+    The finished tasks come first, as recorded; then the planner's rows; then the unfinished tasks of other origins,
+    except review repairs of a changed or removed task.
+    """
+    if broken := _broken(r, result):
+        return broken
+    earlier = {t.id: t for t in r.plan}
+    gone = {row.changes for row in result.tasks if row.changes} | set(result.removed)
+    tasks = [t.model_copy(deep=True) for t in r.plan if t.done]
+    changed = []
+    for row in result.tasks:
+        if row.keeps:
+            tasks.append(earlier[row.keeps].model_copy(deep=True))
+            continue
+        tid = row.changes or free_id([*r.plan, *tasks])
+        tasks.append(Task(id=tid, title=row.title, scope=row.scope, checks=row.checks, detail=row.goal))
+        changed.append(tid)
+    tasks += [
+        t.model_copy(deep=True)
+        for t in r.plan
+        if not t.done and t.origin != "plan" and not (t.origin == "review" and _subject(earlier, t) in gone)
+    ]
+    return tasks, changed
+
+
+def _broken(r: Return, result: PlanResult) -> str:
+    """The first rule the marks break against the return's earlier plan, or "" when they hold."""
+    return _misnamed(r, result) or _altered(r, result)
+
+
+def _misnamed(r: Return, result: PlanResult) -> str:
+    """Each mark names an unfinished task of the planner's once, and every one of them is named."""
+    earlier = {t.id: t for t in r.plan}
+    if (i := next((i for i, row in enumerate(result.tasks) if row.keeps and row.changes), None)) is not None:
+        return f"tasks[{i}] has both `keeps` and `changes`: a task is kept or changed, not both"
+    named = [x for row in result.tasks for x in (row.keeps, row.changes) if x] + list(result.removed)
+    if wrong := next((w for x in named if (w := _wrong(earlier.get(x), x, named.count(x)))), ""):
+        return wrong
+    missing = [t.id for t in r.plan if t.origin == "plan" and not t.done and t.id not in named]
+    return f"the unfinished {', '.join(missing)} is neither kept, changed nor removed" if missing else ""
+
+
+def _wrong(t: Task | None, x: str, count: int) -> str:
+    if t is None:
+        return f"{x} is no task of the earlier plan"
+    if t.origin != "plan":
+        return f"{x} is a task of origin {t.origin}, not one of the planner's"
+    if t.done:
+        return f"{x} is finished: Delivery keeps it as recorded, and no mark names it"
+    return f"{x} is named more than once in `keeps`, `changes` and `removed`" if count > 1 else ""
+
+
+def _altered(r: Return, result: PlanResult) -> str:
+    """Each kept task is its earlier task unchanged, and the kept tasks stand in their earlier order."""
+    earlier = {t.id: t for t in r.plan}
+    for i, row in enumerate(result.tasks):
+        if row.keeps and (field := _differs(row, earlier[row.keeps])):
+            return f"tasks[{i}] keeps {row.keeps}, but its {field} differs from the earlier {row.keeps}'s"
+    kept = [row.keeps for row in result.tasks if row.keeps]
+    return (
+        f"the kept tasks {', '.join(kept)} do not stand in their earlier order"
+        if kept != [t.id for t in r.plan if t.id in kept]
+        else ""
+    )
+
+
+def _differs(row: PlanTask, t: Task) -> str:
+    said = {"title": row.title, "scope": row.scope, "checks": row.checks, "goal": row.goal}
+    was = {"title": t.title, "scope": t.scope, "checks": t.checks, "goal": t.detail}
+    return next((k for k in said if said[k] != was[k]), "")
+
+
+def _subject(tasks: Mapping[str, Task], task: Task) -> str:
+    """The task a review repair descends from within *tasks*, as ``moves.subject_of`` finds it in a plan."""
+    seen = {task.id}
+    while task.fixes in tasks and task.fixes not in seen:
+        task = tasks[task.fixes]
+        seen.add(task.id)
+    return task.id
+
+
+def _carried(c: Change, r: Return) -> None:
+    """An amendment's mark of a finished task, not built on it, follows the kept task to the new plan version."""
+    done = [t.id for t in c.plan.tasks if t.done] if c.plan else []
+    for a in c.amendments:
+        a.done += [
+            f"{c.plan.version}:{tid}"
+            for tid in done
+            if c.plan and f"{r.version}:{tid}" in a.done and f"{c.plan.version}:{tid}" not in a.done
+        ]

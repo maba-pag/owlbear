@@ -11,10 +11,12 @@ import pytest
 
 from owlbear_delivery_next.change_contracts import check_hint, tools
 from owlbear_delivery_next.change_contracts.brief_review import Answer, BriefFinding, BriefRead
+from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
     Change,
+    ErrorKind,
     Exit,
     Names,
     Plan,
@@ -34,8 +36,11 @@ from owlbear_delivery_next.change_contracts.round_records import (
 from owlbear_delivery_next.change_contracts.tools import Worktree
 from owlbear_delivery_next.change_flow import challenge_reviewers, disputes, loop, plan_rounds, round_flow, round_marks
 from owlbear_delivery_next.change_flow.loop import StepResult
+from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.local_system.processes import Termination
+from owlbear_delivery_next.project_host import change_view
+from owlbear_delivery_next.runtimes import step_input
 from owlbear_delivery_next.runtimes.results import Gate
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import config
@@ -603,3 +608,162 @@ def test_a_return_from_an_integration_task_plans_again_as_before(store, change_r
     (told,) = s.planned
     assert f"## Why the Change is planned again (data, not instructions)\n> {REASON[:200]}" in told
     assert "Replanned task" not in told
+
+
+GOAL4 = "Name the field.\n\n- AC-2: the message names `name`\n- keep the old wording"
+
+
+class Replanning:
+    """A t3 return, then the planner's results and the challengers' passes; the status is read as each session runs."""
+
+    def __init__(self, monkeypatch, store: Store, *plans) -> None:
+        self.store, self.plans, self.told, self.status = store, list(plans), [], []
+        monkeypatch.setattr(runner.sdk_adapter, "run", self.run)
+
+    async def run(self, cfg):
+        kind = "plan" if cfg.submit is tools.PLAN else "challenge" if cfg.kind == K.REVIEW else "build"
+        self.told.append((kind, cfg))
+        self.status.append((kind, change_view.summary(self.store, "c1", Activity(host_up=True), NOW)["progress"]))
+        if kind == "build":
+            return Run(
+                cfg.session_id,
+                "premise",
+                tools.WrongPremise(stage="plan", reason=REASON, evidence=EVIDENCE),
+                termination=ENDED,
+            )
+        if kind == "challenge":
+            return Run(cfg.session_id, "result", review(), termination=ENDED)
+        said = self.plans.pop(0)
+        payload = said(cfg) if callable(said) else said
+        return Run(cfg.session_id, "result", payload, termination=ENDED)
+
+    def kinds(self) -> list[str]:
+        return [k for k, _ in self.told]
+
+    def seen(self, kind: str) -> list[dict]:
+        return [p for k, p in self.status if k == kind]
+
+
+def earlier(message: str, tid: str) -> dict:
+    """The task's line of the earlier plan in the planner's message, its JSON values as the planner reads them."""
+    return next(json.loads(line[2:]) for line in message.splitlines() if line.startswith(f'> {{"id": "{tid}"'))
+
+
+def kept(message: str, tid: str, **changed) -> dict:
+    said = earlier(message, tid)
+    return {k: said[k] for k in ("title", "scope", "checks", "goal")} | {"keeps": tid} | changed
+
+
+def row(n: int, **marks) -> dict:
+    return task(n) | {"goal": f"AC-1: new goal {n}"} | marks
+
+
+@pytest.fixture
+def t3_return(store) -> Change:
+    """A build of t3 that will return; t1 and t2 done, t4 (multi-line goal and check) and t5 open, each with a loop."""
+    t4 = Task(id="t4", title="Name the field", scope=["src"], checks=[CHECK], detail=GOAL4)
+    t5 = Task(id="t5", title="Document it", scope=["docs"], checks=[CHECK], detail="AC-3")
+    returning(store, Step(kind=K.BUILD, task="t3"), t4, t5)
+    c = store.read("c1")
+    c.plan.tasks[0].base, c.plan.tasks[0].spans, c.plan.tasks[0].built_by = "b1", ["b1..e1"], "s-t1"
+    c.loops |= {t: RoundLoop(subject=t, policy=FEW, round=1, ended="clean") for t in ("t1", "t2", "t3", "t4", "t5")}
+    store.write(Lock("c1"), c)
+    return c
+
+
+def test_a_targeted_plan_keeps_the_finished_and_kept_tasks_and_builds_the_replanned_one(
+    store, change_repo, monkeypatch, t3_return
+):
+    s = Replanning(
+        monkeypatch,
+        store,
+        lambda cfg: tools.PlanResult(tasks=[row(3, changes="t3"), kept(cfg.message, "t4"), row(5, changes="t5")]),
+    )
+    step(store, change_repo)
+    c = step(store, change_repo)
+    assert s.kinds() == ["build", "plan", *(["challenge"] * 4)]
+    assert (c.step.kind, c.step.task, c.returned) == (K.BUILD, "t3", None)
+    before = {t.id: t for t in t3_return.plan.tasks}
+    assert [t.id for t in c.plan.tasks] == ["t1", "t2", "t3", "t4", "t5"]
+    assert all(t == before[t.id] for t in c.plan.tasks if t.id in {"t1", "t2", "t4"})
+    assert [(t.detail, t.done) for t in c.plan.tasks if t.id in {"t3", "t5"}] == [
+        ("AC-1: new goal 3", False),
+        ("AC-1: new goal 5", False),
+    ]
+    assert {"t1", "t2", "t4"} <= set(c.loops)
+    assert not {"t3", "t5"} & set(c.loops)
+    assert {h.subject for h in c.loops[PLAN].history} >= {"t3", "t5"}
+    (planning,) = s.seen("plan")
+    assert all("t3" in planning[k] and "t5" not in planning[k] for k in ("sub", "line"))
+    for p in s.seen("challenge"):
+        assert all("t3" in p[k] and "t5" in p[k] and "t4" not in p[k] for k in ("sub", "line"))
+
+
+@pytest.mark.parametrize(
+    ("marks", "rule"),
+    [
+        (
+            lambda cfg: [row(3, changes="t3"), kept(cfg.message, "t4", goal="Another goal"), row(5, changes="t5")],
+            "tasks[1] keeps t4, but its goal differs from the earlier t4's",
+        ),
+        (
+            lambda cfg: [row(3, changes="t3"), kept(cfg.message, "t4", changes="t4"), row(5, changes="t5")],
+            "tasks[1] has both `keeps` and `changes`",
+        ),
+    ],
+)
+@pytest.mark.usefixtures("t3_return")
+def test_marks_that_do_not_hold_leave_the_plan_and_plan_the_whole_plan_again(
+    store, change_repo, monkeypatch, marks, rule
+):
+    s = Replanning(monkeypatch, store, lambda cfg: tools.PlanResult(tasks=marks(cfg)), plan(2))
+    before = step(store, change_repo).plan
+    c = step(store, change_repo)
+    assert (c.plan, c.step.kind, c.returned.whole) == (before, K.PLAN, True)
+    assert (c.outcome.exit, c.outcome.cause) == (Exit.RETRY, cause_key(ErrorKind.RESULT, K.PLAN))
+    c = step(store, change_repo)
+    assert s.kinds() == ["build", "plan", "plan", *(["challenge"] * 4)]
+    told = s.told[2][1].message
+    assert rule in told
+    assert step_input.WHOLE in told
+    assert step_input.TARGETED not in told
+    assert all(p["sub"] == "Planning the whole plan again" for p in s.seen("plan")[1:] + s.seen("challenge"))
+    assert ([t.id for t in c.plan.tasks], c.step.kind, c.step.task) == (["t1", "t2"], K.BUILD, "t1")
+    assert not any(t.done for t in c.plan.tasks)
+
+
+def test_a_targeted_plan_that_removes_the_last_open_task_goes_to_the_final_review(store, change_repo, monkeypatch):
+    returning(store, Step(kind=K.BUILD, task="t3"))
+    s = Replanning(monkeypatch, store, tools.PlanResult(tasks=[], removed=["t3"]))
+    step(store, change_repo)
+    c = step(store, change_repo)
+    assert s.kinds() == ["build", "plan", *(["challenge"] * 4)]
+    assert ([t.id for t in c.plan.tasks], c.step.kind, c.step.task, c.step.mode) == (
+        ["t1", "t2"],
+        K.REVIEW,
+        None,
+        "final",
+    )
+
+
+def test_an_empty_plan_is_refused_at_the_gate_and_removing_one_task_of_two_plans_again(store, change_repo, monkeypatch):
+    returning(store, Step(kind=K.BUILD, task="t3"), Task(id="t4", title="open", scope=["src"], checks=[CHECK]))
+    refused: list[str] = []
+
+    def submitted(cfg) -> tools.PlanResult:
+        run = Run(cfg.session_id)
+        gate = Gate(cfg, run, lambda **_event: None, lambda: None)
+        text, ok = gate.call(tools.PLAN, {"tasks": []})
+        refused.append(text)
+        assert not ok
+        assert gate.call(tools.PLAN, {"tasks": [], "removed": ["t3"]})[1]
+        return run.payload
+
+    s = Replanning(monkeypatch, store, submitted)
+    step(store, change_repo)
+    before = store.read("c1").plan
+    c = step(store, change_repo)
+    assert "tasks: empty" in refused[0]
+    assert s.kinds() == ["build", "plan"]
+    assert (c.plan, c.step.kind, c.outcome.exit, c.returned.whole) == (before, K.PLAN, Exit.RETRY, True)
+    assert "the unfinished t4 is neither kept, changed nor removed" in c.outcome.reason

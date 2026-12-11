@@ -40,7 +40,8 @@ def returned(c: Change, task_id: str | None, report: Report | None = None, amend
     if subject is None or subject.origin != "plan" or not (report or amendment):
         return
     plan = [t.model_copy(deep=True) for t in tasks.values()]
-    c.returned = Return(task=subject.id, plan=plan, report=report, amendment=amendment)
+    version = c.plan.version if c.plan else 0
+    c.returned = Return(task=subject.id, plan=plan, report=report, amendment=amendment, version=version)
 
 
 def enter(c: Change, kind: StepKind, task: str | None = None) -> None:

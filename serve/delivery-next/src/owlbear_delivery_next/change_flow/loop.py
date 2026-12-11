@@ -477,9 +477,13 @@ def _done(c: Change, r: StepResult | None, now: datetime) -> None:  # noqa: C901
             c.budgets.rounds.pop(str(s.kind), None)
             if r and r.plan:
                 c.plan = r.plan
+            targeted = plan_rounds.targeted(c) is not None
             plan_rounds.accepted(c)
             task = open_task(c)
-            go(c, StepKind.BUILD, task.id if task else None)
+            if task is None and targeted:
+                go(c, StepKind.REVIEW, mode="final")  # every task it kept is finished: none is built again
+            else:
+                go(c, StepKind.BUILD, task.id if task else None)
         case StepKind.BUILD:
             round_flow.built(c, r, now)
         case StepKind.REVIEW:

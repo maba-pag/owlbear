@@ -327,6 +327,20 @@ class PlanTask(Args):
     goal: str = _f(6000, "The criteria it meets and how the Builder knows it is done", "AC-1: farewell('Ada')")
     scope: list[str] = _f(20, "Repository-relative paths or directories where its work is expected", ["packages/app"])
     checks: list[str] = _f(100, "Package checks with literal test targets of the confirmed runner", [EXAMPLE_CHECK], 0)
+    keeps: str = Field(
+        default="",
+        max_length=10,
+        description="Only when your message names a replanned task: the earlier id of an unfinished task you repeat "
+        "unchanged; empty otherwise",
+        examples=["t4"],
+    )
+    changes: str = Field(
+        default="",
+        max_length=10,
+        description="Only when your message names a replanned task: the earlier id of the task this one replaces; "
+        "empty otherwise",
+        examples=["t3"],
+    )
 
 
 class PlanResult(Args):
@@ -336,6 +350,13 @@ class PlanResult(Args):
         8,
         "Ordered tasks, each small enough for one Builder session",
         [{"title": "Add farewell", "goal": "AC-1", "scope": ["packages/app"], "checks": [EXAMPLE_CHECK]}],
+        0,
+    )
+    removed: list[str] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Only when your message names a replanned task: the earlier ids of unfinished tasks you drop",
+        examples=[["t5"]],
     )
     rejected: list[Rejection] = Field(
         default_factory=list,
@@ -363,6 +384,8 @@ def check_plan(
 ) -> list[str]:
     """Return field errors: checks the profile doesn't offer, a task naming none of them, scopes outside the brief."""
     errors = [f"changes: uncommitted files ({_few(tree.dirty)}); planning changes nothing"] if tree.dirty else []
+    if not plan.tasks and not plan.removed:
+        errors.append("tasks: empty - name at least one task, or list in `removed` the tasks a targeted plan drops")
     listed = ", ".join(f'"{c}"' for c in checks) or "none - the owner confirmed no check command for this package"
     brief = ", ".join(scope)
     for i, task in enumerate(plan.tasks):

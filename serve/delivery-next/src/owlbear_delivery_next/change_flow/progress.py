@@ -18,7 +18,7 @@ from owlbear_delivery_next.change_flow.brief_rounds import MODES as CHALLENGING
 from owlbear_delivery_next.change_flow.budgets import review_round
 
 if TYPE_CHECKING:
-    from owlbear_delivery_next.change_contracts.models import Change, Task
+    from owlbear_delivery_next.change_contracts.models import Change, Return, Task
 
 type State = Literal["done", "current", "upcoming", "skipped"]
 
@@ -128,6 +128,8 @@ def _work(c: Change, rounds: dict[str, int]) -> tuple[str | None, int]:  # noqa:
     if kind == StepKind.SHAPE:
         return ("Brief challenge" if c.step.mode in CHALLENGING else None), 1  # the brief's versions show its rounds
     if kind == StepKind.PLAN:
+        if (r := c.returned) is not None:
+            return _replanning(r), rounds["plan"]
         again = "Re-planning after the plan challenge" if c.budgets.loops.get("plan") else "Re-planning"
         return (again if rounds["plan"] > 1 else None), rounds["plan"]
     if kind == StepKind.REVIEW:
@@ -145,6 +147,23 @@ def _work(c: Change, rounds: dict[str, int]) -> tuple[str | None, int]:  # noqa:
             return "Fixing final review findings", rounds["final"]
         return "Fixing findings", 1
     return ("Fixing review findings" if task.fixes else _ORIGIN.get(task.origin)), own
+
+
+def _replanning(r: Return) -> str:
+    """After a one-task return: the task replanned and, once its plan is in, what it changed; or the whole plan."""
+    if r.whole:
+        return "Planning the whole plan again"
+    earlier = {t.id for t in r.plan}
+    said = [
+        f"{what} {', '.join(ids)}"
+        for what, ids in (
+            ("changed", [x for x in r.changed if x in earlier]),
+            ("new", [x for x in r.changed if x not in earlier]),
+            ("removed", r.removed),
+        )
+        if ids
+    ]
+    return f"Replanning task {r.task}" + (f": {'; '.join(said)}" if said else "")
 
 
 def _state(at: int, i: int, *, skipped: bool, finished: bool) -> State:

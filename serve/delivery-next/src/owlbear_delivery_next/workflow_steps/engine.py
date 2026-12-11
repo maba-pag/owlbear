@@ -21,6 +21,7 @@ from owlbear_delivery_next.change_contracts.models import (
     Stop,
     Task,
     Waiting,
+    free_id,
 )
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
 from owlbear_delivery_next.change_flow import asking, delivery_target, loop, worktree
@@ -132,7 +133,7 @@ def task(c: Change, title: str, origin: Origin, detail: str = "", tid: str | Non
     tasks = c.plan.tasks if c.plan else []
     scope = list(c.brief.scope)
     checks = list(dict.fromkeys(check for task in tasks for check in task.checks))
-    tid = tid or f"t{len(tasks) + 1}"
+    tid = tid or free_id(tasks)
     return Task(id=tid, title=title, scope=scope, checks=checks, origin=origin, detail=detail[-4000:])
 
 

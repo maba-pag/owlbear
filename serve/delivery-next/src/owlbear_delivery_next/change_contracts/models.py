@@ -360,6 +360,12 @@ class Plan(Record):
     tasks: list[Task] = Field(default_factory=list)
 
 
+def free_id(tasks: list[Task], offset: int = 0) -> str:
+    """A task id none of *tasks* holds: after the highest numbered one, *offset* further on; ids can be sparse."""
+    numbers = [int(t.id[1:]) for t in tasks if t.id[:1] == "t" and t.id[1:].isdigit()]
+    return f"t{max(numbers, default=0) + 1 + offset}"
+
+
 class Report(Record):
     """A builder's or reviewer's wrong-premise report, whole: its stage, reason, every evidence entry and case."""
 
@@ -375,12 +381,18 @@ class Return(Record):
 
     ``task`` is the replanned plan task (``moves.subject_of`` of the stopped step's task). The source is a builder's or
     reviewer's ``report``, or the id of the owner-approved ``amendment`` the planner reads from ``Change.amendments``.
+    ``version`` is the version of that ``plan``. A ``whole`` record plans the whole plan again: the planner's marks
+    are ignored. ``changed`` (changed and new ids) and ``removed`` are the marks of its last targeted plan.
     """
 
     task: str
     plan: list[Task] = Field(default_factory=list)
     report: Report | None = None
     amendment: str = ""
+    version: int = 0
+    whole: bool = False
+    changed: list[str] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
 
 
 class Review(Record):

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Stop
+from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, Plan, StepKind, Stop
 from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_contracts.round_records import PLAN, RECHECK, ReviewNote
@@ -46,12 +46,29 @@ def planned(  # noqa: PLR0913, PLR0917 - the planner's session, its result and w
     others: Mapping[str, Sequence[str]],
     events: list[dict[str, object]],
 ) -> Result:
-    """The planner's accepted plan: recorded with its revision's marks, then challenged, unless the loop ends."""
+    """The planner's accepted plan: recorded with its revision's marks, then challenged, unless the loop ends.
+
+    After a one-task return, a plan with marks is compared with the return's earlier plan: if it holds, Delivery keeps
+    the finished tasks and composes the plan; if not, the return is planned whole and the planner plans again. An
+    unmarked plan is a whole new plan. A plan with no task is never one.
+    """
     if result.exit != Exit.DONE or result.plan is None:
         return result
-    result.plan = carry_integrations(change, result.plan).model_copy(
-        update={"version": (change.plan.version if change.plan else 0) + 1}
-    )
+    back, version = plan_rounds.targeted(change), (change.plan.version if change.plan else 0) + 1
+    if back is not None and isinstance(payload, tools.PlanResult) and plan_rounds.marked(payload):
+        made = plan_rounds.composed(back, payload)
+        if isinstance(made, str):
+            plan_rounds.whole(change)
+            return _refused(f"its marks do not hold against the earlier plan: {made}")
+        tasks, back.changed = made
+        back.removed = list(payload.removed)
+        result.plan = Plan(version=version, tasks=tasks)
+    else:
+        if back is not None:
+            plan_rounds.whole(change)  # unmarked: a complete new plan from the brief, challenged whole
+        if not result.plan.tasks:
+            return _refused("it names no task")
+        result.plan = carry_integrations(change, result.plan).model_copy(update={"version": version})
     change.plan = result.plan
     overlap.record(change, result, others, path)  # the plan kept now, whatever its challenge ends with
     rejected = {r.finding: r.reason for r in payload.rejected} if isinstance(payload, tools.PlanResult) else {}
@@ -63,6 +80,15 @@ def planned(  # noqa: PLR0913, PLR0917 - the planner's session, its result and w
     if then == "ask":
         return _last(change)
     return result  # accepted unreviewed after the last round
+
+
+def _refused(why: str) -> Result:
+    """The planner's result is no plan: the plan stays, and the next planner session submits a complete one."""
+    reason = (
+        f"Delivery did not take the submitted plan: {why}. The plan stands as it was. Submit a complete plan from the "
+        "brief, every task, without `keeps`, `changes` or `removed`."
+    )
+    return loop.StepResult(exit=Exit.RETRY, cause=cause_key(ErrorKind.RESULT, StepKind.PLAN), reason=reason)
 
 
 def _last(change: Change) -> Result:
