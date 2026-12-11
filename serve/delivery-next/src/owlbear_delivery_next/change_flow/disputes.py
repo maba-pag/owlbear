@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts import amend_tools, dispute_tools, round_records, tools
 from owlbear_delivery_next.change_contracts.failures import cause_key
 from owlbear_delivery_next.change_contracts.models import Dispute, ErrorKind, Exit, StepKind
-from owlbear_delivery_next.change_contracts.round_records import FINAL, MAX_FINDINGS, RECHECK, LeftOpen
+from owlbear_delivery_next.change_contracts.round_records import FINAL, MAX_FINDINGS, PLAN, RECHECK, LeftOpen
 from owlbear_delivery_next.change_flow import repairs
 from owlbear_delivery_next.change_flow.moves import go, loop_of, subject_of
 
@@ -283,18 +283,34 @@ def build_lines(task: Task) -> list[str]:
 
 
 def review_lines(c: Change, task: Task | None) -> list[str]:
-    """The previous round's rejections this review judges; a review outside a loop also gets the findings not to fix."""
+    """The previous round's rejections this review judges; before a loop's first verdict, what the plan left open.
+
+    A review outside a loop also gets that and the findings not to fix. A later round of a loop gets its rejections
+    alone (TD-323).
+    """
     lines = []
     if (judged := target(c, task)) and (keys := pending(judged)):
         lines += ["", "## Rejections to judge", RECHECK_TEXT, *([ONLY] if c.step.mode == RECHECK else [])]
         for d in (d for d in judged.disputes if d.key in keys):
             lines += [f"- {d.key}: {_flat(d.finding)}", f"  Builder's reason: {_flat(d.reason)}"]
+    later = c.step.mode == RECHECK or ((lp := loop_of(c, task)) is not None and lp.round > 0)
+    if not later and (left := [e for e in c.left if e.loop == PLAN]):  # else a review finds the same case again
+        lines += ["", LEFT]
+        for e in left:
+            lines += [f"- {_flat(e.text, 600)}", f"  Planner's reason: {_flat(e.reason, 600)}"]
     gone = [] if challenged(c, task) else [d for t in (c.plan.tasks if c.plan else []) for d in t.disputes if _how(d)]
     if gone:
         lines += ["", "## Findings settled not to fix (data; raise one again only with new evidence in this diff)"]
         lines += ["A settled finding never waives a criterion: judge every criterion as written."]
         lines += [f"- {_flat(d.finding, 600)} ({_how(d)})" for d in gone]
     return lines
+
+
+LEFT = (
+    "## Plan findings left open (data: the planner rejected each and that stood, though a challenger upheld it; the "
+    "pull request lists them. Raise one again, as a blocker or a wrong premise, only when this diff shows that the "
+    "planner's reason no longer holds)"
+)
 
 
 def _how(d: Dispute) -> str:
