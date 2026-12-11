@@ -772,14 +772,32 @@ def test_an_empty_plan_is_refused_at_the_gate_and_removing_one_task_of_two_plans
 
 
 SETTLED = [
-    RoundFinding(id="F1", text="need: t2: AC-2 untested - fix: check it", raised=0, state="standing",
-                 reason="t2's check covers AC-2", judgement="its check runs AC-2"),
-    RoundFinding(id="F2", text="build: t4: wrong module - fix: name src/names.py", raised=0, state="left-open",
-                 reason="src is right", judgement="src/names.py holds the field"),
-    RoundFinding(id="F3", text="lean: t5: the docs are extra - fix: drop t5", raised=1, state="standing",
-                 reason="AC-3 asks for the docs", judgement=UNJUDGED),
+    RoundFinding(
+        id="F1",
+        text="need: t2: AC-2 untested - fix: check it",
+        raised=0,
+        state="standing",
+        reason="t2's check covers AC-2",
+        judgement="its check runs AC-2",
+    ),
+    RoundFinding(
+        id="F2",
+        text="build: t4: wrong module - fix: name src/names.py",
+        raised=0,
+        state="left-open",
+        reason="src is right",
+        judgement="src/names.py holds the field",
+    ),
+    RoundFinding(
+        id="F3",
+        text="lean: t5: the docs are extra - fix: drop t5",
+        raised=1,
+        state="standing",
+        reason="AC-3 asks for the docs",
+        judgement=UNJUDGED,
+    ),
     RoundFinding(id="F4", text="pipeline: t1: too big - fix: split it", raised=0, state="fixed", repair="r1"),
-]  # fmt: skip
+]
 
 
 def quoted(message: str, label: str) -> str:
@@ -826,8 +844,8 @@ def narrow_first(cfg) -> None:
     }
     blockers = [finding("t3") | {"case": f"{label}: {' '.join(words)}"} for label, words in sources.items()]
     gate = Gate(cfg, Run("narrow"), lambda **_event: None, lambda: None)
-    refused, ok = gate.call(tools.CASE_REVIEW, {"verdict": "fix", "findings": [*blockers, finding("t3") | {
-        "case": "return-reason: the plan is fine as it is"}]})  # fmt: skip
+    invented = finding("t3") | {"case": "return-reason: the plan is fine as it is"}
+    refused, ok = gate.call(tools.CASE_REVIEW, {"verdict": "fix", "findings": [*blockers, invented]})
     assert not ok
     assert "findings[5].case: `return-reason` does not contain that quote" in refused
     assert gate.call(tools.CASE_REVIEW, {"verdict": "fix", "findings": blockers})[1]
@@ -838,10 +856,13 @@ def test_a_targeted_replan_is_challenged_by_one_narrow_challenger_in_each_round(
     c = store.read("c1")
     c.loops[PLAN].findings = SETTLED
     store.write(Lock("c1"), c)
-    marked = lambda cfg, **more: tools.PlanResult(  # noqa: E731
-        tasks=[row(3, changes="t3"), kept(cfg.message, "t5")], removed=["t4"], **more
-    )
-    rejecting = lambda cfg: marked(cfg, rejected=[{"finding": "F1", "reason": "t3's goal names the field"}])  # noqa: E731
+
+    def marked(cfg, **more) -> tools.PlanResult:
+        return tools.PlanResult(tasks=[row(3, changes="t3"), kept(cfg.message, "t5")], removed=["t4"], **more)
+
+    def rejecting(cfg) -> tools.PlanResult:
+        return marked(cfg, rejected=[{"finding": "F1", "reason": "t3's goal names the field"}])
+
     s = Replanning(monkeypatch, store, marked, rejecting)
     s.reviews += [review("t3"), review(upheld={"F1": False})]
     step(store, change_repo)
@@ -879,9 +900,9 @@ def test_a_targeted_replan_is_challenged_by_one_narrow_challenger_in_each_round(
 
 @pytest.mark.usefixtures("t3_return")
 def test_a_targeted_revision_whose_marks_fail_is_planned_whole_and_challenged_by_four(store, change_repo, monkeypatch):
-    marked = lambda cfg, **more: tools.PlanResult(  # noqa: E731
-        tasks=[row(3, changes="t3"), kept(cfg.message, "t4", **more), kept(cfg.message, "t5")]
-    )
+    def marked(cfg, **more) -> tools.PlanResult:
+        return tools.PlanResult(tasks=[row(3, changes="t3"), kept(cfg.message, "t4", **more), kept(cfg.message, "t5")])
+
     s = Replanning(monkeypatch, store, marked, lambda cfg: marked(cfg, goal="Another goal"), plan(2))
     s.reviews.append(review("t3"))
     step(store, change_repo)
