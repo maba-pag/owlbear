@@ -266,13 +266,11 @@ def _mode(c: Change, mode: str | None) -> None:
 def accepted(c: Change) -> None:
     """The plan is accepted: its attempt ends, the replaced plan's loops join its history, its criteria are covered.
 
-    A targeted plan keeps the loops of the tasks it kept, and the amendments' marks of its finished tasks.
+    A targeted plan keeps the loops of the tasks it kept.
     """
     cover(c)
     r = targeted(c)
     kept = {t.id for t in c.plan.tasks} - set(r.changed) if r and c.plan else set()
-    if r and c.plan:
-        _carried(c, r)
     lp = c.loops.get(PLAN)
     if lp is None:
         return
@@ -300,11 +298,12 @@ def marked(result: PlanResult) -> bool:
     return bool(result.removed) or any(t.keeps or t.changes for t in result.tasks)
 
 
-def composed(r: Return, result: PlanResult) -> tuple[list[Task], list[str]] | str:
-    """The targeted plan's tasks and its changed and new ids, or the rule its marks break against the earlier plan.
+def composed(r: Return, result: PlanResult) -> tuple[list[Task], list[str], list[str]] | str:
+    """The targeted plan's tasks, its changed and new ids and its removed ids, or the rule its marks break.
 
     The finished tasks come first, as recorded; then the planner's rows; then the unfinished tasks of other origins,
-    except review repairs of a changed or removed task.
+    except review repairs of a changed or removed task. Removed are the earlier tasks the plan no longer holds: the
+    planner's and the repairs dropped with them.
     """
     if broken := _broken(r, result):
         return broken
@@ -324,7 +323,8 @@ def composed(r: Return, result: PlanResult) -> tuple[list[Task], list[str]] | st
         for t in r.plan
         if not t.done and t.origin != "plan" and not (t.origin == "review" and _subject(earlier, t) in gone)
     ]
-    return tasks, changed
+    held = {t.id for t in tasks}
+    return tasks, changed, [t.id for t in r.plan if t.id not in held]
 
 
 def _broken(r: Return, result: PlanResult) -> str:
@@ -383,12 +383,16 @@ def _subject(tasks: Mapping[str, Task], task: Task) -> str:
     return task.id
 
 
-def _carried(c: Change, r: Return) -> None:
-    """An amendment's mark of a finished task, not built on it, follows the kept task to the new plan version."""
-    done = [t.id for t in c.plan.tasks if t.done] if c.plan else []
+def carried(c: Change, plan: Plan) -> None:
+    """An amendment's mark of a finished task, not built on it, follows the task to *plan*, the targeted revision.
+
+    Marked from the plan version *plan* replaces, so a mark an amendment set while the challenge ran is kept too.
+    """
+    was = c.plan.version if c.plan else None
+    done = [t.id for t in plan.tasks if t.done]
     for a in c.amendments:
         a.done += [
-            f"{c.plan.version}:{tid}"
+            f"{plan.version}:{tid}"
             for tid in done
-            if c.plan and f"{r.version}:{tid}" in a.done and f"{c.plan.version}:{tid}" not in a.done
+            if f"{was}:{tid}" in a.done and f"{plan.version}:{tid}" not in a.done
         ]

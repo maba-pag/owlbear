@@ -10,9 +10,10 @@ from datetime import UTC, datetime
 import pytest
 
 from owlbear_delivery_next.change_contracts import check_hint, tools
+from owlbear_delivery_next.change_contracts.amendment_records import Amendment
 from owlbear_delivery_next.change_contracts.brief_review import Answer, BriefFinding, BriefRead
 from owlbear_delivery_next.change_contracts.failures import cause_key
-from owlbear_delivery_next.change_contracts.inbox import Recovery
+from owlbear_delivery_next.change_contracts.inbox import ObjectionItem, Recovery
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
     Change,
@@ -35,7 +36,15 @@ from owlbear_delivery_next.change_contracts.round_records import (
     Verdict,
 )
 from owlbear_delivery_next.change_contracts.tools import Worktree
-from owlbear_delivery_next.change_flow import challenge_reviewers, disputes, loop, plan_rounds, round_flow, round_marks
+from owlbear_delivery_next.change_flow import (
+    amending,
+    challenge_reviewers,
+    disputes,
+    loop,
+    plan_rounds,
+    round_flow,
+    round_marks,
+)
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.commands import runner
@@ -769,6 +778,44 @@ def test_a_targeted_plan_that_removes_the_last_open_task_goes_to_the_final_revie
         None,
         "final",
     )
+
+
+def test_a_repair_dropped_with_its_changed_task_is_named_removed_with_its_earlier_wording(
+    store, change_repo, monkeypatch
+):
+    repair = Task(id="r1", title="fix t3", origin="review", fixes="t3", detail="- F1: refuse an empty name")
+    returning(store, Step(kind=K.BUILD, task="r1"), repair)
+    s = Replanning(monkeypatch, store, tools.PlanResult(tasks=[row(3, changes="t3")]))
+    step(store, change_repo)
+    c = step(store, change_repo)
+    assert ([t.id for t in c.plan.tasks], c.step.task) == (["t1", "t2", "t3"], "t3")
+    (narrow,) = [cfg for kind, cfg in s.told if kind == "challenge"]
+    assert "earlier-r1 (r1, removed; its earlier wording):" in narrow.message
+    assert "goal: - F1: refuse an empty name" in narrow.case_sources["earlier-r1"]
+    assert all("removed r1" in p["line"] for p in s.seen("challenge"))
+
+
+@pytest.mark.usefixtures("t3_return")
+def test_an_amendment_applied_during_a_targeted_challenge_is_not_shown_built_on_the_finished_tasks(
+    store, change_repo, monkeypatch
+):
+    def marked(cfg) -> tools.PlanResult:
+        return tools.PlanResult(tasks=[row(3, changes="t3"), kept(cfg.message, "t4"), kept(cfg.message, "t5")])
+
+    s = Replanning(monkeypatch, store, marked, marked)
+    s.reviews.append(review("t3"))
+    step(store, change_repo)
+    c = step(store, change_repo)
+    challenged = c.plan.version
+    done = [f"{challenged}:{t.id}" for t in c.plan.tasks if t.done]
+    applied = Amendment(id="A1", at=NOW, step="plan", base=1, items=[], state="applied", version=2, done=done)
+    c.amendments.append(applied)
+    store.write(Lock("c1"), c)
+    c = step(store, change_repo)
+    assert (s.kinds()[3:], c.plan.version, c.step.kind) == (["plan", "challenge"], challenged + 1, K.BUILD)
+    c.outcome = None
+    amending.objected(c, ObjectionItem(at=NOW, amendment="A1"), NOW)
+    assert "Built and judged on it since: tasks none" in c.questions[-1].text
 
 
 def test_an_empty_plan_is_refused_at_the_gate_and_removing_one_task_of_two_plans_again(store, change_repo, monkeypatch):

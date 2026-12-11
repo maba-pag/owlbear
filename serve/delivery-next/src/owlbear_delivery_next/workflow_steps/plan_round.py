@@ -60,9 +60,9 @@ def planned(  # noqa: PLR0913, PLR0917 - the planner's session, its result and w
         if isinstance(made, str):
             plan_rounds.whole(change)
             return _refused(f"its marks do not hold against the earlier plan: {made}")
-        tasks, back.changed = made
-        back.removed = list(payload.removed)
+        tasks, back.changed, back.removed = made
         result.plan = Plan(version=version, tasks=tasks)
+        plan_rounds.carried(change, result.plan)
     else:
         if back is not None:
             plan_rounds.whole(change)  # unmarked: a complete new plan from the brief, challenged whole
