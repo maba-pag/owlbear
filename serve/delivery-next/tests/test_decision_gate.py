@@ -509,10 +509,11 @@ def test_the_hosts_launch_adopts_changed_decisions_and_stops_when_the_gate_canno
     assert environment.launch(host, Lock("c1"), stopped, AT) is stopped  # one stop, not one per host pass
 
 
-@pytest.mark.parametrize(("kind", "listed"), [(K.PLAN, True), (K.BUILD, False)], ids=["planner", "builder"])
+@pytest.mark.parametrize("kind", [K.PLAN, K.BUILD], ids=["planner", "builder"])
 def test_a_resumed_worker_receives_the_decisions_with_its_answer_and_its_continuation_where_its_role_gets_them(
-    tmp_path, shared, change_repo, monkeypatch, kind, listed
+    tmp_path, shared, change_repo, monkeypatch, kind
 ):
+    listed = kind is K.PLAN  # the planner keeps the list; the builder gets none
     project, global_, own, gone = scoped_rules(shared)
     asked = Question(id="q1", step=kind, text="Which colour?", answer=Answer(at=AT, text="Blue"))
     monkeypatch.setattr(runner.worktree, "ensure", lambda *_a: change_repo)
