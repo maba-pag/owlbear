@@ -256,17 +256,6 @@ def _routes(machine: Machine) -> APIRouter:
     def adopt(pid: str) -> dict[str, Any]:
         return answer(lambda: machine.adopt(pid).info())
 
-    @routes.get("/decisions/{decision_id}/changes")
-    def pinned(decision_id: str) -> dict[str, Any]:
-        """The Changes of every loaded project whose decision baseline pins the decision (TD-419 slice 5a)."""
-        listed = [
-            c | {"project": p.name, "pid": p.entry.id}
-            for p in list(machine.projects.values())
-            if p.store is not None and p.state == "loaded"
-            for c in decision_routes.pinning(p.store, decision_id)
-        ]
-        return {"changes": listed}
-
     def fenced(request: Request) -> None:
         """Fenced as a project's API is: nothing while stopping, reads only while an update runs (§5.3)."""
         if machine.stopping.is_set() or (machine.updating and request.method != "GET"):

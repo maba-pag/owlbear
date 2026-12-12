@@ -3,8 +3,8 @@
 One SDK session on the picker's role reads the complete list of decisions in force (Global and the project's, and a
 Change's own for its worker), the correction logs, the Change's brief and the question, and submits the ids that
 govern the answer; the reply lists each whole. Decisions that do not load, or any other ending, give
-``{"failed": reason}``, never an empty answer. A lookup answers and attaches nothing: the Change's pinned set changes
-only at a step boundary. A worker's lookup counts its spend on the Change like a pick, once its step has settled;
+``{"failed": reason}``, never an empty answer. A lookup answers without changing the step's decision section.
+A worker's lookup counts its spend on the Change like a pick, once its step has settled;
 a lead chat's has no Change. A step, or a judges round, runs one lookup at a time and a host one lead chat's
 (TD-336).
 

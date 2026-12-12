@@ -286,35 +286,13 @@ type Shared = Callable[[], DataRepo | None]
 type At = Callable[[str], str]  # the folder a call acts in: OwlBear's for ``where=owlbear``, else the router's own
 
 
-def pinning(store: Store, decision_id: str) -> list[dict[str, Any]]:
-    """List unfinished Changes whose baseline pins this decision, and whether it applies to them."""
-    found = []
-    for slug in store.slugs():
-        try:
-            c = store.read(slug)
-        except StoreError:
-            continue
-        if c.finished_at:
-            continue
-        pin = c.decisions_baseline
-        if pin and decision_id in pin.revisions:
-            found.append({
-                "slug": slug, "handle": c.handle, "title": c.brief.title, "step": str(c.step.kind),
-                "applies": decision_id in pin.said, "revision": pin.revisions[decision_id],
-            })  # fmt: skip
-    return found
-
-
 def project(store: Store) -> APIRouter:
     """A project host's routes over its store's folder."""
     return router(lambda: store.shared, lambda: store.name, store)  # Settings may rename the folder
 
 
 def router(shared: Shared, folder: Callable[[], str], store: Store | None = None) -> APIRouter:
-    """The decision routes over the view of the folder *folder* names at each call; the caller adds the token check.
-
-    Without a project *store* (OwlBear's own decisions on the machine host) the Changes pinning a decision are left out.
-    """
+    """The decision routes for the folder named at each call; the caller adds the token check."""
     routes = APIRouter(route_class=decision_validation.Quiet)
     mine: list[Any] = [Depends(owner)]
 
@@ -380,7 +358,7 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
         return _row(view, entry) | more | {
             "links": links,
             "linked_from": linked_from, "problems": problems, "history": decision_history.read(data, entry),
-            "changes": pinning(store, d.id) if store else [], "rivals": rivals, "redecide": redecide,
+            "rivals": rivals, "redecide": redecide,
         }  # fmt: skip
 
     _owner_routes(routes, shared, at, mine)

@@ -25,7 +25,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from owlbear_delivery_next.change_contracts.models import Change
-    from owlbear_delivery_next.state_store.decision_store import DataView
     from owlbear_delivery_next.state_store.store import Lock, Store
 
 
@@ -64,8 +63,8 @@ def slug_of(store: Store, handle: str) -> str | None:
     return None
 
 
-def refused(store: Store, c: Change, body: ApproveBody, view: DataView | None) -> str:
-    """Why the owner's approval of this brief version is refused, or ""; *view* is the decisions read it pins."""
+def refused(store: Store, c: Change, body: ApproveBody) -> str:
+    """Why the owner's approval of this brief version is refused, or ""."""
     brief = c.brief
     if body.version != brief.version:
         return f"brief version {body.version} is not the current draft"
@@ -73,7 +72,7 @@ def refused(store: Store, c: Change, body: ApproveBody, view: DataView | None) -
     # TD-249: only a version its challenge loop ended on
     if why := shaping_capture.waiting(c) or brief_rounds.approvable(c):
         return f"brief v{brief.version} cannot be approved yet: {why}"
-    if why := decisions_gate.unworded(view, c):
+    if why := decisions_gate.unworded(store, c):
         return f"brief v{brief.version} cannot be approved yet: {why}"
     deferred = (
         brief.ui
@@ -95,12 +94,10 @@ def refused(store: Store, c: Change, body: ApproveBody, view: DataView | None) -
 def approved(store: Store, lock: Lock, body: ApproveBody) -> str:
     """Check and record the owner's approval under *lock*, or return why it is refused."""
     c = store.read(lock.slug)
-    view = decisions_gate.loaded(store)  # one read: the wording is checked on the decisions the baseline pins
-    if why := refused(store, c, body, view):
+    if why := refused(store, c, body):
         return why
-    now = datetime.now(UTC)  # the decisions in force now are the Change's baseline (TD-419)
-    baseline, owed = decisions_gate.pinned(store, c, now, view)
-    approval = BriefApproval(at=now, version=body.version, baseline=baseline, unpinned=owed)
+    now = datetime.now(UTC)
+    approval = BriefApproval(at=now, version=body.version)
     store.write(lock, loop.fold(c, [approval], approval.at))
     return ""
 

@@ -64,10 +64,10 @@ def entry(decision: Decision, *, replaced: bool = False, sources: dict[str, str]
     return f"- {names} ({decision.scope}, {decision.origin}): {text}{note}"
 
 
-def section(pinned: Sequence[Decision], replaced: Collection[str] = ()) -> Section:
-    """The section for roles that read the decisions: each pinned decision whole."""
+def section(decisions: Sequence[Decision], replaced: Collection[str] = ()) -> Section:
+    """The section for roles that read the decisions: each decision in force whole."""
     sources: dict[str, str] = {}
-    lines = [entry(d, replaced=d.id in replaced, sources=sources) for d in pinned]
+    lines = [entry(d, replaced=d.id in replaced, sources=sources) for d in decisions]
     return Section([HEAD, *(lines or ["- none in force"])], sources)
 
 

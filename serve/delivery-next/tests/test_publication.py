@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.change_contracts import evidence, failures, tool_schema, tools
 from owlbear_delivery_next.change_contracts.amendment_records import Amendment
-from owlbear_delivery_next.change_contracts.decision_records import DecisionBaseline, Said
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, ConsentItem, IntentItem, Recovery, RestartItem
 from owlbear_delivery_next.change_contracts.merge_records import CiBasis
 from owlbear_delivery_next.change_contracts.models import (
@@ -3451,12 +3450,6 @@ def test_abandoning_misdelivery_preserves_target_unmerged_work_and_records_no_cr
     store = Store(tmp_path / "store", DataRepo(shared_repo[0]), "shop-site")
     c = change(StepKind.CLEANUP, worktree=str(wt))
     c.names.branch, c.step.mode, c.brief.approved_at = "owlbear/c2", mode, NOW
-    c.decisions_baseline = DecisionBaseline(
-        commit=A,
-        at=NOW,
-        revisions={"rule": A},
-        said={"rule": Said(title="A rule", statement="Do this")},
-    )
     store.write(Lock("c1"), c)
     cx = engine.Ctx(store, Lock("c1"), clone, prof(), gh, NOW)
 

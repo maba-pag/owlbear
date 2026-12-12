@@ -194,13 +194,13 @@ def test_the_brief_cannot_change_while_its_approval_is_recorded(shaping, monkeyp
     shaping.ask_challenge(1)
     shaping.verdicts += [*first_round(verdict()), verdict()]
     assert shaping.step().brief.challenged == 1
-    real, said = decisions_gate.pinned, []
+    real, said = decisions_gate.unworded, []
 
-    def pinning(*args, **kwargs):
+    def check_wording(store, change):
         said.append(shaping.save(title="Add a farewell page"))  # the shaper saves v2 while the approval holds the lock
-        return real(*args, **kwargs)
+        return real(store, change)
 
-    monkeypatch.setattr(decisions_gate, "pinned", pinning)
+    monkeypatch.setattr(decisions_gate, "unworded", check_wording)
 
     assert shaping.approve(1).status_code == 200
 

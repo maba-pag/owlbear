@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, write
 from owlbear_decisions.validate import validate_repo
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_contracts.models import Brief, Change, Names, Plan, Step, StepKind, Task
 from owlbear_delivery_next.commands import chat_client, mcp_server
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import publication_hold
@@ -28,8 +27,7 @@ from owlbear_delivery_next.state_store import (
     decision_actions,
     decision_store,
 )
-from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import decisions_gate
+from owlbear_delivery_next.state_store.store import Store
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -176,16 +174,10 @@ def test_the_list_filters_by_scope_state_origin_topic_read_back_and_text(owner, 
     assert owner.get("/api/next/decisions").json()["topics"] == ["storage"]
 
 
-def test_an_entry_shows_provenance_links_both_ways_history_and_the_changes_that_pinned_it(owner, store, shared):
+def test_an_entry_shows_provenance_links_both_ways_and_history(owner, shared):
     old = make(title="Notes in a file", state=State.REPLACED)
     rule = after(old, title="Notes in SQLite", source="chat")
     seed(shared, old, rule)
-    brief = Brief(version=1, approved_version=1, challenged=1, approved_at=AT, title="Notes", scope=["web"])
-    plan = Plan(tasks=[Task(id="t1", title="Show notes", scope=["web"], checks=["true"])])
-    c = Change(slug="c1", brief=brief, plan=plan, names=Names(branch="owlbear/c1", target="main"),
-               step=Step(kind=StepKind.BUILD, task="t1"))  # fmt: skip
-    pinned = decisions_gate.pinned(store, c, AT, decisions_gate.loaded(store))[0]
-    store.write(Lock("c1"), c.model_copy(update={"decisions_baseline": pinned}))
 
     got = owner.get(f"/api/next/decisions/{rule.id}").json()
     back = owner.get(f"/api/next/decisions/{old.id}").json()
@@ -197,7 +189,6 @@ def test_an_entry_shows_provenance_links_both_ways_history_and_the_changes_that_
     assert [(link["type"], link["id"]) for link in back["linked_from"]] == [("replaces", rule.id)]
     assert [h["action"] for h in got["history"]] == ["changed"]  # "seed" is no known action
     assert all(set(h) == {"commit", "at", "action"} for h in got["history"])
-    assert [(p["slug"], p["applies"], p["revision"]) for p in got["changes"]] == [("c1", True, rule.rule_revision)]
     assert owner.get(f"/api/next/decisions/{new_id()}").status_code == 404
 
 

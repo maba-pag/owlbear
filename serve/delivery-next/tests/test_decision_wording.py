@@ -298,21 +298,13 @@ def test_unreadable_wording_stops_the_brief_challenge_before_a_worktree_or_chall
     assert bad.id in stored.stop.reason
 
 
-def test_an_approval_refuses_an_unreadable_selected_rule_before_its_baseline_reads_it(shared, store):
-    bad = legacy_ambiguous()
-    write(bad, shared.root / PROJECT)
-    message = decisions_gate.unworded(decisions_gate.loaded(store), Change(slug="notes"))
-    assert bad.id in message
-    assert "unresolved" in message
-
-
 def test_an_approval_refused_for_an_unreadable_rule_says_and_logs_its_whole_fault(
     shared, store, monkeypatch, caplog, whole_error
 ):
     """#895: the wording fault the gate stops on whole reaches the approval's refusal and host.log whole too."""
     write(legacy_ambiguous(), shared.root / PROJECT)
     monkeypatch.setattr(decisions_gate, "problem", lambda _d: whole_error)
-    message = decisions_gate.unworded(decisions_gate.loaded(store), Change(slug="notes"))
+    message = decisions_gate.unworded(store, Change(slug="notes"))
     expected = f"the full decision wording is unresolved: {whole_error}"
     assert message == expected
     assert [r.getMessage() for r in caplog.records if r.name == decisions_gate.__name__] == [
@@ -384,7 +376,7 @@ def test_a_replacement_of_a_damaged_frame_needs_a_reason_and_then_saves_a_usable
     assert TEXT not in successor.rationale
 
 
-def test_an_approval_refuses_an_unreadable_rule_before_its_baseline_is_pinned(picking):
+def test_an_unreadable_rule_leaves_the_brief_unapproved(picking):
     rule = picking.put(archived())
     picking.save()
     assert picking.ask(1).status_code == 200
@@ -399,11 +391,11 @@ def test_an_approval_refuses_an_unreadable_rule_before_its_baseline_is_pinned(pi
     assert got.status_code == 409, got.text
     assert rule.id in got.json()["detail"]
     assert "unresolved" in got.json()["detail"]
-    assert picking.approved().decisions_baseline is None
+    assert picking.approved().brief.approved_version is None
 
 
 def test_an_unreadable_rule_recorded_after_approval_stops_the_next_step_before_a_worker(picking, monkeypatch):
-    rule = picking.put(archived())
+    picking.put(archived())
     picking.save()
     assert picking.ask(1).status_code == 200
     picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
@@ -411,7 +403,6 @@ def test_an_unreadable_rule_recorded_after_approval_stops_the_next_step_before_a
     assert picking.approve(1).status_code == 200
     c = picking.approved()
     bad = picking.put(legacy_ambiguous())
-    assert set(c.decisions_baseline.revisions) == {rule.id}
     c.plan = Plan(tasks=[Task(id="t1", title="Add notes", scope=["packages/app"], checks=["true"])])
     c.step = Step(kind=StepKind.BUILD, task="t1")
     picking.store.write(Lock(picking.slug), c)

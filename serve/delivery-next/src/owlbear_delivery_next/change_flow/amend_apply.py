@@ -341,14 +341,8 @@ def void(c: Change, a: Amendment, removed: set[str]) -> None:
 
 
 def resume(c: Change, a: Amendment, level: Level, now: datetime) -> None:
-    """The new version: owner-approved planning or a plan task is replanned; equivalent amendments rerun the step.
-
-    A scope-widening amendment has the Change's governing decisions reassessed before work resumes: the pin forgets
-    the revisions of those it did not pick, so the decisions gate puts them to the picker again.
-    """
+    """The new version: owner-approved planning or a plan task is replanned; equivalent amendments rerun the step."""
     s = c.step
-    if a.widens and (pin := c.decisions_baseline) is not None:
-        pin.revisions = {k: r for k, r in pin.revisions.items() if k in pin.said}
     tasks = {t.id for t in c.plan.tasks} if c.plan else set()
     if level != "autonomous" and s.kind in {StepKind.BUILD, StepKind.REVIEW} and s.task in tasks:
         from owlbear_delivery_next.change_flow.loop import StepResult  # noqa: PLC0415 - loop imports this module

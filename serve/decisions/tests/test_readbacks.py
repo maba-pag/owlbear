@@ -1,4 +1,4 @@
-"""Confirming a decision changes its file revision but not the rule pinned by a Change."""
+"""Confirming a decision changes its file revision but not its rule revision."""
 
 from __future__ import annotations
 
