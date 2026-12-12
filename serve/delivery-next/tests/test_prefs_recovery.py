@@ -1769,7 +1769,7 @@ def test_a_published_absent_claim_is_not_won_by_a_stale_clone(shared_repo, tmp_p
 
     with pytest.raises(StoreError, match="claim was not published") as first:
         prefs_import.run(b)  # B's own claim conflicts with A's published one and must not create the config
-    assert "could not be merged with the remote" in str(first.value)
+    assert "but not pushed" in str(first.value)
     assert not b.config_path.exists()
 
     assert "the rebase was undone" in str(first.value)

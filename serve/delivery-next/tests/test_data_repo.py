@@ -708,11 +708,10 @@ def test_a_failed_second_push_says_git_whole_and_logs_it(shared, git_says, whole
     assert logged(caplog) == [f"publishing 'notes' in {root}: {said}"]
 
 
-@pytest.mark.parametrize("held", [False, True])
 def test_a_failed_push_and_a_failed_rebase_on_the_remote_both_arrive_whole(
-    shared, whole_error, monkeypatch, caplog, held
+    shared, whole_error, monkeypatch, caplog
 ) -> None:
-    """#921: the first push's failure is kept beside the rebase's, whether or not an automatic change is held."""
+    """#921: the first push's failure is kept beside the rebase's."""
     root = shared[0]
     data = data_repo.DataRepo(root)
     (root / "notes.md").write_text("notes\n")
@@ -728,8 +727,7 @@ def test_a_failed_push_and_a_failed_rebase_on_the_remote_both_arrive_whole(
         return real(cwd, *args, until=until, **options)
 
     monkeypatch.setattr(data_repo, "_git", git)
-    recorded = iter([False, held])  # the pull rebases plainly; the push then asks whether a change is held
-    monkeypatch.setattr(data_repo.publication_hold, "recorded", lambda *_a: next(recorded))
+    monkeypatch.setattr(data_repo.publication_hold, "recorded", lambda *_a: False)  # the pull rebases plainly
     caplog.set_level("WARNING", data_repo.__name__)
 
     said = data.publish(root / "notes.md", "notes")
@@ -738,8 +736,7 @@ def test_a_failed_push_and_a_failed_rebase_on_the_remote_both_arrive_whole(
     pushed = f"{git_failed(push, 1)}\nstderr:\n{whole_error}\nstdout:\n{OUT}"
     pulled = f"git pull failed: {git_failed(pull, 1)}\nstderr:\n{other}\nstdout:\n{OUT}"
     why = f"the push failed: {pushed}; rebasing on the remote failed: {pulled}"
-    hand = "it could not be merged with the remote; push it by hand. Not pushed"
-    assert said == f"saved and committed in {root}, but {'not pushed' if held else hand}: {why}"
+    assert said == f"saved and committed in {root}, but not pushed: {why}"
     assert logged(caplog) == [f"publishing 'notes' in {root}: {said}"]
 
 

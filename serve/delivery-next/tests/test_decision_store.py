@@ -479,7 +479,8 @@ def test_no_rebase_of_the_checkout_combines_two_versions_of_a_decision(shared_re
     with second.locked():
         notice = second.publish(settings, "settings: a save of something else")
 
-    assert "could not be merged" in notice
+    assert "not pushed" in notice
+    assert "the rebase was undone" in notice
     rel = path.relative_to(second.root).as_posix()
     assert decision_store.revision_at(second, "HEAD", rel, time.monotonic() + 5) == edited.revision
     assert not second.rebasing()

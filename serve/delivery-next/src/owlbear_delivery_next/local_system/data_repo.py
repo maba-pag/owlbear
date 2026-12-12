@@ -272,7 +272,7 @@ class DataRepo:
             raise DataRepoError(msg)
         return bool(probe.stdout)
 
-    def _push(self, until: float) -> str:  # noqa: PLR0911 - each push and the rebase between report apart
+    def _push(self, until: float) -> str:
         """Push; once rejected, rebase on the remote and push again.
 
         A held automatic change is checked, and each push uses one non-forced refspec to the upstream.
@@ -286,12 +286,7 @@ class DataRepo:
             return ""
         if pulled := self.pull(until):
             why = f"the push failed: {command_failure.failed(first)}; rebasing on the remote failed: {pulled}"
-            if publication_hold.recorded(self, until):  # never pushed by hand: the remote must be checked first
-                return f"saved and committed in {self.root}, but not pushed: {why}"
-            return (
-                f"saved and committed in {self.root}, but it could not be merged with the remote; push it by hand. "
-                f"Not pushed: {why}"
-            )
+            return f"saved and committed in {self.root}, but not pushed: {why}"
         held, run = publication_hold.pushing(self, ("push", "-q"), until)  # the remote may have moved since the rebase
         if held:
             return f"saved and committed in {self.root}, but not pushed: {held}"
@@ -359,7 +354,10 @@ class DataRepo:
             undone = _git(self.root, "rebase", "--abort", until=until)
             if undone.returncode:
                 return f"{why}; cannot undo the rebase in {self.root}: {command_failure.failed(undone)}"
-            return f"{why}; the rebase was undone and the clone at {self.root} is as it was"
+            return (
+                f"{why}; the rebase was undone and the clone at {self.root} is as it was. To settle it, run "
+                "`git pull --rebase` there and resolve the conflict as Git says; the next save pushes the result"
+            )
         return why
 
     def pending(self) -> str:
