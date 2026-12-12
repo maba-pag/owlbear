@@ -158,16 +158,19 @@ def _rebasing(shared: DataRepo, unknown: DecisionsUnavailable) -> bool:
 
 
 def _paired(shared: DataRepo, project: str) -> DataView:
-    """Pair the cached files with HEAD, refusing reads that meet a rebase or a moving HEAD."""
+    """Pair the cached files with HEAD. A read that a commit crossed is made once more; a rebase refuses it."""
     msg = "a rebase is active or unknown, so the decisions are unavailable; resolve it in Git first"
-    commit = _head(shared)
-    if _rebasing(shared, DecisionsUnavailable(msg)):
-        raise Unsettled(msg)
-    seen = decision_cache.files(shared, project, commit, _files)
-    msg = "the decisions or rebase state changed while they were read, so they are not settled; read them again"
-    if _rebasing(shared, DecisionsUnavailable(msg, READ)) or _head(shared) != commit:
-        raise Unsettled(msg, READ)
-    return DataView(seen, commit)
+    moved = "the decisions or rebase state changed while they were read, so they are not settled; read them again"
+    for _ in range(2):  # a save moves HEAD once, at its commit
+        commit = _head(shared)
+        if _rebasing(shared, DecisionsUnavailable(msg)):
+            raise Unsettled(msg)
+        seen = decision_cache.files(shared, project, commit, _files)
+        if _rebasing(shared, DecisionsUnavailable(moved, READ)):
+            raise Unsettled(moved, READ)
+        if _head(shared) == commit:
+            return DataView(seen, commit)
+    raise Unsettled(moved, READ)
 
 
 def load(shared: DataRepo | None, project: str) -> DataView:
