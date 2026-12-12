@@ -356,7 +356,7 @@ def _write_publish(shared: DataRepo, items: Sequence[Placed], message: str, noti
         paths = [decision_path(d, folder) for d, folder, _ in items]
         why = shared.commit(paths, message)
         if not why:  # committed: the push, and what it says, no longer decide whether the save stands
-            return _receipts(shared, decisions, _join(shared.publish(paths, message), notice))
+            return _receipts(shared, decisions, _join(shared.publish([], message), notice))
         why = why.replace("saved, but not committed:", "not saved:", 1)
     try:
         stashed = put_aside(shared)
