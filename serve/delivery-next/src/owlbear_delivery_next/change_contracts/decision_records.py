@@ -1,7 +1,4 @@
-"""A Change's decisions: those shaped into its brief, those Delivery recorded, and the baseline pinned at approval.
-
-TD-419 slices 2 and 4 (decision-system-build §7).
-"""
+"""A Change's decisions: those shaped into its brief and those Delivery recorded."""
 
 from __future__ import annotations
 
@@ -38,23 +35,3 @@ class Decision(_Strict):
     origin: Origin
     at: datetime
     paths: list[str] = Field(default_factory=list)  # the UI paths a "Not a UI change" answer covers
-
-
-class Said(BaseModel):
-    """What a pinned decision said, so a later difference can show the old wording."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    title: str
-    statement: str
-
-
-class DecisionBaseline(BaseModel):
-    """Every decision in force for the Change, by ID, rule revision and wording."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    commit: str
-    at: datetime
-    revisions: dict[str, str] = Field(default_factory=dict)
-    said: dict[str, Said] = Field(default_factory=dict)  # the pinned ones: what every step's input lists

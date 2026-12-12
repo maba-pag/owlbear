@@ -18,8 +18,6 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import Error, expect, sync_playwright
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, write
-from owlbear_delivery_next.change_contracts.decision_records import DecisionBaseline, Said
-from owlbear_delivery_next.change_contracts.models import Brief, Change, Step, StepKind
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import publication_hold
 from owlbear_delivery_next.local_system.codebase import CURRENT
@@ -467,24 +465,17 @@ def test_read_back_is_the_one_primary_and_withdrawing_is_never_it(store, pds):
 
 
 @pytest.mark.browser
-def test_the_replaced_rule_shows_its_unfinished_pin_without_the_report(store, pds):
+def test_the_replaced_rule_shows_no_impact_report_or_actions(store, pds):
     old = make(title="Exports are CSV", statement="Exports are CSV.", state=State.REPLACED)
     new = make(title="Exports are JSON", statement="Exports are JSON.", links=(Link(type=LinkType.REPLACES,
                target=old.id),), rationale="Effect on existing work: it forbids existing behaviour")  # fmt: skip
     for d in (old, new):
         write(d, store.shared.root / PROJECT)
-    pin = DecisionBaseline(commit="c", at=AT, revisions={old.id: old.rule_revision},
-                           said={old.id: Said(title=old.title, statement=old.statement)})  # fmt: skip
-    with store.lock("c1") as lock:
-        store.write(lock, Change(slug="c1", handle="c1", brief=Brief(title="Exports"),
-                                 step=Step(kind=StepKind.BUILD), decisions_baseline=pin))  # fmt: skip
     with decisions_page(store, pds) as page:
         pds.pick(page, "State", "all")
         card = page.locator(".entry", has_text="Exports are CSV")
         open_entry(pds, card)
         details = card.locator("#detail")
-        expect(details).to_contain_text("Changes that pinned it")
-        expect(details).to_contain_text("c1 Exports · build · applies to it")
         expect(details).not_to_contain_text(AN_ID)
         expect(card.locator("#impact")).to_have_count(0)
         for label in ("Check the impact", "Schedule fixes", "Accept existing code"):

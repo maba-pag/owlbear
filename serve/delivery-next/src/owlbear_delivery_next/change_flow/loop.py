@@ -49,7 +49,6 @@ from owlbear_delivery_next.change_flow import (
     asking,
     brief_rounds,
     budgets,
-    decision_baseline,
     delivery_target,
     owner_answers,
     plan_rounds,
@@ -276,7 +275,6 @@ def fold(  # noqa: C901, PLR0912 - per item kind
     for item in items:
         match item:
             case BriefApproval(version=version) if version == c.brief.version and brief_rounds.clean(c):
-                decision_baseline.approved(c, item.baseline, item.at if item.unpinned else None)
                 c.brief.approved_version, c.brief.approved_at, c.brief.reference = version, item.at, version
                 c.brief.approve_if_clean = None  # the owner's recorded approval is spent with this one (#986)
                 c.reference = c.shaped  # its capture, ended before approval: the design reference

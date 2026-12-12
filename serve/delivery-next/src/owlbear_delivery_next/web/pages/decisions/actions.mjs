@@ -7,6 +7,8 @@ import { button, field, select } from "./widgets.mjs";
 const SUBMIT = { replace: "Replace", exception: "Record the exception" };
 const WIDER = { change: "the project", project: "Global" };
 const WHY = "Why it changes (recorded with the new rule)";
+const NEXT_STEP = " from their next step once their machine has it. They are not stopped for it and nothing is asked;"
+  + " pause a Change on the Changes page to hold it.";
 
 // One receipt in words: each step the save reached, or why it was not saved; the decision named by its title. A
 // notice says what failed, so it shows as produced, ids and paths included (D-01M6K2QT33Y51A83HQDR9X0D37).
@@ -58,7 +60,7 @@ const ASKS = {
       + "stays in history.",
     items: [`Now: ${e.statement}`, `Then: ${d.statement}`, `Existing work: ${effect(d.effect)}`,
       ...(redecide(e).items ?? [])],
-    then: "A running Change that pinned it stops at its next step and asks whether to continue on the new rule.",
+    then: "Running Changes it applies to get the new rule" + NEXT_STEP,
     after: "Replace or withdraw the successor in the same way; nothing is deleted.",
     instead: "The decision stays in force as it reads.", tick: redecide(e).tick, reason: WHY,
   }),
@@ -123,7 +125,7 @@ async function promote(e) {
 async function withdraw(e) {
   const why = await ask({ title: `Withdraw “${e.title}”?`, yes: "Withdraw", ...redecide(e), destructive: true,
     now: "It no longer applies and has no successor; it stays in history, hidden by default.",
-    then: e.state === "in_force" ? "A running Change it applied to stops at its next step and asks." : undefined,
+    then: e.state === "in_force" ? "Running Changes it applied to no longer get it" + NEXT_STEP : undefined,
     after: "Record a new decision if the rule is needed again.", instead: "It stays as it is.",
     reason: "Why it no longer applies (recorded with it)" });
   if (why) act(e, "withdraw", { reason: why, ...(e.origin === "decided" ? { redecide: true } : {}) });
@@ -136,7 +138,7 @@ async function activate(e) {
       : "It comes into force as your decision, confirmed today.", items: [e.statement,
       ...replaces.map((l) => `It replaces ${l.title}`), ...(replaces.length ? [`Existing work: ${effect(state.effect)}`]
         : [])],
-    then: "Running Changes it applies to stop at their next step and ask.", instead: "It stays a draft.",
+    then: "Running Changes it applies to get it" + NEXT_STEP, instead: "It stays a draft.",
     tick: e.redecide ? "I re-decide what it replaces" : "", reason: replaces.length ? WHY : "" });
   if (answer) act(e, "activate", { ...(replaces.length ? { reason: answer, effect: state.effect } : {}),
     ...(e.redecide ? { redecide: true } : {}) });

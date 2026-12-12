@@ -1,5 +1,5 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
-import { call, loaded } from "/assets/ui.mjs";
+import { call } from "/assets/ui.mjs";
 import { actions, form } from "./actions.mjs";
 import { at, readBack, sameAddress, STATES, show, state, untagged } from "./state.mjs";
 import { listed } from "./widgets.mjs";
@@ -18,7 +18,6 @@ export async function open(id, { again = false, address = null } = {}) {
   const path = `/decisions/${encodeURIComponent(id)}`;
   try {
     const entry = await call(at(path, reading));
-    if (loaded()) entry.changes = (await call(`${path}/changes`, { machine: true })).changes;  // every project's
     if (turn === detailTurn && state.opened === id) state.entry = { ...entry, address: reading };
   } catch (error) {
     if (turn === detailTurn) Object.assign(state, { error: error.message, unread: state.opened === id });
@@ -29,11 +28,6 @@ export async function open(id, { again = false, address = null } = {}) {
 function link(l) {
   const where = l.state ? ` (${STATES[l.state] ?? l.state})` : "";
   return `${l.type.replace("_", " ")} ${l.title}${where}`;
-}
-
-function change(c) {
-  const where = c.project ? `${c.project}: ` : "";
-  return `${where}${c.handle || c.slug} ${c.title} · ${c.step}${c.applies ? " · applies to it" : ""}`;
 }
 
 export function detail() {
@@ -60,7 +54,6 @@ export function detail() {
     ${listed("Linked from", e.linked_from, link)}
     ${listed("History", e.history, (h) => `${h.at.slice(0, 10)} ${h.commit} ${h.action}`,
       "Not committed yet.")}
-    ${listed("Changes that pinned it", e.changes, change, "No Change pinned it.")}
     ${form(e)}
     ${actions(e)}
   </div>`;

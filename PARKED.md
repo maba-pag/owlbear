@@ -125,7 +125,7 @@ Under `serve/delivery-next/tests/`:
 
 ## built-work-impact
 
-The Decisions report of work built under a replaced or withdrawn rule, scheduling and ticking its fix checklists, and accepting existing code. The list of unfinished Changes that pinned a rule remains.
+The Decisions report of work built under a replaced or withdrawn rule, scheduling and ticking its fix checklists, and accepting existing code. The list of unfinished Changes that pinned a rule stayed then; it is parked as `decision-pin`.
 
 Tag: `parked/built-work-impact`, the last commit on `main` containing the subsystem before it was parked.
 
@@ -141,7 +141,7 @@ Under `serve/delivery-next/src/owlbear_delivery_next/`:
 
 Under `serve/delivery-next/tests/`: `test_fix_ticks.py`.
 
-Read the tag for its old route registration in `project_host/decision_routes.py` and `machine_host/app.py`, reply handling in `commands/chat_client.py`, and checklist updates in `workflow_steps/cleanup.py`. `test_decision_impact.py` keeps its live pinning and replacement-mark cases.
+Read the tag for its old route registration in `project_host/decision_routes.py` and `machine_host/app.py`, reply handling in `commands/chat_client.py`, and checklist updates in `workflow_steps/cleanup.py`. `test_decision_impact.py` keeps its replacement-mark case; its pinning cases are parked with `decision-pin`.
 
 ## plan-review-reconsideration
 
@@ -636,3 +636,18 @@ Under `serve/delivery-next/src/owlbear_delivery_next/`:
 - `state_store/decision_target.py`
 - `state_store/decision_transaction.py`
 - `web/pages/decisions/recovery.mjs`
+
+## decision-pin
+
+Brief approval copied the decisions in force into the Change's record. Before each step, the gate compared the copy with the current decisions and logged `decisions-adopted` when they differed. The Decisions page listed unfinished Changes that pinned a decision, and a failed catch-up stopped publish and merge. The Change's record is now format 12.
+
+Tag: `parked/decision-pin`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/decision-pin -- <paths>` with their full repository-relative paths. Read the tag for the old code in surviving callers and mixed test files rather than overwriting them.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `change_flow/decision_baseline.py`
+
+Read the tag for the old code in `workflow_steps/decisions_gate.py`, `change_contracts/{decision_records,inbox,models}.py`, `change_flow/{amend_apply,loop}.py`, `state_store/store.py`, `settings/migrations.py`, `project_host/{brief_routes,decision_routes}.py`, `machine_host/app.py`, `web/pages/decisions/{actions,entry}.mjs` and the surviving test files.

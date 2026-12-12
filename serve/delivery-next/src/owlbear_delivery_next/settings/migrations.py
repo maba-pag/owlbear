@@ -23,6 +23,13 @@ def approval_receipts_dropped(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def decision_pin_dropped(data: dict[str, Any]) -> dict[str, Any]:
+    """Change format 11 to 12: drop the approval-time copy of decisions and the note that it could not be read."""
+    data.pop("decisions_baseline", None)
+    data.pop("decisions_unpinned_at", None)
+    return data
+
+
 def roles_moved(data: dict[str, Any]) -> dict[str, Any]:
     """Profile format 1 to 2: the role overrides moved to the project settings; each is checked, then dropped."""
     ROLES.validate_python(data.pop("roles", {}))

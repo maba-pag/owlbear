@@ -1076,7 +1076,7 @@ def test_the_header_offers_abandon_until_the_change_ends_and_sends_it_only_once_
 
 @pytest.mark.browser
 def test_a_refused_approval_shows_its_whole_reason(page_url, pds, monkeypatch, whole_error) -> None:
-    monkeypatch.setattr(decisions_gate, "unworded", lambda *_args: f"{whole_error}\nNOTE-MARK")
+    monkeypatch.setattr(decisions_gate, "unworded", lambda _store, _change: f"{whole_error}\nNOTE-MARK")
     store, base = page_url
     reason = f"brief v2 cannot be approved yet: {whole_error}\nNOTE-MARK"
     with opened(base, "flip", pds) as page:

@@ -1,4 +1,4 @@
-"""The runner's decision gate and step context (TD-419 slice 4): baselines, differences, faults, whole text."""
+"""The runner's decision gate and step context: current decisions, faults and whole wording."""
 
 from __future__ import annotations
 
@@ -12,12 +12,10 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
-from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, read, write
-from owlbear_delivery_next.change_contracts import decision_wording, tools
-from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Snapshot
-from owlbear_delivery_next.change_contracts.inbox import BriefApproval, IntentItem
+from owlbear_delivery_next.change_contracts import decision_wording
+from owlbear_delivery_next.change_contracts.inbox import IntentItem
 from owlbear_delivery_next.change_contracts.models import (
     Answer,
     Brief,
@@ -37,17 +35,15 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.change_contracts.preparation import Preparation
 from owlbear_delivery_next.change_contracts.profile_record import Profile
-from owlbear_delivery_next.change_contracts.round_records import RoundPolicy, Verdict
 from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system.data_repo import DataRepo
-from owlbear_delivery_next.project_host import api, environment
-from owlbear_delivery_next.project_host.host import Host
+from owlbear_delivery_next.project_host import environment
 from owlbear_delivery_next.runtimes import challenge_input, sdk_adapter, step_answers, step_decisions, step_input
 from owlbear_delivery_next.state_store import decision_actions, decision_store
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, decisions_gate, prepare
+from owlbear_delivery_next.workflow_steps import check, prepare
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -96,22 +92,29 @@ def change(kind: StepKind = K.BUILD, scope: tuple[str, ...] = ("web",), **fields
     return Change(slug="c1", brief=brief, plan=plan, names=names, step=Step(kind=kind, task="t1"), **fields)
 
 
-def stored(tmp_path: Path, shared: DataRepo | None, c: Change, *, pin: bool = True) -> Store:
+def stored(tmp_path: Path, shared: DataRepo | None, c: Change) -> Store:
     store = Store(tmp_path / "store", shared, PROJECT if shared else "")
-    if pin:
-        view = decisions_gate.loaded(store)
-        c = c.model_copy(update={"decisions_baseline": decisions_gate.pinned(store, c, AT, view)[0]})
     store.write(Lock("c1"), c)
     return store
 
 
 @pytest.fixture
-def ran(monkeypatch) -> list[StepKind]:
+def ran(monkeypatch, held_sections) -> list[StepKind]:
     """The steps the runner started past the gate."""
     seen: list[StepKind] = []
-    monkeypatch.setattr(runner, "_agent", lambda _s, _l, c, _r: seen.append(c.step.kind))
-    monkeypatch.setattr(runner, "_engine", lambda _s, _l, c, _r: seen.append(c.step.kind))
+
+    def record(_store, _lock, c, _repo):
+        seen.append(c.step.kind)
+        held_sections.append(step_decisions.held())
+
+    monkeypatch.setattr(runner, "_agent", record)
+    monkeypatch.setattr(runner, "_engine", record)
     return seen
+
+
+@pytest.fixture
+def held_sections() -> list[list[str]]:
+    return []
 
 
 def step(store: Store, repo: Path) -> Change:
@@ -167,10 +170,9 @@ def test_a_change_gives_its_planner_every_decision_in_force(tmp_path, shared, ch
     assert "do not apply" not in message
 
 
-# MERGE takes the same gate as PUBLISH; test_a_failed_refresh_stops_before_publish_and_merge_but_not_before_build
-# still runs it
+# MERGE takes the same gate as PUBLISH; the failed refresh test runs it.
 @pytest.mark.parametrize("kind", [K.BUILD, K.PUBLISH])
-def test_an_applicable_change_after_approval_is_adopted_before_the_next_step_and_repins(tmp_path, shared, ran, kind):
+def test_the_next_step_reads_changed_decisions_without_asking(tmp_path, shared, ran, held_sections, kind):
     rule, global_, own, gone = scoped_rules(shared)
     store = stored(tmp_path, shared, change(kind))
     new = replace(shared, rule, "The pages are plain HTML and CSS with no build step.")
@@ -179,25 +181,17 @@ def test_an_applicable_change_after_approval_is_adopted_before_the_next_step_and
 
     assert (ran, c.outcome, loop.open_question(c)) == ([kind], None, None)
     assert c.questions == []
-    lines = adopted(store, kind)
-    assert f"no longer in force: {rule.id}" in lines
-    assert f"new: {new.id}" in lines
-    assert "plain HTML and CSS" in lines
     assert (c.brief.approved_version, c.brief.scope) == (1, ["web"])
-    expected = {d.id: d.rule_revision for d in (new, global_, own)}
-    assert c.decisions_baseline.revisions == expected
-    assert set(c.decisions_baseline.said) == set(expected)
-    assert gone.id not in lines
-    assert c.decisions_unpinned_at is None
+    (lines,) = held_sections
+    assert all(step_decisions.entry(d) in lines for d in (new, global_, own))
+    assert not any(d.id in line for d in (rule, gone) for line in lines)
     assert step(store, tmp_path).outcome is None
     assert ran == [kind, kind]
-    assert adopted(store, kind) == lines  # the unchanged boundary records no second adoption
 
 
-def test_pause_keeps_the_baseline_and_resume_adopts_changed_decisions_without_asking(tmp_path, shared, ran):
+def test_pause_holds_the_step_and_resume_reads_changed_decisions_without_asking(tmp_path, shared, ran, held_sections):
     rule = put(shared, make())
     store = stored(tmp_path, shared, change())
-    pinned = store.read("c1").decisions_baseline
     new = replace(shared, rule, "The pages are plain HTML, served as they are.")
     c, _ = loop.schedule(store.read("c1"), [IntentItem(at=AT, intent="pause")], AT)
     store.write(Lock("c1"), c)
@@ -205,15 +199,14 @@ def test_pause_keeps_the_baseline_and_resume_adopts_changed_decisions_without_as
     c = step(store, tmp_path)
 
     assert c.intent.paused_at is not None
-    assert c.decisions_baseline == pinned
     assert loop.next_step(c, AT) is None
     assert ran == []
     c, _ = loop.schedule(c, [IntentItem(at=AT, intent="resume")], AT)
     store.write(Lock("c1"), c)
     c = step(store, tmp_path)
     assert (c.outcome, c.questions, ran) == (None, [], [K.BUILD])
-    assert c.decisions_baseline.revisions == {new.id: new.rule_revision}
-    assert f"new: {new.id}" in adopted(store, K.BUILD)
+    (lines,) = held_sections
+    assert step_decisions.entry(new) in lines
 
 
 def test_an_unreadable_data_repository_stops_the_step(tmp_path, shared, ran):
@@ -228,18 +221,11 @@ def test_an_unreadable_data_repository_stops_the_step(tmp_path, shared, ran):
     assert "owlbear-next setup" in c.stop.action
 
 
-def test_without_a_data_repository_only_a_change_with_a_baseline_stops(tmp_path, shared, ran):
-    old = stored(tmp_path / "old", None, change(), pin=False)
-    assert decisions_gate.pinned(old, change(), AT, decisions_gate.loaded(old)) == (None, False)  # none is owed
-    assert step(old, tmp_path).outcome is None  # a project without one never recorded rules to compare with
-    pinned = stored(tmp_path / "pinned", shared, change())
-    moved = Store(pinned.root, None, "")
-
-    c = step(moved, tmp_path)
-
+def test_a_project_without_a_data_repository_runs_without_shared_rules(tmp_path, ran, held_sections):
+    store = stored(tmp_path, None, change())
+    assert step(store, tmp_path).outcome is None
     assert ran == [K.BUILD]
-    assert c.stop.kind == ErrorKind.STATE
-    assert "no shared data repository" in c.stop.reason
+    assert held_sections == [["", step_decisions.HEAD, step_decisions.NONE]]
 
 
 def test_a_conflicted_applicable_decision_stops_naming_it(tmp_path, shared, ran):
@@ -281,62 +267,6 @@ def test_large_set_reaches_consumers_whole(tmp_path):
     assert "NG-1" not in build
 
 
-def test_approval_pins_the_baseline_and_an_unreadable_one_adopts_the_recovered_set_in_force(tmp_path, shared, ran):
-    rule = put(shared, make())
-    c = change(K.SHAPE).model_copy(update={"brief": Brief(version=1, challenged=1, scope=["web"])})
-    c.brief_read = BriefRead(
-        policy=RoundPolicy(), snapshot=Snapshot(version=1, items={}), verdicts=[Verdict(round=1, version=1)]
-    )
-    store = Store(tmp_path / "store", shared, PROJECT)
-
-    baseline, owed = decisions_gate.pinned(store, c, AT, decisions_gate.loaded(store))
-    folded = loop.fold(c, [BriefApproval(at=AT, version=1, baseline=baseline, unpinned=owed)], AT)
-    assert (folded.decisions_baseline.revisions, folded.decisions_unpinned_at) == ({rule.id: rule.rule_revision}, None)
-    assert set(folded.decisions_baseline.said) == {rule.id}
-
-    away = tmp_path / "away"
-    (shared.root / PROJECT).rename(away)
-    baseline, owed = decisions_gate.pinned(store, c, AT, decisions_gate.loaded(store))
-    folded = loop.fold(c, [BriefApproval(at=AT, version=1, baseline=baseline, unpinned=owed)], AT)
-    assert (folded.decisions_baseline, folded.decisions_unpinned_at) == (None, AT)
-    store.write(Lock("c1"), folded.model_copy(update={"step": Step(kind=K.BUILD, task="t1")}))
-    away.rename(shared.root / PROJECT)
-
-    c = step(store, tmp_path)
-
-    assert (ran, c.outcome, c.questions) == ([K.BUILD], None, [])
-    lines = adopted(store, K.BUILD)
-    assert "Decisions in force now (not pinned at approval)" in lines
-    assert f'{rule.id} {rule.title}: "{rule.statement}"' in lines
-    assert (c.decisions_baseline.revisions, c.decisions_unpinned_at) == ({rule.id: rule.rule_revision}, None)
-    assert set(c.decisions_baseline.said) == {rule.id}
-    assert step(store, tmp_path).outcome is None
-    assert ran == [K.BUILD, K.BUILD]
-    assert adopted(store, K.BUILD) == lines
-
-
-def test_approval_pins_the_complete_baseline_from_one_read(picking, monkeypatch):
-    rule = picking.put(make())
-    picking.save()
-    assert picking.ask(1).status_code == 200
-    picking.verdicts.extend([tools.ReviewResult(verdict="pass")] * 4)
-    picking.step()
-    real, reads = decision_store.load, []
-
-    def load(shared, project):
-        reads.append(project)
-        view = real(shared, project)
-        if len(reads) == 1:  # the rule changes right after approval reads the list
-            changed = rule.model_copy(update={"title": "Pages are plain HTML and CSS"})
-            write(changed, picking.shared.root / PROJECT, rule.revision)
-        return view
-
-    monkeypatch.setattr(decision_store, "load", load)
-    assert picking.approve(1).status_code == 200
-    assert picking.approved().decisions_baseline.revisions == {rule.id: rule.rule_revision}
-    assert reads == [PROJECT]
-
-
 def test_confirming_a_read_back_after_approval_never_makes_the_gate_ask(tmp_path, shared, ran):
     rule = put(shared, make())
     old = put(shared, make(title="Notes are plain text", statement="Notes are plain text.", inherited=True))
@@ -360,7 +290,9 @@ def pushed(root: Path, message: str) -> None:
         git(root, *args)
 
 
-def test_another_checkouts_replacement_reaches_an_idle_checkouts_next_gated_step(tmp_path, shared, shared_repo, ran):
+def test_another_checkouts_replacement_reaches_an_idle_checkouts_next_gated_step(
+    tmp_path, shared, shared_repo, ran, held_sections
+):
     rule = put(shared, make())
     store = stored(tmp_path, shared, change())
     pushed(shared.root, "a rule")
@@ -372,40 +304,26 @@ def test_another_checkouts_replacement_reaches_an_idle_checkouts_next_gated_step
     c = step(store, tmp_path)
 
     assert (ran, c.outcome, c.questions) == ([K.BUILD], None, [])
-    assert c.decisions_baseline.revisions == {new.id: new.rule_revision}
-    assert f"new: {new.id}" in adopted(store, K.BUILD)
+    (lines,) = held_sections
+    assert step_decisions.entry(new) in lines
+    assert not any(rule.id in line for line in lines)
 
 
-@pytest.mark.parametrize("kind", [K.PUBLISH, K.MERGE])
-def test_a_failed_refresh_stops_publish_and_merge_until_the_owner_clears_it_once_the_refresh_works(
-    tmp_path, shared, ran, kind
+@pytest.mark.parametrize("kind", [K.BUILD, K.PUBLISH, K.MERGE])
+def test_a_failed_refresh_records_the_error_and_runs_the_step_with_local_decisions(
+    tmp_path, shared, ran, held_sections, kind
 ):
-    put(shared, make())
-    origin = git(shared.root, "remote", "get-url", "origin").strip()
+    rule = put(shared, make())
     git(shared.root, "remote", "set-url", "origin", str(tmp_path / "offline.git"))
-
-    assert step(stored(tmp_path / "build", shared, change()), tmp_path).outcome is None
-    store = stored(tmp_path / "last", shared, change(kind))
+    store = stored(tmp_path, shared, change(kind))
     c = step(store, tmp_path)
 
-    assert ran == [K.BUILD]
-    assert (c.outcome.exit, c.stop.kind, c.stop.action) == (Exit.STOP, ErrorKind.STATE, decisions_gate.STALE)
-    assert f"not refreshed before {kind}, which cannot be undone: not refreshed from the remote" in c.stop.reason
-    assert c.stop.action.endswith('then press "Done: run the step again" on the Changes page')  # not Resume (#754)
-
-    # #754: the owner's recovery reruns the gate, which stops again while the remote is still unreachable
-    page = TestClient(api.create_app(store, "tok", Host(store, tmp_path)), base_url="http://127.0.0.1",
-                      headers={"authorization": "Bearer tok"})  # fmt: skip
-
-    def recover() -> Change:
-        shown = store.read("c1").stop.model_dump(mode="json", include={"action", "at"})  # the page reads it afresh
-        assert page.post("/api/next/changes/c1/recovery", json=shown).status_code == 200
-        store.fold(Lock("c1"), "c1", AT)
-        return step(store, tmp_path)
-
-    assert (recover().outcome.exit, ran) == (Exit.STOP, [K.BUILD])
-    git(shared.root, "remote", "set-url", "origin", origin)
-    assert (recover().outcome, ran) == (None, [K.BUILD, kind])
+    assert (ran, c.outcome) == ([kind], None)
+    (lines,) = held_sections
+    assert step_decisions.entry(rule) in lines
+    event = refresh_event(store)
+    assert event["step"] == f"{kind}:t1"
+    assert event["reason"].startswith("not refreshed from the remote")
 
 
 def test_a_long_answer_reaches_the_step_whole(shared):
@@ -440,8 +358,7 @@ def checking(**fields) -> Change:
 NONE = Preparation(id="none", kind="data-only", seed="true", cleanup="true")
 
 
-def test_a_due_test_copy_adopts_changed_decisions_and_a_gone_checks_end_still_runs(tmp_path, shared, ran, monkeypatch):
-    rule = put(shared, make())
+def test_a_due_test_copy_launches_and_a_gone_checks_end_still_runs(tmp_path, shared, ran, monkeypatch):
     store = stored(tmp_path, shared, checking())
     prepare._write(store, "c1", prepare.Prepared(check="preview", option=NONE))  # noqa: SLF001 - not restored yet
     prepare._write(store, "c1", prepare.Prepared(check="old", option=NONE, open=True))  # noqa: SLF001 - its end
@@ -452,21 +369,15 @@ def test_a_due_test_copy_adopts_changed_decisions_and_a_gone_checks_end_still_ru
         return loop.StepResult(exit=Exit.PENDING, waiting=Waiting.CHECK_START, reason="test copy prepared")
 
     monkeypatch.setattr(prepare, "launch", launch)
-    new = replace(shared, rule, "The pages are plain HTML, served as they are.")
 
     c = step(store, tmp_path)
 
     assert (launched, c.questions, c.outcome.waiting) == (["preview"], [], Waiting.CHECK_START)
-    assert c.decisions_baseline.revisions == {new.id: new.rule_revision}
-    assert f"new: {new.id}" in adopted(store, K.CHECK)
     assert not prepare.read(store, "c1", "old").open  # the gone check's cleanup still runs
     assert ran == []
 
 
-def test_the_hosts_launch_adopts_changed_decisions_and_stops_when_the_gate_cannot_read_them(
-    tmp_path, shared, monkeypatch
-):
-    rule = put(shared, make())
+def test_the_host_launches_a_check_and_stops_when_it_cannot_read_decisions(tmp_path, shared, monkeypatch):
     c = checking()
     c.names.worktree = str(tmp_path)
     store = stored(tmp_path, shared, c)
@@ -490,13 +401,10 @@ def test_the_hosts_launch_adopts_changed_decisions_and_stops_when_the_gate_canno
         paused=lambda: False,
         updating=lambda: False,
     )
-    new = replace(shared, rule, "The pages are plain HTML, served as they are.")
 
     c = environment.launch(host, Lock("c1"), store.read("c1"), AT)
 
     assert (started, c.questions, c.outcome.waiting) == ([c.env.command], [], Waiting.PERSON_CHECK)
-    assert c.decisions_baseline.revisions == {new.id: new.rule_revision}
-    assert f"new: {new.id}" in adopted(store, K.CHECK)
     assert c.env.launched_at is not None
     c.env.launched_at = None  # the next environment launch must pass the gate too
     shutil.rmtree(shared.root / PROJECT)
@@ -547,10 +455,9 @@ def test_a_resumed_worker_receives_the_decisions_with_its_answer_and_its_continu
         assert gone.id not in message
 
 
-def adopted(store: Store, kind: StepKind) -> str:
-    (event,) = [e for e in store.events("c1") if e.get("event") == "decisions-adopted"]
-    assert event["step"] == kind
-    return "\n".join(event["lines"])
+def refresh_event(store: Store) -> dict:
+    (event,) = [e for e in store.events("c1") if e.get("event") == "decisions-refresh-failed"]
+    return event
 
 
 def gate_event(store: Store, kind: StepKind) -> dict:
@@ -572,7 +479,7 @@ def test_an_unreadable_decision_set_stops_with_its_whole_error(tmp_path, shared,
     assert gate_event(store, K.BUILD)["reason"] == f"Unsettled: {whole_error}"
 
 
-def test_a_refresh_git_cannot_read_stops_an_irreversible_step_with_its_whole_error(
+def test_publish_runs_and_records_the_whole_error_when_git_cannot_refresh(
     tmp_path, shared, ran, monkeypatch, whole_error
 ):
     store = stored(tmp_path, shared, change(K.PUBLISH))
@@ -590,6 +497,5 @@ def test_a_refresh_git_cannot_read_stops_an_irreversible_step_with_its_whole_err
     probe = ["git", "status", "--porcelain", "--untracked-files=no"]
     why = f"CalledProcessError: Command '{probe}' returned non-zero exit status 128.\n{whole_error}"
     said = f"not refreshed: DecisionsUnavailable: Git cannot read the shared data repository {shared.root}: {why}"
-    reason = f"the decisions were not refreshed before {K.PUBLISH}, which cannot be undone: {said}"
-    assert (ran, c.stop.reason) == ([], reason)
-    assert gate_event(store, K.PUBLISH)["reason"] == reason
+    assert (ran, c.outcome) == ([K.PUBLISH], None)
+    assert refresh_event(store)["reason"] == said

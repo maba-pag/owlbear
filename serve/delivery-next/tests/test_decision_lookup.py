@@ -33,7 +33,7 @@ from owlbear_delivery_next.runtimes import sdk_adapter, step_decisions
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store import decision_store, spend_ledger
 from owlbear_delivery_next.state_store.store import Lock
-from owlbear_delivery_next.workflow_steps import decisions_gate, lookup, pick
+from owlbear_delivery_next.workflow_steps import lookup, pick
 
 AT = datetime(2026, 10, 22, 9, tzinfo=UTC)
 PROJECT = "shop-site"
@@ -93,8 +93,6 @@ def test_a_workers_lookup_in_an_sdk_step_reads_the_complete_list_answers_whole_a
         origin="decided", at=AT,
     )  # fmt: skip
     before.decisions += [clarified, clarified.model_copy()]
-    assert before.decisions_baseline is not None
-    baseline = before.decisions_baseline.model_copy(deep=True)
     picking.store.write(Lock(picking.slug), before)
     picking.picks += [picked(other.id, own.id, clarified.id), "error"]
     said = []
@@ -129,8 +127,6 @@ def test_a_workers_lookup_in_an_sdk_step_reads_the_complete_list_answers_whole_a
     assert picker.message.count(f"{clarified.id} |") == 1
     assert picker.limit <= pick_tools.LIMIT
     assert c.spend.credits == 6.0  # only the answered lookup
-    assert c.decisions_baseline == baseline
-    assert set(c.decisions_baseline.said) == {rule.id, other.id}  # a lookup answers; it attaches nothing
     exits = [e["exit"] for e in picking.store.events(picking.slug) if e.get("kind") == lookup.LABEL]
     assert exits == ["ok", "failed"]
 
@@ -543,7 +539,7 @@ def test_no_selected_rule_is_still_an_empty_success_when_all_scoped_authority_is
 
 
 def test_an_archived_shaping_rules_binding_suffix_survives_every_consumer(picking):
-    """Read an archived file in each consumer; `differences` writes a new revision, so it reads last."""
+    """Read an archived rule's whole wording in each consumer."""
     suffix = "Never retain payment-card numbers."
     text = "Notes use one table, sorted by date, with a header row and no merged cells. " * 4 + suffix
     assert STATEMENT_LIMIT < text.index(suffix) < len(text) <= 500
@@ -584,20 +580,6 @@ def test_an_archived_shaping_rules_binding_suffix_survives_every_consumer(pickin
 
     assert text in step_decisions.entry(rule), "context"
 
-    before = decisions_gate.baseline(view, c, AT)
-    assert before.said[rule_id].statement == text, "baseline"
-
-    updated = text.replace(suffix, "Payment-card numbers must be deleted immediately.")
-    write(
-        rule.model_copy(update={"rationale": rule.rationale.replace(text, updated)}),
-        picking.shared.root / PROJECT,
-        expected_revision=rule.revision,
-    )
-    current = decision_store.load(picking.shared, PROJECT)
-    after = decisions_gate.baseline(current, c, AT)
-    lines = "\n".join(decisions_gate.differences(before, after))
-    assert text in lines, "differences"
-    assert updated in lines, "differences"
     assert picking.picks == []  # every picker consumer ran its own session
 
 
