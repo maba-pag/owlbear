@@ -509,11 +509,12 @@ def test_the_hosts_launch_adopts_changed_decisions_and_stops_when_the_gate_canno
     assert environment.launch(host, Lock("c1"), stopped, AT) is stopped  # one stop, not one per host pass
 
 
-def test_a_resumed_builder_receives_no_decision_list_with_its_answer_or_continuation(
-    tmp_path, shared, change_repo, monkeypatch
+@pytest.mark.parametrize(("kind", "listed"), [(K.PLAN, True), (K.BUILD, False)], ids=["planner", "builder"])
+def test_a_resumed_worker_receives_the_decisions_with_its_answer_and_its_continuation_where_its_role_gets_them(
+    tmp_path, shared, change_repo, monkeypatch, kind, listed
 ):
     project, global_, own, gone = scoped_rules(shared)
-    asked = Question(id="q1", step=K.BUILD, text="Which colour?", answer=Answer(at=AT, text="Blue"))
+    asked = Question(id="q1", step=kind, text="Which colour?", answer=Answer(at=AT, text="Blue"))
     monkeypatch.setattr(runner.worktree, "ensure", lambda *_a: change_repo)
     monkeypatch.setattr(runner.session_choice, "opening", lambda *_a: (asked, None, False, True))
     monkeypatch.setattr(sdk_adapter, "usage_read", lambda *_a: asyncio.sleep(0, {}))
@@ -534,7 +535,7 @@ def test_a_resumed_builder_receives_no_decision_list_with_its_answer_or_continua
         raise Started
 
     monkeypatch.setattr(runner, "_kept", kept)
-    store = stored(tmp_path, shared, change())
+    store = stored(tmp_path, shared, change(kind))
 
     with pytest.raises(Started):
         step(store, change_repo)
@@ -543,9 +544,9 @@ def test_a_resumed_builder_receives_no_decision_list_with_its_answer_or_continua
     assert resumed.startswith(step_answers.answer(asked))
     assert continued.startswith(step_input.CONTINUE)  # the answer reached it before an interruption
     for message in sent:
-        assert step_decisions.HEAD not in message
+        assert message.count(step_decisions.HEAD) == int(listed)
         for rule in (project, global_, own):
-            assert step_decisions.entry(rule) not in message
+            assert (step_decisions.entry(rule) in message) is listed
         assert gone.id not in message
 
 

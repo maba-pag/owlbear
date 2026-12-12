@@ -35,7 +35,7 @@ from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, work_block
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, engine, unset_settings
+from owlbear_delivery_next.workflow_steps import check, decisions_gate, engine, unset_settings
 
 from .test_delivery_target_page import in_dom_order
 from .test_host import inventory_stopped
@@ -1096,3 +1096,18 @@ def test_the_header_offers_abandon_until_the_change_ends_and_sends_it_only_once_
         assert [r.post_data_json for r in posts] == [{"intent": "abandon"}]
     with store.lock("work") as lock:
         assert store.fold(lock, "work", NOW)[0].intent.abandoned_at is not None
+
+
+@pytest.mark.browser
+def test_a_refused_approval_shows_its_whole_reason(page_url, pds, monkeypatch, whole_error) -> None:
+    monkeypatch.setattr(decisions_gate, "unworded", lambda *_args: f"{whole_error}\nNOTE-MARK")
+    store, base = page_url
+    reason = f"brief v2 cannot be approved yet: {whole_error}\nNOTE-MARK"
+    with opened(base, "flip", pds) as page:
+        page.get_by_role("button", name="Approve v2").click()
+        with replied(page, "/approve-brief") as reply:
+            pds.modal(page).get_by_role("button", name="Approve and start").click()
+        assert (reply.value.status, reply.value.json()["detail"]) == (409, reason)
+        refused = page.locator(".refused p-inline-notification")
+        expect(refused).to_contain_text(reason)
+    assert store.read("flip").brief.approved_version is None
