@@ -1,7 +1,7 @@
 import { html } from "/assets/lit-html/3.3.3/lit-html.js";
 import { show } from "./state.mjs";
 
-// One switch for every Change page of every project, kept in localStorage: "on" adds review rounds, read-backs,
+// One switch for every Change page of every project, kept in localStorage: "on" adds review rounds,
 // amendments, recent activity and tool calls. The key predates the switch's move from the menu, so a setting made
 // there carries.
 const DETAILS = "owlbear-improvement-detail";

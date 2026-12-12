@@ -4,20 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, shaping_capture, versions
-from owlbear_delivery_next.state_store import decision_store, read_backs
 from owlbear_delivery_next.state_store.briefs import unrevisable
-from owlbear_delivery_next.workflow_steps import decisions_gate
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change
-    from owlbear_delivery_next.state_store.store import Store
-
-READ_BACKS = 3  # read-backs the approval view shows; the rest wait on the Decisions page (TD-427)
 
 
-def shown(store: Store, c: Change) -> dict[str, Any]:
+def shown(c: Change) -> dict[str, Any]:
     """The detail's ``brief`` block."""
     b = c.brief
     return {
@@ -36,7 +30,6 @@ def shown(store: Store, c: Change) -> dict[str, Any]:
         **approve(c),  # TD-249, #986: why Approve is off; the shaping chat reads brief_rounds.approvable as before
         "read": brief_rounds.status(c),
         "unrevisable": unrevisable(c),  # why no new shaping chat may revise the saved brief
-        "read_backs_due": read_backs_due(store, c),  # whether that read holds read-backs to show
         "versions": versions.brief(c),  # each version's state and the challenges that read it
     }
 
@@ -75,26 +68,3 @@ def captured(c: Change) -> dict[str, Any] | None:
         )
     return {"running": False, "head": r.head, "at": r.at.isoformat(), "widths": r.widths, "files": r.files,
             "findings": r.findings}  # fmt: skip
-
-
-def read_backs_due(store: Store, c: Change) -> bool:
-    """Whether the approval view shows the read-backs waiting on this Change's decisions: only before approval."""
-    return store.shared is not None and c.step.kind is StepKind.SHAPE and c.brief.approved_version != c.brief.version
-
-
-def decisions(store: Store, c: Change) -> dict[str, Any]:
-    """The brief version and any applicable read-backs, or why they cannot be read."""
-    out = {"version": c.brief.version, "read_backs": None, "unavailable": None}
-    if not read_backs_due(store, c):
-        return out
-    try:
-        view = decision_store.load(store.shared, store.name)
-    except decision_store.DecisionsUnavailable as exc:
-        return out | {"unavailable": str(exc)}
-    found, ignored = decisions_gate.waiting(store, view, c), read_backs.marks(store)["ignored"]
-    return out | {
-        "read_backs": {
-            "items": [read_backs.item(q, ignored) for q in found[:READ_BACKS]],
-            "more": max(0, len(found) - READ_BACKS),
-        }
-    }

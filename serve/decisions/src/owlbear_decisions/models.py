@@ -59,17 +59,6 @@ class LinkType(enum.StrEnum):
     PROMOTED_FROM = "promoted_from"
 
 
-class ReadBackKind(enum.StrEnum):
-    """Why a read-back waits, most urgent first: the queue's order (TD-427, §8)."""
-
-    SAFETY = "safety"  # imminent safety or irreversible effects
-    BLOCKED = "blocked"  # blocked work
-    UNCERTAIN = "uncertain"  # consequential uncertainty
-    IMPROVEMENT = "improvement"  # deferred improvement
-
-
-READ_BACK_EXTRAS = ("read_back_why", "read_back_kind", "read_back_settled")  # omitted while empty
-OMITTED_WHEN_EMPTY = (*READ_BACK_EXTRAS, "inherited")
 # files hashed empty `owner_words` and selectors before TD-449 and TD-460 removed them; hashing them keeps revisions
 _LEGACY_HASHED = {"owner_words": [], "applies_to": {"paths": [], "roles": [], "steps": []}}
 
@@ -112,10 +101,7 @@ class Decision(_Frozen):
     state: State = State.DRAFT
     links: tuple[Link, ...] = ()
     conflict: bool = False
-    read_back: str = Field(default="none", pattern=r"^(none|pending|\d{4}-\d{2}-\d{2})$")
-    read_back_why: str = ""
-    read_back_kind: ReadBackKind | None = None
-    read_back_settled: tuple[NonBlank, ...] = ()
+    read_back: str = Field(default="none", pattern=r"^(none|\d{4}-\d{2}-\d{2})$")
     created_at: datetime
 
     @model_validator(mode="before")
@@ -125,7 +111,7 @@ class Decision(_Frozen):
             return {k: v for k, v in data.items() if k not in _LEGACY_HASHED}
         return data
 
-    @field_validator("rationale", "read_back_why")
+    @field_validator("rationale")
     @classmethod
     def _strip(cls, value: str) -> str:
         return value.strip()
@@ -150,28 +136,17 @@ class Decision(_Frozen):
             msg = f"a {self.scope} decision needs project {'set' if wanted[self.scope][0] else 'empty'}"
             msg += f" and change {'set' if wanted[self.scope][1] else 'empty'}"
             raise ValueError(msg)
-        if self.read_back not in {"none", "pending"}:
+        if self.read_back != "none":
             date.fromisoformat(self.read_back)
-        return self._read_back_reason()
-
-    def _read_back_reason(self) -> Decision:
-        pending = self.read_back == "pending"
-        if pending and not (self.read_back_why and self.read_back_kind):
-            msg = "a pending read-back needs read_back_why and read_back_kind"
-            raise ValueError(msg)
-        if self.read_back == "none" and (self.read_back_why or self.read_back_kind or self.read_back_settled):
-            msg = "read_back_why, read_back_kind and read_back_settled belong to a read-back: pending or answered"
-            raise ValueError(msg)
         return self
 
     def content(self) -> dict[str, object]:
         """The canonical content: every field in declaration order, JSON-typed, without `revision`.
 
-        An empty read-back reason and `inherited` false are left out, so files written before they existed keep
-        their revision.
+        `inherited` false is left out, so files written before it existed keep their revision.
         """
-        found = self.model_dump(mode="json", exclude={"revision"})
-        return {k: v for k, v in found.items() if k not in OMITTED_WHEN_EMPTY or v}
+        exclude = {"revision"} if self.inherited else {"revision", "inherited"}
+        return self.model_dump(mode="json", exclude=exclude)
 
     @computed_field
     @property
@@ -182,8 +157,7 @@ class Decision(_Frozen):
     @property
     def rule_revision(self) -> str:
         """Sha256 of the content but its read-back and `inherited`: what a Change pins; confirming changes no rule."""
-        return _digest({k: v for k, v in self.content().items()
-                        if k not in {"read_back", "inherited", *READ_BACK_EXTRAS}})  # fmt: skip
+        return _digest({k: v for k, v in self.content().items() if k not in {"read_back", "inherited"}})
 
 
 def _digest(content: dict[str, object]) -> str:

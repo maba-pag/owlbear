@@ -11,51 +11,28 @@ import stat
 import subprocess
 import sys
 import time
-from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from owlbear_decisions import Decision, Origin, Scope, State, new_id
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.local_system import batch_journal, data_repo, decision_authority, publication_hold
+from owlbear_delivery_next.local_system import data_repo, publication_hold
 from owlbear_delivery_next.local_system.data_repo import DataRepo, DataRepoError
 from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.settings.config import Layer
 from owlbear_delivery_next.settings.prefs_import import plan
 from owlbear_delivery_next.state_store import (
     config_save,
-    decision_batch,
-    decision_store,
-    decision_sync,
-    decision_target,
     prefs_import,
     profile_share,
     roles_move,
 )
-from owlbear_delivery_next.state_store.decision_target import Continuation
 from owlbear_delivery_next.state_store.pending_intents import pending_file
 from owlbear_delivery_next.state_store.profile_share import ABSENT
 from owlbear_delivery_next.state_store.store import Store, StoreError
 
 PROJECT = "shop-site"
-
-
-@pytest.fixture(autouse=True)
-def explicit_bare_policy():
-    """Every real-Git fixture runs under the explicit bare-repository policy, including child processes."""
-    policy = {
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": "safe.bareRepository",
-        "GIT_CONFIG_VALUE_0": "explicit",
-    }
-    with pytest.MonkeyPatch.context() as patch:
-        for key, value in policy.items():
-            patch.setenv(key, value)
-        assert {key: os.environ[key] for key in policy} == policy
-        yield
 
 
 def git(where: Path, *args: str) -> str:
@@ -120,11 +97,11 @@ def at_git(monkeypatch, winner: Store, when, act) -> list[int]:
     """Run *act* once, before the winner's Git call that *when* picks, while the fill is being saved."""
     real, seen, fired = data_repo._git, [0], []  # noqa: SLF001 - the publisher's own Git calls are the boundary
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         if not fired and cwd == winner.shared.root and armed and when(args, seen):
             fired.append(True)
             act()
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     armed: list[bool] = []
     fill = winner.update_config
@@ -203,14 +180,14 @@ def test_a_completion_between_the_checked_rebase_and_the_second_push_is_held_by_
     real = data_repo._git  # noqa: SLF001 - the publisher's own Git calls are the boundary
     pushes = [0]
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         if armed and cwd == winner.shared.root and args[:1] == ("push",):
             pushes[0] += 1
             if pushes[0] == 1:
                 unrelated_advance(other)  # rejected first push: a healthy, checked rebase follows
             elif pushes[0] == 2:
                 complete_and_delete(settler)  # the remote moves again after the check, before the second push
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     armed, fill = [], winner.update_config
 
@@ -248,7 +225,7 @@ def held(three) -> tuple[Store, Path]:
     return winner, remote
 
 
-HOLD_CALLERS = ["push", "pull", "rebase", "raw-push", "owned-push"]
+HOLD_CALLERS = ["push", "pull", "rebase", "raw-push", "explicit-push"]
 
 
 def held_call(shared: DataRepo, action: str) -> str:
@@ -257,10 +234,9 @@ def held_call(shared: DataRepo, action: str) -> str:
         return shared._push(until)  # noqa: SLF001 - the ordinary shared publication path
     if action == "raw-push":
         return shared.git("push", "-q", until=until).stderr
-    if action == "owned-push":
-        goal = decision_sync.target(shared, until)
-        assert goal is not None
-        return decision_sync.push_commit(shared, git(shared.root, "rev-parse", "HEAD"), goal, until)
+    if action == "explicit-push":
+        head = git(shared.root, "rev-parse", "HEAD")
+        return shared.git("push", "-q", "origin", f"{head}:refs/heads/main", until=until).stderr
     return getattr(shared, action)(until)
 
 
@@ -276,7 +252,7 @@ def test_a_dangling_hold_introduced_during_its_git_probe_never_replays_or_pushes
     assert "changed on the shared remote" in shared.held()  # a normal refusal precedes the damaged entry
     real, fired, ran = data_repo._git, [], []  # noqa: SLF001
 
-    def at_probe(cwd, *args, until=None):
+    def at_probe(cwd, *args, until=None, **options):
         if cwd == root:
             if not fired and args == ("rev-parse", "--git-path", publication_hold.RECORD):
                 fired.append(True)
@@ -284,7 +260,7 @@ def test_a_dangling_hold_introduced_during_its_git_probe_never_replays_or_pushes
                 record.symlink_to("missing-held-publication.json")
             if command(args) in {"pull", "rebase", "push"}:
                 ran.append(args)
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     monkeypatch.setattr(data_repo, "_git", at_probe)
     with shared.locked():
@@ -305,7 +281,7 @@ def test_a_dangling_hold_introduced_during_its_git_probe_never_replays_or_pushes
         "git_writes": [],
     }, said
     assert fired == [True]
-    if action == "owned-push":
+    if action == "explicit-push":
         assert said.startswith("nothing was pushed or rebased in ")  # the owned publisher keeps only 200 characters
     else:
         assert "held publication record" in said
@@ -339,17 +315,17 @@ def test_every_hold_reader_keeps_a_damaged_entry_and_its_original_without_publis
     damage_record(record, raw, damage)
     entry, real, ran = record.lstat(), data_repo._git, []  # noqa: SLF001
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         if cwd == root and command(args) in {"pull", "rebase", "push"}:
             ran.append(args)
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     monkeypatch.setattr(data_repo, "_git", spy)
     try:
         assert publication_hold.recorded(shared, None)
         for action in HOLD_CALLERS:
             said = held_call(shared, action)
-            if action == "owned-push":
+            if action == "explicit-push":
                 assert said.startswith("nothing was pushed or rebased in ")
             else:
                 assert "held publication record" in said
@@ -391,10 +367,10 @@ def test_a_hold_presence_probe_that_is_unreadable_dispatches_to_the_checked_pull
             raise PermissionError(msg)
         return real_stat(self, *args, **kwargs)
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         if cwd == root and command(args) in {"pull", "rebase", "push"}:
             ran.append(args)
-        return real_git(cwd, *args, until=until)
+        return real_git(cwd, *args, until=until, **options)
 
     monkeypatch.setattr(Path, "stat", unreadable)  # both entry-aware lstat and referent-following exists fail
     monkeypatch.setattr(data_repo, "_git", spy)
@@ -408,23 +384,20 @@ def test_a_hold_presence_probe_that_is_unreadable_dispatches_to_the_checked_pull
     assert owner_state(root) == owner
 
 
-# The batch-file subprocess harness's pattern: a FIFO read can fail this proof, never hang the test process.
 HOLD_CHILD = r"""
 import json, os, sys, time
 from pathlib import Path
 from owlbear_delivery_next.local_system import publication_hold
 from owlbear_delivery_next.local_system.data_repo import DataRepo
-from owlbear_delivery_next.state_store import decision_sync
 assert (os.environ["GIT_CONFIG_COUNT"], os.environ["GIT_CONFIG_KEY_0"], os.environ["GIT_CONFIG_VALUE_0"]) == (
     "1", "safe.bareRepository", "explicit")
 shared = DataRepo(Path(sys.argv[1]))
 assert Path(publication_hold.__file__).resolve().is_relative_to(Path(sys.argv[2]).resolve())
 until = time.monotonic() + 10
-goal = decision_sync.target(shared, until)
 head = shared.git("rev-parse", "HEAD", until=until).stdout.strip()
 notices = [
     shared._push(until), shared.pull(until), shared.rebase(until), shared.git("push", "-q", until=until).stderr,
-    decision_sync.push_commit(shared, head, goal, until),
+    shared.git("push", "-q", "origin", f"{head}:refs/heads/main", until=until).stderr,
     publication_hold.check(shared, until, fetch=False), shared.held(until),
 ]
 publication_hold.settled(shared, until)
@@ -445,7 +418,13 @@ def test_a_fifo_hold_is_refused_by_every_caller_without_waiting(held):
     record.rename(saved)
     os.mkfifo(record)
     entry = record.lstat()
-    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(p for p in sys.path if p),
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "safe.bareRepository",
+        "GIT_CONFIG_VALUE_0": "explicit",
+    }
     done = subprocess.run(  # noqa: S603 - a fixed script, this interpreter and disposable fixtures
         [sys.executable, "-c", HOLD_CHILD, str(root), str(Path(__file__).resolve().parents[3])],
         capture_output=True, text=True, timeout=15, env=env, check=False,
@@ -516,9 +495,7 @@ def test_no_later_publication_of_the_held_checkout_pushes_its_stale_fill(held, t
         assert "is held because" in restarted.shared.publish(memory, "memory: note")
         assert "is held because" in restarted.shared.pull()
         assert "is held because" in restarted.shared.rebase()
-        until = time.monotonic() + 30  # the decision sync's own push: an explicit commit to its captured target
-        goal = decision_sync.target(restarted.shared, until)
-        sent = decision_sync.push_commit(restarted.shared, git(root, "rev-parse", "HEAD"), goal, until)
+        sent = held_call(restarted.shared, "explicit-push")
         assert sent.startswith(f"nothing was pushed or rebased in {root}")
     assert restarted.shared.git("push", "-q").returncode == 1
     with pytest.raises(StoreError, match="is held because"):
@@ -586,11 +563,11 @@ def test_every_added_git_step_of_the_automatic_save_shares_the_saves_one_deadlin
     real, untils = data_repo._git, []  # noqa: SLF001
     added = {("rev-parse", "--git-path"), ("hash-object", "--"), ("pull", "-q"), ("push", "-q"), ("rebase", "-q")}
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         bare = tuple(a for a in args if a not in ("-c", "rebase.autoStash=false"))
         if cwd == winner.shared.root and bare[:2] in added:
             untils.append(until)
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     fill = winner.update_config
 
@@ -656,14 +633,14 @@ def test_identical_bytes_from_another_lineage_never_retire_the_hold_of_an_unpush
         assert settler.shared.publish(settler.config_path, "owner: config removed") == ""
         steps.append("deleted")
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         if armed and cwd == winner.shared.root:
             if not steps and command(args) == "commit":
                 steps.append("copied")
                 copy_the_fill_then_complete()
             elif steps == ["copied"] and args[:1] == ("push",):
                 delete()  # only reachable when the hold was retired before the first push
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     armed, fill = [], winner.update_config
 
@@ -839,11 +816,11 @@ def test_an_owner_merge_that_keeps_the_remote_deletion_does_not_hide_the_unpushe
     other = checkout(remote, tmp_path, "other")
     real, advanced = data_repo._git, []  # noqa: SLF001 - the publisher's own Git calls are the boundary
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         if not advanced and cwd == root and args[:1] == ("push",):
             advanced.append(True)
             unrelated_advance(other)  # the remote moves: a rejected push would rebase, flattening the merge
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     monkeypatch.setattr(data_repo, "_git", spy)
     assert "is held because" in publish_memory(winner, "first.md")
@@ -1125,7 +1102,7 @@ def test_the_automatic_publications_after_a_retired_hold_never_force_over_anothe
     before = config_bytes(winner)
     real, pushes, owner_head = data_repo._git, [], []  # noqa: SLF001 - the publisher's own Git calls are the boundary
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         if armed and cwd == winner.shared.root and args[:1] == ("push",):
             pushes.append(args)
             if len(pushes) == 1:  # the fill landed; this is the run's next automatic push
@@ -1133,7 +1110,7 @@ def test_the_automatic_publications_after_a_retired_hold_never_force_over_anothe
                 assert not publication_hold.recorded(winner.shared, None)
                 complete_and_delete(settler)
                 owner_head.append(git(settler.shared.root, "rev-parse", "HEAD"))
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     armed, fill = [], winner.update_config
 
@@ -1153,57 +1130,6 @@ def test_the_automatic_publications_after_a_retired_hold_never_force_over_anothe
     assert config_bytes(winner) == before
     assert pushes
     assert all(args[-1] == "HEAD:refs/heads/main" and "+" not in " ".join(args) for args in pushes)
-
-
-# The decision batch barrier (R06) and the held change (R15) on one shared checkout: neither bypasses the other.
-
-
-def interrupt_a_batch(store: Store, how: str) -> None:
-    """Leave a decision batch interrupted in *store*'s checkout: a readable journal in flight, or a corrupt one."""
-    if how == "corrupt":
-        decision_batch.journal_path(store.shared).write_text("{not json")
-        return
-    decision_id = new_id()
-    head = git(store.shared.root, "rev-parse", "HEAD")
-    files = [(f"{PROJECT}/decisions/{decision_id}.md", None, b"in flight\n")]
-    decision_batch.begin(store.shared, PROJECT, head, "decisions: in flight", [decision_id], files)
-
-
-@pytest.mark.parametrize("how", ["pending", "corrupt", "held"])
-def test_an_interrupted_decision_batch_stops_the_import_before_its_pull_or_any_push(request, monkeypatch, how):
-    if how == "held":
-        winner, remote = request.getfixturevalue("held")
-        interrupt_a_batch(winner, "pending")
-        before = remote_head(remote)
-        notice = publish_memory(winner, "later.md")
-        assert "decision batch" in notice
-        assert "is held because" not in notice
-        with winner.shared.locked():
-            assert "decision batch" in winner.shared.pull()
-        assert remote_head(remote) == before
-        return
-    winner, other, remote = request.getfixturevalue("three")
-    unrelated_advance(other)  # the import's catch-up would rebase onto this
-    interrupt_a_batch(winner, how)
-    before, head = remote_head(remote), git(winner.shared.root, "rev-parse", "HEAD")
-    real, ran = data_repo._git, []  # noqa: SLF001 - the publisher's own Git calls are the boundary
-
-    def spy(cwd, *args, until=None):
-        if cwd == winner.shared.root and command(args) in {"push", "pull", "rebase"}:
-            ran.append(args)
-        return real(cwd, *args, until=until)
-
-    monkeypatch.setattr(data_repo, "_git", spy)
-    with pytest.raises(StoreError, match="decision batch"):
-        prefs_import.run(winner)
-
-    assert ran == []  # neither rebased nor pushed: the barrier comes first
-    assert remote_head(remote) == before
-    root = winner.shared.root  # the claim is committed here, on top of what was there; nothing was filled
-    assert git(root, "merge-base", "--is-ancestor", head, "HEAD") == ""
-    assert git(root, "ls-tree", "HEAD", "--", f"{PROJECT}/config.json") == ""
-    assert not winner.config_path.exists()
-    assert not remote_has_config(remote)
 
 
 @pytest.mark.parametrize("transport", ["owned", "plain", "spaced"])
@@ -1228,23 +1154,15 @@ def test_a_healthy_owned_decision_push_lands_on_its_target_within_one_deadline(t
     made = git(root, "rev-parse", "HEAD")
     real, untils = data_repo._git, []  # noqa: SLF001
 
-    def spy(cwd, *args, until=None):
+    def spy(cwd, *args, until=None, **options):
         if cwd == root:
             untils.append(until)
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     until = time.monotonic() + 30
-    goal = decision_sync.target(winner.shared, until)
-    assert goal is not None
-    assert (goal.remote, goal.ref) == (remote_name, "refs/heads/main")
-    if transport == "spaced":
-        assert goal.fetch == str(remote)
     monkeypatch.setattr(data_repo, "_git", spy)
 
-    if transport == "plain":
-        assert winner.shared.git("push", "-q", remote_name, f"{made}:refs/heads/main", until=until).returncode == 0
-    else:
-        assert decision_sync.push_commit(winner.shared, made, goal, until) == ""
+    assert winner.shared.git("push", "-q", remote_name, f"{made}:refs/heads/main", until=until).returncode == 0
 
     assert remote_head(remote) == made  # a fast-forward of exactly the owned commit, never forced
     assert set(untils) == {until}
@@ -1306,158 +1224,6 @@ def test_an_explicit_pattern_push_never_sends_more_than_one_captured_branch(thre
     assert owner_state(root) == owner
 
 
-def repointed(three, tmp_path: Path, name: str = "fork-b.git") -> tuple[Store, Path, Path, str, object]:
-    """A checkout whose owned commit was captured for its origin, repository A; then origin, both its fetch and its
-    push address, is pointed at repository B, a separate copy, while branch, remote branch and commit stay as they were.
-    """
-    winner, _, remote = three
-    root = winner.shared.root
-    fork = tmp_path / name
-    git(tmp_path, "clone", "-q", "--bare", str(remote), str(fork))
-    git(root, "commit", "-q", "--allow-empty", "-m", "decisions: an owned batch")
-    made = git(root, "rev-parse", "HEAD")
-    goal = decision_sync.target(winner.shared, time.monotonic() + 30)
-    assert goal is not None
-    git(root, "remote", "set-url", "origin", str(fork))  # the actor's deliberate change, after the capture
-    git(root, "config", "remote.origin.pushurl", str(fork))
-    assert publication_hold.check(winner.shared, None, fetch=False) == ""  # no hold: only the target can refuse
-    return winner, remote, fork, made, goal
-
-
-def test_an_owned_decision_push_never_goes_to_a_remote_repointed_after_its_target_was_read(three, tmp_path):
-    winner, remote, fork, made, goal = repointed(three, tmp_path)
-    root = winner.shared.root
-    refs, owner = (remote_refs(remote), remote_refs(fork)), owner_state(root)
-
-    said = decision_sync.push_commit(winner.shared, made, goal, time.monotonic() + 30)
-    retried = decision_sync.push_commit(winner.shared, made, goal, time.monotonic() + 30)
-
-    assert (remote_refs(remote), remote_refs(fork)) == refs  # neither repository got the commit
-    assert said == retried
-    assert said == "the remote origin points elsewhere than when this publication began, so nothing was pushed"
-    assert str(fork) not in said
-    assert owner_state(root) == owner
-    assert decision_sync.target(winner.shared, time.monotonic() + 30) != goal  # the guards' equality sees it too
-
-
-def test_a_continuation_never_proves_its_commit_on_a_remote_repointed_to_another_repository(three, tmp_path):
-    winner, remote, fork, made, goal = repointed(three, tmp_path)
-    git(winner.shared.root, "push", "-q", str(fork), f"{made}:refs/heads/main")  # B already has it, A does not
-    refs = (remote_refs(remote), remote_refs(fork))
-
-    assert not decision_sync.proved(winner.shared, made, time.monotonic() + 30, Continuation(made, goal))
-
-    assert (remote_refs(remote), remote_refs(fork)) == refs
-    assert remote_head(remote) != made
-
-
-def test_a_repoint_during_the_proof_fetch_never_proves_another_repositorys_commit(three, tmp_path, monkeypatch):
-    winner, remote, fork, made, goal = repointed(three, tmp_path)
-    root = winner.shared.root
-    git(root, "push", "-q", str(fork), f"{made}:refs/heads/main")  # B holds it; the captured repository A does not
-    git(root, "remote", "set-url", "origin", str(remote))
-    git(root, "config", "remote.origin.pushurl", str(remote))
-    before, fired, owner, real_git = (remote_refs(remote), remote_refs(fork)), [], [], DataRepo.git
-
-    def fetch_after_repoint(self, *args, until=None):
-        if self.root == root and args[:1] == ("fetch",) and not fired:
-            fired.append(True)
-            git(root, "remote", "set-url", "origin", str(fork))
-            git(root, "config", "remote.origin.pushurl", str(fork))
-            owner.append(owner_state(root))
-        return real_git(self, *args, until=until)
-
-    monkeypatch.setattr(DataRepo, "git", fetch_after_repoint)
-    proved = decision_sync.proved(winner.shared, made, time.monotonic() + 30, Continuation(made, goal))
-    assert fired == [True]
-    assert not proved
-    assert (remote_refs(remote), remote_refs(fork)) == before
-    assert owner_state(root) == owner[0]
-
-
-def test_a_proof_with_unreadable_repository_addresses_is_not_known_or_fetched(three, monkeypatch):
-    winner, _, remote = three
-    root = winner.shared.root
-    head = git(root, "rev-parse", "HEAD")
-    assert remote_head(remote) == head
-    calls, real_git = [], DataRepo.git
-
-    def record(self, *args, until=None):
-        if self.root == root:
-            calls.append(args)
-        return real_git(self, *args, until=until)
-
-    monkeypatch.setattr(decision_target, "addresses", lambda *_args: None)
-    monkeypatch.setattr(DataRepo, "git", record)
-    assert not decision_sync.proved(winner.shared, head, time.monotonic() + 30)
-    assert not [args for args in calls if args[:1] in {("fetch",), ("push",)}]
-
-
-@pytest.fixture
-def claimed(shared_repo) -> DataRepo:
-    """The shared checkout with this project's folder claimed, its claim file left untracked."""
-    shared = DataRepo(shared_repo[0])
-    shared.claim(PROJECT, "github.com/acme/shop-site")
-    return shared
-
-
-def an_owned_decision() -> object:
-    return Decision(
-        id=new_id(), title="Notes live in SQLite", statement="Notes live in one SQLite table.", scope=Scope.PROJECT,
-        project=PROJECT, origin=Origin.AUTONOMOUS, actor="shaper", state=State.IN_FORCE,
-        created_at=datetime(2026, 10, 26, tzinfo=UTC),
-    )  # fmt: skip
-
-
-@pytest.mark.parametrize("push", ["initial", "rebased-retry"])
-def test_a_repoint_during_the_shared_checkouts_own_push_probes_sends_nothing_to_the_other_repository(
-    claimed, shared_repo, tmp_path, monkeypatch, push
-):
-    """The owned push checked its captured remote's addresses, then the shared checkout's own probes run (the held
-    publication record's lookup first); origin is pointed at repository B during that lookup. The push still goes
-    nowhere: its captured addresses are checked again at the push itself, after those probes."""
-    shared, remote = claimed, shared_repo[1]
-    root = shared.root
-    fork = tmp_path / "fork-b.git"
-    git(tmp_path, "clone", "-q", "--bare", str(remote), str(fork))
-    other = tmp_path / "other"
-    pushes, fired, owner, real = [], [], [], DataRepo.git
-
-    def repoint() -> None:
-        fired.append(True)
-        git(root, "remote", "set-url", "origin", str(fork))
-        git(root, "config", "remote.origin.pushurl", str(fork))
-        owner.append(owner_state(root))
-
-    def spy(self, *args, **kwargs):
-        if self.root == root and args[:1] == ("push",) and len(args) == 4:
-            pushes.append(args)
-            if push == "rebased-retry" and len(pushes) == 1:  # another clone moves A on: this first push is refused
-                git(tmp_path, "clone", "-q", str(remote), str(other))
-                (other / "unrelated.txt").write_text("another clone\n")
-                git(other, "add", "-A")
-                git(other, "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "other")
-                git(other, "push", "-q")
-        armed = pushes and (push == "initial" or len(pushes) == 2)
-        if armed and not fired and args[:2] == ("rev-parse", "--git-path") and args[2] == publication_hold.RECORD:
-            repoint()  # during the lower absent-hold probe, after the push's own address check passed
-        return real(self, *args, **kwargs)
-
-    monkeypatch.setattr(DataRepo, "git", spy)
-    fork_refs, before = remote_refs(fork), remote_head(remote)
-    receipts = decision_store.save_all(shared, [(an_owned_decision(), None)], message="decisions: one")
-
-    assert fired == [True]
-    assert remote_refs(fork) == fork_refs  # repository B never got the commit
-    assert len(pushes) == (1 if push == "initial" else 2)
-    assert not any(r.published for r in receipts)
-    if push == "initial":
-        assert remote_head(remote) == before  # nor did A: nothing was sent anywhere
-    else:
-        assert remote_head(remote) == git(other, "rev-parse", "HEAD")  # only the other clone's commit
-    assert owner_state(root) == owner[0]  # nothing moved after the actor's repoint
-
-
 @pytest.mark.parametrize("probe", ["index", "history"])
 def test_a_failed_hold_probe_names_git_s_whole_stderr(held, monkeypatch, failing_git, whole_error, probe):
     """The index and remote-history probes of a held change: Git's whole stderr when either fails."""
@@ -1474,84 +1240,58 @@ def test_a_failed_hold_probe_names_git_s_whole_stderr(held, monkeypatch, failing
     assert said == expected
 
 
-@pytest.mark.parametrize("site", ["journal", "authority", "rebasing"])
-def test_a_held_decision_or_rebase_that_cannot_be_checked_says_the_whole_error(
-    tmp_path, monkeypatch, whole_error, site
-):
-    """A held decision's pending journal or active authority, or a rebase probe, that fails: its whole error."""
-    error = {"journal": batch_journal.JournalError, "authority": OSError, "rebasing": DataRepoError}[site]
-
+def test_a_rebase_that_cannot_be_checked_says_the_whole_error(tmp_path, monkeypatch, whole_error):
     def refused(*_args: object, **_kwargs: object) -> None:
-        raise error(whole_error)
+        raise DataRepoError(whole_error)
 
-    if site == "rebasing":
-        monkeypatch.setattr(DataRepo, "rebasing", refused)
-        said = DataRepo(tmp_path)._pull_held(None)  # noqa: SLF001 - the held pull's own probe
-        assert said == f"not rebased on the remote: DataRepoError: {whole_error}"
-        return
-    held = {"watch": "w", "file": "w", "since": "s", "base": "b", "decision_active": True}
-    monkeypatch.setattr(publication_hold.batch_journal, "pending", refused)
-    monkeypatch.setattr(decision_authority, "inactive", refused)
-    monkeypatch.setattr(publication_hold, "_run", lambda *_args: "")
-    monkeypatch.setattr(publication_hold, "_blob_at", lambda *_args: "b")
-    repo = SimpleNamespace(git=lambda *args, **_kwargs: subprocess.CompletedProcess(args, 0, "", ""))
-    check = publication_hold._lapsed if site == "journal" else publication_hold._unmet  # noqa: SLF001
-    with pytest.raises(publication_hold._UnknownError) as unknown:  # noqa: SLF001 - the probe's own error
-        check(repo, held, None)
-    where = {
-        "journal": "the completion's pending journal cannot be checked: JournalError",
-        "authority": "the held decision's active authority cannot be checked: OSError",
-    }[site]
-    assert str(unknown.value) == f"{where}: {whole_error}"
+    monkeypatch.setattr(DataRepo, "rebasing", refused)
+    assert DataRepo(tmp_path).rebase() == f"not rebased on the remote: DataRepoError: {whole_error}"
 
 
-@pytest.mark.parametrize("site", ["record", "lock-folder", "settle"])
-def test_a_held_record_lock_folder_or_rebase_state_that_cannot_be_read_says_the_whole_error(
+@pytest.mark.parametrize("site", ["record", "settle"])
+def test_a_held_record_or_rebase_state_that_cannot_be_read_says_the_whole_error(
     tmp_path, monkeypatch, whole_error, site
 ):
-    """A held record, the batch lock's Git folder or a failed rebase's state that cannot be read: the whole error."""
-
     def unknown(*_args: object) -> None:
         raise DataRepoError(whole_error)
 
     if site == "settle":
         monkeypatch.setattr(DataRepo, "rebasing", unknown)
         done = subprocess.CompletedProcess(["git", "rebase"], 1, "", whole_error)
-        said = DataRepo(tmp_path)._settle(done, "git rebase failed", None)  # noqa: SLF001 - the rebase report alone
+        said = DataRepo(tmp_path)._settle(done, "git rebase failed", time.monotonic() + 30)  # noqa: SLF001
         git = f"CalledProcessError: Command '['git', 'rebase']' returned non-zero exit status 1.\n{whole_error}"
-        left = "so it was left as it is for the owner to check"
-        assert said == f"git rebase failed: {git}; DataRepoError: {whole_error}, {left}"
+        assert (
+            said
+            == f"git rebase failed: {git}; DataRepoError: {whole_error}, so it was left as it is for the owner to check"
+        )
         return
     path = tmp_path / "held.json"
     path.write_text("{")
-    monkeypatch.setattr(batch_journal, "admin", lambda *_args: path)
-    act = {
-        "record": lambda: publication_hold._load(path),  # noqa: SLF001 - the record's reader is the unit
-        "lock-folder": lambda: batch_journal.locked(SimpleNamespace()).__enter__(),
-    }[site]
-    with pytest.raises((publication_hold._UnknownError, batch_journal.JournalError)) as raised:  # noqa: SLF001
-        act()
-    cause = f"{type(raised.value.__cause__).__name__}: {raised.value.__cause__}"
-    said = {
-        "record": f"the held publication record {path} cannot be read ({cause}); check it before removing it",
-        "lock-folder": f"the git folder {path} cannot be opened for the batch lock: {cause}",
-    }[site]
-    assert (str(raised.value), type(raised.value.__cause__).__name__) == (
-        said,
-        "JSONDecodeError" if site == "record" else "NotADirectoryError",
+    with pytest.raises(publication_hold._UnknownError) as raised:  # noqa: SLF001
+        publication_hold._load(path)  # noqa: SLF001
+    cause = raised.value.__cause__
+    assert isinstance(cause, json.JSONDecodeError)
+    assert str(raised.value) == (
+        f"the held publication record {path} cannot be read (JSONDecodeError: {cause}); check it before removing it"
     )
 
 
-def test_a_spent_decision_whose_hold_git_fails_is_refused_with_git_s_whole_words(claimed, failing_git, whole_error):
-    """P21: spending an active project decision holds it first; a hold Git fails refuses the save, Git's words whole."""
-    shared, rule = claimed, an_owned_decision()
-    (saved,) = decision_store.save_all(shared, [(rule, None)], message="decisions: one")
-    assert saved.saved
-    ran: list[tuple[str, ...]] = []
-    hold_probe = ("ls-tree", publication_hold.UPSTREAM)
-    failing_git(whole_error, lambda args, _until: args[:2] == hold_probe and not ran.append(args))
-    spent = rule.model_copy(update={"state": State.SPENT})
-    with pytest.raises(decision_store.DecisionsUnavailable) as refused:
-        decision_store.save_all(shared, [(spent, saved.revision)], message="decisions: spent")
-    git = f"CalledProcessError: Command '{['git', *ran[-1]]}' returned non-zero exit status 128.\n{whole_error}"
-    assert str(refused.value) == f"DataRepoError: the automatic change was not written: {git}"
+@pytest.mark.parametrize("condition", [None, 1, "true"])
+def test_malformed_decision_condition_holds_without_changing_the_record(three, condition):
+    store, _, _ = three
+    repo = store.shared
+    path = repo.root / PROJECT / "config.json"
+    with repo.locked():
+        publication_hold.hold(
+            repo,
+            path,
+            publication_hold.Requires("remote config unchanged"),
+            None,
+        )
+    record = repo.root / ".git" / publication_hold.RECORD
+    held = json.loads(record.read_text())
+    held["decision_active"] = condition
+    record.write_text(json.dumps(held))
+    before = record.read_bytes()
+    assert "decision-active condition" in publication_hold.check(repo, None, fetch=False)
+    assert record.read_bytes() == before

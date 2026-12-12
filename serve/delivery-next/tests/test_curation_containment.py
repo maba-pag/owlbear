@@ -103,10 +103,10 @@ def publish_other(repo: Path, name: str) -> str:
     shared, path = DataRepo(repo), repo / "shop" / f"notes-{name}.txt"
     path.write_text(name)
     with shared.locked():
-        made = shared.commit(path, f"other writer: {name}")
-        assert (made, bool(made.commit)) == ("", True)
+        assert shared.commit(path, f"other writer: {name}") == ""
+        made = git(repo, "rev-parse", "HEAD").strip()
         assert shared.publish([], "nothing new") == ""
-    return made.commit
+    return made
 
 
 def drained(job: curation.Curation, folder: str = "shop") -> curation.FolderRun:
@@ -164,7 +164,8 @@ def test_refused_edits_stay_in_local_custody_during_and_after_other_publications
         shared, notes = DataRepo(repo), repo / "shop" / "notes.txt"
         notes.write_text("other")
         with shared.locked():  # another writer commits while the session lingers on with Git's index lock
-            made["other"] = shared.commit(notes, "other writer").commit
+            assert shared.commit(notes, "other writer") == ""
+            made["other"] = git(repo, "rev-parse", "HEAD").strip()
         admin = Path(git(cfg.memory, "rev-parse", "--absolute-git-dir").strip())
         (admin / "index.lock").write_text("")
         return Run(cfg.session_id, runtime_pid=4242, pids={4242: 1.0},

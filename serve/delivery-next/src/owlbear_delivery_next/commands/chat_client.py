@@ -81,7 +81,7 @@ WAIT, POLL = 70.0, 5.0
 # each; a margin, not a bound
 WRITE = 180.0
 ADMIT, SETTLE = 90.0, 150.0  # seconds a propose may take to start its save, and to settle after that (#846)
-ADMIT_BY = "X-OwlBear-Admit-By"  # the propose's deadline, on the host's clock (`decision_batch.ADMIT_BY`)
+ADMIT_BY = "X-OwlBear-Admit-By"  # the propose's deadline, on the host's clock (`decision_store.ADMIT_BY`)
 _now = functools.partial(time.clock_gettime, time.CLOCK_MONOTONIC)  # the clock the host's fence reads
 PAGE_ONLY = ("progress", "spend", "tool_use", "pullback")  # off the list of all Changes: 16 rows were 77 KB with them
 PAUSED = "paused: ask the owner to press Resume on the Changes page; the challenge runs then - call show_status"

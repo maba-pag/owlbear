@@ -1,8 +1,7 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
-import { here, machineState } from "/assets/ui.mjs";
+import { machineState } from "/assets/ui.mjs";
 import { DIALOG, state, send, starts, draft } from "./state.mjs";
 import { button, field, hd, text, list, panel, info, refusal, row } from "./widgets.mjs";
-import { beside } from "./beside.mjs";
 import { merging } from "./forms.mjs";
 import { reviseBrief } from "./shaping.mjs";
 import { detailsOn } from "./details.mjs";
@@ -59,18 +58,6 @@ function checkSaid(c) {
   return `${c.steps.join("; ")}${c.expect ? `. Expected: ${c.expect}` : ""}`;
 }
 
-const decisions = beside("decisions", (got) => String(got.version));
-
-function decisionsOf(d, on) {
-  if (!on || !d.brief.read_backs_due) return decisions.drop();
-  return decisions.read(d, String(d.brief.version));
-}
-
-// Why an answer of that read holds no decisions: the read failed, or the decisions can't be read now.
-function unread(got) {
-  return got instanceof Error ? got.message : got?.unavailable;
-}
-
 function counted(n, one, many) {
   return n ? `${n} ${n === 1 ? one : many}` : "";
 }
@@ -105,24 +92,6 @@ function technical(d) {
   const toggled = (e) => (e.target.open ? state.opened.add(summary) : state.opened.delete(summary));
   return html`<details .open=${state.opened.has(summary)} @toggle=${toggled}><summary>${summary}${said
     ? html`<span class="count">${said}</span>` : nothing}</summary>${inside}</details>`;
-}
-
-const KINDS = { safety: "Safety or irreversible", blocked: "Blocks work", uncertain: "Uncertain",
-  improvement: "Improvement" };
-
-// Read-backs waiting that apply to this Change (TD-427): at most three, optional; the rest wait on the Decisions page.
-// They come with the decisions' read (*got*). While they are due, their place says that they are being read, so
-// nobody approves in the belief that none waits, and why they can't be read.
-function readBacks(d, got) {
-  const why = unread(got), items = got?.read_backs?.items ?? [], more = got?.read_backs?.more;
-  if (!d.brief.read_backs_due || (got && !why && !items.length)) return nothing;
-  const rows = items.map((i) => [`${KINDS[i.kind] ?? i.kind}: ${i.title}`, `${i.statement} — ${i.why}`]);
-  const body = !got ? text("Reading whether any wait. Approving does not wait on them.")
-    : why ? text(`They can't be read: ${why}. Approving does not wait on them.`)
-      : html`${text("Optional: approving does not wait on them, and each rule stays in force as recorded until you "
-        + "answer.")}${saidList(rows)}<p-text size="sm"><a href=${here({}, "/decisions")}>Answer them on the Decisions
-        page</a>${more ? ` (${more} more wait there)` : ""}</p-text>`;
-  return html`<section class="read-backs">${hd(4, "Decisions waiting to be read back", "sm")}${body}</section>`;
 }
 
 // A new shaping chat on the saved brief, offered only while the brief may take a revision; *form* is the key of the
@@ -192,13 +161,12 @@ function readDetails(d) {
 }
 
 export function approval(d) {
-  const version = d.brief.version, key = `${d.key}:approve:${version}`, on = detailsOn(), got = decisionsOf(d, on);
+  const version = d.brief.version, key = `${d.key}:approve:${version}`, on = detailsOn();
   const why = d.brief.approve_off || d.brief.read?.next;
   const act = (v) => v.actions.includes("approve") ? approveButton(d) : nothing;
   return panel(`Brief v${version}${d.brief.title ? `: ${d.brief.title}` : ""}`, key,
     html`<div class="brief">${d.brief.outcome ? text(d.brief.outcome, { size: "md" }) : nothing}${agreement(d)}
-      ${technical(d)}${currentPages(d.key, d.brief.capture, d.brief.visual)}${on
-        ? readBacks(d, got) : nothing}</div>`,
+      ${technical(d)}${currentPages(d.key, d.brief.capture, d.brief.visual)}</div>`,
     text("Nothing is built until you approve. You approve the whole brief, including the collapsed technical "
       + "details; your own choices stay yours to change. Approval authorises work within this brief, not new "
       + `product commitments. To change the brief before approving, ${d.brief.unrevisable === ""

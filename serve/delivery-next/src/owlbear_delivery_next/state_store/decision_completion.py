@@ -48,8 +48,8 @@ def complete(
         msg = f"{old.id}: only OwlBear project decisions use administrative completion"
         raise Refused(msg, 422)
     _in_force(old, "completed")
-    if not view.snapshot.active(old.id) or old.read_back == "pending":
-        msg = f"{old.id}: resolve its conflict, validation findings or pending read-back before completion"
+    if not view.snapshot.active(old.id):
+        msg = f"{old.id}: resolve its conflict or validation findings before completion"
         raise Refused(msg)
     quoted = _reason(proof.condition, "completion condition")
     evidence = _reason(proof.evidence, "completion evidence")

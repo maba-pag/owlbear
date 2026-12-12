@@ -68,14 +68,6 @@ def c1(tmp_path) -> tuple[Store, Any]:
     return _c1(Store(tmp_path / "c1"))
 
 
-@pytest.fixture
-def c1_shared(tmp_path, shared_repo) -> tuple[Store, Any]:
-    """``c1`` in project ``shop-site`` of a shared data repository."""
-    shared = DataRepo(shared_repo[0])
-    shared.claim("shop-site", "github.com/acme/shop-site")
-    return _c1(Store(tmp_path / "c1", shared, "shop-site"))
-
-
 def _c1(store: Store) -> tuple[Store, Any]:
     c = Change.model_validate_json((Path(__file__).parent / "fixtures" / "c1_v4_waiting.json").read_text())
     store.write(Lock(c.slug), c)
@@ -149,10 +141,10 @@ def failing_git(monkeypatch) -> Callable[[str, Callable[[tuple[str, ...], float 
     real = data_repo._git  # noqa: SLF001 - the repository's own Git calls are the boundary
 
     def fail(message: str, fails: Callable[[tuple[str, ...], float | None], bool]) -> None:
-        def git(cwd, *args, until=None):
+        def git(cwd, *args, until=None, **options):
             if fails(args, until):
                 return subprocess.CompletedProcess(["git", *args], 128, "", message + "\n")
-            return real(cwd, *args, until=until)
+            return real(cwd, *args, until=until, **options)
 
         monkeypatch.setattr(data_repo, "_git", git)
 

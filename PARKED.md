@@ -579,3 +579,60 @@ Under `serve/delivery-next/tests/`:
 
 - `test_decision_archive.py`
 - `test_decision_publication.py`
+
+## read-back-queue
+
+The read-back queue: decisions that waited for the owner's confirmation with a reason and an urgency, queued
+by a chat (`queue_read_back`) or on the Decisions page, listed there with "Still right" and "Ignore for now"
+and on a brief's approval panel. Nothing was ever queued. Confirming a decision as it reads stays, on the page
+and with `read_back_decision`.
+
+Tag: `parked/read-back-queue`, the last commit on `main` containing the subsystem before it was parked.
+
+Read the tag for the old wiring in `owlbear_decisions/{__init__,models}.py`, `commands/mcp_server.py`,
+`project_host/{api,brief_view,change_view,decision_history,decision_routes}.py`,
+`state_store/{decision_actions,decision_completion,decision_origin,decision_transaction}.py`,
+`local_system/decision_authority.py`, `workflow_steps/decisions_gate.py`, `web/decisions.html`,
+`web/pages/changes/{brief,details}.mjs` and `web/pages/decisions/{actions,entry,list,overview,state}.mjs`.
+
+Under `serve/decisions/src/owlbear_decisions/`:
+
+- `readbacks.py`
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `state_store/read_backs.py`
+- `web/pages/decisions/queue.mjs`
+
+Under `serve/delivery-next/tests/fixtures/`:
+
+- `chat_contract_19.json`
+
+## decision-save-journal
+
+What stood around a decision save: the journal of each save with the owner's Finish and Abandon on a
+recovery page, the refusal of every read while a save ran or was cut short, the proofs of the save's commit
+and of its push to a pinned branch, the conflict flag written into two rules that replace the same decision,
+and the hold that kept a completion from being pushed past a competing rule. A save now catches up, checks,
+writes, commits and pushes like every other save of the data clone; what a killed save left is put aside in a
+Git stash of the clone; two rules that replace the same decision are found when the decisions are read.
+
+Tag: `parked/decision-save-journal`, the last commit on `main` containing the subsystem before it was parked.
+
+Read the tag for the old wiring in `owlbear_decisions/storage.py`, `commands/chat_client.py`,
+`local_system/{data_repo,publication_hold}.py`, `machine_host/serve.py`,
+`project_host/{decision_history,decision_routes}.py`, `state_store/{decision_cache,decision_errors,decision_store}.py`
+and `web/pages/decisions/{list,state}.mjs`.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `local_system/batch_journal.py`
+- `local_system/decision_authority.py`
+- `project_host/decision_recovery_routes.py`
+- `state_store/decision_batch.py`
+- `state_store/decision_competitors.py`
+- `state_store/decision_recovery.py`
+- `state_store/decision_sync.py`
+- `state_store/decision_target.py`
+- `state_store/decision_transaction.py`
+- `web/pages/decisions/recovery.mjs`

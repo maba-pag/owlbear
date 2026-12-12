@@ -2146,9 +2146,9 @@ def test_settings_say_a_failed_read_of_the_shared_repository_whole(
     real = data_repo._git  # noqa: SLF001 - the repository's own Git calls are the boundary
     read = ("status", "--porcelain", "--", ".", f":(exclude)*/{data_repo.MEMORY}/*")
 
-    def git(cwd, *args, until=None):
+    def git(cwd, *args, until=None, **options):
         if args[:1] != ("status",):
-            return real(cwd, *args, until=until)
+            return real(cwd, *args, until=until, **options)
         return subprocess.CompletedProcess(["git", *args], 128, f"{stdout}\n", f"{stderr}\n")
 
     monkeypatch.setattr(data_repo, "_git", git)

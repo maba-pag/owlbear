@@ -45,7 +45,7 @@ from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import api, environment
 from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.runtimes import challenge_input, sdk_adapter, step_answers, step_decisions, step_input
-from owlbear_delivery_next.state_store import decision_store, read_backs
+from owlbear_delivery_next.state_store import decision_actions, decision_store
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import check, decisions_gate, prepare
 
@@ -337,17 +337,13 @@ def test_approval_pins_the_complete_baseline_from_one_read(picking, monkeypatch)
     assert reads == [PROJECT]
 
 
-def test_queueing_and_answering_a_read_back_after_approval_never_makes_the_gate_ask(tmp_path, shared, ran):
+def test_confirming_a_read_back_after_approval_never_makes_the_gate_ask(tmp_path, shared, ran):
     rule = put(shared, make())
     old = put(shared, make(title="Notes are plain text", statement="Notes are plain text.", inherited=True))
     store = stored(tmp_path, shared, change())
-    held = read_backs.ask(store, PROJECT, rule.id, why="A partner asked for JSON.", kind="uncertain",
-                          revision=rule.revision)  # fmt: skip
-    assert held[0].saved
-
     assert step(store, tmp_path).outcome is None
-    read_backs.answer(store, PROJECT, rule.id, held[0].revision, confirmed=True, by="owner")
-    assert read_backs.answer(store, PROJECT, old.id, old.revision, confirmed=True, by="owner")[0].saved
+    assert decision_actions.read_back(shared, PROJECT, rule.id, rule.revision, confirmed=True, by="owner")[0].saved
+    assert decision_actions.read_back(shared, PROJECT, old.id, old.revision, confirmed=True, by="owner")[0].saved
     assert step(store, tmp_path).outcome is None  # confirming an inherited decision is no rule change
     assert ran == [K.BUILD, K.BUILD]
 
@@ -565,10 +561,10 @@ def gate_event(store: Store, kind: StepKind) -> dict:
 def test_an_unreadable_decision_set_stops_with_its_whole_error(tmp_path, shared, ran, monkeypatch, whole_error):
     store = stored(tmp_path, shared, change())
 
-    def unsettled(_shared) -> None:
-        raise decision_store.Unsettled(whole_error, decision_store.RECOVER)
+    def unsettled(_shared, _project) -> None:
+        raise decision_store.Unsettled(whole_error)
 
-    monkeypatch.setattr(decision_store, "_interrupted", unsettled)
+    monkeypatch.setattr(decision_store, "_paired", unsettled)
 
     c = step(store, tmp_path)
 

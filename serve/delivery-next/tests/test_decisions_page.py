@@ -26,7 +26,7 @@ from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.state_store import decision_batch, decision_store, decision_sync
+from owlbear_delivery_next.state_store import decision_store
 from owlbear_delivery_next.state_store.store import Store
 
 if TYPE_CHECKING:
@@ -323,7 +323,7 @@ def test_the_owner_resolves_a_three_way_conflict_by_keeping_one(store, pds):
         open_entry(pds, card)
         expect(card.locator('p-button[variant="primary"]')).to_have_text(["Keep this one"])  # the conflict asks
         expect(card.get_by_role("group", name="Actions").locator("p-button")).to_have_text(
-            ["Keep this one", "Read back", "Replace", "Promote", "Queue a read-back", "Withdraw"])  # fmt: skip
+            ["Keep this one", "Read back", "Replace", "Promote", "Withdraw"])  # fmt: skip
         card.get_by_role("button", name="Keep this one").click()
         dialog = pds.modal(page)
         expect(dialog).to_contain_text("Withdrawn: Exports in JSON")
@@ -337,11 +337,8 @@ def test_the_owner_resolves_a_three_way_conflict_by_keeping_one(store, pds):
 @pytest.mark.browser
 def test_an_entry_shows_a_cut_off_statement_once_and_opens_from_the_keyboard(store, pds):
     said = "Builds run nightly at 01:00 on the shared runner."
-    write(make(title="Builds run night…", statement=said, read_back="pending", read_back_why="Asked again.",
-               read_back_kind="uncertain"), store.shared.root / PROJECT)  # fmt: skip
+    write(make(title="Builds run night…", statement=said), store.shared.root / PROJECT)
     with decisions_page(store, pds) as page:
-        item = page.locator("#queue .queued", has_text=said)
-        expect(item.locator(".said")).to_have_count(0)  # the title only cut the statement off: it shows once
         card = page.locator(".entry", has_text=said)
         expect(card.get_by_role("heading", level=3)).to_have_accessible_name(said)
         expect(card.locator(".said")).to_have_count(0)
@@ -367,11 +364,11 @@ def test_a_draft_leads_with_activate_and_withdrawing_stands_apart_and_asks_first
         card = page.locator(".entry", has_text="Exports go nightly")
         open_entry(pds, card)
         row = card.get_by_role("group", name="Actions")
-        expect(row.locator("p-button")).to_have_text(["Activate", "Queue a read-back", "Withdraw"])
+        expect(row.locator("p-button")).to_have_text(["Activate", "Withdraw"])
         expect(row.locator('p-button[variant="primary"]')).to_have_text(["Activate"])
         withdraw = row.locator(".apart p-button")
         expect(withdraw).to_have_text("Withdraw")
-        before, apart, whole = (x.bounding_box() for x in (row.locator("p-button").nth(1), withdraw, row))
+        before, apart, whole = (x.bounding_box() for x in (row.locator("p-button").first, withdraw, row))
         assert apart["x"] + apart["width"] == pytest.approx(whole["x"] + whole["width"], abs=1)  # at the row's end
         assert apart["x"] - (before["x"] + before["width"]) > 100  # set apart from the rest
         row.get_by_role("button", name="Withdraw").click()
@@ -387,20 +384,17 @@ def test_a_draft_leads_with_activate_and_withdrawing_stands_apart_and_asks_first
 
 
 @pytest.mark.browser
-def test_the_owner_reads_back_a_queued_decision_and_shows_owlbears_own_decisions(store, pds):
-    rule = make(title="Exports are CSV", statement="Exports are CSV.", read_back="pending",
-                read_back_why="A partner asked for JSON.", read_back_kind="uncertain")  # fmt: skip
+def test_the_owner_reads_back_a_decision_and_shows_owlbears_own_decisions(store, pds):
+    rule = make(title="Exports are CSV", statement="Exports are CSV.")
     write(rule, store.shared.root / PROJECT)
     write(make(project="owlbear", title="Lint once", statement="Linted once.", inherited=True),
           store.shared.root / "owlbear")  # fmt: skip
     with decisions_page(store, pds) as page:
-        queue = page.locator("#queue")
-        item = queue.locator(".queued", has_text="Exports are CSV")
-        expect(item).to_contain_text("A partner asked for JSON.")
-        expect(item).to_contain_text("Uncertain")
-        item.get_by_role("button", name="Still right").click()
+        card = page.locator(".entry", has_text="Exports are CSV")
+        open_entry(pds, card)
+        card.get_by_role("button", name="Read back").click()
+        pds.modal(page).get_by_role("button", name="Confirm as it reads").click()
         expect(page.locator("#receipts")).to_contain_text("saved · committed · published · active")
-        expect(queue).to_have_count(0)  # an empty queue leaves the page; the list leads
         expect(page.get_by_role("heading", level=2)).to_have_text(["What the last action did", "Recorded decisions"])
         expect(page.locator(".entry", has_text="Exports are CSV").locator(".read-back")).to_have_text(
             f"Confirmed {datetime.now(UTC).date().isoformat()}")  # fmt: skip
@@ -412,8 +406,7 @@ def test_the_owner_reads_back_a_queued_decision_and_shows_owlbears_own_decisions
         expect(page.locator(".entry", has_text="Notes live in SQLite")).to_have_count(0)
         expect(page.locator(".entry", has_text="Lint once").locator(".scope")).to_have_text("OwlBear")
     held = in_force(store)["Exports are CSV."]
-    assert (held.read_back, held.read_back_why, held.origin) == (
-        datetime.now(UTC).date().isoformat(), "A partner asked for JSON.", Origin.AUTONOMOUS)  # fmt: skip
+    assert (held.read_back, held.origin) == (datetime.now(UTC).date().isoformat(), Origin.AUTONOMOUS)
 
 
 @pytest.mark.browser
@@ -438,41 +431,25 @@ def test_the_owner_marks_a_decided_decision_he_never_made_approved(store, pds):
 
 
 @pytest.mark.browser
-def test_the_read_back_queue_asks_with_one_primary_and_withdrawing_is_never_it(store, pds):
-    for title in ("Invoices are PDF", "Builds run nightly"):
-        write(make(title=title, statement=f"{title}.", read_back="pending", read_back_why="Asked again.",
-                   read_back_kind="uncertain"), store.shared.root / PROJECT)  # fmt: skip
-    rule = make(title="Exports are CSV", statement="Exports are CSV.", aliases=("TD-12",), inherited=True)  # unqueued
+def test_read_back_is_the_one_primary_and_withdrawing_is_never_it(store, pds):
+    rule = make(title="Exports are CSV", statement="Exports are CSV.", aliases=("TD-12",), inherited=True)
     write(rule, store.shared.root / PROJECT)
     with decisions_page(store, pds) as page:
-        queue = page.locator("#queue")
-        expect(queue.locator(".queued")).to_have_count(2)
-        expect(queue.locator('p-button[variant="primary"]')).to_have_text(["Still right"])  # the lead's only
-        expect(queue.locator(".queued").first.locator('p-button[variant="primary"]')).to_have_count(1)
-        item = queue.locator(".queued").nth(1)
+        card = page.locator(".entry", has_text="Exports are CSV")
         failing = re.compile(r".*/decisions/D-[^/?]+(\?.*)?$")
         page.route(failing, lambda route: route.fulfill(status=503, body="down"))
         with page.expect_response(failing):
-            item.get_by_role("button", name="Replace or withdraw").click()
-        expect(queue.locator('p-button[variant="primary"]')).to_have_text(["Still right"])  # a failed read keeps it
-        expect(item).to_contain_text("This decision could not be read.")  # not "Reading…" forever
+            card.locator("summary").click()
+        expect(card).to_contain_text("This decision could not be read.")  # not "Reading…" forever
         page.unroute(failing)
-        item.get_by_role("button", name="Close").click()
-        item.get_by_role("button", name="Replace or withdraw").click()
-        expect(item.locator("#detail")).to_be_visible()
-        expect(queue.locator('.queued > .row p-button[variant="primary"]')).to_have_count(0)  # its actions lead
-        expect(queue.locator('p-button[variant="primary"]')).to_have_count(1)
-        item.get_by_role("button", name="Withdraw").click()
+        card.locator("summary").click()
+        open_entry(pds, card)
+        expect(card.locator("#detail")).to_be_visible()
+        card.get_by_role("button", name="Withdraw").click()
         dialog = pds.modal(page)
         expect(dialog.locator('p-button[variant="primary"]')).to_have_text(["Cancel"])  # declining leads
         expect(dialog.locator("p-button", has_text="Withdraw")).to_have_attribute("variant", "secondary")
         dialog.get_by_role("button", name="Cancel").click()
-        item.get_by_role("button", name="Read back").click()
-        pds.modal(page).get_by_role("button", name="Confirm as it reads").click()
-        expect(queue.locator(".queued")).to_have_count(1)
-        expect(queue.locator('p-button[variant="primary"]')).to_have_text(["Still right"])  # the one left leads again
-        card = page.locator(".entry", has_text="Exports are CSV")  # any open decision reads back from the list
-        open_entry(pds, card)
         expect(card.locator("#detail")).to_contain_text("autonomous")
         expect(card.locator("#detail")).not_to_contain_text("TD-12")
         expect(card.locator("#detail")).not_to_contain_text("Record rows")
@@ -521,8 +498,7 @@ def logged(caplog) -> list[str]:
 @pytest.mark.browser
 def test_a_refused_save_shows_its_whole_notice(store, pds, whole_error, failing_git, caplog):
     """The receipt's notice, as `said()` words it with ids named by title (none in the message), and its log line."""
-    rule = make(title="Exports are CSV", statement="Exports are CSV.", read_back="pending",
-                read_back_why="Asked again.", read_back_kind="uncertain")  # fmt: skip
+    rule = make(title="Exports are CSV", statement="Exports are CSV.")
     write(rule, store.shared.root / PROJECT)
     failing_git(whole_error, lambda args, _: args[:1] == ("push",))
     with decisions_page(store, pds) as page:
@@ -530,10 +506,17 @@ def test_a_refused_save_shows_its_whole_notice(store, pds, whole_error, failing_
         page.on("console", lambda m: said.append(f"{m.text} {m.location['url']}") if m.type == "error" else None)
         page.on("pageerror", lambda e: said.append(str(e)))
         page.reload()
-        page.locator("#queue .queued", has_text="Exports are CSV").get_by_role("button", name="Still right").click()
+        card = page.locator(".entry", has_text="Exports are CSV")
+        open_entry(pds, card)
+        card.get_by_role("button", name="Read back").click()
+        pds.modal(page).get_by_role("button", name="Confirm as it reads").click()
         expect(page.locator("#receipts li")).to_have_count(1)
         shown = page.locator("#receipts li").text_content()
-    notice = f"saved and committed in {store.shared.root}, but the push failed: {whole_error}"
+    sent = "['git', 'push', '-q', 'origin', 'HEAD:refs/heads/main']"
+    notice = (
+        f"saved and committed in {store.shared.root}, but the push failed: "
+        f"CalledProcessError: Command '{sent}' returned non-zero exit status 128.\n{whole_error}"
+    )
     assert shown == f"\u201cExports are CSV\u201d: saved \u00b7 committed \u00b7 not published \u00b7 active. {notice}"
     assert logged(caplog) == [f"decision {rule.id} saved: {notice}"]
     assert [s for s in said if "/api/next/projects" not in s] == []  # a project host lists no projects (404)
@@ -543,33 +526,35 @@ def test_a_refused_save_shows_its_whole_notice(store, pds, whole_error, failing_
 def test_an_error_or_a_failed_save_shows_its_ids_and_paths_as_produced(store, pds, monkeypatch, whole_error):
     """An error and a not-saved receipt's notice say what failed exactly as produced, a decision's file and its bare
     id included, though the page knows its title; the receipt still names the decision by title."""
-    rule = make(title="Exports are CSV", statement="Exports are CSV.", read_back="pending",
-                read_back_why="Asked again.", read_back_kind="uncertain")  # fmt: skip
+    rule = make(title="Exports are CSV", statement="Exports are CSV.")
     write(rule, store.shared.root / PROJECT)
     file = store.shared.root / PROJECT / f"{rule.id}.md"
     behind = f"HEAD is not on the remote: {file} differs, so {rule.id} waits: {whole_error}"
-    monkeypatch.setattr(decision_sync, "prepare", lambda *_args, **_kwargs: ("", behind))
-    why = f"the journal names {file}, and {rule.id} is in it: {whole_error}"
+    monkeypatch.setattr(decision_store, "_catch_up", lambda *_args: (behind, True))
+    why = f"Git cannot tell whether a rebase is in progress for {file} ({rule.id}): {whole_error}"
 
-    def unreadable(_shared):
-        raise decision_batch.JournalError(why)
+    def unreadable(_shared, _project):
+        raise decision_store.DecisionsUnavailable(why)
 
     with decisions_page(store, pds) as page:
         said: list[str] = []
         page.on("console", lambda m: said.append(f"{m.text} {m.location['url']}") if m.type == "error" else None)
         page.on("pageerror", lambda e: said.append(str(e)))
         page.reload()
-        queued = page.locator("#queue .queued", has_text="Exports are CSV")
-        still_right = queued.get_by_role("button", name="Still right")
-        still_right.click()
+        card = page.locator(".entry", has_text="Exports are CSV")
+        open_entry(pds, card)
+        read_back = card.get_by_role("button", name="Read back")
+        read_back.click()
+        pds.modal(page).get_by_role("button", name="Confirm as it reads").click()
         expect(page.locator("#receipts li")).to_have_count(1)
         receipt = page.locator("#receipts li").text_content()
-        monkeypatch.setattr(decision_batch, "pending", unreadable)
-        still_right.click()
+        monkeypatch.setattr(decision_store, "_paired", unreadable)
+        read_back.click()
+        pds.modal(page).get_by_role("button", name="Confirm as it reads").click()
         expect(page.locator("#error")).to_be_visible()
         error = page.locator("#error").text_content()
-    assert receipt == f"\u201cExports are CSV\u201d: not saved. {behind}"
-    assert error == f"JournalError: {why} ({decision_store.RECOVER})\n    "  # the template's indent before its end tag
+    assert receipt == f"\u201cExports are CSV\u201d: not saved. not saved: {behind}; nothing was written"
+    assert error == f"{why} ({decision_store.REPAIR})\n    "  # the template's indent before its end tag
     assert [s for s in said if "/api/next/projects" not in s and "409" not in s] == []  # a refusal's status, no more
 
 
@@ -601,23 +586,23 @@ def test_a_refused_save_answers_its_whole_notice(store, monkeypatch, whole_error
         failing_git(whole_error, lambda args, _: args == probe)
     else:
 
-        def unreadable(_shared):
-            raise decision_batch.JournalError(whole_error)
+        def unreadable(_shared, _project):
+            raise decision_store.DecisionsUnavailable(whole_error)
 
-        monkeypatch.setattr(decision_batch, "pending", unreadable)
+        monkeypatch.setattr(decision_store, "_paired", unreadable)
     base = f"/api/next/decisions/{new.id}"
     got = owner(store).post(f"{base}/read-back", json={"revision": new.revision, "confirmed": True})
     if failure == "held":
         root = store.shared.root
         notice = (
-            f"saved and committed in {root}, but it could not be rebased on the remote: nothing was pushed or "
-            f"rebased in {root}: a held automatic change cannot be checked: CalledProcessError: Command "
-            f"'{['git', *probe]}' returned non-zero exit status 128.\n{whole_error}; push it by hand"
+            f"saved and committed in {root}, but not pushed: nothing was pushed or rebased in {root}: "
+            f"a held automatic change cannot be checked: CalledProcessError: Command "
+            f"'{['git', *probe]}' returned non-zero exit status 128.\n{whole_error}"
         )
         [receipt] = got.json()["receipts"]
         assert (got.status_code, receipt["saved"], receipt["notice"]) == (200, True, notice)
         assert logged(caplog) == [f"decision {receipt['id']} saved: {notice}"]
     else:
-        detail = f"JournalError: {whole_error} ({decision_store.RECOVER})"
+        detail = f"{whole_error} ({decision_store.REPAIR})"
         assert (got.status_code, got.json()["detail"]) == (409, detail)
         assert logged(caplog) == [f"decisions unavailable: {detail}"]

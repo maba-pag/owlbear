@@ -8,9 +8,6 @@ export const STATES = { draft: "draft", in_force: "in force", replaced: "replace
   spent: "spent" };
 export const TAGS = { draft: "info", in_force: "success", replaced: "secondary", withdrawn: "secondary",
   spent: "secondary" };
-// The read-back queue's kinds, most urgent first (TD-427).
-export const KINDS = { safety: "Safety or irreversible", blocked: "Blocks work", uncertain: "Uncertain",
-  improvement: "Improvement" };
 // Under All projects (D-01M63C6PMT4FX370W6B2VS9HAM) the page shows one summary per scope (""), or the Global or
 // OwlBear view one opens; null on a project's page or a clone's own host. Its reads go to the machine host's routes
 // over OwlBear's own folder, which hold Global too (D-01M5ZGHDMEG897N2SD1XNEXYNQ).
@@ -26,14 +23,12 @@ export const state = {
   listed: false,  // whether a read of the list has ended; until then a scope's view shows only the loading indicator
   failed: false,  // whether the last read of the list failed: the list kept from an earlier read still shows
   opened: null,  // the id of the decision shown in full
-  from: "list",  // where it is shown: under its read-back in the queue, or in the list
   address: null,
   entry: null,  // its details as last read
   unread: false,  // whether reading them failed, so the opened decision says so instead of "Reading…"
   form: null,  // { action, draft } of the opened decision's form
   pending: "",  // the action whose request is under way
   effect: "",  // the owner's mark on a draft that replaces one, sent when he activates it
-  recovery: { status: null, error: "", notice: "", pending: "" },  // the interrupted batch, read apart from the list
 };
 // where: project | global | all | owlbear; state: "" (in force and drafts), a state, or "all" (retired included)
 export const filter = { where: wide ? VIEWS[wide].where : "all", topic: "", origin: "", state: "", read_back: "",
@@ -87,7 +82,6 @@ export function cutOff(d) {
 // When the owner last confirmed the statement (TD-449), or that it was inherited and never read back (TD-454).
 export function readBack(d) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(d.read_back)) return `Confirmed ${d.read_back}`;
-  if (d.read_back === "pending") return "waiting to be read back";
   return d.inherited ? "Inherited, never read back" : "not read back";
 }
 
@@ -96,7 +90,7 @@ const ID = /\bD-[0-7][0-9A-HJKMNP-TV-Z]{25}\b/g;
 
 function titles() {
   const e = state.entry, found = new Map();
-  const seen = [...(state.loaded?.decisions ?? []), ...(state.loaded?.queue ?? []),
+  const seen = [...(state.loaded?.decisions ?? []),
     ...(e ? [e, ...e.links.map((l) => ({ id: l.id, title: l.title })), ...e.linked_from.map((l) => ({ id: l.id,
       title: l.title })), ...e.rivals] : [])];
   for (const d of seen) if (d.title && d.title !== "not in this view") found.set(d.id, d.title);

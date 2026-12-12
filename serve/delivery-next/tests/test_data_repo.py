@@ -1,8 +1,6 @@
 import json
-import math
 import os
 import subprocess
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +21,6 @@ from owlbear_delivery_next.project_host import host as host_module
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings.config import Layer
 from owlbear_delivery_next.state_store import (
-    decision_sync,
     profile_share,
 )
 from owlbear_delivery_next.state_store.config_save import Prepared
@@ -275,101 +272,38 @@ def test_an_owner_rebase_in_progress_is_left_as_it_is(shared) -> None:
 
     notice = data_repo.DataRepo(root).rebase()
 
-    assert "left as it is" in notice
+    assert "a rebase is in progress" in notice
     assert (git_admin(root) / "rebase-merge").is_dir()
     assert git(root, "diff", "--cached", "--name-only") == "owner.txt"
 
 
-def test_a_failed_rebase_is_left_intact_never_aborted(shared) -> None:
+def test_a_failed_rebase_is_undone(shared) -> None:
     root, remote = shared
-    diverged_checkout(root, remote)
+    head = diverged_checkout(root, remote)
+    repo = data_repo.DataRepo(root)
 
-    notice = data_repo.DataRepo(root).rebase()
+    notice = repo.rebase()
 
-    assert notice
-    assert "left as it is" in notice
-    assert (git_admin(root) / "rebase-merge").is_dir()
+    assert "the rebase was undone" in notice
+    assert not repo.rebasing()
+    assert git(root, "rev-parse", "HEAD") == head
+    assert git(root, "status", "--porcelain") == ""
     assert git(root, "stash", "list") == ""
 
 
-def test_an_owner_rebase_started_after_the_check_is_left_as_it_is(shared, monkeypatch) -> None:
+def test_a_publish_whose_rebase_conflicts_keeps_the_local_commit(shared) -> None:
     root, remote = shared
     diverged_checkout(root, remote)
-    real_git = data_repo._git  # noqa: SLF001
-
-    def owner_starts_first(repo, *args, until=None):
-        if "rebase" in args:
-            (git_admin(root) / "rebase-merge").mkdir(exist_ok=True)
-        return real_git(repo, *args, until=until)
-
-    monkeypatch.setattr(data_repo, "_git", owner_starts_first)
-
-    notice = data_repo.DataRepo(root).rebase()
-
-    assert "left as it is" in notice
-    assert (git_admin(root) / "rebase-merge").is_dir()
-    assert git(root, "stash", "list") == ""
-
-
-def test_an_owner_resolution_staged_after_a_failed_rebase_is_kept(shared, monkeypatch) -> None:
-    root, remote = shared
-    diverged_checkout(root, remote)
-    real_git = data_repo._git  # noqa: SLF001
-
-    def owner_stages_after_failure(repo, *args, until=None):
-        done = real_git(repo, *args, until=until)
-        if "rebase" in args and done.returncode:
-            (root / "owner.txt").write_text("the owner's resolution\n")
-            git(root, "add", "owner.txt")
-        return done
-
-    monkeypatch.setattr(data_repo, "_git", owner_stages_after_failure)
-
-    notice = data_repo.DataRepo(root).rebase()
-
-    assert "left as it is" in notice
-    assert (git_admin(root) / "rebase-merge").is_dir()
-    assert "owner.txt" in git(root, "diff", "--cached", "--name-only").splitlines()
-
-
-def test_a_publish_whose_rebase_leaves_git_mid_rebase_is_ambiguous(shared) -> None:
-    root, remote = shared
-    diverged_checkout(root, remote)
+    published = git(remote, "rev-parse", "HEAD")
     (root / "f.txt").write_text("again\n")
     repo = data_repo.DataRepo(root)
 
-    sent = decision_sync.publish(
-        repo, [root / "f.txt"], "decisions: publish", time.monotonic() + 60, git(root, "rev-parse", "HEAD~1")
-    )
+    notice = repo.publish(root / "f.txt", "decisions: publish")
 
-    assert sent.ambiguous
-    assert not sent.uncommitted
-    assert (git_admin(root) / "rebase-merge").is_dir()
-
-
-def test_an_owner_resolution_staged_during_a_publish_rebase_stays_ambiguous(shared, monkeypatch) -> None:
-    root, remote = shared
-    diverged_checkout(root, remote)
-    (root / "f.txt").write_text("again\n")
-    real_git = data_repo._git  # noqa: SLF001
-
-    def owner_stages_after_failure(repo, *args, until=None):
-        done = real_git(repo, *args, until=until)
-        if "rebase" in args and done.returncode:
-            (root / "owner.txt").write_text("the owner's resolution\n")
-            git(root, "add", "owner.txt")
-        return done
-
-    monkeypatch.setattr(data_repo, "_git", owner_stages_after_failure)
-    repo = data_repo.DataRepo(root)
-
-    sent = decision_sync.publish(
-        repo, [root / "f.txt"], "decisions: publish", time.monotonic() + 60, git(root, "rev-parse", "HEAD~1")
-    )
-
-    assert sent.ambiguous
-    assert (git_admin(root) / "rebase-merge").is_dir()
-    assert "owner.txt" in git(root, "diff", "--cached", "--name-only").splitlines()
+    assert "the rebase was undone" in notice
+    assert git(root, "log", "-1", "--format=%s") == "decisions: publish"
+    assert git(remote, "rev-parse", "HEAD") == published
+    assert not repo.rebasing()
 
 
 def test_a_refused_rebase_with_a_staged_index_touches_nothing(shared) -> None:
@@ -723,11 +657,11 @@ def git_says(monkeypatch):
     real, ran = data_repo._git, []  # noqa: SLF001 - the repository's own Git calls are the boundary
 
     def fail(stderr: str, fails) -> list[tuple[str, ...]]:
-        def git(cwd, *args, until=None):
+        def git(cwd, *args, until=None, **options):
             if fails(args, until):
                 ran.append(args)
                 return subprocess.CompletedProcess(["git", *args], 128, OUT + "\n", stderr + "\n")
-            return real(cwd, *args, until=until)
+            return real(cwd, *args, until=until, **options)
 
         monkeypatch.setattr(data_repo, "_git", git)
         return ran
@@ -737,7 +671,6 @@ def git_says(monkeypatch):
 
 PICKS = {
     "second-push": lambda args, _: args[:1] == ("push",),
-    "journal": lambda args, until: args == ("rev-parse", "--absolute-git-dir") and until is not None,
     "status": lambda args, _: args[:1] == ("status",),
     "head": lambda args, _: args == ("rev-parse", "--verify", "--quiet", "HEAD"),
     "count": lambda args, _: args[:1] == ("rev-list",),
@@ -762,41 +695,23 @@ def test_each_failed_pending_probe_says_git_whole_and_logs_it(repo, git_says, wh
     assert set(logged(caplog)) == {notice}
 
 
-@pytest.mark.parametrize("step", ["second-push", "journal", "journal-deadline"])
-def test_each_failed_publication_step_says_git_whole_and_logs_it(shared, git_says, whole_error, caplog, step) -> None:
-    """#921: a failed push or decision-journal probe says the command and both streams whole, and logs it once.
-
-    A probe that fails once the save's deadline has passed is "not known yet", still with Git's whole answer.
-    """
+def test_a_failed_second_push_says_git_whole_and_logs_it(shared, git_says, whole_error, caplog) -> None:
     root = shared[0]
     (root / "notes.md").write_text("notes\n")
-    ran = git_says(whole_error, PICKS[step.removesuffix("-deadline")])
+    ran = git_says(whole_error, PICKS["second-push"])
     caplog.set_level("WARNING", data_repo.__name__)
 
-    with pytest.MonkeyPatch.context() as late:
-        if step == "journal-deadline":
-            late.setattr(data_repo.batch_journal, "time", SimpleNamespace(monotonic=lambda: math.inf))
-        said = data_repo.DataRepo(root).publish(root / "notes.md", "notes")
+    said = data_repo.DataRepo(root).publish(root / "notes.md", "notes")
 
     whole = git_whole(ran[-1], whole_error)
-    if step == "second-push":
-        assert said == f"saved and committed in {root}, but the push failed: {whole}"
-    elif step == "journal-deadline":
-        busy = f"this save's deadline passed before the git folder of {root} was found, so try again: {whole}"
-        unknown = f"whether a decision batch is interrupted is not known yet: JournalBusyError: {busy}"
-        assert said == f"saved and committed in {root}, but not pushed: {unknown}"
-    else:
-        journal = f"JournalError: the git folder of {root} cannot be found: {whole}"
-        unread = f"the decision batch journal cannot be read ({journal}); repair it in Decisions"
-        assert said == f"saved and committed in {root}, but not pushed: {unread}"
+    assert said == f"saved and committed in {root}, but the push failed: {whole}"
     assert logged(caplog) == [f"publishing 'notes' in {root}: {said}"]
 
 
-@pytest.mark.parametrize("held", [False, True])
 def test_a_failed_push_and_a_failed_rebase_on_the_remote_both_arrive_whole(
-    shared, whole_error, monkeypatch, caplog, held
+    shared, whole_error, monkeypatch, caplog
 ) -> None:
-    """#921: the first push's failure is kept beside the rebase's, whether or not an automatic change is held."""
+    """#921: the first push's failure is kept beside the rebase's."""
     root = shared[0]
     data = data_repo.DataRepo(root)
     (root / "notes.md").write_text("notes\n")
@@ -804,16 +719,15 @@ def test_a_failed_push_and_a_failed_rebase_on_the_remote_both_arrive_whole(
     real = data_repo._git  # noqa: SLF001
     ran: list[tuple[str, ...]] = []
 
-    def git(cwd, *args, until=None):
+    def git(cwd, *args, until=None, **options):
         if args[:1] == ("push",) or "pull" in args[:4]:
             ran.append(args)
             said = whole_error if args[:1] == ("push",) else other
             return subprocess.CompletedProcess(["git", *args], 1, OUT + "\n", said + "\n")
-        return real(cwd, *args, until=until)
+        return real(cwd, *args, until=until, **options)
 
     monkeypatch.setattr(data_repo, "_git", git)
-    recorded = iter([False, held])  # the pull rebases plainly; the push then asks whether a change is held
-    monkeypatch.setattr(data_repo.publication_hold, "recorded", lambda *_a: next(recorded))
+    monkeypatch.setattr(data_repo.publication_hold, "recorded", lambda *_a: False)  # the pull rebases plainly
     caplog.set_level("WARNING", data_repo.__name__)
 
     said = data.publish(root / "notes.md", "notes")
@@ -822,8 +736,7 @@ def test_a_failed_push_and_a_failed_rebase_on_the_remote_both_arrive_whole(
     pushed = f"{git_failed(push, 1)}\nstderr:\n{whole_error}\nstdout:\n{OUT}"
     pulled = f"git pull failed: {git_failed(pull, 1)}\nstderr:\n{other}\nstdout:\n{OUT}"
     why = f"the push failed: {pushed}; rebasing on the remote failed: {pulled}"
-    hand = "it could not be merged with the remote; push it by hand. Not pushed"
-    assert said == f"saved and committed in {root}, but {'not pushed' if held else hand}: {why}"
+    assert said == f"saved and committed in {root}, but not pushed: {why}"
     assert logged(caplog) == [f"publishing 'notes' in {root}: {said}"]
 
 
@@ -857,8 +770,8 @@ def test_a_timed_out_git_says_its_type_and_what_it_printed(shared, monkeypatch, 
 
     said = data_repo.DataRepo(root).publish(root / "notes.md", "notes")
 
-    failed = "saved, but not committed: CalledProcessError: Command '['git', '-c', 'core.abbrev=no', 'commit'"
-    timed_out = "returned non-zero exit status 128.\nTimeoutExpired: Command '['git', '-c', 'core.abbrev=no', 'commit'"
+    failed = "saved, but not committed: CalledProcessError: Command '['git', 'commit'"
+    timed_out = "returned non-zero exit status 128.\nTimeoutExpired: Command '['git', 'commit'"
     assert said.startswith(failed)
     assert timed_out in said
     assert said.endswith(f"timed out after 10 seconds\nstderr:\n{whole_error}\nstdout:\n{OUT}")

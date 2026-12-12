@@ -216,7 +216,7 @@
           "required": false,
           "schema": {
             "default": "",
-            "enum": ["", "none", "pending", "done"],
+            "enum": ["", "none", "done"],
             "type": "string"
           }
         },
@@ -311,8 +311,8 @@
                   "type": "string"
                 },
                 "scope": {
-                  "default": "change",
                   "const": "change",
+                  "default": "change",
                   "type": "string"
                 }
               },
@@ -1088,55 +1088,6 @@
         }
       ]
     },
-    "POST /decisions/{decision_id}/queue-read-back": {
-      "body": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "additionalProperties": false,
-              "properties": {
-                "kind": {
-                  "enum": ["safety", "blocked", "uncertain", "improvement"],
-                  "type": "string"
-                },
-                "revision": {
-                  "pattern": "^[0-9a-f]{64}$",
-                  "type": "string"
-                },
-                "why": {
-                  "maxLength": 600,
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": ["why", "kind", "revision"],
-              "type": "object"
-            }
-          }
-        },
-        "required": true
-      },
-      "parameters": [
-        {
-          "in": "path",
-          "name": "decision_id",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "in": "query",
-          "name": "where",
-          "required": false,
-          "schema": {
-            "default": "all",
-            "enum": ["project", "global", "all", "owlbear"],
-            "type": "string"
-          }
-        }
-      ]
-    },
     "POST /decisions/{decision_id}/read-back": {
       "body": {
         "content": {
@@ -1562,34 +1513,6 @@
         "type": "object"
       }
     },
-    "queue_read_back": {
-      "input": {
-        "properties": {
-          "decision": {
-            "type": "string"
-          },
-          "kind": {
-            "enum": ["safety", "blocked", "uncertain", "improvement"],
-            "type": "string"
-          },
-          "revision": {
-            "pattern": "^[0-9a-f]{64}$",
-            "type": "string"
-          },
-          "why": {
-            "maxLength": 600,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": ["decision", "revision", "why", "kind"],
-        "type": "object"
-      },
-      "output": {
-        "additionalProperties": true,
-        "type": "object"
-      }
-    },
     "read_back_decision": {
       "input": {
         "properties": {
@@ -1750,8 +1673,8 @@
                 "type": "string"
               },
               "scope": {
-                "default": "change",
                 "const": "change",
+                "default": "change",
                 "type": "string"
               }
             },

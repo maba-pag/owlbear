@@ -22,7 +22,7 @@ from owlbear_decisions.errors import ConcurrencyError, DecisionFileError, Immuta
 from owlbear_decisions.models import Decision, State
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
     from pathlib import Path
 
 DECISIONS_DIR = "decisions"
@@ -406,12 +406,10 @@ def _plain_folder(path: Path) -> bool:
         return False
 
 
-def _replace(path: Path, text: str, fence: Callable[[], None] | None = None, root: Path | None = None) -> None:
+def _replace(path: Path, text: str, root: Path | None = None) -> None:
     folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         with own_temporary(folder, text.encode("utf-8")) as temporary:
-            if fence is not None:  # last, once the new bytes are durable: the caller's proof the file is its to change
-                fence()
             install(temporary, path.name, path.parent, root)
     finally:
         os.close(folder)
@@ -422,15 +420,13 @@ def write(
     folder: Path,
     expected_revision: str | None = None,
     *,
-    fence: Callable[[], None] | None = None,
     root: Path | None = None,
 ) -> str:
     """Write `decision` atomically into the layer `folder` and return its revision.
 
     `expected_revision=None` creates a new file and refuses an existing one; otherwise the file's
-    current revision must equal it. An in-force decision's statement never changes. *fence*, when given, runs after
-    the new bytes are durable and immediately before the rename; when it raises, only this write's own temporary file is
-    removed, through the folder it was made in. *root*, when given, is the trusted folder the file lies in: every folder
+    current revision must equal it. An in-force decision's statement never changes. *root*, when given, is the
+    trusted folder the file lies in: every folder
     between them must still be a plain folder at the rename (`bound`).
     """
     path = decision_path(decision, folder)
@@ -445,5 +441,5 @@ def write(
     with _locked(path.parent):
         current = read(path) if path.exists() else None
         check_write(current, decision, expected_revision)
-        _replace(path, text, fence, root)
+        _replace(path, text, root)
     return decision.revision

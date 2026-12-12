@@ -1,7 +1,4 @@
-"""A batch's journalled head stays on the remote, so a rebase replays only the batch's own later commit (F7).
-
-Public save and Finish witnesses use a real disposable Git remote, with distinct publication and identity windows.
-"""
+"""A rejected decision push catches up without losing existing history; dirty divergence refuses safely."""
 
 from __future__ import annotations
 
@@ -14,8 +11,7 @@ import pytest
 from owlbear_decisions import Decision, Origin, Scope, State, new_id
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system.data_repo import DataRepo
-from owlbear_delivery_next.state_store import decision_batch, decision_recovery, decision_sync
-from owlbear_delivery_next.state_store.decision_store import DecisionsUnavailable, save
+from owlbear_delivery_next.state_store.decision_store import save
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -57,7 +53,7 @@ def make(**changes) -> Decision:
 
 
 def owner_commit(root: Path, text: str) -> str:
-    """An owner commit that is not pushed: the batch's head once the batch begins."""
+    """An unpublished owner commit in the local checkout."""
     (root / OWNER).write_text(text)
     git(root, "add", OWNER)
     git(root, "commit", "-q", "-m", "owner: notes")
@@ -67,19 +63,6 @@ def owner_commit(root: Path, text: str) -> str:
 def tree_bytes(root: Path) -> dict[str, bytes]:
     files = (p for p in root.rglob("*") if p.is_file() and ".git" not in p.relative_to(root).parts)
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in files}
-
-
-@pytest.fixture
-def lost_ack(monkeypatch) -> list[bool]:
-    """Publishing lands in Git and on the remote, but the acknowledgement is lost while the switch holds True."""
-    real, lost = decision_sync.publish, [True]
-
-    def publish(shared, paths, message, until, head, *cont):
-        sent = real(shared, paths, message, until, head, *cont)
-        return decision_sync.Sent(notice="acknowledgement lost", ambiguous=True) if lost[0] else sent
-
-    monkeypatch.setattr(decision_sync, "publish", publish)
-    return lost
 
 
 @pytest.mark.parametrize("dirty", [False, True], ids=["rejected-push", "dirty-divergence"])
@@ -99,17 +82,15 @@ def test_publication_floor_preserves_owner_history_or_refuses_dirty_divergence(
         shared = DataRepo(root)
         receipt = save(shared, make(), expected_revision=None, message="decisions: notes")
         assert not receipt.saved
-        assert decision_batch.pending(shared) is None
         assert tree_bytes(root) == before
         assert git(root, "rev-parse", "HEAD") == owner
         assert git(remote, "rev-parse", "main") == published
         return
     real_commit, moved = DataRepo.commit, []
 
-    def move_remote_first(self, paths, message, until):
-        if not moved:  # another checkout pushes after this publish's proof and before its push
+    def move_remote_first(self, paths, message, until=None):
+        if not moved:  # another checkout pushes after catch-up and before the push
             moved.append(True)
-            git(other.root, "pull", "-q", "--ff-only", "origin", "main")  # the owner's commit is on the remote by now
             (other.root / "elsewhere.txt").write_text("other\n")
             git(other.root, "add", "elsewhere.txt")
             git(other.root, "commit", "-q", "-m", "elsewhere")
@@ -121,28 +102,7 @@ def test_publication_floor_preserves_owner_history_or_refuses_dirty_divergence(
 
     assert moved == [True]
     assert (said.saved, said.committed, said.published) == (True, True, True), said.notice
-    assert is_ancestor(root, owner, "HEAD")  # the owner's commit was never rewritten
+    assert git(root, "log", "--format=%s").splitlines().count(git(root, "show", "-s", "--format=%s", owner)) == 1
     assert (root / OWNER).read_text() == "owner words\n"
     assert git(root, "rev-parse", "HEAD") == git(remote, "rev-parse", "main")
     assert git(root, "status", "--porcelain") == ""
-
-
-def test_a_foreign_head_with_the_same_tree_is_refused_and_nothing_changes(shared_repo, lost_ack) -> None:
-    root, remote = shared_repo
-    owner_commit(root, "owner words\n")
-    shared = DataRepo(root)
-    save(shared, make(), expected_revision=None, message="decisions: notes")
-    pending = decision_batch.pending(shared)
-    assert pending is not None
-    before, published = tree_bytes(root), git(remote, "rev-parse", "main")
-
-    foreign = git(root, "commit-tree", git(root, "rev-parse", "HEAD^{tree}"), "-m", "foreign")
-    git(root, "update-ref", "HEAD", foreign)
-    lost_ack[0] = False
-    with pytest.raises(DecisionsUnavailable):
-        decision_recovery.finish(shared, pending.generation)
-
-    assert decision_batch.pending(shared).generation == pending.generation
-    assert tree_bytes(root) == before
-    assert git(root, "rev-parse", "HEAD") == foreign
-    assert git(remote, "rev-parse", "main") == published

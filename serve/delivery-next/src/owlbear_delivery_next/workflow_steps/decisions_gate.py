@@ -24,13 +24,13 @@ from owlbear_delivery_next.change_flow import asking, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.runtimes import step_decisions
-from owlbear_delivery_next.state_store import decision_store, read_backs
+from owlbear_delivery_next.state_store import decision_store
 from owlbear_delivery_next.workflow_steps import before, check, prepare
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-    from owlbear_decisions import Decision, Queued, Snapshot
+    from owlbear_decisions import Decision, Snapshot
     from owlbear_delivery_next.change_contracts.models import Change, Step
     from owlbear_delivery_next.state_store.decision_store import DataView
     from owlbear_delivery_next.state_store.store import Lock, Store
@@ -172,11 +172,6 @@ def _faults(seen: Snapshot, c: Change, keys: Iterable[str], now: datetime) -> Ga
         return None
     told = ("decisions this Change follows are conflicted or invalid", ", ".join(bad))
     return Gate(c, _stopped(ErrorKind.STATE, told, FAULTY, "The decisions it follows are valid", now))
-
-
-def waiting(store: Store, view: DataView, c: Change) -> list[Queued]:
-    """The read-backs waiting on decisions in force for the Change, in queue order; they never block it."""
-    return [q for q in read_backs.waiting(store, view) if reaches(q.decision, c)]
 
 
 def context(seen: Snapshot, c: Change) -> step_decisions.Section:

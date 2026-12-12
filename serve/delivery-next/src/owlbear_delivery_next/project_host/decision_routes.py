@@ -3,11 +3,11 @@
 Reads come from the data repository's files (`decision_store.load`), text through the snapshot's search index.
 Every action is a `decision_store.save` and answers with its receipts; the owner's actions refuse a chat's call (its
 ``X-OwlBear-Use`` header): a chat records what the owner confirmed (in force at once, TD-450) or proposes a draft,
-retires what he confirmed retiring, queues and records read-backs; only the page activates, promotes, records an
-exception, resolves a conflict or ignores a read-back for now. ``where=owlbear`` reads and acts on OwlBear's own
+retires what he confirmed retiring or records a read-back; only the page activates, promotes, records an
+exception or resolves a conflict. ``where=owlbear`` reads and acts on OwlBear's own
 decisions (owlbear-data's ``owlbear/`` folder) and Global, though OwlBear's repository is not a registered project
 (TD-435); the machine host mounts the same routes for them, the folder fixed, for chats in OwlBear's workspace. The
-list leads with the read-back queue of its scope (TD-427) and carries the scope's decisions recorded per week.
+list carries the scope's decisions recorded per week.
 """
 
 from __future__ import annotations
@@ -20,26 +20,25 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from owlbear_decisions import Origin, ReadBackKind, Scope, State
+from owlbear_decisions import Origin, Scope, State
 from owlbear_decisions.models import ID_PATTERN
+from owlbear_decisions.snapshot import CONFLICT
 from owlbear_delivery_next.change_contracts import decision_wording
 from owlbear_delivery_next.project_host import (
     decision_history,
-    decision_recovery_routes,
     decision_validation,
     exception_routes,
     lookup_routes,
 )
 from owlbear_delivery_next.state_store import (
     decision_actions,
-    decision_batch,
     decision_cache,
     decision_completion,
     decision_origin,
     decision_store,
-    read_backs,
 )
 from owlbear_delivery_next.state_store.decision_actions import Effect
+from owlbear_delivery_next.state_store.decision_errors import IN_PROGRESS, SAVING
 from owlbear_delivery_next.state_store.store import StoreError
 
 if TYPE_CHECKING:
@@ -59,7 +58,7 @@ Revision = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
 Statement = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
 type Where = Literal["project", "global", "all", "owlbear"]
-type ReadBack = Literal["", "none", "pending", "done"]
+type ReadBack = Literal["", "none", "done"]
 OWLBEAR = "owlbear"  # OwlBear's own folder in owlbear-data, shown beside Global without registering it (TD-435)
 WEEKS = 8  # the Decisions page's growth table: the current week and the seven before
 WEEK_COUNTS = (*(str(o) for o in Origin), "recorded", "in_force", "retired")
@@ -149,16 +148,6 @@ class CorrectBody(ReadBackBody):
     reason: Text = ""
 
 
-class QueueBody(BaseModel):
-    """Why the decision is read back again and how urgent, against the revision the caller read."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    why: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
-    kind: ReadBackKind
-    revision: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-
-
 class ProposalBody(BaseModel):
     """A chat's decision: in force at once when the owner confirmed it (``confirmed``), else a draft he activates.
 
@@ -194,6 +183,7 @@ def _row(view: DataView, entry: Entry) -> dict[str, Any]:
     out |= d.model_dump(mode="json", include={"change", "origin", "state", "conflict", "read_back", "inherited"})
     out |= d.model_dump(mode="json", include={"created_at"})
     found = view.snapshot.findings_for(d.id)
+    out["conflict"] = d.conflict or any(f.rule == CONFLICT for f in found)
     return out | {"revision": d.revision, "active": view.snapshot.active(d.id), "findings": len(found)}
 
 
@@ -220,7 +210,7 @@ def _shown(d: dict[str, Any], where: Where, state: str, read_back: ReadBack, *, 
     """Within the scope filter, and in the state asked for: by default every one but the retired ones."""
     scope = _within(d, where)
     kept = d["state"] == state if state else retired or d["state"] not in {str(s) for s in decision_actions.RETIRED}
-    back = read_back in {"", d["read_back"]} or (read_back == "done" and d["read_back"] not in {"none", "pending"})
+    back = read_back in {"", d["read_back"]} or (read_back == "done" and d["read_back"] != "none")
     return scope and kept and back
 
 
@@ -282,20 +272,13 @@ def _view(shared: DataRepo | None, project: str) -> DataView:
         raise HTTPException(409, f"{exc} ({exc.action})") from exc
 
 
-def _queue(store: Store | None, view: DataView, where: Where) -> list[dict[str, Any]]:
-    """The read-backs waiting in the scope filter, in queue order."""
-    ignored = read_backs.marks(store)["ignored"]
-    items = [read_backs.item(q, ignored) for q in read_backs.waiting(store, view)]
-    return [i for i in items if _within(i, where)]
-
-
 def scoped(where: Where = "all") -> str:
     """OwlBear's folder for ``where=owlbear`` (TD-435), else empty: the host's own project."""
     return OWLBEAR if where == OWLBEAR else ""
 
 
 In = Annotated[str, Depends(scoped)]  # the project folder a call reads and acts in
-# `decision_batch.ADMIT_BY`; a chat learns of it from its contract's `admit_by`, like `chat_contract.HEADER` unlisted
+# `decision_store.ADMIT_BY`; a chat learns of it from its contract's `admit_by`, like `chat_contract.HEADER` unlisted
 AdmitBy = Annotated[float | None, Header(alias="x-owlbear-admit-by", include_in_schema=False)]
 
 
@@ -330,16 +313,13 @@ def project(store: Store) -> APIRouter:
 def router(shared: Shared, folder: Callable[[], str], store: Store | None = None) -> APIRouter:
     """The decision routes over the view of the folder *folder* names at each call; the caller adds the token check.
 
-    Without a project *store* (OwlBear's own decisions on the machine host) ignored read-backs and the Changes
-    pinning a decision are left out.
+    Without a project *store* (OwlBear's own decisions on the machine host) the Changes pinning a decision are left out.
     """
     routes = APIRouter(route_class=decision_validation.Quiet)
     mine: list[Any] = [Depends(owner)]
 
     def at(scope: str) -> str:
         return scope or folder()
-
-    routes.include_router(decision_recovery_routes.router(shared, mine))  # before /decisions/{decision_id}
 
     @routes.get("/decisions")
     def listed(  # noqa: PLR0913 - the page's filters
@@ -355,11 +335,14 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
         if (data := shared()) is None:
             return {"available": False, "reason": NO_SHARED, "decisions": []}
         project = at(scoped(where))
+        running, started = decision_store.saving()
         try:
             view = decision_store.load(data, project)
             ids = decision_cache.search(view.snapshot, text, include_retired=True) if text.strip() else None
         except StoreError as exc:
-            return {"available": False, "reason": f"{exc} ({exc.action})", "decisions": []}
+            after, now = decision_store.saving()
+            reason = f"{IN_PROGRESS} ({SAVING})" if running or after or now != started else f"{exc} ({exc.action})"
+            return {"available": False, "reason": reason, "decisions": []}
         rows = [_row(view, e) for e in view.snapshot.entries if ids is None or e.decision.id in ids]
         topics = sorted({e.decision.topic for e in view.snapshot.entries if e.decision.topic})
         kept = [
@@ -368,10 +351,14 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
             if _shown(r, where, state, read_back, retired=retired) and topic in {"", r["topic"]}
             and origin in {"", r["origin"]}
         ]  # fmt: skip
+        weeks = _weeks(view, where)
+        after, now = decision_store.saving()
+        if running or after or now != started:
+            return {"available": False, "reason": f"{IN_PROGRESS} ({SAVING})", "decisions": []}
         return {
             "available": True, "project": project, "commit": view.commit, "topics": topics,
             "states": [str(s) for s in State], "total": len(view.snapshot.entries), "decisions": kept,
-            "queue": _queue(store, view, where), "weeks": _weeks(view, where),
+            "weeks": weeks,
         }  # fmt: skip
 
     @routes.get("/decisions/{decision_id}")
@@ -398,7 +385,6 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
 
     _owner_routes(routes, shared, at, mine)
     if store is not None:
-        _ignore_route(routes, store, at, mine)
         routes.include_router(exception_routes.router(store))
     _shared_routes(routes, shared, at)
     routes.include_router(lookup_routes.router(shared, folder, store))
@@ -455,26 +441,13 @@ def _owner_routes(routes: APIRouter, shared: Shared, at: At, mine: list[Any]) ->
             shared(), at(project), decision_id, body.revisions, reason=body.reason))  # fmt: skip
 
 
-def _ignore_route(routes: APIRouter, store: Store, at: At, mine: list[Any]) -> None:
-    """The owner's "ignore for now", marked in the project's store (TD-427)."""
-
-    @routes.post("/decisions/{decision_id}/ignore-read-back", dependencies=mine)
-    def ignore(decision_id: str, body: Shown, project: In) -> dict[str, Any]:
-        try:
-            return read_backs.ignore(store, at(project), decision_id, body.revision)
-        except decision_actions.Refused as exc:
-            raise HTTPException(exc.status, str(exc)) from exc
-        except decision_store.DecisionsUnavailable as exc:
-            raise HTTPException(409, f"{exc} ({exc.action})") from exc
-
-
 def _shared_routes(routes: APIRouter, shared: Shared, at: At) -> None:
-    """What a chat may do as well as the page: record or propose, retire, queue a read-back and record one."""
+    """What a chat may do as well as the page: record or propose, retire and confirm a read-back."""
 
     @routes.post("/decisions/propose")
     def propose(body: ProposalBody, project: In, admit_by: AdmitBy = None) -> dict[str, Any]:
         scope = Scope.GLOBAL if body.scope == "global" else Scope.PROJECT
-        with decision_batch.ADMIT_BY.set(admit_by):  # a chat's deadline for the save to start; the page sends none
+        with decision_store.ADMIT_BY.set(admit_by):  # a chat's deadline for the save to start; the page sends none
             return _receipts(lambda: decision_actions.propose(
                 shared(), at(project), title=body.title, topic=body.topic, statement=body.statement,
                 reason=body.reason, rationale=body.rationale, confirmed=body.confirmed, replaces=body.replaces,
@@ -494,11 +467,6 @@ def _shared_routes(routes: APIRouter, shared: Shared, at: At) -> None:
     def complete(decision_id: str, body: CompletionBody, project: In) -> dict[str, Any]:
         proof = decision_completion.Proof(body.condition, body.evidence)
         return _receipts(lambda: decision_completion.complete(shared(), at(project), decision_id, body.revision, proof))
-
-    @routes.post("/decisions/{decision_id}/queue-read-back")
-    def queue_read_back(decision_id: str, body: QueueBody, project: In) -> dict[str, Any]:
-        return _receipts(lambda: decision_actions.queue_read_back(
-            shared(), at(project), decision_id, why=body.why, kind=body.kind, revision=body.revision))  # fmt: skip
 
     @routes.post("/decisions/{decision_id}/read-back")
     def read_back(decision_id: str, body: ReadBackBody, request: Request, project: In) -> dict[str, Any]:

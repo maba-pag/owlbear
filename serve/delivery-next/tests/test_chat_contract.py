@@ -46,7 +46,6 @@ ROUTES = [  # what chat_client calls, under a project and (the decisions) under 
     ("post", "/decisions/propose"),
     ("get", "/chat/contract"),
     *(("post", f"/decisions/{{decision_id}}/{w}") for w in ("retire", "read-back", "correct-origin")),
-    ("post", "/decisions/{decision_id}/queue-read-back"),
     ("post", "/decisions/{decision_id}/complete"),
     ("post", "/chat/exceptions"), ("get", "/chat/exceptions/{run_id}"),
 ]  # fmt: skip
@@ -88,7 +87,7 @@ def frozen() -> dict[str, object]:
 
 def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
     """A change a server of this contract could notice raises ``chat_contract.CHAT``, with its own fixture."""
-    assert sorted(chat_contract.SUPPORTED) == [19]
+    assert sorted(chat_contract.SUPPORTED) == [20]
     contract = frozen()
     assert tools() == contract["tools"]
     effect = brief_tools.Replacement.model_json_schema()["properties"]["effect"]["description"]

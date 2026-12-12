@@ -6,14 +6,14 @@ import { listed } from "./widgets.mjs";
 
 let detailTurn = 0;
 
-export async function open(id, { again = false, from = "list", address = null } = {}) {
-  if (!again && state.opened === id && state.from === from && sameAddress(state.address, address)) {
+export async function open(id, { again = false, address = null } = {}) {
+  if (!again && state.opened === id && sameAddress(state.address, address)) {
     detailTurn++;
     Object.assign(state, { opened: null, entry: null, unread: false, form: null, address: null });
     return show();
   }
   const turn = ++detailTurn, reading = again ? state.address : address;
-  if (!again) Object.assign(state, { opened: id, from, address, entry: null, unread: false, form: null, effect: "" });
+  if (!again) Object.assign(state, { opened: id, address, entry: null, unread: false, form: null, effect: "" });
   show();
   const path = `/decisions/${encodeURIComponent(id)}`;
   try {

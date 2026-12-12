@@ -1,10 +1,4 @@
-"""Why the decisions cannot be read, with what to do about it; and how a read tells a save in flight from a crash.
-
-A read can meet a decision batch's unsettled state: its journal, its rebase, its files changing while they are read.
-While a writer holds the repository-wide lock, that is a save in progress, and the read says so at once: it neither
-waits nor sends the owner to recovery (#846). Once no writer holds it, the read is made again under a shared hold
-that keeps every writer out, and what it meets then is settled: a journal left then is an interrupted batch.
-"""
+"""Why decisions cannot be read, and how to retry a read that met a rebase or a moving HEAD."""
 
 from __future__ import annotations
 
@@ -24,7 +18,6 @@ SET_UP = "Set the shared data repository: `owlbear-next data PATH`"
 SET_UP_PROJECT = "Set up the project so the shared data repository holds its folder: `owlbear-next setup`"
 REPAIR = "Repair the shared data repository's checkout so Git can read it"
 READ = "Make the decision folders and files in the shared data repository readable and valid"
-RECOVER = "Finish or abandon the interrupted decision batch by its generation (owner's explicit choice)"
 SAVING = "Wait for the decision save in progress to finish, then read again"
 RETRY = "Wait for the running save to finish, then try again"
 IN_PROGRESS = "a decision save is in progress, so the decisions are not settled; read them again shortly"
@@ -43,7 +36,7 @@ class DecisionsUnavailable(StoreError):  # noqa: N818 - the design's name for it
 
 
 class Unsettled(DecisionsUnavailable):
-    """A read met a batch's unsettled state: a save in progress while a writer holds the lock, else what it says."""
+    """A read met a rebase or a moving HEAD: a save in progress while a writer holds the lock."""
 
 
 def unavailable(exc: DataRepoError | OSError, action: str = REPAIR) -> DecisionsUnavailable:
@@ -54,7 +47,7 @@ def unavailable(exc: DataRepoError | OSError, action: str = REPAIR) -> Decisions
 def settled[T](shared: DataRepo, read: Callable[[], T]) -> T:
     """*read*, or, when it met unsettled state, why: a save in progress while a writer holds the lock, else read again.
 
-    The second read runs while no writer can start, so its outcome stands, a crash's recovery included.
+    The second read runs while no OwlBear writer can start.
     """
     try:
         return read()

@@ -5,8 +5,6 @@ import { loading } from "/assets/page/loading/loading.mjs";
 import { receipts } from "./actions.mjs";
 import { detail, open } from "./entry.mjs";
 import { scopes, scopesView } from "./overview.mjs";
-import { queue } from "./queue.mjs";
-import { loadRecovery, recoveryView } from "./recovery.mjs";
 import { addressOf, cutOff, filter, linked, readBack, ROOT, sameAddress, STATES, scopeOf, show, state, TAGS, VIEWS,
   wide } from "./state.mjs";
 import { field, select } from "./widgets.mjs";
@@ -15,7 +13,7 @@ const WHERE = [["all", "This project and Global"], ["project", "This project"], 
   ["owlbear", "OwlBear"]];
 const SHOWN = [["", "In force and drafts"], ...Object.entries(STATES), ["all", "All, retired included"]];
 const ORIGINS = [["", "Any"], ["decided", "decided"], ["approved", "approved"], ["autonomous", "autonomous"]];
-const READ = [["", "Any"], ["none", "Not read back"], ["pending", "Waiting to be read back"], ["done", "Read back"]];
+const READ = [["", "Any"], ["none", "Not read back"], ["done", "Read back"]];
 const WEEK_HEADS = ["Week of", "Decided", "Approved", "Autonomous", "Recorded", "Still in force",
   "No longer in force"];
 
@@ -31,7 +29,6 @@ let listTurn = 0, unopened = linked;
 
 export async function refresh() {
   const turn = ++listTurn, where = filter.where;
-  await loadRecovery();
   if (wide === "") {
     show();
     return scopes.refresh();
@@ -104,7 +101,7 @@ function tags(d) {
 
 // One decision as PDS's accordion: its heading and statement stay visible, its detail opens below them.
 function card(d, address) {
-  const opened = state.opened === d.id && state.from === "list" && sameAddress(state.address, address);
+  const opened = state.opened === d.id && sameAddress(state.address, address);
   const once = cutOff(d);
   return html`<li class="entry" data-id=${d.id}>
     <p-accordion compact="true" background="surface" .open=${opened} @update=${() => open(d.id, { address })}>
@@ -159,7 +156,6 @@ export function view() {
   document.getElementById("shown").textContent = shown;
   return html`
     ${back()}
-    ${recoveryView()}
     <p-inline-notification id="error" state="error" dismiss-button="false" ?hidden=${!state.error && !undecided.length}
       >${state.error}${undecided.map((line) => html`<div class="said">At this start, ${line}.</div>`)}
     </p-inline-notification>
@@ -167,7 +163,6 @@ export function view() {
       dismiss-button="false" ?hidden=${!loaded || available}>${loaded && !available ? loaded.reason : ""}
     </p-inline-notification>
     ${receipts()}
-    ${available ? queue() : nothing}
     ${available && !state.failed && loaded.weeks ? weeks(loaded.weeks) : nothing}
     ${available ? listView(loaded) : nothing}
     ${wide === "" ? scopesView() : nothing}`;

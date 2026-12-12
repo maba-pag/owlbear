@@ -76,7 +76,7 @@ def test_a_kept_snapshot_is_reused_until_a_save_commits(seeded, parses) -> None:
     first = decision_store.load(seeded.shared, PROJECT)
     assert decision_store.load(seeded.shared, PROJECT) is not first  # a new pairing with HEAD
     assert decision_store.load(seeded.shared, PROJECT).snapshot is first.snapshot
-    assert decision_store.file_snapshot(seeded.shared, PROJECT) is first.snapshot
+    assert decision_store.load(seeded.shared, PROJECT).snapshot is first.snapshot
     assert parses == [PROJECT]
 
     later = make(title="Notes are short")

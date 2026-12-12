@@ -1,10 +1,10 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { call } from "/assets/ui.mjs";
 import { refresh } from "./list.mjs";
-import { at, DIALOG, KINDS, notify, projectName, readBack, show, state, untagged, wide, WRITE } from "./state.mjs";
+import { at, DIALOG, notify, projectName, readBack, show, state, untagged, wide, WRITE } from "./state.mjs";
 import { button, field, select } from "./widgets.mjs";
 
-const SUBMIT = { replace: "Replace", exception: "Record the exception", "queue-read-back": "Queue the read-back" };
+const SUBMIT = { replace: "Replace", exception: "Record the exception" };
 const WIDER = { change: "the project", project: "Global" };
 const WHY = "Why it changes (recorded with the new rule)";
 
@@ -71,7 +71,7 @@ const ASKS = {
 };
 
 function begin(action) {
-  state.form = { action, draft: { title: "", statement: "", rationale: "", why: "", kind: "uncertain", effect: "" } };
+  state.form = { action, draft: { title: "", statement: "", rationale: "", effect: "" } };
   show();
 }
 
@@ -82,7 +82,6 @@ function effect(value) {
 }
 
 function body(action, d) {
-  if (action === "queue-read-back") return { why: d.why.trim(), kind: d.kind };
   // the owner acting on his page confirms the rule he writes (TD-449: no words are sent)
   const rule = { title: d.title.trim(), statement: d.statement.trim(), rationale: d.rationale.trim(),
     confirmed: true };
@@ -91,10 +90,7 @@ function body(action, d) {
 
 async function submit(e) {
   const { action, draft } = state.form;
-  if (["replace", "exception"].includes(action) && !draft.statement.trim()) return notify("Write the new rule.");
-  if (action === "queue-read-back") {  // asks nothing yet: it waits in the queue for the owner's answer
-    return draft.why.trim() ? act(e, action, body(action, draft)) : notify("Say what makes it worth asking again.");
-  }
+  if (!draft.statement.trim()) return notify("Write the new rule.");
   const told = ASKS[action](e, draft), answer = await ask(told);
   if (!answer) return;
   act(e, action, { ...body(action, draft), ...(told.reason ? { reason: answer } : {}),
@@ -109,9 +105,6 @@ export function form(e) {
       field("New rule", draft.statement, set("statement"), { multiline: true, max: 240 }),
       field("Why", draft.rationale, set("rationale"), { multiline: true, max: 4000 }),
       select("Effect on existing work", EFFECTS, draft.effect, (v) => { draft.effect = v; show(); })],
-    "queue-read-back": () => [field("Why ask again", draft.why, set("why"), { multiline: true, max: 600,
-      description: "Only ambiguity, new evidence, a conflict or changed consequences" }),
-    select("How urgent", Object.entries(KINDS), draft.kind, (v) => { draft.kind = v; show(); })],
   };
   fields.exception = () => [...fields.replace().slice(1, -1)];
   return html`<section class="form" aria-label=${SUBMIT[action]}>${fields[action]()}
@@ -183,7 +176,7 @@ async function keep(e) {
 }
 
 // One primary per decision, by its state: a conflict asks which one to keep, a draft whether to activate it, a
-// decision in force whether it is still right; Withdraw is never primary (D-01M63C7BJZZ7RQV9XS4XVR0DNE).
+// decision in force to confirm its wording; Withdraw is never primary (D-01M63C7BJZZ7RQV9XS4XVR0DNE).
 function primary(e) {
   if (e.state === "draft") return "activate";
   if (e.state !== "in_force") return "";
@@ -208,7 +201,6 @@ export function actions(e) {
     if (e.conflict || e.rivals.length) parts.push(asks("Keep this one", keep, "keep"));
   }
   if (e.state === "draft") parts.push(asks("Activate", activate, "activate"));
-  if (["in_force", "draft"].includes(e.state)) parts.push(opens("Queue a read-back", "queue-read-back"));
   if (["in_force", "draft"].includes(e.state) && LOWER[e.origin]) {
     parts.push(asks(`Mark ${LOWER[e.origin]}`, correct, "correct-origin"));
   }

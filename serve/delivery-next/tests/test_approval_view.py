@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 import uvicorn
-from fastapi.testclient import TestClient
 from playwright.sync_api import expect
 
 from owlbear_decisions import new_id
@@ -30,10 +29,10 @@ from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.github.account import AccountMissing
 from owlbear_delivery_next.github.provider import FailureCode, ProviderError
 from owlbear_delivery_next.local_system.codebase import CURRENT
-from owlbear_delivery_next.project_host import api, brief_view, runner_end
+from owlbear_delivery_next.project_host import api, runner_end
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings import config
-from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, work_block
+from owlbear_delivery_next.state_store import machine_settings, spend_ledger, work_block
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import check, decisions_gate, engine, unset_settings
 
@@ -249,29 +248,6 @@ def test_the_agreement_keeps_details_collapsed_and_the_approved_brief_lists_the_
         expect(current.locator(".loops [aria-hidden=true]")).to_have_text("\u00d73")
         expect(current.locator(".loops .sr")).to_have_text("3 rounds")
         expect(page.locator("ol.stepper .loops")).to_have_count(1)
-
-
-@pytest.mark.parametrize("case", ["no-shared-data", "save-in-progress"])
-def test_an_unavailable_read_back_list_is_said(c1, c1_shared, monkeypatch, case: str) -> None:
-    """The detail does not load decisions; the read-backs read explains why it cannot load them."""
-    _, app = c1 if case == "no-shared-data" else c1_shared
-    reason = None
-    if case == "save-in-progress":
-        reason = "a decision save is in progress; try again in a moment"
-
-        def saving(*_args: object) -> None:  # raises before reading its arguments: c1's store serves as it is
-            raise decision_store.DecisionsUnavailable(reason)
-
-        monkeypatch.setattr(brief_view.decision_store, "load", saving)
-    client = TestClient(app, base_url="http://127.0.0.1", headers={"authorization": "Bearer tok"})
-    detail = client.get("/api/next/changes/c1-fixture")
-    assert detail.status_code == 200, detail.text
-    brief = detail.json()["brief"]
-    assert brief["read_backs_due"] is (case == "save-in-progress")
-    assert [v["n"] for v in brief["versions"]["versions"]] == [1, 2, 3, 4]
-    decisions = client.get("/api/next/changes/c1-fixture/decisions").json()
-    assert (decisions["read_backs"], decisions["unavailable"]) == (None, reason)
-    assert decisions["version"] == brief["version"]
 
 
 @pytest.mark.browser
