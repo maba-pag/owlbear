@@ -17,6 +17,12 @@ type Migrations = dict[int, Callable[[dict[str, Any]], dict[str, Any]]]
 ROLES: TypeAdapter[dict[Role, RoleModel]] = TypeAdapter(dict[Role, RoleModel])
 
 
+def approval_receipts_dropped(data: dict[str, Any]) -> dict[str, Any]:
+    """Change format 10 to 11: drop the receipts of decision files written at approval."""
+    data.pop("decisions_published", None)
+    return data
+
+
 def roles_moved(data: dict[str, Any]) -> dict[str, Any]:
     """Profile format 1 to 2: the role overrides moved to the project settings; each is checked, then dropped."""
     ROLES.validate_python(data.pop("roles", {}))

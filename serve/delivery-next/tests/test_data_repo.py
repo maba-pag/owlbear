@@ -11,13 +11,11 @@ import pytest
 from fastapi.testclient import TestClient
 from owlbear_memory import MemoryCategory, MemoryEngine
 
-from owlbear_decisions import new_id
 from owlbear_delivery_next.change_contracts import chat_contract
-from owlbear_delivery_next.change_contracts.models import Brief, Change, Decision
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.commands import cli, setup
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.github.provider import FailureCode, ProviderError, PullRequest
+from owlbear_delivery_next.github.provider import FailureCode, ProviderError
 from owlbear_delivery_next.local_system import curation_apply, data_place, data_repo, local_home
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api
@@ -25,8 +23,6 @@ from owlbear_delivery_next.project_host import host as host_module
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings.config import Layer
 from owlbear_delivery_next.state_store import (
-    change_record,
-    decision_batch,
     decision_sync,
     profile_share,
 )
@@ -248,40 +244,6 @@ def test_a_format_one_profile_moves_to_the_shared_folder_only_after_its_roles_di
     (root / "shop-site" / "config.json").write_text(Layer().model_dump_json())
     assert Store.open(repo).settings().agents["builder"].model == "m-old"
     assert (old.exists(), (root / "shop-site" / "profile.json").exists()) == (False, True)
-
-
-def test_a_never_approved_change_publishes_no_decisions(shared, repo) -> None:
-    root, _ = shared
-    at = datetime(2026, 10, 15, 9, tzinfo=UTC)
-    c = Change(slug="never", decisions=[Decision(id=new_id(), text="Keep notes", origin="decided", at=at)])
-
-    assert change_record.save(Store.open(repo), c, None) == ""
-    assert not list((root / "shop-site").rglob("decisions/*.md"))
-
-
-def test_a_lost_publish_after_the_archive_keeps_its_batch_interrupted(shared, repo, monkeypatch) -> None:
-    root, _ = shared
-    store, at = Store.open(repo), datetime(2026, 10, 15, 9, tzinfo=UTC)
-    approved = Brief(version=2, title="Notes", outcome="Owners keep notes")
-    c = Change(slug="notes", handle="c4", brief=Brief(version=2, approved_at=at, approved=[approved]))
-    pr = PullRequest(
-        repository="acme/shop-site", number=7, node_id="n", url="https://x/pull/7", head_branch="owlbear/notes",
-        head_sha="a" * 40, base_branch="main", draft=False, state="closed", merged=True, merge_commit_sha="b" * 40,
-    )  # fmt: skip
-    d = Decision(id=new_id(), text="Keep notes", origin="decided", at=at)
-    c.decisions.append(d)
-    real_publish = decision_sync.publish
-
-    def lost_after_commit(shared_, paths, message, until, head, *cont):
-        real_publish(shared_, paths, message, until, head, *cont)
-        return decision_sync.Sent(ambiguous=True, notice="the publication of the decisions is unknown")
-
-    monkeypatch.setattr(decision_sync, "publish", lost_after_commit)
-    notice = change_record.save(store, c, pr)
-
-    assert "interrupted batch" in notice
-    assert decision_batch.pending(store.shared) is not None
-    assert (root / "shop-site" / "changes" / "20261015-090000-notes" / "decisions" / f"{d.id}.md").is_file()
 
 
 def git_admin(root: Path) -> Path:

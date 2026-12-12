@@ -342,9 +342,7 @@ def _begin(
     return decision_batch.begin(shared, project, head, message, ids, rows, decision_batch.ADMIT_BY.get()), rows
 
 
-def write_batch(
-    items: Sequence[Placed], fence: Callable[[], None] | None = None, root: Path | None = None
-) -> dict[str, str]:
+def write_batch(items: Sequence[Placed], fence: Callable[[], None], root: Path) -> dict[str, str]:
     """Write in order and stop at the first refused file; the caller settles the written files once HEAD is proved.
 
     *fence*, the batch's proof, runs before each file's folder is made and again inside its write, immediately before
@@ -352,8 +350,7 @@ def write_batch(
     """
     for decision, folder, expected in items:
         try:
-            if fence is not None:
-                fence()
+            fence()
             storage_io.make_dirs(decision_path(decision, folder).parent)  # ancestors are durable before the write
             write(decision, folder, expected, fence=fence, root=root)
         except DecisionError as exc:

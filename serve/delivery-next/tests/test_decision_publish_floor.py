@@ -9,21 +9,16 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
 
 from owlbear_decisions import Decision as Rule
 from owlbear_decisions import Link, LinkType, Origin, Scope, State, new_id
-from owlbear_delivery_next.change_contracts.models import Brief, BriefDecision, Change
-from owlbear_delivery_next.change_contracts.models import Decision as ChangeDecision
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.github.provider import PullRequest
 from owlbear_delivery_next.local_system.data_repo import DataRepo, DataRepoError
 from owlbear_delivery_next.state_store import (
-    change_record,
-    decision_archive,
     decision_batch,
     decision_recovery,
     decision_sync,
@@ -37,19 +32,6 @@ if TYPE_CHECKING:
 AT = datetime(2026, 10, 21, 9, tzinfo=UTC)
 PROJECT = "shop-site"
 OWNER = "notes.txt"
-STEM = "20261021-090000-notes"
-LIMIT, WHERE, UI = "Limit the notes?", "Where do notes live?", "Not a UI change (brief v2, UI paths 1a2b)"
-MERGED = PullRequest(
-    repository="acme/shop-site", number=7, node_id="n", url="https://x/pull/7", head_branch="owlbear/notes",
-    head_sha="a" * 40, base_branch="main", draft=False, state="closed", merged=True, merge_commit_sha="b" * 40,
-)  # fmt: skip
-
-
-class Store:
-    """What a record needs of the clone's store: the shared repository and the project's folder in it."""
-
-    def __init__(self, root: Path) -> None:
-        self.shared, self.name = DataRepo(root), PROJECT
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -108,18 +90,6 @@ def make(**changes) -> Rule:
     return Rule(**{**fields, **changes})
 
 
-def finished() -> Change:
-    """A finished, approved Change with a decided and a lasting decision, as the archive needs them."""
-    decided = BriefDecision(id=new_id(AT), question=LIMIT, answer="Yes, 800 characters", origin="decided")
-    lasting = BriefDecision(
-        id=new_id(AT), question=WHERE, answer="One SQLite table", origin="autonomous", scope="project"
-    )
-    approved = Brief(version=2, title="Notes", outcome="Owners keep notes", decisions=[decided, lasting])
-    c = Change(slug="notes", handle="c4", brief=Brief(version=2, approved_at=AT, approved=[approved]))
-    c.decisions.append(ChangeDecision(id=new_id(AT), text=UI, origin="decided", at=AT + timedelta(hours=1)))
-    return c
-
-
 def tree_bytes(root: Path) -> dict[str, bytes]:
     files = (p for p in root.rglob("*") if p.is_file() and ".git" not in p.relative_to(root).parts)
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in files}
@@ -151,26 +121,6 @@ def lost_before_commit(monkeypatch) -> list[list[Path]]:
 
     monkeypatch.setattr(decision_sync, "publish", publish)
     return calls
-
-
-@pytest.mark.parametrize("producer", ["record", "archive"])
-def test_every_archive_writer_establishes_its_publication_floor(shared_repo, tmp_path, producer) -> None:
-    root, remote = shared_repo
-    owner_commit(root, "owner words\n")
-    advance_remote(tmp_path, remote, "elsewhere.txt")
-
-    if producer == "record":
-        assert change_record.save(Store(root), finished(), MERGED) == ""
-    else:
-        files, left = decision_archive.archive(root, PROJECT, finished(), STEM, "merged")
-        assert files
-        assert not left
-
-    assert decision_batch.pending(DataRepo(root)) is None
-    assert "owner: notes" in git(root, "log", "--format=%s")  # rebased once under a new SHA, never lost
-    assert git(root, "rev-parse", "HEAD") == git(remote, "rev-parse", "main")
-    assert (root / OWNER).read_text() == "owner words\n"
-    assert list((root / PROJECT).rglob("decisions/*.md"))
 
 
 def test_a_remote_that_moves_between_catch_up_and_proof_is_caught_up_again(shared_repo, tmp_path, monkeypatch) -> None:
@@ -376,35 +326,6 @@ def recorded_git(monkeypatch) -> list[str]:
     return commands
 
 
-@pytest.mark.usefixtures("lost_before_commit")
-@pytest.mark.parametrize("producer", ["archive", "record"])
-def test_pending_uncommitted_generation_blocks_new_writers_before_remote_work(
-    shared_repo, tmp_path, monkeypatch, producer
-) -> None:
-    root, remote = shared_repo
-    owner_commit(root, "owner words\n")
-    shared = DataRepo(root)
-    save(shared, make(), expected_revision=None, message="decisions: notes")
-    pending = decision_batch.pending(shared)
-    assert pending is not None
-    advance_remote(tmp_path, remote, "elsewhere.txt")
-    head, before, remote_head = git(root, "rev-parse", "HEAD"), tree_bytes(root), git(remote, "rev-parse", "main")
-    commands = recorded_git(monkeypatch)
-
-    if producer == "archive":
-        with pytest.raises(DecisionsUnavailable, match="finished or abandoned"):
-            decision_archive.archive(root, PROJECT, finished(), STEM, "merged")
-    else:
-        notice = change_record.save(Store(root), finished(), MERGED)
-        assert "finished or abandoned" in notice
-
-    assert not {"fetch", "push", "pull", "rebase", "commit"} & set(commands)
-    assert git(root, "rev-parse", "HEAD") == head
-    assert git(remote, "rev-parse", "main") == remote_head
-    assert tree_bytes(root) == before
-    assert decision_batch.pending(shared).generation == pending.generation
-
-
 def test_an_interrupted_committed_batch_is_not_pushed_by_a_new_writer_and_the_owner_finishes_it(
     shared_repo, tmp_path, monkeypatch
 ) -> None:
@@ -434,7 +355,7 @@ def test_an_interrupted_committed_batch_is_not_pushed_by_a_new_writer_and_the_ow
     with monkeypatch.context() as hooks:
         commands = recorded_git(hooks)
         with pytest.raises(DecisionsUnavailable, match="finished or abandoned"):
-            decision_archive.archive(root, PROJECT, finished(), STEM, "merged")
+            save(shared, make(), expected_revision=None, message="decisions: later")
 
     assert "push" not in commands
     assert git(remote, "rev-parse", "main") == remote_head

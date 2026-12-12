@@ -312,7 +312,7 @@
                 },
                 "scope": {
                   "default": "change",
-                  "enum": ["change", "project"],
+                  "const": "change",
                   "type": "string"
                 }
               },
@@ -1751,7 +1751,7 @@
               },
               "scope": {
                 "default": "change",
-                "enum": ["change", "project"],
+                "const": "change",
                 "type": "string"
               }
             },

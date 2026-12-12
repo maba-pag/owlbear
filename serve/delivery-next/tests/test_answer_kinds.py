@@ -39,7 +39,6 @@ from owlbear_delivery_next.project_host import answers
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.runtimes import step_answers, step_decisions, step_input
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.state_store import decision_archive
 from owlbear_delivery_next.state_store.store import Lock
 from owlbear_delivery_next.workflow_steps import clarification, session_choice, worker_questions
 
@@ -251,9 +250,6 @@ def test_a_confirmed_clarification_within_the_brief_becomes_a_change_decision_in
     run.step()  # the next step: no check again, the decision still in force
 
     assert (len(picking.pickers()), entry in run.held[-1][0]) == (1, True)
-    [archived] = decision_archive._changed("shop-site", c, "stem", "merged")  # noqa: SLF001
-    assert (archived["statement"], archived["title"], archived["scope"]) == (SAID, ASKED, Scope.CHANGE)
-    assert archived["read_back"] == d.at.date().isoformat()  # read back when he confirmed it
 
 
 def test_a_clarification_the_check_finds_changing_the_brief_starts_its_amendment_undelivered_and_undecided(

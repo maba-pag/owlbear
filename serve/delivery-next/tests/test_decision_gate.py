@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, read, write
-from owlbear_delivery_next.change_contracts import tools
+from owlbear_delivery_next.change_contracts import decision_wording, tools
 from owlbear_delivery_next.change_contracts.brief_review import BriefRead, Snapshot
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval, IntentItem
 from owlbear_delivery_next.change_contracts.models import (
@@ -45,7 +45,7 @@ from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import api, environment
 from owlbear_delivery_next.project_host.host import Host
 from owlbear_delivery_next.runtimes import challenge_input, sdk_adapter, step_answers, step_decisions, step_input
-from owlbear_delivery_next.state_store import decision_archive, decision_store, read_backs
+from owlbear_delivery_next.state_store import decision_store, read_backs
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import check, decisions_gate, prepare
 
@@ -131,14 +131,19 @@ def scoped_rules(shared: DataRepo) -> tuple[Decision, Decision, Decision, Decisi
     return project, global_, own, gone
 
 
-def test_a_change_gives_every_role_every_decision_in_force(tmp_path, shared, change_repo, monkeypatch):
-    earlier = Change(slug="notes", brief=Brief(version=1, approved_version=1, approved_at=AT, title="Notes", decisions=[
-        BriefDecision(id=new_id(), question="Where do notes live?", answer="Notes live in one SQLite table.",
-                      origin="decided", scope="project"),
-    ]))  # fmt: skip
-    files, left = decision_archive.archive(shared.root, PROJECT, earlier, "20261021-090000-notes", "merged")
-    assert files
-    assert not left
+def test_a_change_gives_its_planner_every_decision_in_force(tmp_path, shared, change_repo, monkeypatch):
+    put(
+        shared,
+        make(
+            title="Where do notes live?",
+            statement="Notes live in one SQLite table.",
+            origin=Origin.DECIDED,
+            actor="owner",
+            source=f"Change notes, brief v1 approved {AT.isoformat(timespec='seconds')}",
+            rationale="From Change notes (merged).",
+            read_back=AT.date().isoformat(),
+        ),
+    )
     project, global_, own, gone = scoped_rules(shared)
     monkeypatch.setattr(runner.worktree, "ensure", lambda *_a: change_repo)
     seen: list[str] = []
@@ -148,7 +153,7 @@ def test_a_change_gives_every_role_every_decision_in_force(tmp_path, shared, cha
         raise Started
 
     monkeypatch.setattr(runner, "_kept", kept)
-    store = stored(tmp_path, shared, change(scope=()))
+    store = stored(tmp_path, shared, change(K.PLAN, scope=()))
 
     with pytest.raises(Started):
         step(store, change_repo)
@@ -261,10 +266,13 @@ def test_large_set_reaches_consumers_whole(tmp_path):
     c.brief.decisions = [BriefDecision(id=new_id(), question="Where?", answer="In one table.", origin="decided")]
     with step_decisions.using(section):
         build = step_input.build(c, c.plan.tasks[0], tmp_path, [])
+        prepare_check = step_input.check(c, PersonCheck(id="preview", steps=["open the preview"]), tmp_path, [])
+        planner = step_input.plan(c, Profile(), tmp_path, {})
         planned = challenge_input.plan_challenge(c, Profile(), tmp_path, {})
         tree = SimpleNamespace(base="a" * 40, head="b" * 40, changed=())
         review = step_input.review(c, None, tmp_path, tree)
-    assert all(line in message for line in lines for message in (build, planned.message, review.message))
+    assert all(line not in message for line in lines for message in (build, prepare_check))
+    assert all(line in message for line in lines for message in (planner, planned.message, review.message))
     assert all(planned.sources[r.id] == review.sources[r.id] == f"{r.title}: {r.statement}" for r in rules)
     quoted = {"NG-1": "No translations", "SD-1": "Where? -> In one table."}  # every part of the brief can be quoted
     assert all(planned.sources[k] == review.sources[k] == text for k, text in quoted.items())
@@ -406,10 +414,19 @@ def test_a_failed_refresh_stops_publish_and_merge_until_the_owner_clears_it_once
 
 def test_a_long_answer_reaches_the_step_whole(shared):
     words = "Notes live in one SQLite table " + "and stay in it, " * 20 + "until the owner moves them."
-    earlier = Change(slug="notes", brief=Brief(version=1, approved_version=1, approved_at=AT, title="Notes", decisions=[
-        BriefDecision(id=new_id(), question="Where?", answer=words, origin="decided", scope="project")]))  # fmt: skip
-    [path], _ = decision_archive.archive(shared.root, PROJECT, earlier, "20261021-090000-notes", "merged")
-    cut = read(path)
+    rule = put(
+        shared,
+        make(
+            title="Where?",
+            statement=decision_wording.short(words),
+            rationale=decision_wording.rationale(words, "From Change notes (merged)."),
+            origin=Origin.DECIDED,
+            actor="owner",
+            source=f"Change notes, brief v1 approved {AT.isoformat(timespec='seconds')}",
+            read_back=AT.date().isoformat(),
+        ),
+    )
+    cut = read(shared.root / PROJECT / "decisions" / f"{rule.id}.md")
 
     line = step_decisions.entry(cut)
 
@@ -492,7 +509,7 @@ def test_the_hosts_launch_adopts_changed_decisions_and_stops_when_the_gate_canno
     assert environment.launch(host, Lock("c1"), stopped, AT) is stopped  # one stop, not one per host pass
 
 
-def test_a_resumed_worker_receives_the_decisions_with_its_answer_and_its_continuation(
+def test_a_resumed_builder_receives_no_decision_list_with_its_answer_or_continuation(
     tmp_path, shared, change_repo, monkeypatch
 ):
     project, global_, own, gone = scoped_rules(shared)
@@ -526,9 +543,9 @@ def test_a_resumed_worker_receives_the_decisions_with_its_answer_and_its_continu
     assert resumed.startswith(step_answers.answer(asked))
     assert continued.startswith(step_input.CONTINUE)  # the answer reached it before an interruption
     for message in sent:
-        assert message.count(step_decisions.HEAD) == 1
+        assert step_decisions.HEAD not in message
         for rule in (project, global_, own):
-            assert step_decisions.entry(rule) in message
+            assert step_decisions.entry(rule) not in message
         assert gone.id not in message
 
 

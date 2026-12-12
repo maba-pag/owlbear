@@ -13,12 +13,8 @@ from pathlib import Path
 import pytest
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, read
-from owlbear_delivery_next.change_contracts.models import Brief, Change
-from owlbear_delivery_next.change_contracts.models import Decision as ChangeDecision
-from owlbear_delivery_next.local_system import storage_io
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.state_store import (
-    change_record,
     decision_batch,
     decision_recovery,
     decision_store,
@@ -191,70 +187,6 @@ def test_an_owner_edit_to_one_file_keeps_the_whole_batch_as_written(shared, monk
     assert b"Notes live in Postgres." in successor_path.read_bytes()
     assert second_path.read_bytes() == OWNER
     assert decision_batch.pending(shared) is not None
-
-
-def _finished_change() -> Change:
-    brief = Brief(version=2, title="Notes", outcome="Owners keep notes", approved_at=AT)
-    decision = ChangeDecision(id=new_id(), text="Keep notes", origin="decided", at=AT)
-    return Change(slug="notes", brief=brief, decisions=[decision])
-
-
-class _Store:
-    def __init__(self, root: Path) -> None:
-        self.shared, self.name = DataRepo(root), PROJECT
-
-
-def _where(folder: Path, root: Path) -> str:
-    """A synced folder's place under the data root; a folder outside it, such as the root's parent, is named outside."""
-    if not Path(folder).is_relative_to(root):
-        return "outside"
-    return Path(folder).relative_to(root).as_posix() or "."
-
-
-def _trace_syncs(monkeypatch, root: Path, events: list[str]) -> None:
-    """Every folder sync, by path or of a folder `make_dirs` holds open, listed by its place under *root*."""
-    real_fsync, real_sync = storage_io.fsync_dir, storage_io._sync_held  # noqa: SLF001
-
-    def traced_fsync(folder: Path) -> None:
-        events.append(f"fsync {_where(folder, root)}")
-        real_fsync(folder)
-
-    def traced_sync(fd: int, folder: Path) -> None:
-        events.append(f"fsync {_where(folder, root)}")
-        real_sync(fd, folder)
-
-    monkeypatch.setattr(storage_io, "fsync_dir", traced_fsync)
-    monkeypatch.setattr(storage_io, "_sync_held", traced_sync)
-
-
-@pytest.mark.parametrize("existing", [False, True], ids=["new-project", "existing-project"])
-def test_project_directory_links_are_durable_before_decisions_are_published(shared_repo, monkeypatch, existing):
-    root, _ = shared_repo
-    store = _Store(root)
-    if existing:
-        (root / PROJECT / "changes").mkdir(parents=True)
-    else:
-        assert not (root / PROJECT).exists()
-    events: list[str] = []
-    real_publish = decision_sync.publish
-
-    def traced_publish(*args, **kwargs):
-        events.append("publish")
-        return real_publish(*args, **kwargs)
-
-    _trace_syncs(monkeypatch, root, events)
-    monkeypatch.setattr(decision_sync, "publish", traced_publish)
-
-    c = _finished_change()
-    assert change_record.save(store, c, None) == ""
-
-    if existing:
-        assert "fsync ." not in events
-        assert f"fsync {PROJECT}" in events
-        assert "publish" in events
-    else:
-        assert events.index("fsync .") < events.index("fsync " + PROJECT) < events.index("publish")
-    assert (root / PROJECT / "changes/20261021-090000-notes/decisions" / f"{c.decisions[0].id}.md").is_file()
 
 
 @pytest.mark.parametrize("site", ["leaf", "parent"])

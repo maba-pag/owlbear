@@ -187,7 +187,11 @@ def test_premise_sessions_keep_authority_across_successive_amendments(picking, m
     run.step()
     c = run.step()
     assert (c.brief.version, run.roles(told)) == (3, ["build", "shaper", "challenger"] * 2)
-    assert all("Pages are plain HTML" in cfg.message for cfg in picking.told[told:] if cfg.role != tools.PICKER)
+    assert all(
+        ("Pages are plain HTML" in cfg.message) == (cfg.role in {"shaper", "challenger"})
+        for cfg in picking.told[told:]
+        if cfg.role != tools.PICKER
+    )
     assert [k.text for k in c.brief.criteria] == [text]
 
 

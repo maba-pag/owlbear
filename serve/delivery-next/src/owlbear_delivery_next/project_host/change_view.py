@@ -14,7 +14,7 @@ from owlbear_quality.inspect import added
 
 from owlbear_delivery_next.change_flow import exception_gate, loop, quality, worktree
 from owlbear_delivery_next.change_flow.progress import progress
-from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told, unpublished
+from owlbear_delivery_next.change_flow.status import card, told, unloadable, unloadable_told
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.project_host import brief_view, release_look, stop_routes
 from owlbear_delivery_next.state_store import spend_ledger, tool_metrics
@@ -59,7 +59,6 @@ def _row(
             out["reading"]["settings"] = first
     out["title"] = c.brief.title
     out |= card(c, act, now, tool, waiting_since=said.since if view == "list" else None)
-    out["decisions"] = unpublished(c, store.shared.pending if store.shared else None)
     out["progress"] = asdict(progress(c))
     out["spend"] = c.spend.model_dump()
     out["pullback"] = c.pullback.model_dump(mode="json") if c.pullback else None

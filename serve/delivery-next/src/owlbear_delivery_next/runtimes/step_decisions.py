@@ -1,4 +1,4 @@
-"""Render and hold the complete decisions in force for every role's input during a step."""
+"""Render and hold the complete decisions in force for the roles that receive them."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.state_store.decision_archive import WHOLE, whole
+from owlbear_delivery_next.change_contracts.decision_wording import WHOLE, whole
+from owlbear_delivery_next.change_contracts.models import StepKind
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator, Sequence
@@ -64,7 +65,7 @@ def entry(decision: Decision, *, replaced: bool = False, sources: dict[str, str]
 
 
 def section(pinned: Sequence[Decision], replaced: Collection[str] = ()) -> Section:
-    """The section every role of a step reads: each pinned decision whole."""
+    """The section for roles that read the decisions: each pinned decision whole."""
     sources: dict[str, str] = {}
     lines = [entry(d, replaced=d.id in replaced, sources=sources) for d in pinned]
     return Section([HEAD, *(lines or ["- none in force"])], sources)
@@ -107,6 +108,8 @@ def held(sources: dict[str, str] | None = None) -> list[str]:
     return ["", *section.lines]
 
 
-def resumed(message: str) -> str:
+def resumed(message: str, kind: StepKind) -> str:
     """A message to a resumed session with the held section, so decisions accepted since it started reach it."""
+    if kind in {StepKind.BUILD, StepKind.CHECK}:
+        return message
     return "\n".join([message, *held()])

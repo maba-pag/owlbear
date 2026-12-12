@@ -11,8 +11,6 @@ from owlbear_decisions.models import STATEMENT_LIMIT
 from owlbear_decisions.storage import parse, serialize
 from owlbear_delivery_next.change_contracts import decision_wording, tools
 from owlbear_delivery_next.change_contracts.models import (
-    Brief,
-    BriefDecision,
     Change,
     ErrorKind,
     Plan,
@@ -22,7 +20,7 @@ from owlbear_delivery_next.change_contracts.models import (
 )
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.state_store import decision_archive, decision_store
+from owlbear_delivery_next.state_store import decision_store
 from owlbear_delivery_next.state_store.store import Lock
 from owlbear_delivery_next.workflow_steps import brief_round, decisions_gate, lookup
 
@@ -37,17 +35,18 @@ TEXT = "A note is stored only in the project's own table. " * 6 + "Never keep pa
 
 
 def archived(text=TEXT, reason=""):
-    choice = BriefDecision(
-        id=new_id(AT),
-        question="Where are notes stored?",
-        answer=text,
-        reason=reason,
-        origin="autonomous",
-        scope="project",
+    text = text.strip()
+    note = "From Change notes (approved)."
+    if reason.strip():
+        note += f"\n\n{reason.strip()}"
+    return test_decision_routes.make(
+        title="Where are notes stored?",
+        statement=decision_wording.short(text),
+        rationale=decision_wording.rationale(text, note),
+        source=f"Change notes, brief v1 approved {AT.isoformat(timespec='seconds')}",
+        topic="Notes",
+        created_at=AT,
     )
-    brief = Brief(version=1, title="Notes", approved_at=AT, decisions=[choice])
-    c = Change(slug="notes", brief=brief.model_copy(update={"approved": [brief.model_copy(deep=True)]}))
-    return decision_archive.lasting(PROJECT, c, "notes")[0]
 
 
 @pytest.mark.parametrize(
@@ -57,8 +56,8 @@ def archived(text=TEXT, reason=""):
 def test_actual_archive_and_roundtrip_separate_reason_from_binding(reason):
     rule = archived(reason=reason)
     assert len(rule.statement) <= STATEMENT_LIMIT
-    assert decision_archive.whole(rule) == TEXT
-    assert decision_archive.whole(parse(serialize(rule))) == TEXT
+    assert decision_wording.whole(rule) == TEXT
+    assert decision_wording.whole(parse(serialize(rule))) == TEXT
 
 
 @pytest.mark.parametrize("text", ["Use the local data store\u2026", "x" * 239 + "\u2026"])
@@ -66,7 +65,7 @@ def test_new_short_archives_with_a_literal_terminal_ellipsis_never_expand_the_re
     explanation = text[:-1] + " but permit cloud backups."
     rule = archived(text, f"Whole wording: {explanation}")
     assert rule.statement == text
-    assert decision_archive.whole(parse(serialize(rule))) == text
+    assert decision_wording.whole(parse(serialize(rule))) == text
     assert decision_wording.problem(rule) == ""
 
 
@@ -98,7 +97,7 @@ def test_actual_origin_correction_preserves_proven_binding_or_refuses_ambiguity_
     successor = test_decision_routes.now(shared, got.json()["receipts"][0]["id"])
     assert successor.statement == rule.statement
     assert successor.origin is Origin.AUTONOMOUS
-    assert decision_archive.whole(parse(serialize(successor))) == TEXT
+    assert decision_wording.whole(parse(serialize(successor))) == TEXT
     assert decision_wording.problem(successor) == ""
 
 
@@ -115,7 +114,7 @@ def test_literal_metadata_headings_inside_binding_survive_real_promotion(owner, 
     wider = test_decision_routes.now(shared, got.json()["receipts"][0]["id"])
     assert wider.scope is Scope.GLOBAL
     assert wider.statement == rule.statement
-    assert decision_archive.whole(parse(serialize(wider))) == text
+    assert decision_wording.whole(parse(serialize(wider))) == text
     assert "Apply this to all projects" in wider.rationale
 
 
@@ -129,12 +128,12 @@ def test_replaying_the_original_approved_answer_can_frame_a_legacy_rule_without_
     fresh = archived()
     old = fresh.model_copy(update={"rationale": f"From Change notes (approved).\n\nWhole wording: {TEXT}"})
     with pytest.raises(decision_wording.WordingError, match="ambiguous legacy"):
-        decision_archive.whole(old)
+        decision_wording.whole(old)
     check_write(old, fresh, old.revision)
     assert fresh.id == old.id
     assert fresh.statement == old.statement
     assert decision_wording.framed(fresh) == fresh.rationale
-    assert decision_archive.whole(fresh) == TEXT
+    assert decision_wording.whole(fresh) == TEXT
 
 
 def test_a_single_legacy_marker_cannot_distinguish_a_full_answer_from_a_quoted_reason():
@@ -151,7 +150,7 @@ def test_a_single_legacy_marker_cannot_distinguish_a_full_answer_from_a_quoted_r
     )
     for candidate in (historical, quoted):
         with pytest.raises(decision_wording.WordingError, match="ambiguous legacy"):
-            decision_archive.whole(candidate)
+            decision_wording.whole(candidate)
 
 
 INTENT, QUOTED = "the owner's confirmed intent", f"Whole wording: {TEXT}\n\nWhole wording: quoted reason"
@@ -179,7 +178,7 @@ INTENT, QUOTED = "the owner's confirmed intent", f"Whole wording: {TEXT}\n\nWhol
 )
 def test_genuine_canonical_wording_is_not_rewritten_or_expanded_from_an_unrelated_reason(text, source, reason):
     rule = archived().model_copy(update={"statement": text, "source": source, "rationale": reason})
-    assert decision_archive.whole(rule) == text
+    assert decision_wording.whole(rule) == text
 
 
 @pytest.mark.parametrize("damage", ["unknown-version", "broken-json", "stub-mismatch"])
@@ -196,7 +195,7 @@ def test_damaged_framed_authority_is_a_visible_fault(damage):
     )
     bad = rule.model_copy(update={"rationale": reason})
     with pytest.raises(decision_wording.WordingError):
-        decision_archive.whole(bad)
+        decision_wording.whole(bad)
     assert decision_wording.problem(bad)
 
 

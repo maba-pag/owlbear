@@ -9,7 +9,7 @@ When a change is visible to the chat server, raise CHAT and replace the sole cur
 The contract endpoint also reports admit_by: the host refuses a decision save that starts past the
 deadline in X-OwlBear-Admit-By.
 
-The current tools, requests and replies are recorded in tests/fixtures/chat_contract_18.json.
+The current tools, requests and replies are recorded in tests/fixtures/chat_contract_19.json.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from owlbear_delivery_next.local_system import codebase
 
-CHAT = 18
+CHAT = 19
 SUPPORTED = frozenset({CHAT})
 HEADER = "X-OwlBear-Chat"
 USE = "X-OwlBear-Use"

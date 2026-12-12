@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts.models import Exit, Outcome, Waiting
 from owlbear_delivery_next.change_flow import brief_starts
 from owlbear_delivery_next.project_host import brief_routes
-from owlbear_delivery_next.workflow_steps import decision_publication
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -54,6 +53,5 @@ def _approved(store: Store, lock: Lock, c: Change, now: datetime) -> Change:
         c.outcome = Outcome(
             exit=Exit.PENDING, waiting=Waiting.CHAT, who="you", cause=brief_starts.REFUSED, reason=reason, at=now
         )
-        if not why.startswith(decision_publication.REFUSED):  # the publication logs its own refusal
-            store.log(lock, c.slug, {"event": "approval-refused", "at": now.isoformat(), "reason": why})
+        store.log(lock, c.slug, {"event": "approval-refused", "at": now.isoformat(), "reason": why})
     return c

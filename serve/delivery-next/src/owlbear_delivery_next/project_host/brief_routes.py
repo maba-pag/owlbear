@@ -14,12 +14,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from owlbear_delivery_next.change_contracts import brief_review, owner_look
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval
-from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, shaping_capture
+from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, loop, shaping_capture
 from owlbear_delivery_next.settings import profile, rounds
 from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.state_store.briefs import unrevisable
 from owlbear_delivery_next.state_store.store import LockHeldError, StoreError
-from owlbear_delivery_next.workflow_steps import decision_publication, decisions_gate
+from owlbear_delivery_next.workflow_steps import decisions_gate
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -93,7 +93,7 @@ def refused(store: Store, c: Change, body: ApproveBody, view: DataView | None) -
 
 
 def approved(store: Store, lock: Lock, body: ApproveBody) -> str:
-    """Check and record the owner's approval under *lock*, its project decisions published; or why it is refused."""
+    """Check and record the owner's approval under *lock*, or return why it is refused."""
     c = store.read(lock.slug)
     view = decisions_gate.loaded(store)  # one read: the wording is checked on the decisions the baseline pins
     if why := refused(store, c, body, view):
@@ -101,7 +101,8 @@ def approved(store: Store, lock: Lock, body: ApproveBody) -> str:
     now = datetime.now(UTC)  # the decisions in force now are the Change's baseline (TD-419)
     baseline, owed = decisions_gate.pinned(store, c, now, view)
     approval = BriefApproval(at=now, version=body.version, baseline=baseline, unpinned=owed)
-    return decision_publication.approve(store, lock, c, approval)  # TD-453: in force at approval
+    store.write(lock, loop.fold(c, [approval], approval.at))
+    return ""
 
 
 def asked(store: Store, c: Change, body: ChallengeBody) -> str:

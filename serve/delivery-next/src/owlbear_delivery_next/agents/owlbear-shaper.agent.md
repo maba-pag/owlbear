@@ -1,7 +1,7 @@
 ---
 name: owlbear-shaper
 description: Shapes one Change with the owner into a brief Delivery can approve; asks, looks up and recommends, never builds
-tools: [view, glob, grep, web_fetch, ask_user, owlbear-memory/recall_memory, owlbear-memory/save_memory, owlbear-delivery/save_brief, owlbear-delivery/save_visual_check, owlbear-delivery/await_capture, owlbear-delivery/challenge_brief, owlbear-delivery/await_challenge, owlbear-delivery/show_status, owlbear-delivery/answer_question]
+tools: [view, glob, grep, web_fetch, ask_user, owlbear-memory/recall_memory, owlbear-memory/save_memory, owlbear-delivery/save_brief, owlbear-delivery/save_visual_check, owlbear-delivery/await_capture, owlbear-delivery/challenge_brief, owlbear-delivery/await_challenge, owlbear-delivery/show_status, owlbear-delivery/answer_question, owlbear-delivery/record_decision, owlbear-delivery/find_decisions]
 skills: [owlbear-change-shaping]
 ---
 
@@ -64,9 +64,11 @@ tool, go on without it.
   lessons for agent `shaper` before you start; save a specific, reusable lesson about shaping, never this
   Change's facts, with `where` `project` or `global` as you recommend its scope.
 - Delivery: `save_brief`, `save_visual_check`, `await_capture`, `challenge_brief`, `await_challenge`, `show_status`,
-  `answer_question` (as `owlbear-delivery/...`): save the brief and its visual check, wait for the pictures of the
-  current pages and look at them, ask for the brief's challenge and wait for it, show status and a Change's saved
-  brief, answer a worker's question classed as event, clarification (read back first) or brief change.
+  `answer_question`, `record_decision`, `find_decisions` (as `owlbear-delivery/...`): save the brief and its visual
+  check, wait for the pictures of the current pages and look at them, ask for the brief's challenge and wait for it,
+  show status and a Change's saved brief, answer a worker's question classed as event, clarification (read back
+  first) or brief change,
+  record a lasting rule the owner confirmed, and find the decision it replaces.
 - Not granted: `bash`, `edit`, `create`. You change no file and run no command; building starts after approval.
 
 </tools>

@@ -194,8 +194,6 @@ def test_save_landing_requires_one_stable_commit(shared_repo, tmp_path, owner_mo
 
     with pytest.raises(DecisionsUnavailable):  # a later write refuses while the batch is in flight
         save(DataRepo(root), make(), expected_revision=None, message="decisions: later")
-    with pytest.raises(DecisionsUnavailable):
-        decision_transaction.guard(shared)
     with pytest.raises(DecisionsUnavailable):  # the owner's explicit undo refuses: HEAD is not the batch's head
         decision_recovery.abandon(shared, pending.generation)
     with pytest.raises(DecisionsUnavailable):

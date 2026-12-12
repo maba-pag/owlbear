@@ -1897,7 +1897,7 @@ def test_a_refused_approval_the_owner_asked_for_waits_for_him_with_its_whole_rea
     assert (row["error"], row["line"].endswith(why)) == (True, True)
 
 
-def test_an_abandonment_queued_during_the_challenge_publishes_nothing(store, tmp_path, monkeypatch):
+def test_an_abandonment_queued_during_the_challenge_does_not_approve(store, tmp_path, monkeypatch):
     called = []
     monkeypatch.setattr(brief_routes, "approved", lambda *a: called.append(a) or "")
     fake = Fake(store, tmp_path)
@@ -1906,7 +1906,7 @@ def test_an_abandonment_queued_during_the_challenge_publishes_nothing(store, tmp
     fake.host.tick(NOW)
     c = store.read("c1")
     assert (c.step.kind, c.brief.approved_version) == (StepKind.CLEANUP, None)
-    assert (called, c.decisions_published) == ([], [])
+    assert called == []
 
 
 def test_an_approval_killed_before_it_is_written_is_made_by_the_next_pass(store, tmp_path, monkeypatch):
