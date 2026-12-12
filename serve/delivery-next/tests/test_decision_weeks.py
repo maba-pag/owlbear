@@ -79,7 +79,7 @@ def test_the_weeks_count_every_decision_of_the_scope_from_the_files_whatever_the
     dropped = _seed(shared)
     monkeypatch.setattr(decision_routes, "_now", lambda: NOW)
     filters = [{"state": "draft"}, {"retired": "true"}, {"topic": "storage"}, {"origin": "decided"},
-               {"text": "SQLite"}, {"read_back": "pending"}]  # fmt: skip
+               {"text": "SQLite"}, {"read_back": "done"}]  # fmt: skip
     scopes = {"global": [""], "project": [PROJECT], "all": ["", PROJECT], "owlbear": ["", "owlbear"]}
     asked = [(w, {}) for w in scopes] + list(zip(cycle(scopes), filters))  # each filter once, read_back on project's
     store = Store(tmp_path / "store", shared, PROJECT)
@@ -92,7 +92,7 @@ def test_the_weeks_count_every_decision_of_the_scope_from_the_files_whatever_the
         assert [w["week"] for w in weeks] == MONDAYS
         assert sum(w["recorded"] for w in weeks) > sum(w["in_force"] + w["retired"] for w in weeks) > 0
     assert [(w, f, got["weeks"]) for w, f, got in listed] == [(w, f, expected[w]) for w, f in asked]
-    unread = next(got for w, f, got in listed if f == {"read_back": "pending"} and w == "project")
-    assert dropped.id not in {d["id"] for d in unread["decisions"]}
+    confirmed = next(got for w, f, got in listed if f == {"read_back": "done"} and w == "project")
+    assert dropped.id not in {d["id"] for d in confirmed["decisions"]}
     assert dropped.id in {d["id"] for d in listed[list(scopes).index("project")][2]["decisions"]}
     assert dropped.created_at.date().isoformat() >= MONDAYS[0]  # its week's counts stay, as compared above

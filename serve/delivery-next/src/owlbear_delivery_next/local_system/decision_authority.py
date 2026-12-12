@@ -108,8 +108,8 @@ def inactive(repo: DataRepo, ref: str, rel: str, until: float | None) -> str:
     target = next((e.decision for e in entries if e.path == repo.root / rel), None)
     if target is None or target.scope is not Scope.PROJECT:
         return _diagnostic(f"{rel} is not a usable project decision at {commit}")
-    if target.state is not State.IN_FORCE or target.conflict or target.read_back == "pending":
-        return _diagnostic(f"{target.id} is no longer active and clear of owner questions at {commit}")
+    if target.state is not State.IN_FORCE or target.conflict:
+        return _diagnostic(f"{target.id} is no longer active at {commit}")
     unknown = [why for layer, why in unreadable if layer.scope is Scope.GLOBAL or layer.project == target.project]
     if unknown:
         return _diagnostic(f"{target.id}'s authority is incomplete: {'; '.join(unknown)}")

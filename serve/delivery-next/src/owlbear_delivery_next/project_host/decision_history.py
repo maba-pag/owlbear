@@ -10,9 +10,9 @@ if TYPE_CHECKING:
 
 ACTIONS = {
     **{a: a for a in ("replace", "withdraw", "activate", "promote", "exception", "keep", "read-back",
-                      "queue-read-back", "propose", "record", "conflict", "correct-origin",
+                      "propose", "record", "conflict", "correct-origin",
                       "complete")},
-    "proposed": "propose", "queue": "queue-read-back",
+    "proposed": "propose",
 }  # fmt: skip
 
 

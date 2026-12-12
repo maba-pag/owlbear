@@ -5,14 +5,13 @@ import { show, wide } from "./state.mjs";
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// What a scope's list says at a glance: what is in force and drafted, and what waits on the owner.
+// What a scope's list says at a glance: what is in force, drafted or in conflict, and what has findings.
 function said(got) {
   const count = (test) => got.decisions.filter(test).length;
-  const waiting = got.queue?.length ?? 0, conflicts = count((d) => d.conflict);
+  const conflicts = count((d) => d.conflict);
   const problems = count((d) => d.findings && !d.conflict);
-  const tags = html`${waiting ? html`<p-tag compact="true" variant="info">${plural(waiting, "read-back")} waiting
-    </p-tag>` : nothing}
-    ${conflicts ? html`<p-tag compact="true" variant="error">${plural(conflicts, "conflict")}</p-tag>` : nothing}
+  const tags = html`${conflicts ? html`<p-tag compact="true" variant="error">${plural(conflicts, "conflict")}</p-tag>`
+    : nothing}
     ${problems ? html`<p-tag compact="true" variant="warning">${plural(problems, "problem")}</p-tag>` : nothing}`;
   const text = `${count((d) => d.state === "in_force")} in force · ${plural(count((d) => d.state === "draft"),
     "draft")}`;

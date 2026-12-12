@@ -57,7 +57,7 @@ def refusals(
                 and decision.scope is Scope.PROJECT
             ):
                 seen = store.usable(store.files(shared, before.project), before.project)
-                if not seen.active(before.id) or before.read_back == "pending":
+                if not seen.active(before.id):
                     found[before.id] = f"{before.id}: completion authority is no longer active or clear"
                 else:
                     spending.append((before.id, path))

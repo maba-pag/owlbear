@@ -2550,8 +2550,7 @@ def test_decisions_under_all_projects_sum_up_each_scope_and_open_its_view_even_w
     a, b, gone = (registry.register(clone(tmp_path / n)) for n in ("alpha", "beta", "gone"))
     shutil.rmtree(tmp_path / "gone")
     decided(shared, "", "Pages are plain HTML.")
-    decided(shared, "", "Every page has one primary.", read_back="pending", read_back_why="Asked again.",
-            read_back_kind="uncertain")  # fmt: skip
+    decided(shared, "", "Every page has one primary.")
     decided(shared, "owlbear", "Lint once.")
     decided(shared, "alpha", "Notes live in SQLite.")
     decided(shared, "alpha", "Notes sync nightly.", state=State.DRAFT)
@@ -2575,7 +2574,6 @@ def test_decisions_under_all_projects_sum_up_each_scope_and_open_its_view_even_w
         expect(row[b.id].get_by_role("alert", name="Loading", exact=True)).to_have_count(1)
         expect(row[gone.id].locator("p-spinner")).to_have_count(0)
         expect(row["global"]).to_contain_text("2 in force · 0 drafts")
-        expect(row["global"]).to_contain_text("1 read-back waiting")
         expect(row["owlbear"]).to_contain_text("1 in force · 0 drafts")
         expect(row["owlbear"].locator("p-tag", has_text="OwlBear's own")).to_have_count(1)
         expect(row[gone.id]).to_contain_text("gone is replaced: ")
@@ -2646,9 +2644,6 @@ def each_scope_opens_its_view_and_leads_back(page, pds, base: str, row: dict, a:
     page.locator(".entry", has_text="Pages are plain HTML.").locator("summary").click()
     expect(page.locator("#detail")).to_contain_text("Origin")
     expect(page.get_by_role("button", name="Record an exception")).to_have_count(0)  # no project to own one
-    queued = page.locator("#queue .queued")
-    expect(queued.get_by_role("button", name="Still right")).to_have_count(1)
-    expect(queued.get_by_role("button", name="Ignore for now")).to_have_count(0)  # its mark lives in a project's store
     page.get_by_role("link", name="All projects").click()
     expect(page).to_have_url(f"{base}/decisions")
     row["owlbear"].get_by_role("link", name="OwlBear").click()
@@ -2658,7 +2653,6 @@ def each_scope_opens_its_view_and_leads_back(page, pds, base: str, row: dict, a:
     row[a.id].get_by_role("link", name="alpha").click()
     expect(page).to_have_url(f"{base}/decisions?project={a.id}")
     expect(page.locator(".entry", has_text="Notes live in SQLite.")).to_have_count(1)
-    expect(page.locator("#queue .queued").get_by_role("button", name="Ignore for now")).to_have_count(1)
     page.goto(f"{base}/decisions?project=nobody")  # a project no longer listed opens the overview
     expect(page).to_have_url(f"{base}/decisions")
 

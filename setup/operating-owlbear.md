@@ -105,7 +105,7 @@ Existing audit findings remain in Backlog. Entries filed by the suppression revi
 **Suppression reviews** section while untriaged.
 
 A Change page's **Show details** switch, one setting for every Change of every project, adds its review rounds,
-read-backs, amendments, recent activity and tool calls.
+amendments, recent activity and tool calls.
 
 Memory keeps readable entries and names files it could not read; Maintenance shows those diagnostics beside
 the memory folder even when no curation has run. A memory path that exists but is not a readable directory is

@@ -43,7 +43,6 @@ CHAT_TOOLS = {"save_brief", "save_visual_check", "challenge_brief", "show_status
 CHAT_TOOLS |= {"await_challenge"}  # the wait for a brief challenge that outlasts the client's tool limit (contract 3)
 CHAT_TOOLS |= {"await_capture"}  # the wait for the draft's pictures of the current pages (contract 7)
 CHAT_TOOLS |= {"find_decisions", "record_decision", "read_back_decision"}  # TD-419 slice 5a
-CHAT_TOOLS |= {"queue_read_back"}  # TD-427: the read-back queue, not granted to the shaper
 CHAT_TOOLS |= {"retire_decision"}  # TD-450: decisions changed in a lead chat, not granted to the shaper
 CHAT_TOOLS |= {"lookup_decisions"}  # TD-456, TD-459: the picker's answer, not granted to the shaper
 CHAT_TOOLS |= {"await_lookup"}  # #972: the wait for a lookup that outlasts the client's tool limit, not the shaper's

@@ -579,3 +579,31 @@ Under `serve/delivery-next/tests/`:
 
 - `test_decision_archive.py`
 - `test_decision_publication.py`
+
+## read-back-queue
+
+The read-back queue: decisions that waited for the owner's confirmation with a reason and an urgency, queued
+by a chat (`queue_read_back`) or on the Decisions page, listed there with "Still right" and "Ignore for now"
+and on a brief's approval panel. Nothing was ever queued. Confirming a decision as it reads stays, on the page
+and with `read_back_decision`.
+
+Tag: `parked/read-back-queue`, the last commit on `main` containing the subsystem before it was parked.
+
+Read the tag for the old wiring in `owlbear_decisions/{__init__,models}.py`, `commands/mcp_server.py`,
+`project_host/{api,brief_view,change_view,decision_history,decision_routes}.py`,
+`state_store/{decision_actions,decision_completion,decision_origin,decision_transaction}.py`,
+`local_system/decision_authority.py`, `workflow_steps/decisions_gate.py`, `web/decisions.html`,
+`web/pages/changes/{brief,details}.mjs` and `web/pages/decisions/{actions,entry,list,overview,state}.mjs`.
+
+Under `serve/decisions/src/owlbear_decisions/`:
+
+- `readbacks.py`
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `state_store/read_backs.py`
+- `web/pages/decisions/queue.mjs`
+
+Under `serve/delivery-next/tests/fixtures/`:
+
+- `chat_contract_19.json`

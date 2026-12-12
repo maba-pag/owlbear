@@ -68,14 +68,6 @@ def c1(tmp_path) -> tuple[Store, Any]:
     return _c1(Store(tmp_path / "c1"))
 
 
-@pytest.fixture
-def c1_shared(tmp_path, shared_repo) -> tuple[Store, Any]:
-    """``c1`` in project ``shop-site`` of a shared data repository."""
-    shared = DataRepo(shared_repo[0])
-    shared.claim("shop-site", "github.com/acme/shop-site")
-    return _c1(Store(tmp_path / "c1", shared, "shop-site"))
-
-
 def _c1(store: Store) -> tuple[Store, Any]:
     c = Change.model_validate_json((Path(__file__).parent / "fixtures" / "c1_v4_waiting.json").read_text())
     store.write(Lock(c.slug), c)

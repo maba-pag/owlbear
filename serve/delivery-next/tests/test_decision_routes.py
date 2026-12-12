@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_decisions import Decision, Link, LinkType, Origin, ReadBackKind, Scope, State, new_id, write
+from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, write
 from owlbear_decisions.validate import validate_repo
 from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Names, Plan, Step, StepKind, Task
@@ -724,15 +724,10 @@ def test_completion_delegation_does_not_extend_to_other_scopes(owner, owlbear_sh
     assert git(owlbear_shared.root, "rev-parse", "HEAD") == head
 
 
-@pytest.mark.parametrize("problem", ["conflict", "pending", "finding", "wording", "draft"])
+@pytest.mark.parametrize("problem", ["conflict", "finding", "wording", "draft"])
 def test_completion_does_not_hide_unresolved_or_inactive_authority(owner, owlbear_shared, problem):
     fields = {
         "conflict": {"conflict": True},
-        "pending": {
-            "read_back": "pending",
-            "read_back_why": "The remaining intent needs clarification.",
-            "read_back_kind": ReadBackKind.UNCERTAIN,
-        },
         "finding": {"statement": "Finish the single task. " * 20},
         "wording": {
             "statement": "Finish the task\u2026",
@@ -1064,27 +1059,22 @@ def test_an_origin_is_corrected_only_downward_on_the_owners_confirmed_statement(
     assert act(chat, rule, "correct-origin", origin="approved", reason="r", confirmed=True).json()["saved"] is False
 
 
-def test_a_correction_keeps_a_pending_read_back_and_waits_for_a_conflict_to_be_resolved(store, shared):
+def test_a_correction_keeps_the_confirmation_date_and_waits_for_a_conflict_to_be_resolved(store, shared):
     old = make(state=State.REPLACED)
     ours = after(old, title="Ours", origin=Origin.DECIDED, conflict=True)
     theirs = after(old, title="Theirs", origin=Origin.DECIDED, conflict=True)
-    asked = make(origin=Origin.DECIDED, read_back="pending", read_back_why="Still wanted?",
-                 read_back_kind=ReadBackKind.UNCERTAIN)  # fmt: skip
-    seed(shared, old, ours, theirs, asked)
+    confirmed = make(origin=Origin.DECIDED, read_back=AT.date().isoformat())
+    seed(shared, old, ours, theirs, confirmed)
     chat = client(store, CHAT)
 
     competing = act(chat, ours, "correct-origin", origin="approved", reason="r", confirmed=True)
     assert competing.status_code == 409
     assert "resolves the conflict first" in competing.json()["detail"]
-    got = act(chat, asked, "correct-origin", origin="approved", reason="r", confirmed=True).json()
+    got = act(chat, confirmed, "correct-origin", origin="approved", reason="r", confirmed=True).json()
 
     new = now(shared, got["receipts"][0]["id"])
     assert got["saved"] is True
-    assert (new.read_back, new.read_back_why, new.read_back_kind) == (
-        "pending",
-        "Still wanted?",
-        ReadBackKind.UNCERTAIN,
-    )
+    assert new.read_back == confirmed.read_back
 
 
 def test_a_replacement_that_changed_a_rule_keeps_its_origin_and_a_wording_one_is_corrected(store, shared):
@@ -1148,25 +1138,7 @@ def test_read_back_decision_records_only_a_confirmation_and_a_stale_revision_is_
     assert (unconfirmed["saved"], "replacement he confirms" in unconfirmed["error"]) == (False, True)
     assert stale["saved"] is False
     assert (git(shared.root, "rev-parse", "HEAD"), now(shared, rule.id)) == (head, rule)
-    queued = tool("queue_read_back", decision=rule.id, revision=rule.revision,
-                  why="A second team now edits notes.", kind="uncertain")  # fmt: skip
-    assert queued["saved"] is True
-    waiting = now(shared, rule.id)
-    assert (waiting.read_back, waiting.read_back_why, waiting.read_back_kind) == (
-        "pending",
-        "A second team now edits notes.",
-        ReadBackKind.UNCERTAIN,
-    )
-    assert (waiting.origin, waiting.statement, waiting.state, waiting.inherited) == (
-        rule.origin,
-        rule.statement,
-        rule.state,
-        rule.inherited,
-    )
-    subject = git(shared.root, "log", "-1", "--format=%B")
-    assert subject == f"decisions: queue-read-back {rule.id} (uncertain)"
-    assert waiting.read_back_why not in subject
-    got = tool("read_back_decision", decision=rule.id, revision=waiting.revision, confirmed=True)
+    got = tool("read_back_decision", decision=rule.id, revision=rule.revision, confirmed=True)
     assert got["saved"] is True
     read = now(shared, rule.id)
     assert (read.read_back, read.origin, read.statement, read.state, read.inherited) == (

@@ -376,7 +376,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
             out
             | shown_suppressions(store, c)
             | {
-                "brief": brief_view.shown(store, c),
+                "brief": brief_view.shown(c),
                 "criteria": [k.model_dump() for k in c.brief.criteria],
                 "plan": [t.model_dump() for t in c.plan.tasks] if c.plan else [],
                 "plan_versions": versions.plan(c),

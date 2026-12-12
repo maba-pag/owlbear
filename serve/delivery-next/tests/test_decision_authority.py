@@ -10,7 +10,6 @@ from owlbear_decisions import (
     Link,
     LinkType,
     Origin,
-    ReadBackKind,
     Scope,
     State,
     decision_path,
@@ -211,20 +210,6 @@ def test_pinned_authority_classifies_non_utf8_filenames_by_layer(authority, fold
     complete = folder in {"unrelated", "other/decisions"}
     refused = decision_authority.inactive(repo, commit, rel, None)
     assert bool(refused) is (not complete)
-
-
-def test_pinned_pending_read_back_is_not_completion_authority(authority):
-    repo, rule, path = authority
-    pending = rule.model_copy(
-        update={
-            "read_back": "pending",
-            "read_back_why": "Clarify its remaining intent",
-            "read_back_kind": ReadBackKind.UNCERTAIN,
-        }
-    )
-    write(pending, repo.root / "owlbear", expected_revision=rule.revision)
-    assert repo.publish(path, "pending question") == ""
-    assert "owner questions" in decision_authority.inactive(repo, "HEAD", path.relative_to(repo.root).as_posix(), None)
 
 
 def test_pinned_authority_validates_competing_links_from_other_projects(authority):

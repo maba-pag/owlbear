@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_decisions import Decision, Link, LinkType, Origin, ReadBackKind, Scope, State, new_id, write
+from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, write
 from owlbear_decisions.models import STATEMENT_LIMIT
 from owlbear_delivery_next.change_contracts import chat_contract, decision_wording, pick_tools, tools
 from owlbear_delivery_next.change_contracts.decision_records import Decision as ChangeDecision
@@ -362,9 +362,6 @@ def finite_instruction(shared_repo):
         consequences="Keep this delivery's acceptance evidence in its history.",
         links=(Link(type=LinkType.RELATED_TO, target=other.id),),
         read_back=AT.date().isoformat(),
-        read_back_why="The original wording was clarified.",
-        read_back_kind=ReadBackKind.IMPROVEMENT,
-        read_back_settled=("Original wording confirmed.",),
     )
     assert condition not in rule.statement
     for d in (rule, other):

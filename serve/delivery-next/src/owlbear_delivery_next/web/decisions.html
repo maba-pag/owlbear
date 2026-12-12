@@ -18,11 +18,7 @@
   #filters > * { flex: 1 1 11rem; }
   #filters > p-input-text { flex-basis: 100%; }  /* its hint makes it taller than the selects: a line of its own */
   .entries { display: grid; gap: var(--p-spacing-static-sm); margin: 0; padding: 0; list-style: none; }
-  .queued {
-    display: grid; gap: var(--p-spacing-static-sm); padding: var(--p-spacing-static-sm) var(--p-spacing-static-md);
-    background: var(--p-color-surface); border-radius: var(--p-radius-lg);
-  }
-  :is(.queued .title, .entry .tags) {
+  .entry .tags {
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--p-spacing-static-sm);
   }
   .entry .summary {
@@ -34,9 +30,9 @@
   }
   #decisions { display: grid; gap: var(--p-spacing-static-md); }
   .row > .apart { margin-inline-start: auto; }
-  :is(.entry, .queued) :is(.title, li, dd) { overflow-wrap: anywhere; }
-  :is(.entry, .queued) :is(.detail, .form) { display: grid; gap: var(--p-spacing-static-md); min-width: 0; }
-  :is(.entry, .queued) .detail {
+  .entry :is(.title, li, dd) { overflow-wrap: anywhere; }
+  .entry :is(.detail, .form) { display: grid; gap: var(--p-spacing-static-md); min-width: 0; }
+  .entry .detail {
     padding-top: var(--p-spacing-static-sm); border-top: 1px solid var(--p-color-contrast-lower);
   }
   dl.facts {
@@ -46,8 +42,6 @@
   dl.facts dt { font-weight: 600; }
   dl.facts dd { margin: 0; }
   .said { white-space: pre-wrap; }
-  #queue { display: grid; gap: var(--p-spacing-static-sm); }
-  #queue .why { overflow-wrap: anywhere; }
   #receipts { padding: var(--p-spacing-static-sm) var(--p-spacing-static-md); background: var(--p-color-surface);
     border-radius: var(--p-radius-lg); }
 </style>
