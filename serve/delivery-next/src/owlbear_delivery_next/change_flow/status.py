@@ -357,18 +357,6 @@ def card(
     } | ({"waiting": _waited(now - waiting_since)} if waiting_since else {})
 
 
-def unpublished(c: Change, pending: Callable[[], str] | None = None) -> list[str]:
-    """The brief's project decisions its approval committed but did not push, until a later save pushed (TD-453).
-
-    Shown after the Change finished too: its cleanup never pushes them.
-    """
-    left = [p for p in c.decisions_published if p.committed and not p.published]  # planned ones: resume's line
-    if not left or (pending is not None and not pending()):
-        return []
-    titles, why = ", ".join(p.title for p in left), left[-1].notice or "not pushed"
-    return [f"Project decisions not yet pushed: {titles}: {why}; the data repository's next save pushes them"]
-
-
 def _left(events: Sequence[dict[str, Any]], since: datetime | None) -> str:
     """A visual round running in waves: the judges not yet ended when its latest wave started (TD-336)."""
     wave = next((e for e in reversed(events) if e.get("event") == "wave"), None)

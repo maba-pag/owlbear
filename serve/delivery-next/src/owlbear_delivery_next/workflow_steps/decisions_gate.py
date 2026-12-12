@@ -18,14 +18,13 @@ from typing import TYPE_CHECKING
 from owlbear_decisions import Scope, State
 from owlbear_delivery_next.change_contracts.chat_contract import DECISIONS_UNREADABLE
 from owlbear_delivery_next.change_contracts.decision_records import DecisionBaseline, Said
-from owlbear_delivery_next.change_contracts.decision_wording import problem
+from owlbear_delivery_next.change_contracts.decision_wording import problem, whole
 from owlbear_delivery_next.change_contracts.models import ErrorKind, Exit, StepKind, Stop
 from owlbear_delivery_next.change_flow import asking, loop
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.runtimes import step_decisions
 from owlbear_delivery_next.state_store import decision_store, read_backs
-from owlbear_delivery_next.state_store.decision_archive import whole
 from owlbear_delivery_next.workflow_steps import before, check, prepare
 
 if TYPE_CHECKING:
@@ -65,7 +64,7 @@ class Gate:
 
 
 def stem(c: Change) -> str:
-    """The Change's record stem, which its own Change decisions name (`change_record`)."""
+    """The Change's record stem, which its previously archived decisions name."""
     return f"{c.brief.approved_at:%Y%m%d-%H%M%S}-{c.slug}" if c.brief.approved_at else ""
 
 

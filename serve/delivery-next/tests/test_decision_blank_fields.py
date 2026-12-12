@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from owlbear_delivery_next.change_flow.brief_tools import DecisionDraft
 
-DRAFT = {"question": "Which database?", "answer": "Postgres.", "origin": "decided", "scope": "project"}
+DRAFT = {"question": "Which database?", "answer": "Postgres.", "origin": "decided", "scope": "change"}
 
 
 @pytest.mark.parametrize(("field", "blank"), [("question", "   "), ("answer", "\t\n")])

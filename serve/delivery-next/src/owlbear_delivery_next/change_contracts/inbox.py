@@ -7,10 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter, ValidationError
 
-from owlbear_delivery_next.change_contracts.decision_records import (  # noqa: TC001 - pydantic
-    DecisionBaseline,
-    Published,
-)
+from owlbear_delivery_next.change_contracts.decision_records import DecisionBaseline  # noqa: TC001 - pydantic
 from owlbear_delivery_next.change_contracts.models import AnswerKind, Channel, Inputs, Record
 
 
@@ -26,7 +23,6 @@ class BriefApproval(_Item):
     version: int
     baseline: DecisionBaseline | None = None  # None: no data repository, or *unpinned*
     unpinned: bool = False  # the decisions could not be read when the owner approved; the runner asks to pin them
-    published: list[Published] = Field(default_factory=list)  # its project decisions, saved before it was queued
 
 
 class AnswerItem(_Item):

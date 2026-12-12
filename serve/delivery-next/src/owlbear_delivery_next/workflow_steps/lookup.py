@@ -26,14 +26,13 @@ from typing import TYPE_CHECKING, Any
 
 from owlbear_decisions import Decision, Scope, State
 from owlbear_delivery_next.change_contracts import pick_tools
-from owlbear_delivery_next.change_contracts.decision_wording import problem
+from owlbear_delivery_next.change_contracts.decision_wording import problem, whole
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home, processes
 from owlbear_delivery_next.runtimes import loop_owner, sdk_adapter
 from owlbear_delivery_next.settings import roles
 from owlbear_delivery_next.settings.config import GlobalLayer, Layer, MachineLayer, resolve
 from owlbear_delivery_next.state_store import decision_store, spend_ledger
-from owlbear_delivery_next.state_store.decision_archive import whole
 from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, StoreError, read_layer
 from owlbear_delivery_next.workflow_steps import decisions_gate, pick, sessions
 

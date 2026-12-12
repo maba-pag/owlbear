@@ -14,7 +14,6 @@ from owlbear_delivery_next.change_contracts.decision_records import (
     BriefDecision,
     Decision,
     DecisionBaseline,
-    Published,
 )
 from owlbear_delivery_next.change_contracts.env_records import Environment, HandOver, Recipe
 from owlbear_delivery_next.change_contracts.held_records import HeldRecord, PendingChild
@@ -31,7 +30,7 @@ from owlbear_delivery_next.change_contracts.visual_records import (
     VisualStep,
 )
 
-FORMAT = 10
+FORMAT = 11
 DETAIL = 60000  # one review batch: up to 20 new and 20 owner-decided findings of about 1,300 characters
 
 type Actor = Literal["you", "delivery", "github"]
@@ -577,4 +576,3 @@ class Change(Record):
     pending_question: PendingQuestion | None = None
     decisions_baseline: DecisionBaseline | None = None  # pinned at brief approval (TD-419 slice 4)
     decisions_unpinned_at: datetime | None = None  # approved while unreadable: the owner confirms the set to pin
-    decisions_published: list[Published] = Field(default_factory=list)  # the brief's project ones (TD-453)

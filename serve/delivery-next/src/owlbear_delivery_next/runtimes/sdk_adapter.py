@@ -386,7 +386,7 @@ async def _open(client: CopilotClient, st: _Step) -> CopilotSession | None:
             st.finish("unread", detail=said.format(sdk_spend.failed(exc)), classified=said.format(type(exc).__name__))
             return session
         if lessons.sent(events, message):
-            message, resent = step_decisions.resumed(step_input.CONTINUE), False
+            message, resent = step_decisions.resumed(step_input.CONTINUE, cfg.kind), False
     else:
         if cfg.resume:
             if (new := st.replace()) is None:

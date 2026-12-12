@@ -545,24 +545,24 @@ def test_no_selected_rule_is_still_an_empty_success_when_all_scoped_authority_is
     assert done is not None
 
 
-def test_a_real_published_shaping_rules_binding_suffix_survives_every_consumer(picking):
-    """One publication, then each consumer in turn; `differences` writes a new revision, so it reads last."""
+def test_an_archived_shaping_rules_binding_suffix_survives_every_consumer(picking):
+    """Read an archived file in each consumer; `differences` writes a new revision, so it reads last."""
     suffix = "Never retain payment-card numbers."
     text = "Notes use one table, sorted by date, with a header row and no merged cells. " * 4 + suffix
     assert STATEMENT_LIMIT < text.index(suffix) < len(text) <= 500
-    building(
-        picking,
-        decisions=[
-            {
-                "question": "How are the notes stored?",
-                "answer": text,
-                "origin": "decided",
-                "scope": "project",
-            }
-        ],
+    rule = make(
+        title="How are the notes stored?",
+        statement=decision_wording.short(text),
+        rationale=decision_wording.rationale(text, "From Change notes (approved)."),
+        origin=Origin.DECIDED,
+        actor="owner",
+        source=f"Change notes, brief v1 approved {AT.isoformat(timespec='seconds')}",
+        read_back=AT.date().isoformat(),
     )
+    picking.put(rule)
+    building(picking)
     c = picking.change()
-    rule_id = c.brief.decisions[0].id
+    rule_id = rule.id
     view = decision_store.load(picking.shared, PROJECT)
     rule = view.snapshot.get(rule_id).decision
     assert len(rule.statement) <= STATEMENT_LIMIT

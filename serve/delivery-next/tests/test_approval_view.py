@@ -35,7 +35,7 @@ from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.state_store import decision_store, machine_settings, spend_ledger, work_block
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, decision_publication, engine, unset_settings
+from owlbear_delivery_next.workflow_steps import check, decisions_gate, engine, unset_settings
 
 from .test_delivery_target_page import in_dom_order
 from .test_host import inventory_stopped
@@ -1100,14 +1100,9 @@ def test_the_header_offers_abandon_until_the_change_ends_and_sends_it_only_once_
 
 @pytest.mark.browser
 def test_a_refused_approval_shows_its_whole_reason(page_url, pds, monkeypatch, whole_error) -> None:
-    def unavailable(*_args, **_kwargs):
-        error = decision_store.DecisionsUnavailable(whole_error)
-        error.add_note("NOTE-MARK")
-        raise error
-
-    monkeypatch.setattr(decision_publication.decision_archive, "lasting", unavailable)
+    monkeypatch.setattr(decisions_gate, "unworded", lambda *_args: f"{whole_error}\nNOTE-MARK")
     store, base = page_url
-    reason = f"{decision_publication.REFUSED}: DecisionsUnavailable: {whole_error}\nNOTE-MARK"
+    reason = f"brief v2 cannot be approved yet: {whole_error}\nNOTE-MARK"
     with opened(base, "flip", pds) as page:
         page.get_by_role("button", name="Approve v2").click()
         with replied(page, "/approve-brief") as reply:
@@ -1116,5 +1111,3 @@ def test_a_refused_approval_shows_its_whole_reason(page_url, pds, monkeypatch, w
         refused = page.locator(".refused p-inline-notification")
         expect(refused).to_contain_text(reason)
     assert store.read("flip").brief.approved_version is None
-    (event,) = [e for e in store.events("flip") if e.get("event") == "approval-refused"]
-    assert event["reason"] == reason

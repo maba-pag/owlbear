@@ -25,7 +25,6 @@ from owlbear_delivery_next.state_store import settings_carry
 from owlbear_delivery_next.state_store.store import StoreError, read_layer
 from owlbear_delivery_next.workflow_steps import (
     cleanup,
-    decision_publication,
     decisions_gate,
     engine,
     lookup,
@@ -160,7 +159,6 @@ def test_the_decision_gate_asking_for_an_unset_setting_asks_the_owner(monkeypatc
     asked: list[SettingsUnset] = []
     c = change(StepKind.BUILD)
     store = SimpleNamespace(root=tmp_path, read=lambda _slug: c, settings=lambda: None)
-    monkeypatch.setattr(decision_publication, "resume", lambda *_a: c)
     monkeypatch.setattr(runner.clarification, "checked", lambda _s, _l, c: c)
     monkeypatch.setattr(unset_settings, "asked", lambda _s, _l, exc: asked.append(exc))
 

@@ -79,7 +79,6 @@ function card([c, label, variant]) {
       <p class="says whole">${r.evidence}</p></details>` : nothing}
     ${bits.length ? html`<p class="meta">${bits.join(" \u00b7 ")}</p>` : nothing}
     ${(r.overlaps ?? []).map((o) => html`<p class="meta">${o}</p>`)}
-    ${(c.decisions || []).map((d) => html`<p class="meta">${d}</p>`)}
   </li>`;
 }
 

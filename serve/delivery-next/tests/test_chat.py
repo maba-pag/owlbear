@@ -382,7 +382,6 @@ ROW_FIELDS = {
     "quiet",
     "credits",
     "overlaps",
-    "decisions",
     "progress",
     "spend",
     "pullback",

@@ -23,6 +23,7 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
 from owlbear_delivery_next.settings.config import Layer, Settings
+from owlbear_delivery_next.settings.migrations import approval_receipts_dropped
 from owlbear_delivery_next.state_store import config_save, profile_share, project_home, roles_move, step_pids
 from owlbear_delivery_next.state_store.database import (
     STORE_FORMAT,
@@ -252,7 +253,7 @@ class Store:
 
     def read(self, slug: str) -> Change:
         """Read one Change in the current format."""
-        return _parse(self._record(slug), slug, Change, FORMAT, {})
+        return _parse(self._record(slug), slug, Change, FORMAT, {10: approval_receipts_dropped})
 
     def rev(self, slug: str) -> int | None:
         """How often the Change's record was written; None when there is none."""

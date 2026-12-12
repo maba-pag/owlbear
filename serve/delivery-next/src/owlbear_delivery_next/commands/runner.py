@@ -57,7 +57,6 @@ from owlbear_delivery_next.workflow_steps import (
     clarification,
     cleanup,
     conversation,
-    decision_publication,
     decisions_gate,
     design,
     engine,
@@ -160,10 +159,8 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             kind=s.kind,
             worktree=at,
             session_id=s.session or "",
-            message=step_decisions.resumed(told)
-            if resume and s.question_errors
-            else step_decisions.resumed(step_answers.answer(answer))
-            if resume and answer
+            message=step_decisions.resumed(step_answers.answer(answer), s.kind)
+            if resume and answer and not s.question_errors
             else told,
             resume=resume,
             policy=permissions.Policy(at, write=parts.write),
@@ -456,15 +453,14 @@ def _step(store: Store, lock: Lock, change: Change, step: Step | None, repo: Pat
             stop = loop.StepResult(exit=Exit.STOP, reason=failure(exc), stop=exc.stop(now))
             store.write(lock, loop.apply(change, stop, now))
             return
-        try:
-            if (resumed := decision_publication.resume(store, lock, change, datetime.now(UTC))) is None:
+        if step.kind in AGENT:
+            try:
+                if (checked := clarification.checked(store, lock, change)) is None:
+                    return  # TD-461: the clarification's check asked the owner, or waits to run again
+            except SettingsUnset as exc:
+                unset_settings.asked(store, lock, exc)
                 return
-            if step.kind in AGENT and (resumed := clarification.checked(store, lock, resumed)) is None:
-                return  # TD-461: the clarification's check asked the owner, or waits to run again
-        except SettingsUnset as exc:
-            unset_settings.asked(store, lock, exc)
-            return
-        change = resumed
+            change = checked
     try:
         with decisions_gate.gated(store, lock, change, step) as passed:
             if passed is None:  # a gone check's end runs whatever the decisions say

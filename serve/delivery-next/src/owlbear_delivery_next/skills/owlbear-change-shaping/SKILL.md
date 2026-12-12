@@ -109,11 +109,13 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
    choice of yours, as question, answer and origin: `decided` (the owner chose it), `approved` (it
    came with something he approved without being asked) or `autonomous` (you chose it, also when he
    picked "Autonomous (…)", with your `reason`, never the owner's words). Send
-   all of them again with every save, each with its question unchanged so it keeps its identity. Every
-   decision's scope is the owner's: give it `scope: project` (a lasting rule for later Changes in this
-   project) only when he said so and it is intent no code, test or instruction can hold (see
-   Read-Back); otherwise it keeps the default, this Change only. Never change a
-   saved decision's scope yourself; ask him. `specified` names
+   all of them again with every save, each with its question unchanged so it keeps its identity. A decision of
+   the brief holds for this Change. When the owner states a rule for later Changes too (intent that
+   no code, test or instruction can hold; see Read-Back), read it back to him, and once he confirmed it, record it
+   with `record_decision` as confirmed. Before his confirmation record nothing, also no draft. When it changes a
+   decision in force, find that one with `find_decisions` and record the new one as its replacement. The rule is in force once the tool answers that it is saved, whatever becomes of
+   this Change. Any other answer, not saved or unclear, tell him as the tool gives it, and do what it says.
+   `specified` names
    the criteria the owner stated himself (`AC-1`
    is the first); a state or person check he stated himself gets `owner: true`. Everything else is
    your proposal, and the approval page shows it as such. Leave `change` empty for a new Change; pass its handle

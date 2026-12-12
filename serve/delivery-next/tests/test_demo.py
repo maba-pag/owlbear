@@ -285,7 +285,7 @@ def _changes(details: list[str], lists: list[list[dict]], status: dict) -> None:
     asked = next(r for rows in lists for r in rows if r["slug"] == "example-shop-search-filters")
     assert list(asked["question"]) == ["id", "headline", "parts", "options", "details", "cause", "answer_in"]
     assert asked["line"].endswith(f"waiting for you: {asked['question']['headline']}"), asked["line"]
-    assert asked["decisions"] == []  # no publication records: no unpushed-decisions line
+    assert "decisions" not in asked  # the status row has no publication records
     autonomous = {
         "id": "autonomous",
         "label": "Autonomous (In stock only)",

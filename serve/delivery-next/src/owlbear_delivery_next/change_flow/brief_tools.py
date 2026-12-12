@@ -89,11 +89,10 @@ class DecisionDraft(Args):
         description="Why you chose it, in your words, never the owner's; required when origin is autonomous",
         examples=["One table keeps the notes' backup with the rest of the data"],
     )
-    scope: Literal["change", "project"] = Field(
+    scope: Literal["change"] = Field(
         default="change",
-        description="project: a lasting rule for later Changes in this project, only for owner intent no code, "
-        "test or instruction can hold; change: only this Change",
-        examples=["project"],
+        description="Always `change`: a decision of the brief holds for this Change only.",
+        examples=["change"],
     )
 
     @field_validator("question", "answer")

@@ -1208,7 +1208,7 @@ def test_a_new_identical_answer_to_another_question_is_sent_and_an_interrupted_o
     def delivery(qid: str) -> str:
         answer = Answer(text="Done", kind="event", at=NOW)
         asked = Question(id=qid, step=StepKind.BUILD, text="Proceed?", answer=answer)
-        return step_decisions.resumed(step_answers.answer(asked))  # as the runner opens a resumed session with it
+        return step_decisions.resumed(step_answers.answer(asked), asked.step)
 
     message, sends = delivery("q2"), []
     taken_over = repairs.fallback(Task(id="t1", title="t", earlier=message))  # a worker's summary holding it whole

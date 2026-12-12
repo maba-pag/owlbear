@@ -41,8 +41,8 @@ an item updates its issue, and the tracker's gap row when it closes or changes a
 [last version](https://github.com/maba-pag/owlbear/blob/4461a7972278a44a530f92b9c8908564d9a49622/.owlbear/research/owlbear-plan.md) is history. The
 old Delivery redesign programme and
 [its execution plan](https://github.com/maba-pag/owlbear-data/blob/main/owlbear/research/delivery-redesign-execution-plan.md) are superseded history (TD-202).
-The decisions live only in owlbear-data, copied into no repository (D-01M5ZE13N37HZAGJ69VWW69X23); the old decision
-record is Git history (TD-466). Look decisions up with `find_decisions` or
+The lasting decisions live only in owlbear-data, copied into no repository; a Change's own choices stay in its record;
+the old decision record is Git history (TD-466). Look decisions up with `find_decisions` or
 `lookup_decisions` and change them only with the decision tools or the Decisions page.
 
 On the public tracker and its sub-issues, you may cite a decision for this repository by ID and say what it
@@ -87,7 +87,7 @@ what is wrong (TD-150). In OwlBear also:
 
 ### Challenges Run by Hand
 
-PR reviewers get no decisions; the plan and implementation challenges check them (D-01M5ZE13N37HZAGJ69VWW69X23). So a
+PR reviewers get no decisions; the plan and implementation challenges check them. So a
 plan or implementation challenge a chat runs by hand in this repository states the applicable decisions
 (D-01M5ZE1JHR9T1VCC9AZ80VATB5); Delivery's own challenges get theirs from Delivery.
 

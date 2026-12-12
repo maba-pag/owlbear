@@ -1897,7 +1897,7 @@ def test_a_refused_approval_the_owner_asked_for_waits_for_him_with_its_whole_rea
     assert (row["error"], row["line"].endswith(why)) == (True, True)
 
 
-def test_an_abandonment_queued_during_the_challenge_publishes_nothing(store, tmp_path, monkeypatch):
+def test_an_abandonment_queued_during_the_challenge_does_not_approve(store, tmp_path, monkeypatch):
     called = []
     monkeypatch.setattr(brief_routes, "approved", lambda *a: called.append(a) or "")
     fake = Fake(store, tmp_path)
@@ -1906,7 +1906,7 @@ def test_an_abandonment_queued_during_the_challenge_publishes_nothing(store, tmp
     fake.host.tick(NOW)
     c = store.read("c1")
     assert (c.step.kind, c.brief.approved_version) == (StepKind.CLEANUP, None)
-    assert (called, c.decisions_published) == ([], [])
+    assert called == []
 
 
 def test_an_approval_killed_before_it_is_written_is_made_by_the_next_pass(store, tmp_path, monkeypatch):
@@ -1925,3 +1925,14 @@ def test_an_approval_killed_before_it_is_written_is_made_by_the_next_pass(store,
     c = store.read("c1")
     assert (c.brief.approved_version, c.brief.approve_if_clean, c.step.kind) == (2, None, StepKind.PLAN)
     assert c.brief.approved[-1].approve_if_clean is None  # consumed with the approval, never kept in its copy
+
+
+def test_the_approval_the_owner_asked_for_is_made_while_delivery_is_paused(store, tmp_path):
+    """#986: once the round raised nothing, the host approves as the owner's Approve would, even while paused."""
+    fake = Fake(store, tmp_path)
+    save(store, briefed(fake, approving=True))
+    paused(fake, [True])
+    assert fake.host.tick(NOW) == []
+    c = store.read("c1")
+    assert (c.brief.approved_version, c.brief.approve_if_clean, c.step.kind) == (2, None, StepKind.PLAN)
+    assert fake.live == set()  # planning waits only for Resume

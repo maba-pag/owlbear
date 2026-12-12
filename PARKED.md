@@ -67,7 +67,7 @@ Under `serve/delivery-next/tests/`: `test_step_repair.py`.
 
 ## decision-pick
 
-The automatic decision pick before a brief challenge and reassessment at a later step boundary. Delivery now gives its workers and readers the complete list of decisions in force. Explicit decision lookup, clarification and worker option admission remain.
+The automatic decision pick before a brief challenge and reassessment at a later step boundary. Delivery gives the roles that shape, plan and judge a Change the complete list of decisions in force; the builder, the preparer, the visual reviewer and the design judge get none. Explicit decision lookup, clarification and worker option admission remain.
 
 Tag: `parked/decision-pick`, the last commit on `main` containing the subsystem before it was parked.
 
@@ -555,3 +555,27 @@ Under `serve/delivery-next/tests/`:
 
 - `test_guard_hook.py`
 - `test_guard_level.py`
+
+## brief-decision-files
+
+What Delivery wrote into the decision record by itself: at a brief's approval its decisions of scope `project`
+as rules in force, and at cleanup every decision of the finished Change as a file of the Change. A Change's
+decisions now stay in the Change's record; a lasting rule is recorded with `record_decision`. The files written
+before stay in the data repository.
+
+Tag: `parked/brief-decision-files`, the last commit on `main` containing the subsystem before it was parked.
+
+Read the tag for the old wiring in `workflow_steps/cleanup.py`, `project_host/brief_routes.py`,
+`project_host/brief_timer.py`, `commands/runner.py`, `change_contracts/models.py`, `project_host/change_view.py`,
+and `change_flow/brief_tools.py`.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `state_store/change_record.py`
+- `state_store/decision_archive.py`
+- `workflow_steps/decision_publication.py`
+
+Under `serve/delivery-next/tests/`:
+
+- `test_decision_archive.py`
+- `test_decision_publication.py`

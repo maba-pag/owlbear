@@ -24,6 +24,7 @@ from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store.store import Lock, Store
+from owlbear_delivery_next.workflow_steps import decisions_gate
 
 NOW = datetime(2026, 10, 18, 4, tzinfo=UTC)
 K = StepKind
@@ -186,6 +187,26 @@ def test_the_shaper_answers_and_revises_until_the_owner_may_approve_the_version(
     assert shaping.ask_challenge(3, answers=[keep | {"owner_choice": left["question"]}]).status_code == 200
     f2 = shaping.change().brief_read.findings[1]
     assert (f2.state, f2.answer.owner_choice, f2.owner_answer) == ("settled", left["question"], left["answer"])
+
+
+def test_the_brief_cannot_change_while_its_approval_is_recorded(shaping, monkeypatch):
+    shaping.save()
+    shaping.ask_challenge(1)
+    shaping.verdicts += [*first_round(verdict()), verdict()]
+    assert shaping.step().brief.challenged == 1
+    real, said = decisions_gate.pinned, []
+
+    def pinning(*args, **kwargs):
+        said.append(shaping.save(title="Add a farewell page"))  # the shaper saves v2 while the approval holds the lock
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(decisions_gate, "pinned", pinning)
+
+    assert shaping.approve(1).status_code == 200
+
+    assert "try again" in said[0]["errors"][0]
+    c = shaping.change()
+    assert (c.brief.version, c.brief.approved_version, c.step.kind) == (1, 1, StepKind.PLAN)
 
 
 @pytest.mark.parametrize("kind", ["proof", "commitment"])

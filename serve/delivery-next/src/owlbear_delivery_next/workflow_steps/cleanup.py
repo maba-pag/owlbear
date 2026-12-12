@@ -31,7 +31,7 @@ from owlbear_delivery_next.git.remote_git import run_remote_git
 from owlbear_delivery_next.github.provider import BranchState, classify_checks
 from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.settings.config import pref
-from owlbear_delivery_next.state_store import briefs, change_record
+from owlbear_delivery_next.state_store import briefs
 from owlbear_delivery_next.workflow_steps import disposable, engine, pullback
 
 if TYPE_CHECKING:
@@ -428,8 +428,6 @@ def run(ctx: Ctx, c: Change) -> tuple[Change, StepResult]:
     line |= {"kept": str(path)} if kept else {}
     with (ctx.store.root / "history.jsonl").open("a", encoding="utf-8") as out:
         out.write(json.dumps(line) + "\n")
-    if notice := change_record.save(ctx.store, c, proof):
-        ctx.log(c.slug, "change-record", notice=notice)
     if proof and c.step.mode != "abandon":
         c.pullback = pullback.run(ctx.repo, c.names.target, ctx.now, ctx.writer)
         ctx.log(c.slug, "pullback", **c.pullback.model_dump(mode="json", exclude={"at"}))
