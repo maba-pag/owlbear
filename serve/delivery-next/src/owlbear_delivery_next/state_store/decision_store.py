@@ -320,6 +320,8 @@ def _refusals(shared: DataRepo, items: Sequence[Placed]) -> dict[str, str]:
 
 def put_aside(shared: DataRepo) -> list[str]:
     """Stash uncommitted decision files in the clone. The caller holds its lock."""
+    if shared.rebasing():  # the owner's rebase, with what he staged in it, is left alone
+        return []
     status = shared.git("status", "--porcelain", "-z", "--untracked-files=all", "--", DECISION_PATHS)
     if status.returncode:
         msg = f"cannot read uncommitted decisions in {shared.root}: {command_failure.failed(status)}"
