@@ -112,8 +112,8 @@ conversation; approvals, merge consent and recovery happen in the Changes page.
    all of them again with every save, each with its question unchanged so it keeps its identity. A decision of
    the brief holds for this Change. When the owner states a rule for later Changes too (intent that
    no code, test or instruction can hold; see Read-Back), read it back to him, and once he confirmed it, record it
-   with `record_decision`. When it changes a decision in force, find that one with `find_decisions` and record the
-   new one as its replacement. The rule is in force once the tool answers that it is saved, whatever becomes of
+   with `record_decision` as confirmed. Before his confirmation record nothing, also no draft. When it changes a
+   decision in force, find that one with `find_decisions` and record the new one as its replacement. The rule is in force once the tool answers that it is saved, whatever becomes of
    this Change. Any other answer, not saved or unclear, tell him as the tool gives it, and do what it says.
    `specified` names
    the criteria the owner stated himself (`AC-1`
