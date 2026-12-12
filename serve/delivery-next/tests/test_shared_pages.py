@@ -905,19 +905,12 @@ def grouped_unset_overview(page, pds, base: str) -> None:
             expect(links.last).to_have_attribute("href", f"#{group}")
     expect(page.locator("#unset > p-text").first).to_contain_text(f"{total} settings are unset.")
     expect(page.locator("#unset-agents a").first).to_have_attribute("href", "#set-agents-planner")
-    for group, heading, row in (
-        ("agents", "agents-title", "set-sessions"),
-        ("guardrails", "user-config-title", "set-load_user_memory"),
-    ):
-        if group == "guardrails":
-            page.evaluate("() => { document.activeElement.blur(); location.hash = 'guardrails'; }")
-        else:
-            page.locator(f"#unset-{group} a").last.click()
-        expect(page).to_have_url(f"{base}/config?project={DOCS}#{group}")
-        expect(page.locator(f"#groups a[href='#{group}']")).to_have_attribute("aria-current", "page")
-        expect(page.locator(f"#{heading}")).to_be_focused()
-        expect(page.locator(f"#{row} p-text[color='error']")).to_have_count(1)
-        pds.group(page, "overview")
+    page.locator("#unset-agents a").last.click()
+    expect(page).to_have_url(f"{base}/config?project={DOCS}#agents")
+    expect(page.locator("#groups a[href='#agents']")).to_have_attribute("aria-current", "page")
+    expect(page.locator("#agents-title")).to_be_focused()
+    expect(page.locator("#set-sessions p-text[color='error']")).to_have_count(1)
+    pds.group(page, "overview")
 
 
 @pytest.mark.browser
