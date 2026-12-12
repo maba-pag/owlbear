@@ -41,8 +41,7 @@ ROUTES = [  # what chat_client calls, under a project and (the decisions) under 
     ("get", "/chat/brief/{slug}"), ("get", "/chat/challenge/{slug}"), ("get", "/chat/capture/{slug}"),
     ("get", "/chat/decisions"),
     ("post", "/changes/{slug}/answers"),
-    ("get", "/decisions"), ("get", "/decisions/{decision_id}"), ("post", "/decisions/lookup"),
-    ("post", "/decisions/lookups"), ("get", "/decisions/lookups/{lookup_id}"),
+    ("get", "/decisions"), ("get", "/decisions/{decision_id}"), ("get", "/decisions-in-force"),
     ("post", "/decisions/propose"),
     ("get", "/chat/contract"),
     *(("post", f"/decisions/{{decision_id}}/{w}") for w in ("retire", "read-back", "correct-origin")),
@@ -87,7 +86,7 @@ def frozen() -> dict[str, object]:
 
 def test_the_tools_a_chat_server_offers_are_those_of_its_contract():
     """A change a server of this contract could notice raises ``chat_contract.CHAT``, with its own fixture."""
-    assert sorted(chat_contract.SUPPORTED) == [20]
+    assert sorted(chat_contract.SUPPORTED) == [21]
     contract = frozen()
     assert tools() == contract["tools"]
     effect = brief_tools.Replacement.model_json_schema()["properties"]["effect"]["description"]
@@ -168,8 +167,7 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
         "GET /chat/decisions": {"decisions_in_force": []},
         "POST /briefs/challenge": {"slug": "c1-shop", "round": 1},
         "GET /chat/challenge/c1-shop": {"running": False, "version": 2},
-        "GET /decisions": {"available": True, "decisions": []}, "POST /decisions/lookups": {"lookup_id": "L1"},
-        "GET /decisions/lookups/L1": {"running": False, "answer": {"decisions": []}},
+        "GET /decisions": {"available": True, "decisions": []}, "GET /decisions-in-force": {"decisions": []},
         "POST /changes/c1-shop/answers": (409, {"detail": "question q1 is not open"}),
     }, record(code="0" * 64))  # fmt: skip
     monkeypatch.setattr(mcp_server, "_STATE", {"chat": chat})  # show_status answers through its public tool
@@ -178,7 +176,7 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
     said = [chat.save_brief({"title": "t"}), asyncio.run(public).structured_content,
             chat.challenge_brief("c1", 2, []),
             chat.answer_question("c1.q1", "o1", "", {"kind": "event"}), chat.find_decisions("x", "all",
-            include_retired=False), chat.lookup_decisions("q"), chat.write("/decisions/propose", {})]  # fmt: skip
+            include_retired=False), chat.lookup_decisions(), chat.write("/decisions/propose", {})]  # fmt: skip
 
     assert [s.get("error") for s in said] == [None, None, None, "question: c1.q1 is not open", None, None, None]
     assert (said[1]["changes"], said[1]["brief"]) == ([row], {"version": 2})  # the host's row passes through whole
@@ -191,7 +189,7 @@ def test_a_chat_works_whatever_code_its_host_runs_and_never_opens_the_state(monk
         ("GET", "/chat/decisions?change=c1"),
         ("POST", "/briefs/challenge"), ("GET", "/chat/challenge/c1-shop?version=2&round=1"), ("GET", "/changes"),
         ("GET", "/changes"), ("POST", "/changes/c1-shop/answers"), ("GET", "/decisions?text=x&where=all&retired=false"),
-        ("POST", "/decisions/lookups"), ("GET", "/decisions/lookups/L1"), ("POST", "/decisions/propose"),
+        ("GET", "/decisions-in-force"), ("POST", "/decisions/propose"),
     ]  # fmt: skip  # its contract asked once, before the first write
 
 
@@ -476,61 +474,39 @@ def test_a_challenge_wait_ends_under_the_clients_limit_with_every_request_taking
     assert max(took) < 170  # the Copilot client cuts an MCP tool call at 180 s: the old wait took 645
 
 
-class Looking(Answering):
-    """A host whose lookup L1 runs until the virtual *clock* reaches 200 s, then answers as told."""
-
-    def __call__(self, *args, **kwargs):
-        _rec, method, url, body, _timeout = args
-        if method == "GET" and url.endswith("/decisions/lookups/L1") and self.clock() < 200:
-            self.got.append((method, url.split("api/next", 1)[1], body))
-            return 200, {"running": True}
-        return super().__call__(*args, **kwargs)
-
-
-def looking(monkeypatch, answer: dict[str, object]) -> Slow:
-    slow = Slow(monkeypatch, {
-        "GET /chat/contract": SERVES, "POST /decisions/lookups": {"lookup_id": "L1"},
-        "GET /decisions/lookups/L1": {"running": False, "answer": answer},
-    }, Looking)  # fmt: skip
-    slow.host.clock = lambda: slow.now
-    return slow
-
-
-def chat_tool(slow: Slow, name: str, **args: object) -> tuple[dict, float]:
-    """What the MCP tool *name* of *slow*'s chat gave, and how long it took on the virtual clock."""
-    start = slow.now
-    return asyncio.run(mcp_server.mcp.call_tool(name, args)).structured_content, slow.now - start
-
-
-@pytest.mark.parametrize("answer", [{"decisions": [{"id": "D1", "note": "why"}]}, {"failed": "its session ended"}])
-def test_a_lookup_longer_than_the_clients_cut_reaches_the_chat_as_running_then_its_answer(monkeypatch, answer):
-    slow = looking(monkeypatch, answer)
-    monkeypatch.setitem(mcp_server._STATE, "chat", slow.chat)  # noqa: SLF001 - the server's one chat
-    told = [chat_tool(slow, "lookup_decisions", question="q")]
-    while told[-1][0].get("running"):
-        assert told[-1][0] == {"running": True, "lookup_id": "L1", "next": chat_client.AWAIT_LOOKUP}
-        told.append(chat_tool(slow, "await_lookup", lookup_id="L1"))
-    assert told[-1][0] == lookup.agent_reply(answer)  # whole, as the tool gives it: its notes left out
-    assert (len(told) > 2, max(t for _, t in told) < 170, slow.now >= 200) == (True, True, True)  # 180 s: the cut
-    assert [p for m_, p, _ in slow.host.got if m_ == "POST"] == ["/decisions/lookups"]  # started once
-
-    direct = looking(monkeypatch, answer)  # a Python caller waits for the answer, as before
-    assert direct.chat.lookup_decisions("q") == answer
-    assert [p for _, p, _ in direct.host.got].count("/decisions/lookups") == 1
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {
+            "decisions": [
+                {
+                    "id": "D1",
+                    "title": "Notes",
+                    "statement": "Keep notes local.",
+                    "scope": "project",
+                    "origin": "approved",
+                }
+            ]
+        },
+        {"failed": "cannot read rule\ncomplete diagnostic", "unresolved": [{"id": "D1", "reason": "flagged conflict"}]},
+    ],
+)
+def test_a_lookup_returns_the_hosts_whole_answer_to_tools_and_old_checkouts(monkeypatch, answer):
+    chat, host = hosted(monkeypatch, {"GET /chat/contract": SERVES, "GET /decisions-in-force": answer}, record())
+    monkeypatch.setitem(mcp_server._STATE, "chat", chat)  # noqa: SLF001 - the server's one chat
+    assert asyncio.run(mcp_server.mcp.call_tool("lookup_decisions", {})).structured_content == answer
+    assert chat.lookup_decisions() == answer
+    assert lookup.agent_reply(chat.lookup_decisions("a question")) == answer
+    assert host.got == [("GET", "/chat/contract", None), *[("GET", "/decisions-in-force", None)] * 3]
 
 
-def test_a_refused_lookup_start_or_read_says_failed_and_asks_nothing_more(monkeypatch):
-    gone = lookup.GONE.format("L1")
-    slow = Slow(monkeypatch, {
-        "GET /chat/contract": SERVES, "POST /decisions/lookups": (409, {"detail": lookup.BUSY}),
-        "GET /decisions/lookups/L1": (404, {"detail": gone}),
-    })  # fmt: skip
-    assert slow.chat.lookup_decisions("q", chat_client.WAIT) == {"failed": lookup.BUSY}
-    assert slow.chat.await_lookup("L1") == {"failed": gone}
-    assert [(m_, p) for m_, p, _ in slow.host.got if p != "/chat/contract"] == [
-        ("POST", "/decisions/lookups"),
-        ("GET", "/decisions/lookups/L1"),
-    ]  # no read after the refused start, no start for the unknown read
+def test_a_refused_lookup_says_failed_and_asks_nothing_more(monkeypatch):
+    reason = "OwlBear is stopping"
+    chat, host = hosted(
+        monkeypatch, {"GET /chat/contract": SERVES, "GET /decisions-in-force": (503, {"detail": reason})}, record()
+    )
+    assert chat.lookup_decisions() == {"failed": reason}
+    assert host.got == [("GET", "/chat/contract", None), ("GET", "/decisions-in-force", None)]
 
 
 def test_a_wait_for_a_version_that_is_not_the_draft_any_more_gets_the_error_not_the_findings_of_the_draft(monkeypatch):

@@ -449,7 +449,7 @@ MISSING = Spec(
 SPECS = (SUBMIT, ASK, PREMISE, MISSING)
 FIRST_LOOK = "submit_first_look"  # the design judge's own verdict, before the detector's findings reach it
 SCAN_DESIGN = "scan_design"  # the builder's design detector on a UI Change (slice 7)
-LOOKUP = "lookup_decisions"  # which decisions govern a question, answered by the picker (TD-456, TD-459)
+LOOKUP = "lookup_decisions"  # read every decision in force for the Change
 PICKER = "picker"  # an SDK-only session whose one tool is its result (TD-459)
 CURATOR = "curator"  # automatic memory curation: its memory tools, then its report as its result (item 5 slice 4)
 # Sessions that judge with a verdict whatever their role, such as the reviewer's screenshot judgement (TD-108)

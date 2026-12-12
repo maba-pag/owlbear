@@ -24,12 +24,7 @@ from owlbear_decisions import Origin, Scope, State
 from owlbear_decisions.models import ID_PATTERN
 from owlbear_decisions.snapshot import CONFLICT
 from owlbear_delivery_next.change_contracts import decision_wording
-from owlbear_delivery_next.project_host import (
-    decision_history,
-    decision_validation,
-    exception_routes,
-    lookup_routes,
-)
+from owlbear_delivery_next.project_host import decision_history, decision_validation, exception_routes
 from owlbear_delivery_next.state_store import (
     decision_actions,
     decision_cache,
@@ -40,6 +35,7 @@ from owlbear_delivery_next.state_store import (
 from owlbear_delivery_next.state_store.decision_actions import Effect
 from owlbear_delivery_next.state_store.decision_errors import IN_PROGRESS, SAVING
 from owlbear_delivery_next.state_store.store import StoreError
+from owlbear_delivery_next.workflow_steps import lookup
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -339,34 +335,41 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
             "weeks": weeks,
         }  # fmt: skip
 
+    @routes.get("/decisions-in-force")
+    def in_force() -> dict[str, Any]:
+        return lookup.chat(shared(), folder())
+
     @routes.get("/decisions/{decision_id}")
     def one(decision_id: str, project: In) -> dict[str, Any]:
-        data = shared()
-        view = _view(data, at(project))
-        entry = view.snapshot.get(decision_id)
-        if entry is None:
-            raise HTTPException(404, "no such decision in this project's view")
-        d, (links, linked_from) = entry.decision, _linked(view, entry)
-        more = d.model_dump(mode="json", include={"rationale", "consequences", "actor", "source"})
-        problems = [{"rule": f.rule, "message": f.message} for f in view.snapshot.findings_for(d.id)]
-        rivals = [r.model_dump(mode="json", include={"id", "title"}) | {"revision": r.revision}
-                  for r in decision_actions.rivals(view, d, data)]  # fmt: skip
-        try:
-            redecide = d.state is State.DRAFT and decision_actions.redecision(data, view, d)
-        except decision_store.DecisionsUnavailable as exc:
-            raise HTTPException(409, f"{exc} ({exc.action})") from exc
-        return _row(view, entry) | more | {
-            "links": links,
-            "linked_from": linked_from, "problems": problems, "history": decision_history.read(data, entry),
-            "rivals": rivals, "redecide": redecide,
-        }  # fmt: skip
+        return _detail(shared(), at(project), decision_id)
 
     _owner_routes(routes, shared, at, mine)
     if store is not None:
         routes.include_router(exception_routes.router(store))
     _shared_routes(routes, shared, at)
-    routes.include_router(lookup_routes.router(shared, folder, store))
     return routes
+
+
+def _detail(data: DataRepo | None, project: str, decision_id: str) -> dict[str, Any]:
+    """The decision, its history and the actions available in this project's view."""
+    view = _view(data, project)
+    entry = view.snapshot.get(decision_id)
+    if entry is None:
+        raise HTTPException(404, "no such decision in this project's view")
+    d, (links, linked_from) = entry.decision, _linked(view, entry)
+    more = d.model_dump(mode="json", include={"rationale", "consequences", "actor", "source"})
+    problems = [{"rule": f.rule, "message": f.message} for f in view.snapshot.findings_for(d.id)]
+    rivals = [r.model_dump(mode="json", include={"id", "title"}) | {"revision": r.revision}
+              for r in decision_actions.rivals(view, d, data)]  # fmt: skip
+    try:
+        redecide = d.state is State.DRAFT and decision_actions.redecision(data, view, d)
+    except decision_store.DecisionsUnavailable as exc:
+        raise HTTPException(409, f"{exc} ({exc.action})") from exc
+    return _row(view, entry) | more | {
+        "links": links,
+        "linked_from": linked_from, "problems": problems, "history": decision_history.read(data, entry),
+        "rivals": rivals, "redecide": redecide,
+    }  # fmt: skip
 
 
 def _confirmed(body: SuccessorBody) -> None:

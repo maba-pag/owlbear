@@ -30,7 +30,7 @@ SESSIONS: dict[str, Role] = {
     "amendment-challenge": "challenger",  # its independent verdict (TD-185)
     "amendment-reconsider": "challenger",  # an amendment finding the owner sent back with a note (TD-193)
     "memory-curation": "curator",  # one memory folder's automatic curation (item 5 slice 4)
-    "decision-pick": "picker",  # the explicit decision lookup's session limit
+    "decision-pick": "picker",  # historical spend and step records only
     "clarification-check": "picker",  # an owner's clarification against the approved brief (TD-461)
     "question-admission": "picker",  # exact executable options and checked recommendations (#1063)
     "exception-judgment": "quality-judge",

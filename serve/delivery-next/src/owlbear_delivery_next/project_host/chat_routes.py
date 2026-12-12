@@ -80,7 +80,7 @@ def decisions(store: Store, change: Change | None) -> dict[str, list[dict[str, s
         raise HTTPException(409, why)
     if change is not None:
         found += lookup.own(change, store.name, found)
-    return {"decisions_in_force": [lookup.row(d, "") for d in found]}
+    return {"decisions_in_force": [lookup.row(d) for d in found]}
 
 
 def router(store: Store, read: Callable[[str], Change], folder: Callable[[str, ShapingCapture], Path]) -> APIRouter:

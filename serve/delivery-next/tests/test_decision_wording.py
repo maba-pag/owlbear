@@ -200,7 +200,7 @@ def test_damaged_framed_authority_is_a_visible_fault(damage):
 
 
 @pytest.mark.parametrize("boundary", ["worker", "chat"])
-def test_ambiguous_legacy_authority_refuses_the_whole_lookup_before_a_picker(shared, store, monkeypatch, boundary):
+def test_ambiguous_legacy_authority_refuses_the_whole_lookup(shared, store, boundary):
     good = Decision(
         id=new_id(),
         title="Other rule",
@@ -215,18 +215,11 @@ def test_ambiguous_legacy_authority_refuses_the_whole_lookup_before_a_picker(sha
     write(good, shared.root / PROJECT)
     bad = legacy_ambiguous()
     write(bad, shared.root / PROJECT)
-    calls = []
-    monkeypatch.setattr(lookup, "_ran", lambda *_args: calls.append("must not run"))
-    if boundary == "worker":
-        result, done = lookup.worker(store, Lock("notes"), Change(slug="notes"), "Which rules?")
-    else:
-        result, done = lookup.chat(shared, PROJECT, "Which rules?", store.settings)
+    result = lookup.worker(store, Change(slug="notes")) if boundary == "worker" else lookup.chat(shared, PROJECT)
     assert result["failed"]
     assert "decisions" not in result
     assert {row["id"] for row in result["unresolved"]} == {bad.id}
     assert all(row["reason"] for row in result["unresolved"])
-    assert done is None
-    assert calls == []
 
 
 def test_ambiguous_wording_stops_a_brief_read_and_is_reported_to_shaping(picking):
@@ -250,13 +243,12 @@ def test_ambiguous_wording_stops_a_brief_read_and_is_reported_to_shaping(picking
     )
 
 
-def test_a_foreign_project_legacy_ambiguity_does_not_poison_this_projects_lookup(shared, store):
+def test_a_foreign_project_legacy_ambiguity_does_not_poison_this_projects_lookup(shared):
     other = shared.root / "elsewhere"
     other.mkdir()
     write(legacy_ambiguous().model_copy(update={"project": "elsewhere"}), other)
-    result, done = lookup.chat(shared, PROJECT, "Which rules?", store.settings)
+    result = lookup.chat(shared, PROJECT)
     assert result == {"decisions": [], "note": lookup.NONE}
-    assert done is None
 
 
 def test_an_ordinary_short_archive_keeps_a_literal_whole_heading_in_its_reason():

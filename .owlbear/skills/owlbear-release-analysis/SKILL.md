@@ -73,8 +73,7 @@ Find OwlBear's call sites with `rg`, starting from `runtimes/` in `serve/deliver
 
 ## 4. Check against the decisions
 
-Ask `lookup_decisions` one question that names the update and the changes it touches; one lookup at a time, retrying
-on "another lookup is running". Check each must-change and use item against the answer and name the decisions it
+Read the decisions in force with `lookup_decisions`. Check each must-change and use item against the list and name the decisions it
 touches or breaks. If the lookup fails, say the decisions are unavailable and why, never that none apply. The
 decisions stay in the chat: none of their text goes into a commit, pull request or comment; cite their ids only.
 

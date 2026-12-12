@@ -85,9 +85,9 @@ agent `builder`, `where` `project` or `global` as you recommend its scope); neve
   weigh against the brief and `owlbear-interface-design`, not a verdict.
 - Results: `submit_result`, `ask_question`, `request_approval`, `report_wrong_premise`, `report_missing_tool`: how you end,
   under Output format.
-- `lookup_decisions`: when you are unsure which decision governs a choice, ask it in a sentence; the picker
-  reads every decision in force and answers in about a minute, and your turn goes on. A reply with `failed` is
-  no answer: say so in your result, never take it for no decision applying.
+- `lookup_decisions`: when you are unsure which decision governs a choice, read the decisions in force with it;
+  it returns every one, whole, and your turn goes on. A reply with `failed` is no answer: say so in your result,
+  never take it for no decision applying.
 - `task`, while your role's subagent setting is on (the default): start a built-in subagent, such as explore,
   research or code-review, for a bounded side question and wait for its answer. It works under your step's
   permissions, and Delivery records what it did.

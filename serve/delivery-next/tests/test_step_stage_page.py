@@ -85,13 +85,11 @@ def test_the_shown_stage_follows_a_builders_and_a_reviewers_events(tmp_path, pds
             shows("starting: greet")
             logged(store, lock, "r1", "reviewer", "session", id="r1", resumed=False)
             shows("reviewing: greet")
-            logged(store, lock, "r1", "reviewer", "tool", tool="lookup_decisions", accepted=True, errors=[])
-            logged(store, lock, "p1", "picker", "session", id="p1", resumed=False)
+            admission = "c1-question-admission-12345678"
+            logged(store, lock, admission, "picker", "session", id=admission, resumed=False)
             shows("checking decisions: greet")
-            logged(
-                store, lock, "p1", "picker", "tool", tool="submit_result", accepted=True, errors=[]
-            )  # the picker's own
-            logged(store, lock, "p1", "picker", "ended", ending="result")
+            logged(store, lock, admission, "picker", "tool", tool="submit_result", accepted=True, errors=[])
+            logged(store, lock, admission, "picker", "ended", ending="result")
             shows("reviewing: greet")
             logged(store, lock, "r1", "reviewer", "tool", tool="submit_result", accepted=True, errors=[])
             shows("handing in its verdict: greet")
