@@ -316,7 +316,8 @@ def _put_aside_decisions(machine: Machine) -> None:
         with shared.locked():
             paths = decision_store.put_aside(shared)
     except (data_repo.DataRepoError, OSError) as exc:
-        _undecided(machine, f"uncommitted decisions could not be put aside: {failure(exc)}")
+        effect = "so a read may hold a save that never finished"
+        _undecided(machine, f"uncommitted decisions could not be put aside, {effect}: {failure(exc)}")
         return
     if paths:
         _undecided(machine, f"uncommitted decisions were put aside in a Git stash in {shared.root}: {', '.join(paths)}")
