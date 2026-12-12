@@ -5,11 +5,11 @@ export const GROUPS = [["overview", "Overview"], ["agents", "Agents and runs"], 
   ["memory", "Memory"], ["checks", "Checks and merge"], ["project", "Project"], ["this-machine", "This machine"]];
 
 // Each group's sections and rows by the names their ids start with: a heading's (agents-title), a table's, a row's
-// (set-guard_level) or a control's (global-machine-channel). An old address names one of them; "runs" was a group.
+// (set-load_user_memory) or a control's (global-machine-channel). An old address names one of them; "runs" was a group.
 const PARTS = {
   overview: ["scope", "unset", "across", "reads"],
   agents: ["agents", "models", "shaper", "subagents", "limits", "runs", "rounds", "at-once", "sessions"],
-  guardrails: ["user-config", "load_user", "guard"],
+  guardrails: ["user-config", "load_user"],
   memory: ["memory", "curation", "curator_threshold"],  // the curation section and its threshold moved here
   checks: ["general", "widths", "design_failures", "merge", "prefs", "pr", "github_account"],
   project: ["folder", "rename"],
@@ -46,7 +46,7 @@ export function draftGroup(key) {
   const [head] = key.split(".");
   if (head === "machine") return "this-machine";
   if (head === "memory" || head === "curator_threshold") return "memory";
-  if (head.startsWith("load_user_") || head === "guard_level") return "guardrails";
+  if (head.startsWith("load_user_")) return "guardrails";
   const checks = ["widths", "design_failures", "prefs", "pr_labels", "pr_marker", "github_account"];
   return checks.includes(head) ? "checks" : "agents";
 }

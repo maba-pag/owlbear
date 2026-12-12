@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from owlbear_delivery_next.change_contracts import permissions, tools
+from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, IntentItem, Recovery
 from owlbear_delivery_next.change_contracts.models import (
     Brief,
@@ -309,25 +309,9 @@ def test_pause_is_never_delivered_to_the_session_after_resume() -> None:
     assert [p.id for p in c.questions if p.answer and not p.effect_observed_at] == []  # the runner resumes with these
 
 
-def shell(text: str) -> SimpleNamespace:
-    """One SDK shell permission request for *text*."""
-    command = SimpleNamespace(identifier=text.split(maxsplit=1)[0])
-    segment = SimpleNamespace(full_command_text=text)
-    return SimpleNamespace(
-        kind="shell",
-        commands=[command],
-        command_segments=[segment],
-        full_command_text=text,
-        possible_paths=(),
-        possible_urls=(),
-    )
-
-
-def test_denials_record_the_programs_they_name() -> None:
-    piped = permissions.Request("shell", ("cd web && /usr/local/bin/docker ps | grep api",))
-    assert permissions.identities(piped) == {"docker", "grep"}
-    assert permissions.identities(permissions.Request("mcp", tool="Fetch")) == {"fetch"}
-    assert permissions.identities(permissions.Request("url")) == {"url"}
+def test_denials_record_the_tools_they_name(monkeypatch) -> None:
+    offered = []
+    monkeypatch.setattr(sdk_adapter.preload, "tools", lambda *_: offered)
     cfg = sdk_adapter.Session(
         K.BUILD,
         Path(),
@@ -340,11 +324,12 @@ def test_denials_record_the_programs_they_name() -> None:
         journal=sdk_adapter.Journal(event=lambda _e: None),
     )
     st = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None))  # noqa: SLF001
-    st.permission(shell("docker compose up > log"), None)
-    assert list(st.run.denied) == ["docker"]
-    assert st.run.denied["docker"] == st.run.denials[-1]
-    st.permission(shell("docker ps"), None)
-    assert st.run.denied == {}  # a later allowed use of the program supersedes its denial
+    request = SimpleNamespace(kind="mcp", tool_name="Fetch", server_name="example")
+    st.permission(request, None)
+    assert st.run.denied == {"fetch": st.run.denials[-1]}
+    offered.append("example/Fetch")
+    st.permission(request, None)
+    assert st.run.denied == {}  # a later allowed use of the tool supersedes its denial
 
 
 def test_a_conversation_task_stops_on_setup_and_keeps_window_tools_reserved() -> None:

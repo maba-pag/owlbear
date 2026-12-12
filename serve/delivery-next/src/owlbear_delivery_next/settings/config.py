@@ -15,7 +15,6 @@ from typing import Annotated, Any, Literal, get_args, overload
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from owlbear_delivery_next.change_contracts.models import Context, Effort, Record, Role
-from owlbear_delivery_next.change_contracts.permissions import Level  # noqa: TC001 - pydantic resolves it at runtime
 from owlbear_delivery_next.change_contracts.preparation import DataPermissions, Preparation
 from owlbear_delivery_next.change_contracts.profile_record import named
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy
@@ -135,7 +134,6 @@ class Layer(Record):
     load_user_instructions: bool | None = None
     load_user_skills: bool | None = None
     load_user_memory: bool | None = None  # D-01M69EBRBBW97001KZ43C0BJM1: Copilot Memory in Delivery's sessions
-    guard_level: Level | None = None  # D-01M6DX04FRP680Z4GGHK5B9VRC: what the shell guard refuses or warns about
     github_account: str | None = None  # TD-402: a login, or ``repository-owner``; the account of GitHub writes
     sessions: int | None = Field(default=None, ge=1)  # TD-336: agent sessions at once in a project, layered
 
@@ -309,7 +307,6 @@ class Settings(Record):
     load_user_instructions: bool | None = None  # D-01M5YE4P5317N1HWD0QN6N05E0: unset refuses a step's session
     load_user_skills: bool | None = None
     load_user_memory: bool | None = None
-    guard_level: Level | None = None
     github_account: str | None = None
     sessions: int | None = None
     prefs: Prefs = Field(default_factory=Prefs)  # R15: each field None where no layer sets it
@@ -396,7 +393,6 @@ def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | No
             "load_user_instructions",
             "load_user_skills",
             "load_user_memory",
-            "guard_level",
             "github_account",
             "sessions",
         )

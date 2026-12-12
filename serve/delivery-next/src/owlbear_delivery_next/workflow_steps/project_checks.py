@@ -50,19 +50,11 @@ def prove(
     commit: str,
     check_command: tuple[str, str],
     log: Callable[[dict[str, Any]], None],
-    *,
-    admit: Callable[[Path], None] | None = None,
 ) -> Proof:
     """Run a check and its detected installs in a fresh detached copy of one commit."""
     package, command = check_command
-    with detached(repo, commit) as at:
-        if admit is not None:
-            admit(at)
-        return _prove(at, commit, package, command, log)
 
-
-def _prove(at: Path, commit: str, package: str, command: str, log: Callable[[dict[str, Any]], None]) -> Proof:
-    def run(home: str, cmd: str) -> Trial:
+    def run(at: Path, home: str, cmd: str) -> Trial:
         result = check.measured(["/bin/sh", "-c", check_hint.qualified(home, cmd)], at, log)
         log({
             "event": "project-check-proof", "head": commit, "package": home, "command": cmd,
@@ -70,14 +62,15 @@ def _prove(at: Path, commit: str, package: str, command: str, log: Callable[[dic
         })  # fmt: skip
         return Trial(home, cmd, result.reason, result.output, result.exit_code, result.elapsed_seconds)
 
-    detected = Profile(entries=profile.package_entries(at))
-    installed: list[Trial] = []
-    for home, install in worktree.installs(detected, [package]):
-        tried = run(home, install)
-        installed.append(tried)
-        if tried.exit_code != 0:
-            return Proof(commit, command, tuple(installed), None)
-    return Proof(commit, command, tuple(installed), run(package, command))
+    with detached(repo, commit) as at:
+        detected = Profile(entries=profile.package_entries(at))
+        installed: list[Trial] = []
+        for home, install in worktree.installs(detected, [package]):
+            tried = run(at, home, install)
+            installed.append(tried)
+            if tried.exit_code != 0:
+                return Proof(commit, command, tuple(installed), None)
+        return Proof(commit, command, tuple(installed), run(at, package, command))
 
 
 def gates(cause: str | None) -> bool:

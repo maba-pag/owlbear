@@ -11,7 +11,6 @@ from owlbear_delivery_next.change_contracts import (
     approval_tools,
     brief_review,
     dispute_tools,
-    permissions,
     pick_tools,
     tools,
 )
@@ -49,8 +48,6 @@ from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.runtimes import missing
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from owlbear_delivery_next.change_contracts.check_proof import Proof
 
 type Ending = Literal[
@@ -110,12 +107,11 @@ class Run:
         """Count one wrong tool choice of *kind*."""
         self.wrong[kind] = self.wrong.get(kind, 0) + 1
 
-    def deny(self, names: Iterable[str], reason: str) -> None:
-        """Keep the guard's denial of the programs *names*; one that is no bypass attempt is a wrong choice."""
+    def deny(self, name: str, reason: str) -> None:
+        """Record a permission denial as a wrong tool choice."""
         self.denials.append(reason)
-        self.denied |= dict.fromkeys(names, reason)
-        if not permissions.bypass(reason):
-            self.count("denied")
+        self.denied[name] = reason
+        self.count("denied")
 
 
 class ReturnedRunError(Exception):

@@ -525,3 +525,33 @@ Under `tests/`:
 
 - `retro_fixture.json`
 - `retro_fixture.py`
+
+## shell-guard
+
+The reading of a step's shell commands: the refusal of writes in read-only steps, the refusal or warning of
+hook, signing and force-push bypasses by the guard level, the warning hook, the setting `guard_level` with
+its Settings panel, and the check finder's admission of a proposed check command. A step's shell request is
+now allowed. Delivery still resets a Change's read-only worktree before each session and voids a run that
+moved a ref or changed shared Git settings; it does not see a write outside that worktree. A `guard_level`
+value in a settings file is ignored, and a save of that layer drops it; if the guard comes back, the level
+is set again.
+
+Tag: `parked/shell-guard`, the last commit on `main` containing the subsystem before it was parked.
+
+Read the tag for the old `change_contracts/permissions.py` and `tests/test_permissions.py` and the old wiring in the
+SDK, run results, check finder, Settings, and Activity.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `change_contracts/git_reading.py`
+- `change_contracts/guard_readers.py`
+- `change_contracts/shell_walk.py`
+- `local_system/shell_parse.py`
+- `local_system/shell_programs.py`
+- `local_system/shell_words.py`
+- `runtimes/guard_hook.py`
+
+Under `serve/delivery-next/tests/`:
+
+- `test_guard_hook.py`
+- `test_guard_level.py`

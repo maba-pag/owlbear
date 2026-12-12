@@ -18,13 +18,12 @@ from copilot.rpc import PermissionDecisionApproveOnce, PermissionDecisionReject
 
 from owlbear_delivery_next.change_contracts import tools
 from owlbear_delivery_next.change_contracts.models import StepKind
-from owlbear_delivery_next.change_contracts.permissions import decide, identities, view
+from owlbear_delivery_next.change_contracts.permissions import decide, view
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import data_repo, pds_skill, preload, processes
 from owlbear_delivery_next.local_system.mask import redact
 from owlbear_delivery_next.local_system.processes import Termination, verdict
 from owlbear_delivery_next.runtimes import (
-    guard_hook,
     lessons,
     sdk_spend,
     sdk_teardown,
@@ -231,10 +230,7 @@ class _Step(StepTools):
             self.cfg.journal.now({"tool": tool, "summary": summary(tool, arguments), "at": at})
 
     def pre_tool(self, data: PreToolUseHookInput, _invocation: object) -> PreToolUseHookOutput | None:
-        warning, wait = guard_hook.pre_tool(self, data), shell_waits.capped(data)
-        if warning and wait:  # a command the guard warns about that also asks for a long wait: both texts
-            wait["additionalContext"] = f"{warning['additionalContext']}\n\n{wait['additionalContext']}"
-        return wait or warning
+        return shell_waits.capped(data)
 
     def permission(
         self, request: PermissionRequest, _invocation: object
@@ -242,14 +238,14 @@ class _Step(StepTools):
         req = view(request)
         user = self.cfg.user
         offered = frozenset(preload.tools(role_of(self.cfg), self.cfg.job))
-        reason = decide(self.cfg.policy, req, offered, memory=user.memory, level=user.guard)
+        reason = decide(self.cfg.policy, req, offered, memory=user.memory)
+        name = (req.tool or req.kind).lower()
         if reason is None:
-            for name in identities(req):  # a later allowed use supersedes an earlier denial of the same program
-                self.run.denied.pop(name, None)
+            self.run.denied.pop(name, None)
             return PermissionDecisionApproveOnce()
         reason = redact(reason)
-        self.run.deny(identities(req), reason)
-        denied = [redact(t) for t in req.commands] or [redact(str(p)) for p in req.paths]
+        self.run.deny(name, reason)
+        denied = [redact(str(p)) for p in req.paths]
         self.log(event="denied", kind=req.kind, request=denied, reason=reason)
         return PermissionDecisionReject(feedback=f"Denied: {reason}")
 
@@ -296,7 +292,7 @@ class _Step(StepTools):
             "permissions": {"on_request": self.permission},
             "hooks": {
                 "handlers": {
-                    # the shell guard's warnings (D-01M6DX04FRP680Z4GGHK5B9VRC) and the cap on shell waits
+                    # the cap on shell waits
                     "on_pre_tool_use": self.pre_tool,
                 },
                 "enable_repository_hooks": False,  # a project's agent hooks never run in a step (TD-142)
