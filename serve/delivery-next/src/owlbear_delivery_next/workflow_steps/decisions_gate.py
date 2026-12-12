@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -35,15 +34,6 @@ _log = logging.getLogger(__name__)
 UNGATED = frozenset({StepKind.SHAPE, StepKind.CLEANUP})  # shaping waits for chat; an ending Change always cleans up
 UNREAD = DECISIONS_UNREADABLE.removesuffix(": ")  # a stop's explanation; its whole reason has the error after it
 FAULTY = "Resolve the decision's conflict or finding in the shared data repository"
-
-
-@dataclass(frozen=True)
-class Gate:
-    """A stop or the step's decision section, with any catch-up error."""
-
-    result: StepResult | None = None
-    lines: step_decisions.Section | None = None
-    refresh_error: str = ""
 
 
 def stem(c: Change) -> str:
@@ -112,25 +102,28 @@ def shaping(store: Store, c: Change, now: datetime) -> step_decisions.Section | 
     return context(view.snapshot, c)
 
 
-def check_step(store: Store, c: Change, now: datetime) -> Gate:
-    """The decisions a step of *c* works by, or the stop that keeps it from starting."""
+def check_step(store: Store, lock: Lock, c: Change, now: datetime) -> step_decisions.Section | StepResult | None:
+    """The section a step of *c* works by (none for an ungated step), or the stop that keeps it from starting.
+
+    A catch-up that fails is logged on the Change; the step then works by the local decisions.
+    """
     if c.brief.approved_version is None or c.step.kind in UNGATED:
-        return Gate()
+        return None
     if store.shared is None:
-        return Gate(lines=step_decisions.Section([step_decisions.HEAD, step_decisions.NONE]))
-    refresh_error = _refresh(store)
+        return step_decisions.Section([step_decisions.HEAD, step_decisions.NONE])
+    if error := _refresh(store):
+        at, step = now.isoformat(timespec="milliseconds"), f"{c.step.kind}:{c.step.task}"
+        store.log(lock, c.slug, {"event": "decisions-refresh-failed", "at": at, "step": step, "reason": error})
     try:
         seen = decision_store.load(store.shared, store.name).snapshot
     except decision_store.DecisionsUnavailable as exc:
-        stop = StepResult(exit=Exit.STOP, reason=failure(exc), stop=exc.stop(now))
-        return Gate(stop, refresh_error=refresh_error)
+        return StepResult(exit=Exit.STOP, reason=failure(exc), stop=exc.stop(now))
     if stop := _wording_faults(seen, c, now):
-        return Gate(stop, refresh_error=refresh_error)
+        return stop
     if bad := _faulty(seen, c):
         told = ("decisions this Change follows are conflicted or invalid", ", ".join(bad))
-        stop = _stopped(ErrorKind.STATE, told, FAULTY, "The decisions it follows are valid", now)
-        return Gate(stop, refresh_error=refresh_error)
-    return Gate(lines=context(seen, c), refresh_error=refresh_error)
+        return _stopped(ErrorKind.STATE, told, FAULTY, "The decisions it follows are valid", now)
+    return context(seen, c)
 
 
 def _refresh(store: Store) -> str:
@@ -176,29 +169,14 @@ def unworded(store: Store, c: Change) -> str:
     return why
 
 
-def _record(store: Store, lock: Lock, c: Change, gate: Gate, now: datetime) -> None:
-    if gate.refresh_error:
-        store.log(
-            lock,
-            c.slug,
-            {
-                "event": "decisions-refresh-failed",
-                "at": now.isoformat(timespec="milliseconds"),
-                "step": f"{c.step.kind}:{c.step.task}",
-                "reason": gate.refresh_error,
-            },
-        )
-
-
 def launch(store: Store, c: Change, now: datetime, *, lock: Lock) -> tuple[Change, bool]:
     """The gate before the host launches a check environment: the Change as it goes on, and whether it launches."""
-    gate = check_step(store, c, now)
-    _record(store, lock, c, gate, now)
-    if gate.result is None:
+    found = check_step(store, lock, c, now)
+    if not isinstance(found, StepResult):
         return c, True
-    if c.stop is not None and c.stop.reason == gate.result.reason:
+    if c.stop is not None and c.stop.reason == found.reason:
         return c, False  # stopped for it already: nothing launches and nothing is recorded twice
-    return loop.apply(c, gate.result, now), False
+    return loop.apply(c, found, now), False
 
 
 @contextmanager
@@ -209,13 +187,12 @@ def gated(store: Store, lock: Lock, c: Change, step: Step | None) -> Iterator[Ch
         yield c  # nothing works this pass: a host-owned check environment, or a test copy's end
         return
     now = datetime.now(UTC)
-    gate = check_step(store, c, now)
-    _record(store, lock, c, gate, now)
-    if gate.result is not None:
+    found = check_step(store, lock, c, now)
+    if isinstance(found, StepResult):
         event = {"event": "step", "at": now.isoformat(timespec="seconds"), "kind": step.kind}
-        store.log(lock, c.slug, event | {"exit": gate.result.exit, "reason": gate.result.reason})
-        store.write(lock, loop.apply(c, gate.result, now))
+        store.log(lock, c.slug, event | {"exit": found.exit, "reason": found.reason})
+        store.write(lock, loop.apply(c, found, now))
         yield None
         return
-    with step_decisions.using(step_decisions.own(gate.lines, c.decisions)):
+    with step_decisions.using(step_decisions.own(found, c.decisions)):
         yield c
