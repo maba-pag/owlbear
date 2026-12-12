@@ -1925,3 +1925,14 @@ def test_an_approval_killed_before_it_is_written_is_made_by_the_next_pass(store,
     c = store.read("c1")
     assert (c.brief.approved_version, c.brief.approve_if_clean, c.step.kind) == (2, None, StepKind.PLAN)
     assert c.brief.approved[-1].approve_if_clean is None  # consumed with the approval, never kept in its copy
+
+
+def test_the_approval_the_owner_asked_for_is_made_while_delivery_is_paused(store, tmp_path):
+    """#986: once the round raised nothing, the host approves as the owner's Approve would, even while paused."""
+    fake = Fake(store, tmp_path)
+    save(store, briefed(fake, approving=True))
+    paused(fake, [True])
+    assert fake.host.tick(NOW) == []
+    c = store.read("c1")
+    assert (c.brief.approved_version, c.brief.approve_if_clean, c.step.kind) == (2, None, StepKind.PLAN)
+    assert fake.live == set()  # planning waits only for Resume
