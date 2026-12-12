@@ -26,7 +26,7 @@ from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.state_store import decision_batch, decision_store, decision_sync
+from owlbear_delivery_next.state_store import decision_store
 from owlbear_delivery_next.state_store.store import Store
 
 if TYPE_CHECKING:
@@ -512,7 +512,11 @@ def test_a_refused_save_shows_its_whole_notice(store, pds, whole_error, failing_
         pds.modal(page).get_by_role("button", name="Confirm as it reads").click()
         expect(page.locator("#receipts li")).to_have_count(1)
         shown = page.locator("#receipts li").text_content()
-    notice = f"saved and committed in {store.shared.root}, but the push failed: {whole_error}"
+    sent = "['git', 'push', '-q', 'origin', 'HEAD:refs/heads/main']"
+    notice = (
+        f"saved and committed in {store.shared.root}, but the push failed: "
+        f"CalledProcessError: Command '{sent}' returned non-zero exit status 128.\n{whole_error}"
+    )
     assert shown == f"\u201cExports are CSV\u201d: saved \u00b7 committed \u00b7 not published \u00b7 active. {notice}"
     assert logged(caplog) == [f"decision {rule.id} saved: {notice}"]
     assert [s for s in said if "/api/next/projects" not in s] == []  # a project host lists no projects (404)
@@ -526,11 +530,11 @@ def test_an_error_or_a_failed_save_shows_its_ids_and_paths_as_produced(store, pd
     write(rule, store.shared.root / PROJECT)
     file = store.shared.root / PROJECT / f"{rule.id}.md"
     behind = f"HEAD is not on the remote: {file} differs, so {rule.id} waits: {whole_error}"
-    monkeypatch.setattr(decision_sync, "prepare", lambda *_args, **_kwargs: ("", behind))
-    why = f"the journal names {file}, and {rule.id} is in it: {whole_error}"
+    monkeypatch.setattr(decision_store, "_catch_up", lambda *_args: (behind, True))
+    why = f"Git cannot tell whether a rebase is in progress for {file} ({rule.id}): {whole_error}"
 
-    def unreadable(_shared):
-        raise decision_batch.JournalError(why)
+    def unreadable(_shared, _project):
+        raise decision_store.DecisionsUnavailable(why)
 
     with decisions_page(store, pds) as page:
         said: list[str] = []
@@ -544,13 +548,13 @@ def test_an_error_or_a_failed_save_shows_its_ids_and_paths_as_produced(store, pd
         pds.modal(page).get_by_role("button", name="Confirm as it reads").click()
         expect(page.locator("#receipts li")).to_have_count(1)
         receipt = page.locator("#receipts li").text_content()
-        monkeypatch.setattr(decision_batch, "pending", unreadable)
+        monkeypatch.setattr(decision_store, "_paired", unreadable)
         read_back.click()
         pds.modal(page).get_by_role("button", name="Confirm as it reads").click()
         expect(page.locator("#error")).to_be_visible()
         error = page.locator("#error").text_content()
-    assert receipt == f"\u201cExports are CSV\u201d: not saved. {behind}"
-    assert error == f"JournalError: {why} ({decision_store.RECOVER})\n    "  # the template's indent before its end tag
+    assert receipt == f"\u201cExports are CSV\u201d: not saved. not saved: {behind}; nothing was written"
+    assert error == f"{why} ({decision_store.REPAIR})\n    "  # the template's indent before its end tag
     assert [s for s in said if "/api/next/projects" not in s and "409" not in s] == []  # a refusal's status, no more
 
 
@@ -582,23 +586,23 @@ def test_a_refused_save_answers_its_whole_notice(store, monkeypatch, whole_error
         failing_git(whole_error, lambda args, _: args == probe)
     else:
 
-        def unreadable(_shared):
-            raise decision_batch.JournalError(whole_error)
+        def unreadable(_shared, _project):
+            raise decision_store.DecisionsUnavailable(whole_error)
 
-        monkeypatch.setattr(decision_batch, "pending", unreadable)
+        monkeypatch.setattr(decision_store, "_paired", unreadable)
     base = f"/api/next/decisions/{new.id}"
     got = owner(store).post(f"{base}/read-back", json={"revision": new.revision, "confirmed": True})
     if failure == "held":
         root = store.shared.root
         notice = (
-            f"saved and committed in {root}, but it could not be rebased on the remote: nothing was pushed or "
-            f"rebased in {root}: a held automatic change cannot be checked: CalledProcessError: Command "
-            f"'{['git', *probe]}' returned non-zero exit status 128.\n{whole_error}; push it by hand"
+            f"saved and committed in {root}, but not pushed: nothing was pushed or rebased in {root}: "
+            f"a held automatic change cannot be checked: CalledProcessError: Command "
+            f"'{['git', *probe]}' returned non-zero exit status 128.\n{whole_error}"
         )
         [receipt] = got.json()["receipts"]
         assert (got.status_code, receipt["saved"], receipt["notice"]) == (200, True, notice)
         assert logged(caplog) == [f"decision {receipt['id']} saved: {notice}"]
     else:
-        detail = f"JournalError: {whole_error} ({decision_store.RECOVER})"
+        detail = f"{whole_error} ({decision_store.REPAIR})"
         assert (got.status_code, got.json()["detail"]) == (409, detail)
         assert logged(caplog) == [f"decisions unavailable: {detail}"]

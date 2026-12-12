@@ -1,7 +1,7 @@
 """The decision snapshots this process read (owlbear-data#16): one validated snapshot and search index per view.
 
 The files in ``owlbear-data`` stay the authority. `decision_store` collects its files through `files`, inside its
-settled-read checks, so every journal, rebase and HEAD guard still runs on every read; only the parse is reused. A
+settled-read checks, so every rebase and HEAD guard still runs on every read; only the parse is reused. A
 view's entry is kept for the data commit and a fingerprint of everything the loader reads (`lstat` records and
 folder listings of the root, the Global layer and every project's layers), so a commit, a rebase after a fetch or an
 uncommitted edit rebuilds it on the next read. A read is not kept when the fingerprint cannot be taken, moved while

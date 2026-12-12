@@ -175,6 +175,7 @@ def serve(*, run: bool = False, handing: bool = False) -> int:
         machine.say(f"removed old versions: {', '.join(pruned) if pruned else f'none: {unpruned}'}")
     _retired_index(machine, home)
     cloning = _provisioned(machine)
+    _put_aside_decisions(machine)
     _load(machine, given)
     machine.spend.start(machine.stopping)  # completes the spend ledger; drained when the host ends
     _fill(machine, cloning=cloning)
@@ -306,8 +307,23 @@ def _retired_index(machine: Machine, home: Path) -> None:
             machine.say(f"removed the retired decision index file {name}")
 
 
+def _put_aside_decisions(machine: Machine) -> None:
+    """Before any project loads, set uncommitted decision files aside in the shared clone."""
+    try:
+        shared = data_repo.locate()
+        if shared is None:
+            return
+        with shared.locked():
+            paths = decision_store.put_aside(shared)
+    except (data_repo.DataRepoError, OSError) as exc:
+        _undecided(machine, f"uncommitted decisions could not be put aside: {failure(exc)}")
+        return
+    if paths:
+        _undecided(machine, f"uncommitted decisions were put aside in a Git stash in {shared.root}: {', '.join(paths)}")
+
+
 def _undecided(machine: Machine, line: str) -> None:
-    """Say what the start could not do about decisions, and keep it for the Decisions page."""
+    """Say what happened at startup and keep it for the Decisions page."""
     machine.undecided.append(line)
     machine.say(line)
 

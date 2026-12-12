@@ -248,15 +248,17 @@ def resume(shared: DataRepo) -> Resumed | None:
                 if ((raw := _read(shared.root / r)) is None and step.removed)
                 or (raw is not None and not _pending(r, raw))
             ]
+            before = _git(shared.root, "rev-parse", "HEAD")
             if made := shared.commit(kept, message):
                 cut = curation_apply.cut_short(shared)
                 return Resumed(record.folder, done=False, said="; ".join([*lines, f"not committed: {made}; {cut}"]))
+            after = _git(shared.root, "rev-parse", "HEAD")
             curation_apply.clear(shared)
             notice = _published(shared, message)
     except (DataRepoError, OSError, subprocess.SubprocessError, MemoryBusyError) as exc:  # a busy lock, or Git failed
         cut = curation_apply.cut_short(shared)
         return Resumed(record.folder, done=False, said=f"{type(exc).__name__}: {exc}; {cut}")
-    committed = f"committed {made.commit}" if made.commit else "nothing left to commit"
+    committed = f"committed {after}" if after != before else "nothing left to commit"
     return Resumed(record.folder, done=True, said="; ".join([*lines, committed, notice or "published"]))
 
 

@@ -561,10 +561,10 @@ def gate_event(store: Store, kind: StepKind) -> dict:
 def test_an_unreadable_decision_set_stops_with_its_whole_error(tmp_path, shared, ran, monkeypatch, whole_error):
     store = stored(tmp_path, shared, change())
 
-    def unsettled(_shared) -> None:
-        raise decision_store.Unsettled(whole_error, decision_store.RECOVER)
+    def unsettled(_shared, _project) -> None:
+        raise decision_store.Unsettled(whole_error)
 
-    monkeypatch.setattr(decision_store, "_interrupted", unsettled)
+    monkeypatch.setattr(decision_store, "_paired", unsettled)
 
     c = step(store, tmp_path)
 

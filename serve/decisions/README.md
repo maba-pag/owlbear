@@ -56,7 +56,8 @@ rationale as the Markdown body. Writes are atomic (temporary file, fsync, rename
 | `inherited` | Brought over from the old decision record and never read back (TD-454); written only when true |
 | `state` | `draft`, `in_force`, `replaced`, `withdrawn`, `spent`; nothing is deleted |
 | `links` | `{type, target}`; types `replaces`, `refines`, `exception_to`, `depends_on`, `related_to`, `promoted_from` |
-| `conflict`, `read_back` | A flag the owner resolves; `none` or the ISO date the owner last confirmed the statement |
+| `conflict` | A legacy flag that saves no longer set. A conflict is the `two-successors` finding. "Keep this one" clears any existing flag on the resolved rules. |
+| `read_back` | `none` or the ISO date the owner last confirmed the statement |
 | `created_at` | Time-zone-aware timestamp |
 
 `revision` is not stored: it is the sha256 of the canonical JSON of every other field, so any content change

@@ -1,5 +1,4 @@
-"""A decision save in flight against an interrupted one (#846): readers say a save is in progress while its writer
-holds the lock, and recover only once none does; a chat whose answer was lost settles it without a duplicate."""
+"""An overlapping list read and a chat that settles a lost answer without a duplicate."""
 
 from __future__ import annotations
 
@@ -11,11 +10,9 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email.message import Message
 from pathlib import Path
-from sys import _getframe
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -34,16 +31,14 @@ from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.decision_routes import _linked, _row
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.state_store import decision_batch, decision_errors, decision_store, decision_sync
+from owlbear_delivery_next.state_store import decision_errors, decision_store
 from owlbear_delivery_next.state_store.store import Store
-from owlbear_delivery_next.workflow_steps import lookup
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 PROJECT = "shop-site"
 AUTH = {"authorization": "Bearer t"}  # the app's token below
-SAVING_SAID = "a decision save is in progress"
 ADMIT = chat_client.ADMIT_BY
 
 
@@ -109,7 +104,7 @@ class Held:
 
 @pytest.fixture
 def held_publish(monkeypatch) -> Iterator[Held]:
-    held = Held(monkeypatch, decision_sync, "publish")
+    held = Held(monkeypatch, DataRepo, "publish")
     yield held
     held.release.set()
 
@@ -119,36 +114,18 @@ def saving(shared: DataRepo, decision: Decision) -> Callable[[], object]:
     return lambda: decision_store.save(shared, decision, expected_revision=None, message=said)
 
 
-def test_a_save_held_in_publish_reads_as_in_progress_never_as_interrupted(shared, owner, held_publish):
+def test_a_save_held_in_publish_makes_the_list_unavailable(shared, owner, held_publish):
     rule = make()
     held_publish.start(saving(shared, rule))
 
-    for read in (decision_store.load, decision_store.file_snapshot):
-        with pytest.raises(decision_store.DecisionsUnavailable) as exc:
-            read(shared, PROJECT)
-        assert exc.value.action != decision_store.RECOVER, str(exc.value)
-        assert exc.value.action == decision_store.SAVING
-        assert SAVING_SAID in str(exc.value)
     listed = owner.get("/api/next/decisions").json()
-    assert (listed["available"], SAVING_SAID in listed["reason"]) == (False, True)
-    assert decision_store.SAVING in listed["reason"]
-    assert decision_store.RECOVER not in listed["reason"]
-    answer, _ = lookup.chat(shared, PROJECT, "Where do notes live?", None)
-    assert SAVING_SAID in answer["failed"]
-    assert owner.get("/api/next/decisions/recovery").json()["interrupted"] is False
+    assert listed == {"available": False, "reason": f"{decision_errors.IN_PROGRESS} ({decision_errors.SAVING})",
+                      "decisions": []}  # fmt: skip
 
     receipt = held_publish.finish()
 
     assert (receipt.saved, receipt.committed) == (True, True)
     assert [e.decision.id for e in decision_store.load(shared, PROJECT).snapshot.entries] == [rule.id]
-    assert decision_batch.pending(shared) is None
-
-
-def crashed(shared: DataRepo) -> str:
-    """A batch journalled and never ended, as a writer that died leaves it; its generation."""
-    decision_id = new_id()
-    rows = [(f"{PROJECT}/decisions/{decision_id}.md", None, b"crashed\n")]
-    return decision_batch.begin(shared, PROJECT, decision_store.head(shared), "decisions: crashed", [decision_id], rows)
 
 
 def action(shared: DataRepo) -> str:
@@ -157,28 +134,13 @@ def action(shared: DataRepo) -> str:
     return exc.value.action
 
 
-def test_a_save_held_before_its_journal_leaves_the_decisions_readable_as_they_are(shared, monkeypatch):
+def test_a_save_held_before_admission_leaves_the_decisions_readable_as_they_are(shared, monkeypatch):
     old = make(title="Notes use UTC", statement="All note timestamps use UTC.")
     assert saving(shared, old)().saved
-    held = Held(monkeypatch, decision_sync, "prepare").start(saving(shared, make()))
+    held = Held(monkeypatch, decision_store, "_catch_up").start(saving(shared, make()))
 
     assert [e.decision.id for e in decision_store.load(shared, PROJECT).snapshot.entries] == [old.id]
     assert held.finish().saved
-
-
-def test_a_save_that_ends_between_the_read_and_the_probe_is_read_again_settled(shared, monkeypatch):
-    generation, real, probed = crashed(shared), DataRepo.quiet, []
-
-    @contextmanager
-    def ended(self: DataRepo) -> Iterator[bool]:
-        decision_batch.complete(shared, generation)  # its writer finished just before the lock was probed
-        probed.append(generation)
-        with real(self) as quiet:
-            yield quiet
-
-    monkeypatch.setattr(DataRepo, "quiet", ended)
-    assert list(decision_store.load(shared, PROJECT).snapshot.entries) == []
-    assert probed == [generation]
 
 
 def test_a_rebase_is_a_save_in_progress_while_a_writer_holds_the_lock_and_a_repair_after(shared, writing):
@@ -186,27 +148,6 @@ def test_a_rebase_is_a_save_in_progress_while_a_writer_holds_the_lock_and_a_repa
     with writing(shared):
         assert action(shared) == decision_store.SAVING
     assert action(shared) == decision_store.REPAIR
-
-
-def test_an_unreadable_journal_is_a_save_in_progress_while_a_writer_holds_the_lock_and_its_whole_error_after(
-    shared, monkeypatch, writing, whole_error
-):
-    def unreadable(_shared: DataRepo) -> None:
-        raise decision_batch.JournalError(whole_error)
-
-    monkeypatch.setattr(decision_batch, "pending", unreadable)
-    with writing(shared), pytest.raises(decision_store.DecisionsUnavailable) as saving_now:
-        decision_store.load(shared, PROJECT)
-    with pytest.raises(decision_store.DecisionsUnavailable) as after:
-        decision_store.load(shared, PROJECT)
-    assert (str(saving_now.value), saving_now.value.action) == (decision_errors.IN_PROGRESS, decision_store.SAVING)
-    assert (str(after.value), after.value.action) == (f"JournalError: {whole_error}", decision_store.RECOVER)
-
-
-def test_a_writer_that_reads_under_its_own_lock_meets_an_interrupted_batch(shared):
-    crashed(shared)
-    with shared.locked():
-        assert action(shared) == decision_store.RECOVER
 
 
 def test_a_probe_where_no_writer_has_made_the_lock_yet_keeps_the_first_one_out(shared):
@@ -246,7 +187,7 @@ def test_a_chat_server_and_its_host_read_one_clock():
     before = chat_client._now()  # noqa: SLF001
     code = "import time; print(repr(time.clock_gettime(time.CLOCK_MONOTONIC)))"
     said = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout  # noqa: S603
-    assert before <= float(said) <= decision_batch._now()  # noqa: SLF001
+    assert before <= float(said) <= decision_store._now()  # noqa: SLF001 - compare the actual clocks
 
 
 def git_folder(shared: DataRepo) -> Path:
@@ -256,7 +197,6 @@ def git_folder(shared: DataRepo) -> Path:
 TITLE = "Notes live in Postgres"
 PROPOSAL = {"title": TITLE, "topic": "", "statement": "Notes live in one Postgres table.", "scope": "here",
             "confirmed": True, "rationale": "", "origin": "decided"}  # fmt: skip
-REFUSED = PROPOSAL | {"confirmed": False, "origin": "approved"}  # the host refuses it before any save starts
 CHAT = AUTH | {"x-owlbear-use": "chat", chat_contract.HEADER: str(chat_contract.CHAT)}
 
 
@@ -270,15 +210,15 @@ def state(shared: DataRepo) -> tuple[str, str]:
 
 def untouched(shared: DataRepo, was: tuple[str, str]) -> None:
     assert state(shared) == was
-    assert (decision_batch.pending(shared), titled(shared)) == (None, [])
+    assert titled(shared) == []
 
 
 @pytest.mark.parametrize(
     "case",
     [(-1.0, False), (60.0, True), (None, True), ("soon", False), ("crossing", False)],
-    ids=["past", "ahead", "page", "malformed", "crossing-journal-lock"],
+    ids=["past", "ahead", "page", "malformed", "crossing-file-check"],
 )
-def test_initial_admission_checks_deadline_at_the_journal_boundary(shared, owner, clock, monkeypatch, case):
+def test_initial_admission_checks_deadline_before_the_first_write(shared, owner, clock, monkeypatch, case):
     after, saved = case
     was = state(shared)
     if after == "soon":
@@ -288,7 +228,7 @@ def test_initial_admission_checks_deadline_at_the_journal_boundary(shared, owner
         untouched(shared, was)
         return
     if after == "crossing":
-        begin = Held(monkeypatch, decision_batch, "_locked", lambda: _getframe(2).f_code.co_name == "begin")
+        begin = Held(monkeypatch, decision_store, "_refusals", lambda: True)
         sent = CHAT | {ADMIT: repr(clock.t + 10)}
         begin.start(lambda: owner.post("/api/next/decisions/propose", json=PROPOSAL, headers=sent))
         clock.t += 11
@@ -297,7 +237,7 @@ def test_initial_admission_checks_deadline_at_the_journal_boundary(shared, owner
         assert (out["saved"], out["receipts"][0]["notice"]) == (False, decision_store.LATE)
         untouched(shared, was)
         return
-    sent = {} if after is None else {ADMIT: repr(decision_batch._now() + after)}  # noqa: SLF001
+    sent = {} if after is None else {ADMIT: repr(clock.t + after)}
     out = owner.post("/api/next/decisions/propose", json=PROPOSAL, headers=CHAT | sent).json()
     assert out["saved"] is saved
     if saved:
@@ -308,7 +248,7 @@ def test_initial_admission_checks_deadline_at_the_journal_boundary(shared, owner
 
 
 class Clock:
-    """The machine's monotonic clock, as the host's fence and the chat read it; a chat's pause moves it on."""
+    """The machine's monotonic clock, as the host and the chat read it; a chat's pause moves it on."""
 
     def __init__(self) -> None:
         self.t, self.paused = 1000.0, lambda: None
@@ -324,32 +264,10 @@ class Clock:
 @pytest.fixture
 def clock(monkeypatch) -> Clock:
     now = Clock()
-    for module in (decision_batch, chat_client):
-        monkeypatch.setattr(module, "_now", now)
+    monkeypatch.setattr(decision_store, "_now", now)
+    monkeypatch.setattr(chat_client, "_now", now)
     monkeypatch.setattr(chat_client, "_pause", now.pause)
     return now
-
-
-def test_admitted_save_can_complete_conflict_flags_after_its_deadline(shared, clock, monkeypatch):
-    source = make(state=State.REPLACED)
-    rival = make(title="Narrow", links=(Link(type=LinkType.REPLACES, target=source.id),))
-    for d in (source, rival):
-        assert saving(shared, d)().saved
-    real = decision_batch.complete
-
-    def complete(*args: object) -> object:
-        clock.t += 100  # the deadline passes once the save's own batch has ended
-        return real(*args)
-
-    monkeypatch.setattr(decision_batch, "complete", complete)
-    mine = make(title="Wide", links=(Link(type=LinkType.REPLACES, target=source.id),))
-    with decision_batch.ADMIT_BY.set(clock.t + 10):
-        receipt = saving(shared, mine)()
-
-    assert (receipt.saved, receipt.conflict) == (True, True)
-    assert decision_store.load(shared, PROJECT).snapshot.get(rival.id).decision.conflict
-    assert "decisions: conflict on" in shared.git("log", "-1", "--format=%s").stdout
-    assert decision_batch.pending(shared) is None
 
 
 class Answer(io.BytesIO):
@@ -422,7 +340,7 @@ def test_chat_save_is_sent_once_and_settles_saved_or_late(shared, wire, clock, m
         assert (timeout, float(headers[ADMIT.lower()])) == (chat_client.WRITE, clock.t + chat_client.ADMIT)
         return
     if kind == "late-before-admission":
-        held = Held(monkeypatch, decision_sync, "prepare", lambda: True)
+        held = Held(monkeypatch, decision_store, "_catch_up", lambda: True)
         chat, loop = wire(held=held)
         admit_by, times = clock.t + chat_client.ADMIT, []
         clock.paused = lambda: times.append(clock.t)
@@ -437,7 +355,7 @@ def test_chat_save_is_sent_once_and_settles_saved_or_late(shared, wire, clock, m
         assert titled(shared) == []
         assert len([s for s in loop.seen if s[0] == "POST"]) == 1
         return
-    held = Held(monkeypatch, decision_sync, "publish", lambda: True)
+    held = Held(monkeypatch, DataRepo, "publish", lambda: True)
     chat, loop = wire(held=held)
     admit_by = clock.t + chat_client.ADMIT
     clock.paused = lambda: (held.release.set(), loop.thread.join(60))
@@ -544,15 +462,13 @@ def test_found_decision_requires_current_matching_detail(tmp_path, monkeypatch, 
         }
 
 
-def test_a_crash_or_a_save_that_never_ends_is_unclear(shared, wire, clock, writing):
-    chat, _ = wire(after=lambda: crashed(shared))
-    out = chat.propose(REFUSED)
-    assert (out["saved"], "ask the owner" in out["error"]) == (None, True)
-    assert decision_store.RECOVER in out["error"]
-
-    chat, _ = wire()
+def test_a_save_that_never_ends_is_unclear(wire, clock, monkeypatch):
+    held = Held(monkeypatch, DataRepo, "publish", lambda: True)
+    chat, _ = wire(held=held)
     started = clock.t
-    with writing(shared):
-        out = chat.propose(REFUSED)
-    assert (out["saved"], out["error"]) == (None, chat_client.UNCLEAR.format(why=chat_client.STILL_SAVING))
-    assert clock.t > started + chat_client.ADMIT + chat_client.SETTLE
+    try:
+        out = chat.propose(PROPOSAL)
+        assert (out["saved"], out["error"]) == (None, chat_client.UNCLEAR.format(why=chat_client.STILL_SAVING))
+        assert clock.t > started + chat_client.ADMIT + chat_client.SETTLE
+    finally:
+        held.release.set()

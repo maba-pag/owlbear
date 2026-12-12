@@ -20,11 +20,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.git import command_failure
-from owlbear_delivery_next.local_system import batch_journal, git_run, publication_hold
+from owlbear_delivery_next.local_system import git_run, publication_hold
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
-    from typing import Self
+    from collections.abc import Iterator, Sequence
 
 CONFIG, CLAIM, MEMORY = "config.json", "repository", "memory"
 LOCK = "owlbear-delivery.lock"  # in the checkout's Git folder
@@ -46,27 +45,6 @@ class DataRepoError(ValueError):
 
 class DataRepoBusyError(DataRepoError):
     """Another save holds the repository-wide lock past this caller's wait."""
-
-
-class Committed(str):
-    """What `DataRepo.commit` says: why it failed, else nothing, as before; and the commit it made, "" when none.
-
-    It is the notice string every caller already reads, so they need nothing new; a publication also reads `commit`
-    to tell its own commit from one the owner made meanwhile, never by a moved HEAD alone. `unnamed` says Git made a
-    commit whose id its own answer did not name: then no commit is known to be this call's.
-    """
-
-    __slots__ = ("commit", "unnamed")
-
-    def __new__(cls, notice: str, commit: str = "", *, unnamed: bool = False) -> Self:  # noqa: D102 - the class says it
-        made = super().__new__(cls, notice)
-        made.commit, made.unnamed = commit, unnamed
-        return made
-
-
-# The first line `git commit` prints names the commit it made, in full with `core.abbrev=no`: "[branch id] subject",
-# "[branch (root-commit) id] ..." or "[detached HEAD id] ...". A branch name holds no space, so the first " id]" is it.
-_MADE = re.compile(r"\[[^\n]*? ([0-9a-f]{40}|[0-9a-f]{64})\](?: |$)")
 
 
 def _held(path: Path) -> str:
@@ -116,22 +94,18 @@ class DataRepo:
         self,
         *args: str,
         until: float | None = None,
-        guard: Callable[[], str] | None = None,
         lossless: bool = False,
     ) -> subprocess.CompletedProcess[str]:
         """One git command in the checkout; a timeout or a missing folder is a failed command.
 
         Pushes use one checked, non-forced refspec: the upstream, or an explicit captured destination when unheld.
-        Unproved destinations or changed holds send nothing (`publication_hold.pushing`). The caller's *guard*
-        runs after those probes, immediately before Git; a refusal sends nothing.
-        *lossless* preserves undecodable UTF-8 bytes for a caller's per-record validation; guards are unchanged.
+        Unproved destinations or changed holds send nothing (`publication_hold.pushing`).
+        *lossless* preserves undecodable UTF-8 bytes for a caller's per-record validation.
         """
         pushing = args[:1] == ("push",)
         run = args
         if pushing:
             held, run = publication_hold.pushing(self, args, until)
-            if not held and guard is not None:
-                held = guard()
             if held:
                 return subprocess.CompletedProcess(["git", *args], 1, "", held)
         done = _git(self.root, *run, until=until, lossless=True) if lossless else _git(self.root, *run, until=until)
@@ -265,26 +239,15 @@ class DataRepo:
         """Why a held automatic change keeps this checkout from pushing or rebasing; nothing when it does not."""
         return publication_hold.refusal(self, until)
 
-    def commit(self, paths: Path | Sequence[Path], message: str, until: float | None = None) -> Committed:
-        """Commit ``paths`` alone if they changed; why that failed, else nothing. The caller holds ``locked``.
-
-        The answer also names the commit made (`Committed.commit`), "" when none: the id `git commit` itself printed for
-        the commit it made, never HEAD read afterwards, which an owner's commit or amend may already have moved. Hooks
-        print to stderr, so stdout's first line is Git's own; when it names no full id of an existing commit, the
-        commit made is `unnamed`. Hooks and signing run as configured: only the printed id's length is set.
-        """
+    def commit(self, paths: Path | Sequence[Path], message: str, until: float | None = None) -> str:
+        """Commit ``paths`` alone if they changed; why that failed, else nothing. The caller holds ``locked``."""
         until = time.monotonic() + SAVE_SECONDS if until is None else until
         rels = [p.relative_to(self.root).as_posix() for p in ([paths] if isinstance(paths, Path) else paths)]
         why, rels = self._stage(rels, until)
         if why or not rels:
-            return Committed(why)  # failed, or nothing changed: no commit was made
-        made = _git(self.root, "-c", "core.abbrev=no", "commit", "-m", message, "--", *rels, until=until)
-        if made.returncode:
-            return Committed(f"saved, but not committed: {command_failure.failed(made)}")
-        named = _MADE.match(made.stdout.partition("\n")[0])
-        oid = named.group(1) if named else ""
-        known = _git(self.root, "rev-parse", "--verify", "-q", f"{oid}^{{commit}}", until=until) if oid else None
-        return Committed("", oid) if known and known.stdout.strip() == oid else Committed("", unnamed=True)
+            return why
+        made = _git(self.root, "commit", "-m", message, "--", *rels, until=until)
+        return f"saved, but not committed: {command_failure.failed(made)}" if made.returncode else ""
 
     def _stage(self, rels: list[str], until: float) -> tuple[str, list[str]]:
         """Stage those of *rels* that exist or are tracked; why that failed, and those to commit, none if unchanged."""
@@ -312,11 +275,8 @@ class DataRepo:
     def _push(self, until: float) -> str:  # noqa: PLR0911 - each push and the rebase between report apart
         """Push; once rejected, rebase on the remote and push again.
 
-        Nothing while a decision batch is unsettled; then a held automatic change is checked, and every push runs as
-        the one non-forced refspec proven to land on the upstream (`publication_hold.pushing`).
+        A held automatic change is checked, and each push uses one non-forced refspec to the upstream.
         """
-        if held := self._decision_batch_held(until):
-            return f"saved and committed in {self.root}, but not pushed: {held}"
         held, run = publication_hold.pushing(self, ("push", "-q"), until)
         if held:
             return f"saved and committed in {self.root}, but not pushed: {held}"
@@ -341,63 +301,35 @@ class DataRepo:
         publication_hold.settled(self, until)
         return ""
 
-    def _decision_batch_held(self, until: float) -> str:
-        """Why nothing may be pushed or rebased here: a decision batch is interrupted, or its journal cannot be read.
-
-        An interrupted batch may have left an incomplete commit in this checkout; another clone, holding no journal,
-        would read it as settled decisions. Only the batch's own publisher and the owner's finish or abandon move it.
-        """
-        try:
-            batch = batch_journal.pending(self, until)  # within the caller's deadline: a lock held past it is not free
-        except batch_journal.JournalBusyError as exc:
-            return f"whether a decision batch is interrupted is not known yet: {command_failure.failure(exc)}"
-        except batch_journal.JournalError as exc:
-            return f"the decision batch journal cannot be read ({command_failure.failure(exc)}); repair it in Decisions"
-        if batch is None:
-            return ""
-        return f"the decision batch {batch.generation} is interrupted; finish or abandon it in Decisions first"
-
     def pull(self, until: float | None = None) -> str:
-        """Rebase on the remote; a failed rebase is left as Git stopped it for the owner. Why it failed, else nothing.
-
-        Nothing is rebased while a decision batch is unsettled (`_decision_batch_held`), checked within the deadline.
-        """
+        """Fetch and rebase on the remote. Why it failed, else nothing."""
         until = time.monotonic() + SAVE_SECONDS if until is None else until
-        if held := self._decision_batch_held(until):
-            return f"not rebased on the remote: {held}"
         if publication_hold.recorded(self, until):
-            return self._pull_held(until)
-        pulled = _git(self.root, "-c", "rebase.autoStash=false", "pull", "-q", "--rebase", until=until)
+            return self._rebase(until, fetch=True)
+        if why := self._rebase_refusal(until):
+            return why
+        pulled = _git(self.root, "-c", "rebase.autoStash=false", "pull", "-q", "--rebase", until=until, lossless=True)
         return self._settle(pulled, "git pull failed", until)
 
-    def _pull_held(self, until: float) -> str:
-        """Fetch, check a held automatic change against that remote, then rebase on exactly the revision checked.
+    def rebase(self, until: float | None = None) -> str:
+        """Rebase on the upstream as last fetched. Why it failed, else nothing."""
+        return self._rebase(time.monotonic() + SAVE_SECONDS if until is None else until, fetch=False)
 
-        An owner's rebase in progress is left as it is, and nothing is rebased.
-        """
+    def _rebase(self, until: float, *, fetch: bool) -> str:
+        if why := self._rebase_refusal(until) or publication_hold.check(self, until, fetch=fetch):
+            return why
+        done = _git(
+            self.root, "-c", "rebase.autoStash=false", "rebase", "-q", "@{upstream}", until=until, lossless=True
+        )
+        return self._settle(done, "git rebase failed", until)
+
+    def _rebase_refusal(self, until: float) -> str:
         try:
             if self.rebasing(until):
                 return f"not rebased on the remote: a rebase is in progress in {self.root}; finish or abort it first"
         except DataRepoError as exc:
             return f"not rebased on the remote: {command_failure.failure(exc)}"
-        if held := publication_hold.check(self, until, fetch=True):
-            return held
-        done = _git(self.root, "-c", "rebase.autoStash=false", "rebase", "-q", "@{upstream}", until=until)
-        return self._settle(done, "git rebase failed", until)
-
-    def rebase(self, until: float | None = None, guard: Callable[[], str] | None = None) -> str:
-        """Rebase on the upstream as last fetched, without fetching. A failed rebase is never aborted. Why it failed.
-
-        *guard*, an owned caller's final check, runs after the publication hold's own probes and immediately before
-        Git starts the rebase: what it refuses, nothing is rebased. Without one the hold alone decides, as before.
-        """
-        until = time.monotonic() + SAVE_SECONDS if until is None else until
-        if held := publication_hold.check(self, until, fetch=False):
-            return held
-        if guard is not None and (why := guard()):
-            return why
-        done = _git(self.root, "-c", "rebase.autoStash=false", "rebase", "-q", "@{upstream}", until=until)
-        return self._settle(done, "git rebase failed", until)
+        return ""
 
     def rebasing(self, until: float | None = None) -> bool:
         """Whether Git has a rebase in progress in this checkout, whoever started it; never aborted here.
@@ -414,16 +346,20 @@ class DataRepo:
         return any((admin / d).exists() for d in ("rebase-merge", "rebase-apply"))
 
     def _settle(self, done: subprocess.CompletedProcess[str], failed: str, until: float) -> str:
-        """Report a failed rebase and leave it exactly as Git stopped it: no abort, no index or worktree change."""
+        """Report a failed rebase and undo it if this call left it stopped."""
         if done.returncode == 0:
             return ""
-        why = f"{failed}: {command_failure.failed(done)}"
+        why = f"{failed}: {command_failure.failed(done)}".encode("utf-8", "backslashreplace").decode("utf-8")
+        until = max(until, time.monotonic() + GIT_SECONDS)
         try:
             rebasing = self.rebasing(until)
         except DataRepoError as exc:
             return f"{why}; {command_failure.failure(exc)}, so it was left as it is for the owner to check"
         if rebasing:
-            return f"{why}; a rebase is in progress in {self.root} and was left as it is for the owner to resolve"
+            undone = _git(self.root, "rebase", "--abort", until=until)
+            if undone.returncode:
+                return f"{why}; cannot undo the rebase in {self.root}: {command_failure.failed(undone)}"
+            return f"{why}; the rebase was undone and the clone at {self.root} is as it was"
         return why
 
     def pending(self) -> str:

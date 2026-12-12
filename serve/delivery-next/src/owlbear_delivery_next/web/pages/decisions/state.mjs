@@ -29,7 +29,6 @@ export const state = {
   form: null,  // { action, draft } of the opened decision's form
   pending: "",  // the action whose request is under way
   effect: "",  // the owner's mark on a draft that replaces one, sent when he activates it
-  recovery: { status: null, error: "", notice: "", pending: "" },  // the interrupted batch, read apart from the list
 };
 // where: project | global | all | owlbear; state: "" (in force and drafts), a state, or "all" (retired included)
 export const filter = { where: wide ? VIEWS[wide].where : "all", topic: "", origin: "", state: "", read_back: "",

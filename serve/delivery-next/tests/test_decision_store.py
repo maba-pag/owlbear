@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 import time
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -16,10 +15,8 @@ from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system.data_repo import DataRepo, DataRepoError
 from owlbear_delivery_next.state_store import (
     decision_actions,
-    decision_batch,
     decision_cache,
     decision_store,
-    decision_sync,
 )
 from owlbear_delivery_next.state_store.decision_store import (
     READ,
@@ -136,7 +133,7 @@ def test_authority_requires_a_readable_checkout_and_project(shared, tmp_path, ki
         assert raised.value.action == READ
 
 
-@pytest.mark.parametrize("site", ["folder", "files", "whole", "save", "every", "unusable"])
+@pytest.mark.parametrize("site", ["folder", "files", "save", "every", "unusable"])
 def test_decision_read_and_write_adapters_preserve_complete_failure_details(
     shared, monkeypatch, whole_error, site
 ) -> None:
@@ -171,10 +168,9 @@ def test_decision_read_and_write_adapters_preserve_complete_failure_details(
     def refused(*_args: object, **_kwargs: object) -> None:
         raise OSError(whole_error)
 
-    patched = {"folder": "kind", "files": "snapshot", "whole": "collect", "save": "_save_all"}[site]
+    patched = {"folder": "kind", "files": "snapshot", "save": "_save_all"}[site]
     monkeypatch.setattr(decision_store, patched, refused)
     act = {
-        "whole": lambda: decision_store.whole(shared),
         "save": lambda: decision_store.save_all(shared, [(decision, decision.revision)], message="m"),
     }.get(site, lambda: load(shared, PROJECT))
     with pytest.raises(DecisionsUnavailable) as raised:
@@ -182,25 +178,9 @@ def test_decision_read_and_write_adapters_preserve_complete_failure_details(
     where = {
         "folder": f"{root / PROJECT} cannot be read",
         "files": f"the decisions in {root} cannot be read",
-        "whole": f"the decisions in {root} cannot be read",
         "save": f"{decision.id} could not be written in {root}",
     }[site]
     assert str(raised.value) == f"{where}: OSError: {whole_error}"
-
-
-def test_a_commit_or_rebase_that_cannot_tell_a_rebase_is_ambiguous_and_says_why_whole(
-    shared, monkeypatch, whole_error
-) -> None:
-    def unknown(*_args: object) -> bool:
-        raise DataRepoError(whole_error)
-
-    monkeypatch.setattr(DataRepo, "rebasing", unknown)
-    until = time.monotonic() + 60
-    head, sent = decision_sync._ready(shared, until)  # noqa: SLF001
-    assert (head, sent.notice, sent.ambiguous) == ("", f"DataRepoError: {whole_error}, so nothing was committed", True)
-    sent = decision_sync._rebase_failed(shared, "saved", "the rebase stopped", until)  # noqa: SLF001
-    rebased = "saved, but it could not be rebased on the remote: the rebase stopped"
-    assert (sent.notice, sent.ambiguous) == (f"{rebased}; DataRepoError: {whole_error}", True)
 
 
 @pytest.mark.parametrize("broken", ["invalid", "unreadable", f"{PROJECT}/decisions", PROJECT])
@@ -249,8 +229,8 @@ def test_a_save_of_several_files_writes_all_or_none(shared_repo, shared, tmp_pat
     decision, second = held(shared, shared_repo[1], tmp_path / "second")
     withdrawn = decision.model_copy(update={"state": State.WITHDRAWN})
     assert save(shared, withdrawn, expected_revision=decision.revision, message="decisions: withdrawn").published
-    if moved == "during":  # a rejected push retains the unpublished local commit and journal
-        monkeypatch.setattr(decision_sync, "catch_up", lambda *_: "")
+    if moved == "during":  # a rejected push retains the unpublished local commit
+        monkeypatch.setattr(decision_store, "_catch_up", lambda *_: ("", False))
     successor = replacing(decision)
     retired = decision.model_copy(update={"state": State.REPLACED})
 
@@ -258,46 +238,44 @@ def test_a_save_of_several_files_writes_all_or_none(shared_repo, shared, tmp_pat
         second, [(successor, None), (retired, decision.revision)], message="decisions: replace"
     )
 
-    assert [(r.id, r.saved, r.committed, r.published, r.active) for r in said] == [
-        (successor.id, False, False, False, False), (decision.id, False, False, False, False)]  # fmt: skip
     assert git(second.root, "status", "--porcelain", "--untracked-files=all") == ""
+    seen = load(second, PROJECT).snapshot
     if moved == "before":
+        assert [(r.id, r.saved, r.committed, r.published, r.active) for r in said] == [
+            (successor.id, False, False, False, False), (decision.id, False, False, False, False)]  # fmt: skip
         assert git(second.root, "rev-parse", "HEAD") == git(shared_repo[1], "rev-parse", "main")
-        seen = load(second, PROJECT).snapshot
-        assert [e.decision for e in seen.entries] == [withdrawn]  # no successor, the remote's version kept
-    else:  # accepted policy: the local commit stays unpublished and HEAD is not restored behind the owner
-        assert all(f"changed {decision.id} first" in r.notice for r in said)
-        assert git(second.root, "log", "-1", "--format=%s") == "decisions: replace"  # never merged or rebased
+        assert [e.decision for e in seen.entries] == [withdrawn]
+    else:
+        assert [(r.id, r.saved, r.committed, r.published, r.active) for r in said] == [
+            (successor.id, True, True, False, True), (decision.id, True, True, False, False)]  # fmt: skip
+        assert all("the rebase was undone" in r.notice for r in said)
+        assert git(second.root, "log", "-1", "--format=%s") == "decisions: replace"
         assert git(second.root, "rev-parse", "HEAD") != git(shared_repo[1], "rev-parse", "main")
-        pending = decision_batch.pending(second)
-        assert pending is not None
-        assert set(pending.ids) == {successor.id, decision.id}  # all before/after evidence is retained
-        with pytest.raises(DecisionsUnavailable):  # no partial settled authority is read
-            load(second, PROJECT)
+        assert {e.decision.revision for e in seen.entries} == {successor.revision, retired.revision}
 
 
-def test_a_write_that_fails_midway_puts_back_every_file_of_the_batch(shared, monkeypatch) -> None:
+def test_a_write_that_fails_midway_stashes_every_file_of_the_batch(shared, monkeypatch) -> None:
     decision = make()
     assert save(set_up(shared), decision, expected_revision=None, message="m").published
     real, calls = decision_store.write, []
 
-    def failing(d, folder, expected, **fence):
+    def failing(d, folder, expected, **options):
         calls.append(d.id)
         if len(calls) == 2:
-            real(d, folder, expected, **fence)  # the rename lands, then the fsync fails
+            real(d, folder, expected, **options)  # the rename lands, then the fsync fails
             raise OSError(5, "I/O error")
-        return real(d, folder, expected, **fence)
+        return real(d, folder, expected, **options)
 
     monkeypatch.setattr(decision_store, "write", failing)
     successor, retired = replacing(decision), decision.model_copy(update={"state": State.REPLACED})
-    with pytest.raises(DecisionsUnavailable):
-        decision_store.save_all(shared, [(successor, None), (retired, decision.revision)], message="m")
+    said = decision_store.save_all(shared, [(successor, None), (retired, decision.revision)], message="m")
+    assert all(not r.saved and "I/O error" in r.notice and "Git stash" in r.notice for r in said)
 
     assert [e.decision for e in load(shared, PROJECT).snapshot.entries] == [decision]  # neither change stays
     assert git(shared.root, "status", "--porcelain", "--untracked-files=all", "--", f"{PROJECT}/decisions") == ""
 
 
-def test_a_competitor_outside_the_saving_view_is_flagged_and_resolved(shared) -> None:
+def test_a_competitor_outside_the_saving_view_is_not_active(shared) -> None:
     source = make(state=State.REPLACED)
     rival = replacing(source, title="Narrow")
     set_up(shared)
@@ -309,7 +287,7 @@ def test_a_competitor_outside_the_saving_view_is_flagged_and_resolved(shared) ->
     said = save(shared, promoted, expected_revision=None, message="decisions: promoted")  # a Global-only view
 
     assert (said.conflict, said.active) == (True, False)
-    assert load(shared, PROJECT).snapshot.get(rival.id).decision.conflict  # flagged though outside that view
+    assert not load(shared, PROJECT).snapshot.active(rival.id)
     view = load(shared, "")
     assert [d.id for d in decision_actions.rivals(view, promoted, shared)] == [rival.id]
 
@@ -413,102 +391,41 @@ def test_two_checkouts_conflict_until_the_owner_resolves_it(shared_repo, shared,
     first_said = save(shared, one, expected_revision=None, message="decisions: one")
     with monkeypatch.context() as patched:
         if race:  # the second checkout misses the first one's push until its own push is rejected
-            patched.setattr(decision_sync, "catch_up", lambda *_: "")
+            patched.setattr(decision_store, "_catch_up", lambda *_: ("", False))
         second_said = save(second, two, expected_revision=None, message="decisions: two")
 
     assert (first_said.active, first_said.conflict) == (True, False)
     assert (second_said.saved, second_said.committed, second_said.published) == (True, True, True)
-    assert (second_said.active, second_said.conflict, second_said.revision) == (False, True, flagged(two).revision)
+    assert (second_said.active, second_said.conflict, second_said.revision) == (False, True, two.revision)
     assert second_said.commit == git(remote, "rev-parse", "main")
     assert "conflict" in second_said.notice
     subjects = git(remote, "log", "--format=%s", "main").splitlines()
-    assert subjects[:3] == [f"decisions: conflict on {', '.join(sorted([one.id, two.id]))}", "decisions: two",
-                            "decisions: one"]  # fmt: skip
+    assert subjects[:2] == ["decisions: two", "decisions: one"]
     assert load(shared, PROJECT).snapshot.findings == ()  # the first checkout has not pulled yet
     assert refresh(shared) == ""
     for repo in (shared, second):
         seen = load(repo, PROJECT).snapshot
         assert {f.rule for f in seen.findings} == {"two-successors"}
-        assert {e.decision.id for e in seen.entries if e.decision.conflict} == {one.id, two.id}
+        assert not any(e.decision.conflict for e in seen.entries)
         assert not seen.active(one.id)
         assert not seen.active(two.id)
 
-    withdrawn = flagged(one).model_copy(update={"state": State.WITHDRAWN})
-    said = save(shared, withdrawn, expected_revision=flagged(one).revision, message="decisions: one withdrawn")
-    assert (said.saved, said.published, said.active) == (True, True, False)
-    seen = load(shared, PROJECT).snapshot
-    assert seen.findings == ()
-    assert not seen.active(two.id)  # its flag holds until the owner clears it
-    kept = decision_actions.keep(shared, PROJECT, two.id, {two.id: flagged(two).revision}, reason="Keep two tables.")
+    kept = decision_actions.keep(
+        shared, PROJECT, two.id, {one.id: one.revision, two.id: two.revision}, reason="Keep two tables."
+    )
     assert all(r.saved and r.published for r in kept)
     assert load(shared, PROJECT).snapshot.active(two.id)
     assert refresh(second) == ""
     assert load(second, PROJECT).snapshot.active(two.id)
 
 
-def test_conflict_flags_reach_a_competitor_that_arrives_while_they_publish(
-    shared_repo, shared, tmp_path, monkeypatch
-) -> None:
-    old, third = held(shared, shared_repo[1], tmp_path / "third")
-    other = make()
-    unrelated = [other, replacing(other), replacing(other)]  # a conflict of its own, written past `save`
-    for decision in unrelated:
-        write(decision, shared.root / PROJECT)
-    git(shared.root, "add", "-A")
-    git(shared.root, "commit", "-qm", "decisions: unrelated")
-    one, two, three = (replacing(old, title=f"Notes in {n} tables") for n in ("one", "two", "three"))
-    assert save(shared, one, expected_revision=None, message="decisions: one").active
-    real, arrived = decision_sync.publish, []
-
-    def racing(repo, paths, message, until, head, *cont):
-        if message.startswith("decisions: conflict") and not arrived:
-            arrived.append(three)
-            git(third.root, "pull", "-q", "--rebase")
-            write(three, third.root / PROJECT)
-            git(third.root, "add", "-A")
-            git(third.root, "commit", "-qm", "decisions: three")
-            git(third.root, "push", "-q")
-        return real(repo, paths, message, until, head, *cont)
-
-    monkeypatch.setattr(decision_sync, "publish", racing)
-    said = save(shared, two, expected_revision=None, message="decisions: two")
-
-    assert arrived
-    assert (said.published, said.conflict, said.active) == (True, True, False)
-    assert refresh(third) == ""
-    seen = load(third, PROJECT).snapshot
-    assert {e.decision.id for e in seen.entries if e.decision.conflict} == {one.id, two.id, three.id}
-    assert not any(seen.get(d.id).decision.conflict for d in unrelated)  # flags only what the save involves
-    assert all(seen.get(d.id).decision.state is State.IN_FORCE for d in (one, two, three))
-
-
-def test_a_conflict_left_unflagged_fails_closed(shared, monkeypatch) -> None:
+def test_a_conflict_is_inactive_and_named_in_the_receipt(shared) -> None:
     old = make()
     for decision in (old, replacing(old)):
         save(shared, decision, expected_revision=None, message="m")
-    monkeypatch.setattr(decision_store, "ROUNDS", 0)
     said = save(shared, replacing(old), expected_revision=None, message="m")
     assert (said.saved, said.published, said.active, said.conflict) == (True, True, False, True)
-    assert "still unflagged" in said.notice
-
-
-def test_an_ambiguous_conflict_flag_publish_stays_interrupted(shared, monkeypatch) -> None:
-    old = make()
-    for decision in (old, replacing(old)):
-        save(shared, decision, expected_revision=None, message="m")
-    real_publish = decision_sync.publish
-
-    def unknown_flags(repo, paths, message, until, head, *cont):
-        if message.startswith("decisions: conflict on"):
-            return decision_sync.Sent(ambiguous=True, notice="not provably its own commit")
-        return real_publish(repo, paths, message, until, head, *cont)
-
-    monkeypatch.setattr(decision_sync, "publish", unknown_flags)
-    said = save(shared, replacing(old), expected_revision=None, message="m")
-    assert "interrupted batch" in said.notice
-    assert decision_batch.pending(shared) is not None
-    with pytest.raises(DecisionsUnavailable, match="interrupted decision batch"):
-        load(shared, PROJECT)
+    assert said.notice == "in conflict with another in-force successor; the owner resolves it"
 
 
 @pytest.mark.parametrize("site", ["uncommitted", "rev-list", "status"])
@@ -528,31 +445,23 @@ def test_refresh_reports_uncommitted_work_instead_of_pulling(  # noqa: PLR0913, 
         if args[:1] != (site,):
             return False
         seen.append(args)
-        return site == "rev-list" or len(seen) == 2  # refresh's own status runs first; catch-up's is the second
+        return True
 
     failing_git(whole_error, pick)
+    if site == "status":
+        with pytest.raises(DecisionsUnavailable) as refused:
+            refresh(shared)
+        assert str(refused.value) == (
+            f"Git cannot read the shared data repository {shared.root}: CalledProcessError: Command "
+            f"'{['git', *seen[0]]}' returned non-zero exit status 128.\n{whole_error}"
+        )
+        return
     said = refresh(shared)
     assert said == (
         f"not refreshed from the remote: CalledProcessError: Command '{['git', *seen[-1]]}' returned non-zero exit "
         f"status 128.\n{whole_error}"
     )
-    assert [args[0] for args in seen] == ([site] if site == "rev-list" else [site, site])
-
-
-def test_a_commit_a_hook_added_is_never_taken_back(shared_repo, shared, tmp_path, monkeypatch) -> None:
-    decision, second = held(shared, shared_repo[1], tmp_path / "second")
-    withdrawn = decision.model_copy(update={"state": State.WITHDRAWN})
-    assert save(shared, withdrawn, expected_revision=decision.revision, message="decisions: withdrawn").published
-    hook = second.root / ".git" / "hooks" / "post-commit"
-    hook.write_text("#!/bin/sh\n[ -f .git/hooked ] && exit 0\ntouch .git/hooked\ngit commit -q --allow-empty -m hook\n")
-    hook.chmod(0o755)
-    monkeypatch.setattr(decision_sync, "catch_up", lambda *_: "")
-
-    edited = decision.model_copy(update={"rationale": EDITED})
-    said = save(second, edited, expected_revision=decision.revision, message="decisions: edited")
-
-    assert (said.saved and said.published, "not provably its own" in said.notice) == (False, True), said.notice
-    assert git(second.root, "log", "-2", "--format=%s").splitlines() == ["hook", "decisions: edited"]
+    assert [args[0] for args in seen] == [site]
 
 
 def test_no_rebase_of_the_checkout_combines_two_versions_of_a_decision(shared_repo, shared, tmp_path) -> None:
@@ -572,9 +481,8 @@ def test_no_rebase_of_the_checkout_combines_two_versions_of_a_decision(shared_re
 
     assert "could not be merged" in notice
     rel = path.relative_to(second.root).as_posix()
-    assert decision_sync.revision_at(second, "HEAD", rel, 5) == decision_sync.revision_at(shared, "HEAD", rel, 5)
-    assert decision_sync.revision_at(second, "HEAD", rel, 5) != edited.revision
-    assert (second.root / ".git" / "rebase-merge").is_dir()
+    assert decision_store.revision_at(second, "HEAD", rel, time.monotonic() + 5) == edited.revision
+    assert not second.rebasing()
 
 
 @pytest.mark.parametrize("broken", ["file", "symlink"])
@@ -601,11 +509,10 @@ def test_a_lock_that_cannot_be_opened_makes_refresh_unavailable_not_a_crash(shar
         refresh(set_up(shared))
 
 
-@pytest.mark.parametrize("site", ["head", "rebase-probe", "commit", "fetch", "push-unflagged", "push-gone"])
+@pytest.mark.parametrize("site", ["head", "rebase-probe", "commit", "fetch", "push", "push-gone"])
 def test_each_git_failure_of_a_save_is_said_whole(shared, monkeypatch, whole_error, failing_git, site) -> None:
     """The stderr Git gave, whole, in what a save raises or in its receipt's notice."""
     root = shared.root
-    pushed = f"saved and committed in {root}, but the push failed: {whole_error}"
     picks = {
         "head": lambda args, _: args == ("rev-parse", "--show-toplevel", "HEAD"),
         "rebase-probe": lambda args, until: args == ("rev-parse", "--absolute-git-dir") and until is not None,
@@ -619,72 +526,38 @@ def test_each_git_failure_of_a_save_is_said_whole(shared, monkeypatch, whole_err
     def git() -> str:  # the failed command as `CalledProcessError` words it, then Git's whole stderr
         return f"CalledProcessError: Command '{['git', *ran[-1]]}' returned non-zero exit status 128.\n{whole_error}"
 
-    if site == "push-unflagged":  # the flags' round could not run: only the save's own notice is left
-        monkeypatch.setattr(decision_store, "_reconcile", lambda *_args: None)
-    elif site == "push-gone":  # the rebase removed the file just written
+    if site == "push-gone":  # the rebase removed the file just written
         empty = Snapshot(root, PROJECT, (), (), ())
-        monkeypatch.setattr(decision_store, "_reconcile", lambda *_args: decision_store.DataView(empty, "c" * 40))
+        monkeypatch.setattr(decision_store, "_paired", lambda *_args: decision_store.DataView(empty, "c" * 40))
     if site == "head":
         with pytest.raises(DecisionsUnavailable) as refused:
             save(shared, make(), expected_revision=None, message="decisions: notes")
         assert str(refused.value) == f"Git cannot read the shared data repository {root}: {git()}"
         return
     said = save(shared, make(), expected_revision=None, message="decisions: notes")
+    pushed = f"saved and committed in {root}, but the push failed: {git()}"
     probe = f"DataRepoError: cannot tell whether a rebase is in progress in {root}: {git()}"
     expected = {
         "rebase-probe": f"{probe}, so nothing was written",
         "fetch": f"not checked against the remote: {git()}",
-        "push-unflagged": pushed,
+        "push": pushed,
         "push-gone": f"{pushed}; the file is gone",
     }.get(site)
-    if site == "commit":  # the batch stays interrupted for the owner
-        generation = decision_batch.pending(shared).generation
-        held = f"(interrupted batch {generation}: finish or abandon it in Decisions)"
-        expected = f"saved, but not committed: {git()} {held}"
+    if site == "commit":
+        rel = f"{PROJECT}/decisions/{said.id}.md"
+        expected = f"not saved: {git()}; put aside in a Git stash in {root}: {rel}"
+    if site == "fetch":
+        assert expected in said.notice
+        return
     assert said.notice == expected
 
 
-@pytest.mark.parametrize("site", ["interrupted", "stamp", "journal", "held", "refused"])
-def test_each_journal_or_write_refusal_is_said_whole(shared, monkeypatch, whole_error, site) -> None:
-    """The journal's error, a batch's ids and a refused file's reason, whole, in what a read or save says."""
+@pytest.mark.parametrize("site", ["write", "preflight"])
+def test_each_write_refusal_is_said_whole(shared, monkeypatch, whole_error, site) -> None:
+    def refusing(*_args: object) -> None:
+        raise DecisionError(whole_error)
 
-    def broken(*_args: object, **_kwargs: object) -> None:
-        raise decision_batch.JournalError(whole_error)
-
-    decision = make()
-    if site in {"interrupted", "stamp"}:  # a read refused while a batch is unsettled
-        if site == "interrupted":
-            batch = SimpleNamespace(generation="g1", ids=(whole_error,))
-            monkeypatch.setattr(decision_batch, "pending", lambda _shared: batch)
-            expected = f"the interrupted decision batch g1 ({whole_error}) must be finished or abandoned"
-        else:
-            monkeypatch.setattr(decision_batch, "stamp", broken)
-            expected = f"JournalError: {whole_error}"
-        with pytest.raises(DecisionsUnavailable) as refused:
-            load(set_up(shared), PROJECT)
-        assert str(refused.value) == expected
-        return
-    if site == "journal":  # the journal could not be begun: the batch's state is unknown
-        monkeypatch.setattr(decision_batch, "begin", broken)
-        with pytest.raises(DecisionsUnavailable) as refused:
-            save(shared, decision, expected_revision=None, message="decisions: notes")
-        assert str(refused.value) == f"JournalError: {whole_error}"
-        return
-    head = shared.git("rev-parse", "HEAD").stdout.strip()
-    if site == "held":  # refused midway, and the files are not proved put back
-        monkeypatch.setattr(decision_store, "write_batch", lambda *_args, **_kw: {decision.id: whole_error})
-        monkeypatch.setattr(decision_store.decision_transaction, "settle", lambda *_args: False)
-    else:  # refused before any file is written
-
-        def refusing(*_args: object) -> None:
-            raise DecisionError(whole_error)
-
-        monkeypatch.setattr(decision_store.decision_transaction, "check_write", refusing)
-    said = save(shared, decision, expected_revision=None, message="decisions: notes")
-    if site == "held":
-        generation = decision_batch.pending(shared).generation
-        expected = (f"not saved ({decision.id}: {whole_error}), and the files are not proved put back on HEAD "
-                    f"{head[:12]} (interrupted batch {generation}: finish or abandon it in Decisions)")  # fmt: skip
-    else:
-        expected = whole_error
+    monkeypatch.setattr(decision_store, "write_batch" if site == "write" else "check_write", refusing)
+    said = save(shared, make(), expected_revision=None, message="decisions: notes")
+    expected = f"not saved: DecisionError: {whole_error}" if site == "write" else whole_error
     assert (said.saved, said.notice) == (False, expected)

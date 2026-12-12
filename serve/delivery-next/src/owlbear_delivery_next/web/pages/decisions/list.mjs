@@ -5,7 +5,6 @@ import { loading } from "/assets/page/loading/loading.mjs";
 import { receipts } from "./actions.mjs";
 import { detail, open } from "./entry.mjs";
 import { scopes, scopesView } from "./overview.mjs";
-import { loadRecovery, recoveryView } from "./recovery.mjs";
 import { addressOf, cutOff, filter, linked, readBack, ROOT, sameAddress, STATES, scopeOf, show, state, TAGS, VIEWS,
   wide } from "./state.mjs";
 import { field, select } from "./widgets.mjs";
@@ -30,7 +29,6 @@ let listTurn = 0, unopened = linked;
 
 export async function refresh() {
   const turn = ++listTurn, where = filter.where;
-  await loadRecovery();
   if (wide === "") {
     show();
     return scopes.refresh();
@@ -158,7 +156,6 @@ export function view() {
   document.getElementById("shown").textContent = shown;
   return html`
     ${back()}
-    ${recoveryView()}
     <p-inline-notification id="error" state="error" dismiss-button="false" ?hidden=${!state.error && !undecided.length}
       >${state.error}${undecided.map((line) => html`<div class="said">At this start, ${line}.</div>`)}
     </p-inline-notification>

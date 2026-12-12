@@ -26,10 +26,7 @@ from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.state_store import (
     decision_actions,
-    decision_batch,
-    decision_recovery,
     decision_store,
-    decision_sync,
 )
 from owlbear_delivery_next.state_store.store import Lock, Store
 from owlbear_delivery_next.workflow_steps import decisions_gate
@@ -803,45 +800,38 @@ def completion_competition(shared_repo, tmp_path, shared):
 
 
 def competition_during_save(completion_competition, monkeypatch, stage):
-    owlbear_shared, _chosen, competing, other = completion_competition
-    prepare, publish, arrived = decision_sync.prepare, decision_sync.publish, []
+    shared, _chosen, competing, other = completion_competition
+    catch_up, commit, arrived = decision_store._catch_up, DataRepo.commit, []  # noqa: SLF001 - exercise admission order
 
-    def publish_competitor():
+    def arrive():
         arrived.append(competing.id)
-        with monkeypatch.context() as delayed_flags:
-            delayed_flags.setattr(decision_store, "_reconcile", lambda root, *_: decision_store.load(root, "owlbear"))
-            receipt = decision_store.save(other, competing, expected_revision=None, message="decisions: competitor")
-            assert receipt.published
+        assert decision_store.save(other, competing, expected_revision=None, message="decisions: competitor").published
 
-    def synchronize(repo, until, *continuation):
-        if stage == "synchronization" and repo.root == owlbear_shared.root and not arrived:
-            publish_competitor()
-        return prepare(repo, until, *continuation)
+    def synchronize(repo):
+        if stage == "synchronization" and repo.root == shared.root and not arrived:
+            arrive()
+        return catch_up(repo)
 
-    def publishing(repo, paths, message, until, head, *continuation):
-        if stage != "synchronization" and repo.root == owlbear_shared.root and not arrived:
-            publish_competitor()
-        sent = publish(repo, paths, message, until, head, *continuation)
-        if (
-            stage == "later-publication"
-            and repo.root == owlbear_shared.root
-            and message.startswith("decisions: complete")
-        ):
-            msg = "test host stopped after the local completion commit"
-            raise OSError(msg)
-        return sent
+    def committing(repo, paths, message, until=None):
+        said = commit(repo, paths, message, until)
+        if stage != "synchronization" and repo.root == shared.root and not arrived:
+            arrive()
+        return said
 
-    monkeypatch.setattr(decision_sync, "prepare", synchronize)
-    monkeypatch.setattr(decision_sync, "publish", publishing)
+    monkeypatch.setattr(decision_store, "_catch_up", synchronize)
+    monkeypatch.setattr(DataRepo, "commit", committing)
     return arrived
 
 
 @pytest.mark.parametrize("stage", ["synchronization", "publication", "later-publication"])
-def test_completion_keeps_a_competing_successor_that_arrives_during_its_save_unresolved(
-    owner, completion_competition, monkeypatch, stage
-):
-    owlbear_shared, chosen, competing, other = completion_competition
+def test_completion_checks_a_competitor_at_admission_not_publication(owner, completion_competition, monkeypatch, stage):
+    shared, chosen, competing, other = completion_competition
     arrived = competition_during_save(completion_competition, monkeypatch, stage)
+    if stage == "later-publication":
+        push = DataRepo._push  # noqa: SLF001 - fail only the completion push
+        monkeypatch.setattr(
+            DataRepo, "_push", lambda repo, until: "the remote is unreachable" if repo == shared else push(repo, until)
+        )
     got = owner.post(
         f"/api/next/decisions/{chosen.id}/complete",
         params={"where": "owlbear"},
@@ -849,44 +839,30 @@ def test_completion_keeps_a_competing_successor_that_arrives_during_its_save_unr
     )
 
     assert arrived == [competing.id]
-    if stage == "later-publication":
-        assert got.status_code == 409
-        assert "test host stopped" in got.json()["detail"]
+    assert got.status_code == 200
+    receipt = got.json()["receipts"][0]
+    if stage == "synchronization":
+        assert not receipt["saved"]
+        assert not receipt["published"]
+        assert "completion authority is no longer active or clear" in receipt["notice"]
     else:
-        assert got.status_code == 200
-        receipt = got.json()["receipts"][0]
-        assert receipt["published"] is False
-        if stage == "synchronization":
-            assert got.json()["saved"] is False
-        else:
-            assert got.json()["saved"] is True
-            assert receipt["committed"] is True
-    if stage != "synchronization":
-        assert publication_hold.recorded(owlbear_shared, None)
-        assert chosen.id in publication_hold.refusal(owlbear_shared, None)
+        assert receipt["saved"]
+        assert receipt["committed"]
+        assert receipt["published"] is (stage == "publication")
     if stage == "later-publication":
-        batch = decision_batch.pending(owlbear_shared)
-        assert batch is not None
-        assert decision_recovery.finish(owlbear_shared, batch.generation).done
-        later = decision_store.save(
-            owlbear_shared,
-            make(project="owlbear"),
-            expected_revision=None,
-            message="decisions: unrelated",
-        )
-        assert not later.published
-        attempted = owlbear_shared.git("push", "origin", "HEAD:refs/heads/main")
-        assert attempted.returncode
-        assert chosen.id in attempted.stderr
+        monkeypatch.undo()
+        later = decision_store.save(shared, make(project="owlbear"), expected_revision=None, message="decisions: next")
+        assert later.published
     git(other.root, "pull", "-q", "--ff-only")
     seen = decision_store.load(other, "owlbear").snapshot
-    assert seen.get(chosen.id).decision.state is State.IN_FORCE
-    assert seen.get(chosen.id).decision.revision == chosen.revision
-    assert seen.get(competing.id).decision.state is State.IN_FORCE
-    assert not seen.active(chosen.id)
-    assert not seen.active(competing.id)
     if stage == "synchronization":
-        assert git(owlbear_shared.root, "rev-parse", "HEAD") == git(other.root, "rev-parse", "HEAD")
+        assert seen.get(chosen.id).decision.revision == chosen.revision
+        assert not seen.active(competing.id)
+    else:
+        assert seen.get(chosen.id).decision.state is State.SPENT
+        assert seen.active(competing.id)
+    assert not seen.active(chosen.id)
+    assert git(shared.root, "rev-parse", "HEAD") == git(other.root, "rev-parse", "HEAD")
 
 
 @pytest.mark.parametrize(
@@ -908,17 +884,17 @@ def test_completion_receipt_escapes_non_utf8_publication_paths(owner, completion
     assert added.returncode == 0, added.stderr
     tree = git(other.root, "write-tree")
     remote_commit = git(other.root, "commit-tree", tree, "-p", head, "-m", "unreadable publication path")
-    publish, arrived = decision_sync.publish, []
+    publish, arrived = DataRepo.publish, []
 
-    def publishing(repo, paths, message, until, prepared, *continuation):
+    def publishing(repo, paths, message, until=None):
         if repo.root == shared.root and not arrived:
             git(other.root, "update-ref", "HEAD", remote_commit)
             pushed = other.git("push", "origin", "HEAD:refs/heads/main")
             assert pushed.returncode == 0, pushed.stderr
             arrived.append(remote_commit)
-        return publish(repo, paths, message, until, prepared, *continuation)
+        return publish(repo, paths, message, until)
 
-    monkeypatch.setattr(decision_sync, "publish", publishing)
+    monkeypatch.setattr(DataRepo, "publish", publishing)
     got = owner.post(
         f"/api/next/decisions/{chosen.id}/complete",
         params={"where": "owlbear"},
@@ -929,88 +905,36 @@ def test_completion_receipt_escapes_non_utf8_publication_paths(owner, completion
     assert got.status_code == 200
     assert got.json()["saved"] is True
     receipt = got.json()["receipts"][0]
-    assert (receipt["committed"], receipt["published"], receipt["active"]) == (True, False, False)
-    assert chosen.id in receipt["notice"]
+    assert receipt["committed"] is True
+    assert receipt["active"] is False
     assert "\\udcff" in receipt["notice"]
     assert "\udcff" not in receipt["notice"]
-    assert publication_hold.recorded(shared, None)
-    assert other.git("ls-remote", "origin", "refs/heads/main").stdout.split()[0] == remote_commit
-    assert git(other.root, "rev-parse", f"HEAD:{rel}") == blob
-
-
-@pytest.mark.parametrize("recovery", ["finish-with-rival", "abandon"])
-def test_a_journal_before_the_first_completion_write_keeps_its_condition_during_head_proof(
-    completion_competition, monkeypatch, recovery
-):
-    shared, chosen, competing, other = completion_competition
-    git(shared.root, "commit", "-q", "--allow-empty", "-m", "unpublished unrelated change")
-    unproved = git(shared.root, "rev-parse", "HEAD")
-
-    def stop_before_write(*_):
-        msg = "test host stopped before the first completion write"
-        raise SystemExit(msg)
-
-    with monkeypatch.context() as stopped:
-        stopped.setattr(decision_sync, "proved", lambda *_a, **_k: False)
-        stopped.setattr(decision_store, "write_batch", stop_before_write)
-        with pytest.raises(SystemExit, match="before the first completion write"):
-            decision_store.save(
-                shared,
-                chosen.model_copy(update={"state": State.SPENT}),
-                expected_revision=chosen.revision,
-                message=f"decisions: complete {chosen.id}",
-            )
-    batch = decision_batch.pending(shared)
-    assert batch is not None
-    assert decision_store.files(shared, "owlbear").get(chosen.id).decision.state is State.IN_FORCE
-    if recovery == "abandon":
-        assert decision_recovery.abandon(shared, batch.generation).done
-        assert publication_hold.check(shared, None, fetch=False) == ""
-        assert not publication_hold.recorded(shared, None)
-        return
-    prove, arrived = decision_sync.proved, []
-
-    def prove_then_compete(repo, head, until, *continuation):
-        result = prove(repo, head, until, *continuation)
-        if repo.root == shared.root and result and not arrived:
-            assert publication_hold.recorded(shared, None)
-            arrived.append(competing.id)
-            with monkeypatch.context() as delayed_flags:
-                delayed_flags.setattr(
-                    decision_store, "_reconcile", lambda root, *_: decision_store.load(root, "owlbear")
-                )
-                assert decision_store.save(
-                    other, competing, expected_revision=None, message="decisions: rival"
-                ).published
-        return result
-
-    monkeypatch.setattr(decision_sync, "proved", prove_then_compete)
-    finished = decision_recovery.finish(shared, batch.generation)
-    assert arrived == [competing.id]
-    assert "not yet on the remote" in finished.notice
-    assert publication_hold.recorded(shared, None)
-    assert chosen.id in publication_hold.refusal(shared, None)
-    git(other.root, "pull", "-q", "--ff-only")
-    git(other.root, "merge-base", "--is-ancestor", unproved, "HEAD")
-    seen = decision_store.load(other, "owlbear").snapshot
-    assert seen.get(chosen.id).decision.state is State.IN_FORCE
-    assert not seen.active(chosen.id)
+    remote_head = other.git("ls-remote", "origin", "refs/heads/main").stdout.split()[0]
+    if "Illegal byte sequence" in receipt["notice"]:  # APFS cannot check out these Git paths.
+        assert receipt["published"] is False
+        assert remote_head == remote_commit
+        assert git(shared.root, "rev-parse", "HEAD") == receipt["commit"]
+        assert git(shared.root, "rev-parse", "HEAD^1") == head
+    else:
+        assert receipt["published"] is True
+        assert remote_head == receipt["commit"]
+        assert git(shared.root, "rev-parse", "HEAD^1") == remote_commit
 
 
 def test_completion_can_publish_over_an_unrelated_remote_decision_change(owner, completion_competition, monkeypatch):
     shared, chosen, _competing, other = completion_competition
     unrelated = make(project="owlbear")
-    publish, arrived = decision_sync.publish, []
+    publish, arrived = DataRepo.publish, []
 
-    def publishing(repo, paths, message, until, head, *continuation):
+    def publishing(repo, paths, message, until=None):
         if repo.root == shared.root and not arrived:
             arrived.append(unrelated.id)
             assert decision_store.save(
                 other, unrelated, expected_revision=None, message="decisions: unrelated"
             ).published
-        return publish(repo, paths, message, until, head, *continuation)
+        return publish(repo, paths, message, until)
 
-    monkeypatch.setattr(decision_sync, "publish", publishing)
+    monkeypatch.setattr(DataRepo, "publish", publishing)
     got = owner.post(
         f"/api/next/decisions/{chosen.id}/complete",
         params={"where": "owlbear"},

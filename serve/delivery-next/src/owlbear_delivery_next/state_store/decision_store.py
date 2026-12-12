@@ -1,34 +1,26 @@
-"""Decisions in the shared data repository (TD-424, TD-419 slice 3): load, save with a receipt, refresh.
-
-The files in ``owlbear-data`` are the authority. A repository or project folder that is missing or unreadable, or a
-file in the project's view that is not a usable decision, raises `DecisionsUnavailable`, never an empty or partial
-rule set; a read reuses the snapshot `decision_cache` kept while HEAD and the files stay unchanged. A save, under the
-repository-wide lock, catches up with the remote, writes with an expected revision, commits and pushes its files
-alone (`decision_sync`), reloads and validates, and reads its receipt back before the lock is released; a save of
-several files (a successor and what it retires) writes all of them or none, in one commit. Neither a Git merge nor a
-timestamp decides authority: when the reloaded snapshot shows two in-force successors of one decision (a widening
-promotion counts), every successor of it is flagged ``conflict`` and published, and the owner resolves them.
-"""
+"""Read decisions from the data clone and save them in one Git commit under its lock."""
 
 from __future__ import annotations
 
 import stat
 import time
-from dataclasses import dataclass, replace
+from contextvars import ContextVar
+from dataclasses import dataclass
+from functools import partial
+from threading import Lock
 from typing import TYPE_CHECKING
 
-from owlbear_decisions import DecisionError, Scope, decision_path, snapshot, write
-from owlbear_decisions.snapshot import CONFLICT
-from owlbear_decisions.storage import kind, serialize
-from owlbear_decisions.validate import collect, layers, project_folders
+from owlbear_decisions import DecisionError, Scope, State, decision_path, read, snapshot, write
+from owlbear_decisions.snapshot import CONFLICT, read_repo
+from owlbear_decisions.storage import check_write, kind, parse
+from owlbear_decisions.validate import check
+from owlbear_delivery_next.change_flow.worktree import status_paths
 from owlbear_delivery_next.git import command_failure
 from owlbear_delivery_next.local_system import storage_io
 from owlbear_delivery_next.local_system.data_repo import SAVE_SECONDS, DataRepoError
-from owlbear_delivery_next.state_store import decision_batch, decision_cache, decision_sync, decision_transaction
-from owlbear_delivery_next.state_store.decision_competitors import competitors
+from owlbear_delivery_next.state_store import decision_cache
 from owlbear_delivery_next.state_store.decision_errors import (  # noqa: F401 - the store's errors, read through it
     READ,
-    RECOVER,
     REPAIR,
     SAVING,
     SET_UP,
@@ -40,16 +32,35 @@ from owlbear_delivery_next.state_store.decision_errors import (  # noqa: F401 - 
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
 
-    from owlbear_decisions import Decision, Entry, Finding, Snapshot
+    from owlbear_decisions import Decision, Snapshot
     from owlbear_delivery_next.local_system.data_repo import DataRepo
 
     type Placed = tuple[Decision, Path, str | None]  # a decision, its layer's folder and its expected revision
 
 LATE = "not saved: the save could not start before the chat stopped waiting for it; nothing was written"
-ROUNDS = 3  # flag-and-publish rounds before a conflict is reported unresolved
+ADMIT_BY: ContextVar[float | None] = ContextVar("admit_by", default=None)
+UPSTREAM = "@{upstream}"
+DECISION_PATHS = ":(glob)**/decisions/*.md"
+_saving = Lock()
+_now = partial(time.clock_gettime, time.CLOCK_MONOTONIC)
+
+
+@dataclass
+class _SaveActivity:
+    running: int = 0
+    started: int = 0
+
+
+_activity = _SaveActivity()
+
+
+def saving() -> tuple[int, int]:
+    """The number of saves writing or publishing now, and the number that have reached that point."""
+    with _saving:
+        return _activity.running, _activity.started
 
 
 @dataclass(frozen=True)
@@ -73,7 +84,6 @@ class Receipt:
     revision: str = ""
     conflict: bool = False
     notice: str = ""
-    batch: bool = False  # the save's own commit holds what it wrote, whatever became of a later conflict flag
 
 
 def _checkout(shared: DataRepo | None) -> DataRepo:
@@ -139,60 +149,25 @@ def _usable(seen: Snapshot, project: str) -> Snapshot:
     return seen
 
 
-def _interrupted(shared: DataRepo) -> None:
-    """Refuse every read and write while a batch is in flight: its files are not yet a settled rule set.
-
-    It is `Unsettled`: a reader tells a save in progress from an interrupted batch (`settled`); a writer, holding the
-    lock, meets only the interrupted one.
-    """
-    _head(shared)  # the journal lives in the checkout's Git folder, so the checkout is read first
+def _rebasing(shared: DataRepo, unknown: DecisionsUnavailable) -> bool:
     try:
-        batch = decision_batch.pending(shared)
-    except decision_batch.JournalError as exc:
-        raise Unsettled(command_failure.failure(exc), RECOVER) from exc
-    if batch is not None:
-        ids = ", ".join(batch.ids)
-        msg = f"the interrupted decision batch {batch.generation} ({ids}) must be finished or abandoned"
-        raise Unsettled(msg, RECOVER)
-
-
-def _open(shared: DataRepo | None) -> DataRepo:
-    root = _checkout(shared)
-    _interrupted(root)
-    return root
-
-
-checkout = _checkout  # the owner's recovery reads the checkout while a batch is in flight
-head = _head
-files = _files
-usable = _usable
-
-
-def _stamp(shared: DataRepo) -> tuple[bytes | None, bytes | None]:
-    try:
-        return decision_batch.stamp(shared)
-    except decision_batch.JournalError as exc:
-        raise Unsettled(command_failure.failure(exc), RECOVER) from exc
+        return shared.rebasing()
+    except DataRepoError as exc:
+        msg = f"{unknown}: {command_failure.failure(exc)}"
+        raise DecisionsUnavailable(msg, unknown.action) from exc
 
 
 def _paired(shared: DataRepo, project: str) -> DataView:
-    """Pair files with HEAD and journal, refusing active or unknown rebases; HEAD is checked after the final probes."""
+    """Pair the cached files with HEAD, refusing reads that meet a rebase or a moving HEAD."""
     msg = "a rebase is active or unknown, so the decisions are unavailable; resolve it in Git first"
-    if decision_transaction.rebasing(shared, DecisionsUnavailable(msg)):
-        raise Unsettled(msg)
-    first = _stamp(shared)
     commit = _head(shared)
+    if _rebasing(shared, DecisionsUnavailable(msg)):
+        raise Unsettled(msg)
     seen = decision_cache.files(shared, project, commit, _files)
     msg = "the decisions or rebase state changed while they were read, so they are not settled; read them again"
-    changed = DecisionsUnavailable(msg, READ)
-    if _stamp(shared) != first or decision_transaction.rebasing(shared, changed) or _head(shared) != commit:
+    if _rebasing(shared, DecisionsUnavailable(msg, READ)) or _head(shared) != commit:
         raise Unsettled(msg, READ)
     return DataView(seen, commit)
-
-
-def file_snapshot(shared: DataRepo | None, project: str) -> Snapshot:
-    """A readable file-only view, with the same checkout, project and unreadable-file checks as `load`."""
-    return load(shared, project).snapshot
 
 
 def load(shared: DataRepo | None, project: str) -> DataView:
@@ -205,7 +180,7 @@ def load(shared: DataRepo | None, project: str) -> DataView:
     root = _checkout(shared)
 
     def read() -> DataView:
-        view = _paired(_open(root), project)
+        view = _paired(root, project)
         _usable(view.snapshot, project)
         return view
 
@@ -217,7 +192,8 @@ def refresh(shared: DataRepo | None) -> str:
     shared = _checkout(shared)
     try:
         with shared.locked():
-            _interrupted(shared)
+            if shared.rebasing():
+                return "not refreshed: a rebase is in progress in the checkout; finish or abort it first"
             status = shared.git("status", "--porcelain", "--untracked-files=no")
             if status.returncode:
                 why = command_failure.failed(status)
@@ -225,7 +201,7 @@ def refresh(shared: DataRepo | None) -> str:
                 raise DecisionsUnavailable(msg)
             if changed := status.stdout.splitlines():
                 return f"not refreshed: {len(changed)} uncommitted file(s) in {shared.root}; the next save publishes"
-            failed = decision_sync.catch_up(shared, time.monotonic() + SAVE_SECONDS)
+            failed, _ = _catch_up(shared)
     except (DataRepoError, OSError) as exc:  # a lock or attributes file that cannot be opened too
         raise unavailable(exc) from exc
     return f"not refreshed from the remote: {failed}" if failed else ""
@@ -239,7 +215,7 @@ def _layer(root: Path, decision: Decision) -> Path:
 
 
 def _join(*parts: str) -> str:
-    return "; ".join(filter(None, parts))
+    return "; ".join(filter(None, parts)).encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def save(shared: DataRepo | None, decision: Decision, *, expected_revision: str | None, message: str) -> Receipt:
@@ -251,132 +227,148 @@ def save(shared: DataRepo | None, decision: Decision, *, expected_revision: str 
 
 
 def save_all(shared: DataRepo | None, items: Sequence[tuple[Decision, str | None]], *, message: str) -> list[Receipt]:
-    """Write every decision of *items* at its expected revision, or none; publish them as one commit and validate.
-
-    Any file not at its expected revision refuses the whole batch before one is written, and a publication the remote
-    overtook is taken back whole, so a transition never leaves half of it in force. The receipts are read back before
-    the repository's lock is released.
-    """
+    """Check every revision, then commit the files together and read receipts under the clone's lock."""
     shared = _checkout(shared)
     try:
         with shared.locked():
-            _interrupted(shared)
             return _save_all(shared, [(d, _layer(shared.root, d), expected) for d, expected in items], message)
     except DataRepoError as exc:
         raise unavailable(exc) from exc
-    except decision_batch.JournalError as exc:  # the journal or its lock failed during the save: the batch is unknown
-        raise DecisionsUnavailable(command_failure.failure(exc), RECOVER) from exc
     except OSError as exc:
         ids = ", ".join(d.id for d, _ in items)
         msg = f"{ids} could not be written in {shared.root}: {command_failure.failure(exc)}"
         raise DecisionsUnavailable(msg, READ) from exc
 
 
+def _catch_up(shared: DataRepo) -> tuple[str, bool]:
+    """Fetch and rebase if behind; why it failed and whether the tracking branch is still ahead."""
+    until = time.monotonic() + SAVE_SECONDS
+    fetched = shared.git("fetch", "-q", until=until)
+    count = shared.git("rev-list", "--count", f"HEAD..{UPSTREAM}", until=until)
+    behind = not count.returncode and count.stdout.strip() != "0"
+    if fetched.returncode or count.returncode:
+        return command_failure.failed(fetched if fetched.returncode else count), behind
+    why = shared.rebase(until) if behind else ""
+    return why, bool(why)
+
+
 def _save_all(shared: DataRepo, items: list[Placed], message: str) -> list[Receipt]:
-    if not items:  # nothing to save: no remote work and no journal, which would name no file
+    if not items:
         return []
-    until = time.monotonic() + SAVE_SECONDS
-    head, behind = decision_sync.prepare(shared, until)
-    if not head:  # nothing is journalled or written until HEAD is proved on the remote
-        return [Receipt(d.id, saved=False, commit="", notice=behind) for d, _, _ in items]
+    decisions = [d for d, _, _ in items]
     try:
-        return _journal(shared, items, message, head, behind)
-    except decision_batch.Late:  # refused before its journal: nothing was written
-        return [Receipt(d.id, saved=False, commit="", notice=LATE) for d, _, _ in items]
+        rebasing = shared.rebasing()
+    except DataRepoError as exc:
+        return [Receipt(d.id, saved=False, commit="", notice=f"{command_failure.failure(exc)}, so nothing was written")
+                for d in decisions]  # fmt: skip
+    if rebasing:
+        said = "a rebase is in progress in the checkout, so nothing was written; the owner finishes or aborts it"
+        return [Receipt(d.id, saved=False, commit="", notice=said) for d in decisions]
+    _head(shared)
+    failed, behind = _catch_up(shared)
+    if failed and behind:
+        return [
+            Receipt(d.id, saved=False, commit="", notice=f"not saved: {failed}; nothing was written") for d in decisions
+        ]
+    notice = f"not checked against the remote: {failed}" if failed else ""
+    if refused := _refusals(shared, items):
+        return _refused(shared, decisions, refused, notice)
+    return _admitted_save(shared, items, message, notice)
 
 
-def _journal(shared: DataRepo, items: list[Placed], message: str, head: str, behind: str) -> list[Receipt]:
-    until = time.monotonic() + SAVE_SECONDS
-    decisions, paths = [d for d, _, _ in items], [decision_path(d, folder) for d, folder, _ in items]
-    before = {path: _content(path) for path in paths}
-    images = {path: (before[path], serialize(d).encode("utf-8")) for d, path in zip(decisions, paths, strict=True)}
-    if refused := decision_transaction.refusals(shared, items, until):
-        return _refused(shared, decisions, refused, behind)
-    decision_transaction.planned(shared, paths)  # the plan's reads, checked plain again before the journal
-    generation, rows = _begin(shared, items, before, message, head)
+def _admitted_save(shared: DataRepo, items: Sequence[Placed], message: str, notice: str) -> list[Receipt]:
+    with _saving:
+        _activity.running += 1
+        _activity.started += 1
     try:
-        refused = write_batch(items, decision_transaction.write_fence(shared, images, head), shared.root)
-    except OSError:
-        decision_transaction.settle(shared, images, head, generation)  # kept interrupted unless HEAD is proved
-        raise
-    if refused:
-        why = "; ".join(f"{key}: {text}" for key, text in sorted(refused.items()))
-        held = f"not saved ({why}), and the files are not proved put back on HEAD {head[:12]}"
-        settled = decision_transaction.settle(shared, images, head, generation)
-        return (
-            _refused(shared, decisions, refused, behind) if settled else _held_back(shared, decisions, held, generation)
-        )
-    sent = decision_sync.publish(shared, paths, message, until, head)
-    if sent.uncommitted or sent.ambiguous or sent.stale:  # only a known refusal on the proved head settles here
-        put_back = sent.uncommitted and decision_transaction.settle(shared, images, head, generation)
-        said = f"not saved, the files are put back: {sent.notice.removeprefix('saved, but ')}"
-        return _unsaved(shared, decisions, said) if put_back else _held_back(shared, decisions, sent.notice, generation)
-    if not sent.commit or not decision_transaction.landed(shared, head, rows, sent.commit):  # sent is not landed
-        moved = bool(sent.commit) and not sent.notice and _head(shared) != sent.commit
-        state = f"published as {sent.commit[:12]}, but HEAD moved past it" if moved else "not landed in Git"
-        notice = f"{sent.notice} (interrupted batch {generation}: {state}; finish or abandon it in Decisions)"
-        return _unsaved(shared, decisions, notice)
-    decision_batch.complete(shared, generation)
-    held = [decision_sync.revision_at(shared, "HEAD", p.relative_to(shared.root).as_posix(), until) for p in paths]
-    said = [sent.notice]
-    view = _reconcile(shared, decisions, said, until, decision_sync.Continuation(sent.commit, sent.goal))
-    if view is None:  # the batch landed; later authority reconciliation could not finish
-        return [Receipt(d.id, saved=True, commit=sent.commit, committed=True, published=not sent.notice,
-                        notice=_join(*said)) for d in decisions]  # fmt: skip
-    return [
-        replace(_receipt(shared, view, d, _join(*said, behind), until), batch=revision == d.revision)
-        for d, revision in zip(decisions, held, strict=True)
-    ]
+        if (deadline := ADMIT_BY.get()) is not None and _now() >= deadline:
+            return [Receipt(d.id, saved=False, commit="", notice=LATE) for d, _, _ in items]
+        return _write_publish(shared, items, message, notice)
+    finally:
+        with _saving:
+            _activity.running -= 1
 
 
-def _begin(
-    shared: DataRepo, items: list[Placed], before: dict[Path, bytes | None], message: str, head: str
-) -> tuple[str, list[tuple[str, bytes | None, bytes]]]:
-    """Journal the batch on *head*, with each file's bytes before and after, before its first file is written."""
-    rows = []
-    for decision, folder, _ in items:
-        path = decision_path(decision, folder)
-        rows.append((path.relative_to(shared.root).as_posix(), before[path], serialize(decision).encode("utf-8")))
-    project = next((d.project for d, _, _ in items if d.project), "")
-    ids = [d.id for d, _, _ in items]
-    return decision_batch.begin(shared, project, head, message, ids, rows, decision_batch.ADMIT_BY.get()), rows
-
-
-def write_batch(items: Sequence[Placed], fence: Callable[[], None], root: Path) -> dict[str, str]:
-    """Write in order and stop at the first refused file; the caller settles the written files once HEAD is proved.
-
-    *fence*, the batch's proof, runs before each file's folder is made and again inside its write, immediately before
-    the rename; when it raises, nothing more is written.
-    """
+def _refusals(shared: DataRepo, items: Sequence[Placed]) -> dict[str, str]:
+    found = {}
     for decision, folder, expected in items:
+        path = decision_path(decision, folder)
         try:
-            fence()
-            storage_io.make_dirs(decision_path(decision, folder).parent)  # ancestors are durable before the write
-            write(decision, folder, expected, fence=fence, root=root)
+            before = read(path) if path.exists() else None
+            check_write(before, decision, expected)
         except DecisionError as exc:
-            return {decision.id: str(exc)}
-    return {}
+            found[decision.id] = str(exc)
+            continue
+        if before is None or before.state is not State.IN_FORCE:
+            continue
+        if decision.state is State.SPENT and before.scope is Scope.PROJECT and decision.scope is Scope.PROJECT:
+            seen = _usable(_files(shared, before.project), before.project)
+            if not seen.active(before.id):
+                found[before.id] = f"{before.id}: completion authority is no longer active or clear"
+        elif decision.state is State.REPLACED:
+            seen = _usable(_files(shared, before.project), before.project)
+            if targets := {f.involves[1] for f in seen.findings_for(before.id) if f.rule == CONFLICT}:
+                findings = check(read_repo(shared.root, before.project).entries)
+                rivals = {f.involves[0] for f in findings if f.rule == CONFLICT and f.involves[1] in targets} - {
+                    before.id
+                }
+                found[before.id] = (
+                    f"{before.id} competes with {', '.join(sorted(rivals))} for the same decision: keep one first"
+                )
+    return found
 
 
-def _content(path: Path) -> bytes | None:
-    """*path*'s bytes, None only when absent; a pipe, a link or any unreadable file raises `OSError`, never a blank."""
-    return storage_io.read_regular(path)
+def put_aside(shared: DataRepo) -> list[str]:
+    """Stash uncommitted decision files in the clone. The caller holds its lock."""
+    status = shared.git("status", "--porcelain", "-z", "--untracked-files=all", "--", DECISION_PATHS)
+    if status.returncode:
+        msg = f"cannot read uncommitted decisions in {shared.root}: {command_failure.failed(status)}"
+        raise DataRepoError(msg)
+    paths = status_paths(status.stdout.split("\0"))
+    if paths:
+        stashed = shared.git(
+            "stash",
+            "push",
+            "--include-untracked",
+            "-m",
+            f"OwlBear: uncommitted decisions ({', '.join(paths)})",
+            "--",
+            DECISION_PATHS,
+        )
+        if stashed.returncode:
+            msg = f"cannot put aside {', '.join(paths)} in {shared.root}: {command_failure.failed(stashed)}"
+            raise DataRepoError(msg)
+    return paths
 
 
-def _put_back(
-    path: Path, text: bytes | None, fence: Callable[[], None] | None = None, root: Path | None = None
-) -> None:
-    if _content(path) != text:
-        decision_batch.replace_file(path, text, fence, root)
+def _write_publish(shared: DataRepo, items: Sequence[Placed], message: str, notice: str) -> list[Receipt]:
+    decisions = [d for d, _, _ in items]
+    try:
+        write_batch(items, shared.root)
+    except (DecisionError, OSError) as exc:
+        why = f"not saved: {command_failure.failure(exc)}"
+    else:
+        paths = [decision_path(d, folder) for d, folder, _ in items]
+        why = shared.publish(paths, message)
+        if not why.startswith("saved, but not committed:"):
+            return _receipts(shared, decisions, _join(why, notice))
+        why = why.replace("saved, but not committed:", "not saved:", 1)
+    try:
+        stashed = put_aside(shared)
+    except DataRepoError as exc:
+        why = _join(why, str(exc))
+    else:
+        if stashed:
+            why = _join(why, f"put aside in a Git stash in {shared.root}: {', '.join(stashed)}")
+    head = _head(shared)
+    return [Receipt(d.id, saved=False, commit=head, notice=_join(why, notice)) for d in decisions]
 
 
-def _unsaved(shared: DataRepo, decisions: list[Decision], notice: str) -> list[Receipt]:
-    return [Receipt(d.id, saved=False, commit=_head(shared), notice=notice) for d in decisions]
-
-
-def _held_back(shared: DataRepo, decisions: list[Decision], why: str, generation: str) -> list[Receipt]:
-    """The receipts of a batch that stays interrupted: nothing is saved until the owner settles it."""
-    return _unsaved(shared, decisions, f"{why} (interrupted batch {generation}: finish or abandon it in Decisions)")
+def write_batch(items: Sequence[Placed], root: Path) -> None:
+    """Write in order; an error stops the batch before it can commit."""
+    for decision, folder, expected in items:
+        storage_io.make_dirs(decision_path(decision, folder).parent)
+        write(decision, folder, expected, root=root)
 
 
 def _refused(shared: DataRepo, decisions: list[Decision], refused: dict[str, str], behind: str) -> list[Receipt]:
@@ -387,100 +379,50 @@ def _refused(shared: DataRepo, decisions: list[Decision], refused: dict[str, str
     ]
 
 
-def _reconcile(
-    shared: DataRepo, decisions: list[Decision], said: list[str], until: float, own: decision_sync.Continuation
-) -> DataView | None:
-    """Flag competing successors and publish the flags, reloading until none is left unflagged (ROUNDS at most).
-
-    The flags are one journaled batch: a refused flag commit puts them back, and an unknown one stops the loop as
-    interrupted. Nothing is flagged unless `decision_sync.prepare` proved HEAD on the remote first, and every round
-    goes on only from *own*, the commit the save landed and its target, or the flag commit the round before landed.
-    """
-    project, landed = next((d.project for d in decisions if d.project), ""), [own]
-    for _ in range(ROUNDS):
-        _interrupted(shared)  # before any remote work of this round, as every new writer
-        head, behind = decision_sync.prepare(shared, until, landed[-1])  # only from the commit this save landed
-        if not head:  # the flags are not written: the competitors stay unflagged and none is active
-            said.append(behind)
-            return None
-        found = whole(shared)
-        competing = {e.decision.id: e for d in decisions for e in competitors(found, d)}
-        if not competing:
-            return _paired(shared, project)
-        entries = [e for _, e in sorted(competing.items())]
-        files = [(e.path, serialize(e.decision.model_copy(update={"conflict": True})).encode("utf-8")) for e in entries]
-
-        def flag(head: str, fence: Callable[[], None], entries: list[Entry] = entries) -> decision_transaction.Step:
-            flagged = [path for e in entries if (path := _flag(e, fence, shared.root))]
-            if not flagged:
-                return decision_transaction.Step("", refused=True)
-            ids = ", ".join(sorted(p.stem for p in flagged))
-            sent = decision_sync.publish(shared, flagged, f"decisions: conflict on {ids}", until, head, landed[-1])
-            unknown = sent.ambiguous or sent.stale
-            landed.append(landed[-1]._replace(own=sent.commit or head))  # on only from the flag commit, or this head
-            return decision_transaction.Step(sent.notice, unknown=unknown, refused=sent.uncommitted)
-
-        notice = decision_transaction.transaction(shared, project, "decisions: conflict flags", files, flag, head)
-        said.append(notice)
-        if decision_batch.pending(shared) is not None:  # the journal decides: a flag batch left pending halts the loop
-            return None  # authority cannot be read until the owner settles it
-    return _paired(shared, project)
-
-
-def whole(shared: DataRepo) -> tuple[dict[str, Entry], list[Finding]]:
-    """Every decision of the data repository by id and every finding: competitors may lie outside a project's view."""
-    try:
-        entries, findings = collect(layers(shared.root, project_folders(shared.root)))
-    except OSError as exc:
-        msg = f"the decisions in {shared.root} cannot be read: {command_failure.failure(exc)}"
-        raise DecisionsUnavailable(msg, READ) from exc
-    return {e.decision.id: e for e in entries}, findings
-
-
-def _flag(entry: Entry, fence: Callable[[], None], root: Path) -> Path | None:
-    """Mark *entry* `conflict`, in its state and at the revision just read; None when its file has moved on.
-
-    The flag batch's *fence* runs immediately before the rename, so a file whose folder or owner moved is never written.
-    """
-    try:
-        flagged = entry.decision.model_copy(update={"conflict": True})
-        write(flagged, entry.layer.folder, entry.decision.revision, fence=fence, root=root)
-    except DecisionError:
-        return None
-    return entry.path
+def _receipts(shared: DataRepo, decisions: list[Decision], said: str) -> list[Receipt]:
+    views = {project: _paired(shared, project) for project in dict.fromkeys(d.project for d in decisions)}
+    until = time.monotonic() + SAVE_SECONDS
+    return [_receipt(shared, views[d.project], d, said, until) for d in decisions]
 
 
 def _receipt(shared: DataRepo, view: DataView, decision: Decision, said: str, until: float) -> Receipt:
-    """Each step read back for the revision this save wrote: *decision*, or it flagged `conflict`."""
-    entry = view.snapshot.get(decision.id)
-    if entry is None:  # written, then gone: the rebase removed it
-        return Receipt(decision.id, saved=True, commit=view.commit, notice=_join(said, "the file is gone"))
+    """Git attests commitment and publication; the working files attest activity."""
     rel = decision_path(decision, _layer(shared.root, decision)).relative_to(shared.root).as_posix()
+    revision = decision.revision
+    committed = revision_at(shared, view.commit, rel, until) == revision
+    published = committed and revision_at(shared, UPSTREAM, rel, until) == revision
+    commit = last_commit(shared, rel, until) if committed else view.commit
+    entry = view.snapshot.get(decision.id)
+    if entry is None:
+        return Receipt(
+            decision.id,
+            saved=True,
+            commit=commit,
+            committed=committed,
+            published=published,
+            conflict=True,
+            notice=_join(said, "the file is gone"),
+        )
     held = entry.decision.revision
-    ours = held in {decision.revision, decision.model_copy(update={"conflict": True}).revision}
-    committed = ours and decision_sync.revision_at(shared, "HEAD", rel, until) == held
-    published = committed and decision_sync.revision_at(shared, decision_sync.UPSTREAM, rel, until) == held
+    ours = held == revision
     found = view.snapshot.findings_for(decision.id)
-    unresolved = bool(competitors(whole(shared), decision))  # still unflagged after every round
-    conflict = not ours or unresolved or entry.decision.conflict or any(f.rule == CONFLICT for f in found)
+    conflict = not ours or entry.decision.conflict or any(f.rule == CONFLICT for f in found)
     return Receipt(
         decision.id,
         saved=True,
-        commit=decision_sync.last_commit(shared, rel, until) if committed else view.commit,
+        commit=commit,
         committed=committed,
         published=published,
         active=not conflict and view.snapshot.complete and view.snapshot.active(decision.id),
         revision=held,
         conflict=conflict,
-        notice=_join(said, _why(view.snapshot, decision.id, ours=ours, unresolved=unresolved, conflict=conflict)),
+        notice=_join(said, _why(view.snapshot, decision.id, ours=ours, conflict=conflict)),
     )
 
 
-def _why(seen: Snapshot, decision_id: str, *, ours: bool, unresolved: bool, conflict: bool) -> str:
+def _why(seen: Snapshot, decision_id: str, *, ours: bool, conflict: bool) -> str:
     if not ours:
         return f"{decision_id} holds another revision than this save wrote; the owner resolves it"
-    if unresolved:
-        return f"a successor competing with {decision_id} is still unflagged after {ROUNDS} rounds; none is active"
     if conflict:
         return "in conflict with another in-force successor; the owner resolves it"
     if found := seen.findings_for(decision_id):
@@ -488,3 +430,19 @@ def _why(seen: Snapshot, decision_id: str, *, ours: bool, unresolved: bool, conf
     if seen.unreadable:
         return f"not active: {seen.unreadable[0].path}: {seen.unreadable[0].message}"
     return ""
+
+
+def revision_at(shared: DataRepo, ref: str, rel: str, until: float) -> str:
+    """The revision of the decision file *rel* at *ref*; nothing when Git holds no valid one there."""
+    shown = shared.git("show", f"{ref}:{rel}", until=until)
+    if shown.returncode:
+        return ""
+    try:
+        return parse(shown.stdout).revision
+    except DecisionError:
+        return ""
+
+
+def last_commit(shared: DataRepo, rel: str, until: float) -> str:
+    """The commit that last changed *rel* on `HEAD`."""
+    return shared.git("log", "-1", "--format=%H", "HEAD", "--", rel, until=until).stdout.strip()

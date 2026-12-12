@@ -141,10 +141,10 @@ def failing_git(monkeypatch) -> Callable[[str, Callable[[tuple[str, ...], float 
     real = data_repo._git  # noqa: SLF001 - the repository's own Git calls are the boundary
 
     def fail(message: str, fails: Callable[[tuple[str, ...], float | None], bool]) -> None:
-        def git(cwd, *args, until=None):
+        def git(cwd, *args, until=None, **options):
             if fails(args, until):
                 return subprocess.CompletedProcess(["git", *args], 128, "", message + "\n")
-            return real(cwd, *args, until=until)
+            return real(cwd, *args, until=until, **options)
 
         monkeypatch.setattr(data_repo, "_git", git)
 

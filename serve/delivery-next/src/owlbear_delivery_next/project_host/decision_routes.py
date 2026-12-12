@@ -22,23 +22,23 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from owlbear_decisions import Origin, Scope, State
 from owlbear_decisions.models import ID_PATTERN
+from owlbear_decisions.snapshot import CONFLICT
 from owlbear_delivery_next.change_contracts import decision_wording
 from owlbear_delivery_next.project_host import (
     decision_history,
-    decision_recovery_routes,
     decision_validation,
     exception_routes,
     lookup_routes,
 )
 from owlbear_delivery_next.state_store import (
     decision_actions,
-    decision_batch,
     decision_cache,
     decision_completion,
     decision_origin,
     decision_store,
 )
 from owlbear_delivery_next.state_store.decision_actions import Effect
+from owlbear_delivery_next.state_store.decision_errors import IN_PROGRESS, SAVING
 from owlbear_delivery_next.state_store.store import StoreError
 
 if TYPE_CHECKING:
@@ -183,6 +183,7 @@ def _row(view: DataView, entry: Entry) -> dict[str, Any]:
     out |= d.model_dump(mode="json", include={"change", "origin", "state", "conflict", "read_back", "inherited"})
     out |= d.model_dump(mode="json", include={"created_at"})
     found = view.snapshot.findings_for(d.id)
+    out["conflict"] = d.conflict or any(f.rule == CONFLICT for f in found)
     return out | {"revision": d.revision, "active": view.snapshot.active(d.id), "findings": len(found)}
 
 
@@ -277,7 +278,7 @@ def scoped(where: Where = "all") -> str:
 
 
 In = Annotated[str, Depends(scoped)]  # the project folder a call reads and acts in
-# `decision_batch.ADMIT_BY`; a chat learns of it from its contract's `admit_by`, like `chat_contract.HEADER` unlisted
+# `decision_store.ADMIT_BY`; a chat learns of it from its contract's `admit_by`, like `chat_contract.HEADER` unlisted
 AdmitBy = Annotated[float | None, Header(alias="x-owlbear-admit-by", include_in_schema=False)]
 
 
@@ -320,8 +321,6 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
     def at(scope: str) -> str:
         return scope or folder()
 
-    routes.include_router(decision_recovery_routes.router(shared, mine))  # before /decisions/{decision_id}
-
     @routes.get("/decisions")
     def listed(  # noqa: PLR0913 - the page's filters
         *,
@@ -336,11 +335,14 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
         if (data := shared()) is None:
             return {"available": False, "reason": NO_SHARED, "decisions": []}
         project = at(scoped(where))
+        running, started = decision_store.saving()
         try:
             view = decision_store.load(data, project)
             ids = decision_cache.search(view.snapshot, text, include_retired=True) if text.strip() else None
         except StoreError as exc:
-            return {"available": False, "reason": f"{exc} ({exc.action})", "decisions": []}
+            after, now = decision_store.saving()
+            reason = f"{IN_PROGRESS} ({SAVING})" if running or after or now != started else f"{exc} ({exc.action})"
+            return {"available": False, "reason": reason, "decisions": []}
         rows = [_row(view, e) for e in view.snapshot.entries if ids is None or e.decision.id in ids]
         topics = sorted({e.decision.topic for e in view.snapshot.entries if e.decision.topic})
         kept = [
@@ -349,10 +351,14 @@ def router(shared: Shared, folder: Callable[[], str], store: Store | None = None
             if _shown(r, where, state, read_back, retired=retired) and topic in {"", r["topic"]}
             and origin in {"", r["origin"]}
         ]  # fmt: skip
+        weeks = _weeks(view, where)
+        after, now = decision_store.saving()
+        if running or after or now != started:
+            return {"available": False, "reason": f"{IN_PROGRESS} ({SAVING})", "decisions": []}
         return {
             "available": True, "project": project, "commit": view.commit, "topics": topics,
             "states": [str(s) for s in State], "total": len(view.snapshot.entries), "decisions": kept,
-            "weeks": _weeks(view, where),
+            "weeks": weeks,
         }  # fmt: skip
 
     @routes.get("/decisions/{decision_id}")
@@ -441,7 +447,7 @@ def _shared_routes(routes: APIRouter, shared: Shared, at: At) -> None:
     @routes.post("/decisions/propose")
     def propose(body: ProposalBody, project: In, admit_by: AdmitBy = None) -> dict[str, Any]:
         scope = Scope.GLOBAL if body.scope == "global" else Scope.PROJECT
-        with decision_batch.ADMIT_BY.set(admit_by):  # a chat's deadline for the save to start; the page sends none
+        with decision_store.ADMIT_BY.set(admit_by):  # a chat's deadline for the save to start; the page sends none
             return _receipts(lambda: decision_actions.propose(
                 shared(), at(project), title=body.title, topic=body.topic, statement=body.statement,
                 reason=body.reason, rationale=body.rationale, confirmed=body.confirmed, replaces=body.replaces,
