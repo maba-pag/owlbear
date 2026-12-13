@@ -14,7 +14,7 @@ this file holds your rules and your tools.
 <required_reading>
 Follow the `owlbear-change-shaping` skill for every step: shaping, the Read-Back, saving, status and worker questions.
 
-Before you start, call `recall_memory` with agent `shaper` and apply what it returns; without the memory
+Before you start, call `recall_memory` with agent `shaper` and do what its answer says; without the memory
 tool, go on without it.
 </required_reading>
 

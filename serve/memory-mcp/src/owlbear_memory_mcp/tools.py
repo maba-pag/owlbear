@@ -21,10 +21,8 @@ from owlbear_memory import (
     MemoryEntry,
     MemoryState,
     NotFoundError,
-    Points,
     TransitionError,
     Where,
-    entry_score,
     has_seen_line,
     selection,
     storage,
@@ -64,8 +62,8 @@ FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")  # a project folder's 
 CONFIG = "config.json"  # the global settings, which hold the curator's threshold (TD-400) and the memory values
 UNSET_THRESHOLD = "the curator's confidence threshold is unset; the owner sets it on the Settings page"
 UNSET_VALUES = "these memory values are unset in the global settings; the owner sets them on the Settings page: "
-_INTEGER_VALUES = frozenset({"stale_factor", "recall_limit", "explore_slots", "challenge_slots"})
-_LEAST = {"stale_factor": 1, "recall_limit": 1}  # the settings' own lower bounds; every other value may be 0
+_INTEGER_VALUES = frozenset({"preflight_cap"})
+_LEAST = {"preflight_cap": 1}  # the boost may be 0
 _WITNESSES = frozenset({MemoryState.CURATED, MemoryState.APPROVED})  # entries whose scope vouches for a named agent
 AssessmentTaskId = Annotated[StrictStr, Field(pattern=r"^[\x21-\x7e]{1,128}$")]
 
@@ -132,18 +130,17 @@ def with_read_errors(data: dict[str, Any], read_errors: dict[str, str]) -> dict[
     return data | {"read_errors": read_errors} if read_errors else data
 
 
-def _readable(ctx: Context, *, read_errors: dict[str, str] | None = None) -> list[MemoryEntry]:
+def _readable(ctx: Context, *, read_errors: dict[str, str] | None = None) -> list[tuple[MemoryEntry, Where]]:
     """The store's entries, then Global memory's ones it does not hold: what agents read (TD-241)."""
     engine = _engine_from_ctx(ctx)
     entries = engine.get_entries()
     collect(engine, read_errors)
     shared = _global_engine(ctx)
-    if shared is None:
-        return entries
-    mine = {entry.id for entry in entries}
-    common = shared.get_entries()
-    collect(shared, read_errors, "Global")
-    return entries + [entry for entry in common if entry.id not in mine]
+    common = []
+    if shared is not None:
+        common = shared.get_entries()
+        collect(shared, read_errors, "Global")
+    return selection.readable(entries, common)
 
 
 def _shared_root(ctx: Context) -> Path | None:
@@ -249,7 +246,7 @@ def _uncorroborated(
     known = getattr(ctx.request_context.lifespan_context, "agents", frozenset())
     vouched = {
         agent
-        for entry in _readable(ctx, read_errors=read_errors)
+        for entry, _ in _readable(ctx, read_errors=read_errors)
         if entry.state in _WITNESSES and entry.id != current.id
         for agent in entry.scope_agents
     }
@@ -526,27 +523,27 @@ async def list_memories(
     scope_filter = set(scope_agents or [])
     _validate_scope(list(scope_filter))
 
-    entries = [entry for entry in _readable(ctx, read_errors=read_errors) if entry.state in allowed_states]
+    entries = [
+        (entry, where) for entry, where in _readable(ctx, read_errors=read_errors) if entry.state in allowed_states
+    ]
     if category_filter:
-        entries = [entry for entry in entries if bool(category_filter.intersection(set(entry.categories)))]
+        entries = [(entry, where) for entry, where in entries if category_filter.intersection(entry.categories)]
     if scope_filter:
         entries = [
-            entry
-            for entry in entries
+            (entry, where)
+            for entry, where in entries
             if entry.scope_agents
             and bool(scope_filter.intersection(set(entry.scope_agents)) or "*" in entry.scope_agents)
         ]
 
     entries.sort(
-        key=lambda entry: (
-            _state_rank_for_list(entry.state),
-            entry.created_at,
-            entry.id,
+        key=lambda pair: (
+            _state_rank_for_list(pair[0].state),
+            pair[0].created_at,
+            pair[0].id,
         )
     )
-    own = {entry.id for entry in _engine_from_ctx(ctx).get_entries()}  # the rest is Global memory, read beside it
-    collect(_engine_from_ctx(ctx), read_errors)
-    return [_metadata_dict(entry) | {"where": "project" if entry.id in own else "global"} for entry in entries]
+    return [_metadata_dict(entry) | {"where": where} for entry, where in entries]
 
 
 async def read_memory(ctx: Context, *, entry_id: str, folder: str | None = None) -> dict[str, Any]:
@@ -582,68 +579,46 @@ async def recall_memory(
     agent: str | int | None,
     categories: list[MemoryCategory | str] | None = None,
     limit: int | None = None,
+    ids: list[str] | None = None,
 ) -> str:
-    """Return identity-bearing recall text for a single scoped agent.
-
-    Output format: concatenated markdown blocks using "## {title}" headings,
-    followed by the entry ID, revision, and body. Contested entries add a state
-    marker and one `Challenge task:` line per record between the revision and body.
-    """
-    category_filter = set(_coerce_categories(categories) or [])
-    values = _memory_values(
-        ctx, "outstanding_boost", "unremarkable_penalty", "explore_slots", "challenge_slots",
-        *(("recall_limit",) if limit is None else ()),
-    )  # fmt: skip
-    points, explore_slots, challenge_slots = (
-        Points(values["outstanding_boost"], values["unremarkable_penalty"]),
-        int(values["explore_slots"]),
-        int(values["challenge_slots"]),
-    )
-    capped_limit = int(values["recall_limit"]) if limit is None else _validate_limit(limit)
+    """List a caller's eligible lessons or read selected lessons from that same list."""
+    category_filter = set(_coerce_categories(categories) or []) if ids is None else set()
+    values = _memory_values(ctx, "outstanding_boost", "preflight_cap")
+    capped_limit = _validate_limit(limit) if ids is None else None
     read_errors: dict[str, str] = {}
     readable = _readable(ctx, read_errors=read_errors)
-    known_agents = _recognized_agent_names(readable)
-    recognized = isinstance(agent, str) and bool(agent.strip()) and agent != "*" and agent in known_agents
-
-    state_rank = {
-        MemoryState.APPROVED: 0,
-        MemoryState.CURATED: 1,
-        MemoryState.CONTESTED: 1,
-    }
-    caller = agent if recognized and isinstance(agent, str) else None  # unrecognised: only memories for every agent
-    entries = [entry for entry in readable if selection.eligible(entry, caller)]
-    if category_filter:
-        entries = [entry for entry in entries if bool(category_filter.intersection(set(entry.categories)))]
-
-    explore_capacity = min(explore_slots, capped_limit)
-    regular_capacity = max(0, capped_limit - explore_slots - challenge_slots)
-
-    def _explore_metric(entry: MemoryEntry) -> int:
-        return entry.outstanding_count + entry.unremarkable_count + entry.didnt_use_count
-
-    # the score is worked out now, from the current points: the stored score ranks nothing
-    explore_pool = sorted(entries, key=lambda entry: (_explore_metric(entry), entry.id))[:explore_capacity]
-    selected_ids = {entry.id for entry in explore_pool}
-
-    challenge_capacity = min(challenge_slots, max(0, capped_limit - len(explore_pool)))
-    challenge_candidates = [entry for entry in entries if entry.id not in selected_ids]
-    challenge_pool = sorted(challenge_candidates, key=lambda entry: (entry.outstanding_count, entry.id))[
-        :challenge_capacity
-    ]
-    selected_ids.update(entry.id for entry in challenge_pool)
-
-    regular_candidates = [entry for entry in entries if entry.id not in selected_ids]
-    regular_pool = sorted(regular_candidates, key=lambda entry: (-entry_score(entry, points), entry.id))[
-        :regular_capacity
-    ]
-
-    selected_entries = explore_pool + challenge_pool + regular_pool
-    selected_entries.sort(key=lambda entry: (state_rank[entry.state], -entry_score(entry, points), entry.id))
-
-    blocks = "\n\n".join(_recall_block(entry) for entry in selected_entries)
-    parts = [blocks] if recognized else [_recall_fallback(known_agents), blocks]
+    known_agents = _recognized_agent_names([entry for entry, _ in readable])
+    caller = agent if isinstance(agent, str) and bool(agent.strip()) and agent in known_agents else None
+    ranked = selection.ranked(readable, caller, outstanding_boost=values["outstanding_boost"])
+    parts = [_recall_fallback(known_agents)] if caller is None else []
+    if ids is not None:
+        parts.extend(_recall_ids(ranked, ids))
+    else:
+        lines = selection.lines(ranked)
+        visible = [
+            lines[c.entry.id] for c in ranked if not category_filter or category_filter.intersection(c.entry.categories)
+        ]
+        if visible := visible[:capped_limit]:
+            parts.append("\n".join([selection.instruction(int(values["preflight_cap"]), caller), *visible]))
     parts.append(read_warning(read_errors))
     return "\n\n".join(part for part in parts if part)
+
+
+def _recall_ids(ranked: list[selection.Candidate], ids: list[str]) -> list[str]:
+    found: set[str] = set()
+    notes: list[str] = []
+    for prefix in ids:
+        if len(prefix) < selection.PREFIX_LENGTH:
+            notes.append(f"{prefix!r}: use an ID or prefix of at least {selection.PREFIX_LENGTH} characters.")
+            continue
+        matches = [c.entry.id for c in ranked if c.entry.id.startswith(prefix)]
+        if len(matches) == 1:
+            found.add(matches[0])
+        elif matches:
+            notes.append(f"{prefix!r}: matches more than one lesson on your list.")
+        else:
+            notes.append(f"{prefix!r}: matches no lesson on your list.")
+    return [_recall_block(c.entry) for c in ranked if c.entry.id in found] + (["\n".join(notes)] if notes else [])
 
 
 async def _update_entry(  # noqa: C901, PLR0912, PLR0913
@@ -850,11 +825,6 @@ async def assess_memories(
         )
         raise ToolError(msg) from exc
 
-    stale_factor = (
-        int(_memory_values(ctx, "stale_factor")["stale_factor"])
-        if any(item.bucket != "factually_wrong" for item in batch.assessments)
-        else None
-    )  # only a rating that counts needs the owner's stale rule
     engine = _engine_from_ctx(ctx)
     results: list[dict[str, object]] = []
     root = _shared_root(ctx)
@@ -879,7 +849,6 @@ async def assess_memories(
                         bucket,
                         task_id=batch.task_id,
                         expected_revision=assessment.revision,
-                        stale_factor=cast("int", stale_factor),
                     )
                 results.append(
                     {

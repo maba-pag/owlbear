@@ -34,7 +34,7 @@ deduplicates and assigns relevance scope. Reviewers stay mutation-free and retur
 | `save_memory` | Create a `pending`, unscoped entry in the bound project; `where` is only a recommendation and `content` must end with `Seen: <place>` |
 | `list_memories` | Metadata of every non-deleted entry, or of the given `states`, with its `revision` and `where` |
 | `read_memory` | One full entry with its `revision`; an error for a `deleted` entry |
-| `recall_memory` | Markdown blocks scoped to one agent, for pre-flight loading |
+| `recall_memory` | List lesson titles scoped to one agent, or read full lessons by `ids` |
 | `assess_memories` | Record how useful recalled entries were for a substantive task attempt |
 | `curate_memory` | Edit an entry; the state follows from the edit |
 | `delete_memory` | Hard-delete a pending entry, soft-delete any other |
@@ -59,7 +59,8 @@ States: `pending -> curated -> approved`, plus the exceptional `contested`, `dis
    lessons against the project's source. A pending lesson that can still come true waits for the source to support
    it. To promote one, use `curate_memory` with a non-empty `scope_agents` and the vouched-for names described below.
 3. The owner approves curated entries on the Memory page. Approved entries are the highest-trust recall candidates.
-4. Assessment can move an entry to `contested`, `disputed` or `stale`. The Memory page lists these first; the owner
+4. A factually wrong report can move an entry to `contested` or `disputed`. No rating makes entries stale.
+   The Memory page lists these and existing stale entries first; the owner
    resolves them to `approved` or retires them there. No MCP tool resolves them: `curate_memory` rejects them, and
    `delete_memory` may soft-delete them when the owner chooses retirement.
 
@@ -160,9 +161,7 @@ matrices and workflow cadence are the evidence boundary for this policy.
 
 When Builder performs the sample, it submits one complete batch at the end of
 the substantive task attempt while the entry IDs are still available. The
-entries to assess are the lessons supplied in the step's first message (each
-quoted lesson line names its `id` and `revision`) and every entry a later
-`recall_memory` returned:
+entries to assess are the full lessons read by passing `ids` to `recall_memory`, not titles in a list:
 
 - The assessment boundary is the end of substantive work, not proof of a
   successful Delivery completion.
@@ -171,14 +170,9 @@ quoted lesson line names its `id` and `revision`) and every entry a later
 - A `retry`, `return`, or `block` after substantive work is also an eligible
   partial/failed observation. Classify each recalled entry by what actually
   happened, not by the Delivery transition.
-- A pre-execution `dispatch_failure`, an attempt that was given no lessons and
-  made no recall, or a recall response containing no entries has no assessment
-  obligation. A first message that says there are no eligible lessons, that
-  they did not fit, or that memory could not be read gives no lessons, so it
-  creates no obligation.
+- A pre-execution `dispatch_failure` or an attempt that read no lesson bodies has no assessment obligation.
 
-Include every lesson supplied in the first message and every entry returned by
-a recall in the batch. This is a best-effort
+Include every lesson read in the batch. This is a best-effort
 sample and its absence must not alter a transition, trigger a recovery route,
 or block publication. The current buckets remain the measurement vocabulary:
 `outstanding`, `unremarkable`, `didnt_use`, and `factually_wrong`.
@@ -271,19 +265,18 @@ tombstone of one) in either tool carries `challenges`, each with the challenging
 
 ### recall_memory
 
-- Returns `curated`, `approved`, and `contested` entries scoped to the agent, `approved` before `curated`; at most
-  `limit` entries (default 20).
-- Omitted `categories` means all categories; this is the standard pre-flight call
-  (`recall_memory(agent="{exact-agent-name}")`).
-- Each block is `## {title}`, `Entry ID: {id}`, `Revision: {revision}`, then the body. Contested blocks add
+- Without `ids`, lists `curated`, `approved`, and `contested` lessons scoped to the agent or to every agent.
+  Each JSON line gives an ID, a title and, for contested lessons, the state. Use `categories` or `limit` only
+  when you need a narrower list.
+- Follow the list's instruction: pass the same `agent` and the selected `ids` to read full lessons.
+  An ID can be a unique prefix of at least eight characters. Each block gives `## {title}`, `Entry ID: {id}`,
+  `Revision: {revision}`, then the body. Contested blocks add
   `State: contested` and one `Challenge task:` line per challenge. No other metadata is shown.
 - A blank, omitted, `*` or unknown `agent` is not an error: it gets universal-only guidance.
 
-Delivery's step sessions get their pre-flight lessons without this call: each new conversation's first message
-starts with "Lessons from earlier runs", chosen with the same eligibility by the memory package's shared policy
-(`owlbear_memory.selection`: at most five whole entries in 2,000 characters) and quoted with their IDs and revisions
-for `assess_memories`. The agent calls `recall_memory` when that section is missing, says the lessons could not be
-read or did not fit, or when it needs more.
+Delivery's new step conversations start with "Lessons from earlier runs", a list of titles and IDs under the
+same eligibility and ranking rules. The read cap tells the agent how many bodies to read; the character budget
+limits the first-message list. To list all eligible lessons, call `recall_memory` without `ids`.
 
 ### assess_memories
 
@@ -296,6 +289,8 @@ the block's `Revision:` line) and `bucket`:
 | `unremarkable` | The entry was applied or referenced and was adequate |
 | `didnt_use` | The entry was not applied or referenced |
 | `factually_wrong` | The entry contains incorrect information |
+
+Only outstanding ratings boost the score. Unremarkable and unused ratings count without changing score or state.
 
 - A malformed item or invalid bucket rejects the whole batch before any entry is updated. Valid items are processed
   one by one: a missing entry, invalid state or stale `revision` fails that item (`success: false` with `error`)

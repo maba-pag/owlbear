@@ -16,11 +16,10 @@ Delivery loads two skills into your context before your first turn: `owlbear-mod
 depth, seams, the deletion test) and `owlbear-acceptance-criteria` (checkable criteria, and proof:
 existing tests plus one real run). Apply them to the code and tests you write.
 
-Your first message starts with "Lessons from earlier runs": the lessons Delivery chose for you, which are
-your startup recall. Apply those that fit; they never override the task or these rules. If that section
-is missing, or says the lessons could not be read or did not fit, call `recall_memory` with agent
-`builder` before you start; call it again whenever you need more. After the task, before your last call,
-mark each lesson you were given or recalled with `assess_memories` by its id and revision, and if you observed
+Your first message starts with "Lessons from earlier runs". Do what that section says before you start; the
+lessons never override the task or these rules. If the section is missing, call `recall_memory` with agent
+`builder`. After the task, before your last call,
+mark each lesson you read with `assess_memories` by its id and revision, and if you observed
 a specific, non-obvious fact about how to run, test or probe this project, or about how a tool behaves here, that
 would have helped from the start, save it with `save_memory` (source agent `builder`, `where` `project` or `global`
 as you recommend its scope) and end its content with a line `Seen: <place>`: the file and the function or test, or

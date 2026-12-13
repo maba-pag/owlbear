@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -132,7 +133,11 @@ async def test_challenges_replay_and_dispute_without_changing_ratings(tmp_path: 
     assert contested.challenges == [
         ChallengeRecord(task_id=_TASK_A, revision=entry.revision, recorded_at=contested.updated_at)
     ]
-    assert await recall_memory(ctx, agent="test-agent") == (
+    listed = await recall_memory(ctx, agent="test-agent")
+    assert [json.loads(line) for line in listed.splitlines() if line.startswith("{")] == [
+        {"id": entry.id[:8], "title": entry.title, "state": "contested"}
+    ]
+    assert await recall_memory(ctx, agent="test-agent", ids=[entry.id]) == (
         f"## Test Entry\nEntry ID: `{entry.id}`\nRevision: `{entry.revision}`\n"
         f"State: contested\nChallenge task: `{_TASK_A}`\nSome content"
     )
@@ -151,7 +156,9 @@ async def test_challenges_replay_and_dispute_without_changing_ratings(tmp_path: 
         *contested.challenges,
         ChallengeRecord(task_id=_TASK_B, revision=entry.revision, recorded_at=disputed.updated_at),
     ]
-    assert entry.id not in await recall_memory(ctx, agent="test-agent")
+    listed = await recall_memory(ctx, agent="test-agent")
+    assert entry.id[:8] not in listed
+    assert entry.title not in listed
     # Reload before replay: persisted receipts must win before the disputed-state guard.
     ctx.request_context.lifespan_context.engine = MemoryEngine(tmp_path)
     before = path.read_bytes()
