@@ -33,13 +33,14 @@ and decides what you skipped.
   `Seen:` line: take the place its text names, or search `source/` for what it describes, and write the line
   from what you find; a pending one that names no place and quotes no command and output can never qualify:
   prune it. The source supports the entry: promote or keep it. The source does not support a pending entry,
-  because the place is not there or
-  the source says otherwise: skip it with what the source says as the reason and never prune it for that. It
-  may come from a Change that has not merged yet; you judge it again in a later run. The source says otherwise
-  about a curated or approved entry, or its place is gone and nothing else in the source supports it: prune
-  it and give what the source says as the reason. A fact about a tool's behaviour that no file can show:
-  promote or keep it when its `Seen:` line quotes the command and the output that showed it and nothing in
-  the source speaks against it; else prune it.
+  because the place is not there or the source says otherwise: skip it with what the source says as the reason
+  and never prune it for that. It may come from a Change that has not merged yet; you judge it again in a
+  later run. The source says otherwise about a curated or approved entry, or its place is gone and nothing
+  else in the source supports it: prune it and give what the source says as the reason. A fact about a tool's
+  behaviour that no file can show: promote or keep it when it quotes the command and the output that showed it
+  and nothing in the source speaks against it. Without that evidence prune a pending one; a curated or
+  approved one may still be true, so change nothing and report it as skipped, with the reason that the source
+  cannot show it: the owner decides.
 - **Seen line.** Every entry you promote or keep ends with one line `Seen: <place>`: the file by its repository
   path and the function, test or heading, no line number; or, for a tool's behaviour, the command and its
   output followed by "(the source cannot show it)".
