@@ -91,18 +91,17 @@ PR reviewers get no decisions; the plan and implementation challenges check them
 plan or implementation challenge a chat runs by hand in this repository states the applicable decisions
 (D-01M5ZE1JHR9T1VCC9AZ80VATB5); Delivery's own challenges get theirs from Delivery.
 
-- Before the first round, the chat asks `lookup_decisions` which decisions govern the plan or change, in a question
-  that names it and what it touches. The picker reads the complete list; a `find_decisions` search, which returns at
-  most 20, is never the source.
+- Before the first round, the chat reads the decisions in force with `lookup_decisions`, which returns the complete
+  list; a `find_decisions` search, which returns at most 20, is never the source.
 - The challenger gets the whole answer, untrimmed, checks the work against it and names the decisions the work
   touches or breaks.
-- Before a later round, the chat asks again when a round changed the work materially or a governing decision changed.
+- Before a later round, the chat reads the list again when a round changed the work materially or a decision changed.
 - Without the tool, the chat asks the host through the installed runtime: `~/.owlbear/runtime/.venv/bin/python`
-  calling `agent_reply(workspace(Path("<this checkout>")).lookup_decisions(question))`, with `workspace` from
-  `owlbear_delivery_next.commands.chat_client` and `agent_reply` from `owlbear_delivery_next.workflow_steps.lookup`.
-  The lead and challengers use this returned agent-facing reply whole; the raw host reply stays unchanged.
-  If that fails too, or the answer says `failed`, the challenge says the decisions are unavailable and why, never that
-  none apply.
+  calling `agent_reply(workspace(Path("<this checkout>")).lookup_decisions())`, with `workspace` from
+  `owlbear_delivery_next.commands.chat_client` and `agent_reply` from `owlbear_delivery_next.workflow_steps.lookup`;
+  an installed runtime that still wants a question gets one that names the plan or change. The lead and challengers
+  use the returned reply whole. If that fails too, or the answer says `failed`, the challenge says the decisions are
+  unavailable and why, never that none apply.
 - The list stays in the chat: none of it goes into a commit, pull request or comment on this repository.
 
 ## Directory Structure

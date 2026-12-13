@@ -67,7 +67,7 @@ Under `serve/delivery-next/tests/`: `test_step_repair.py`.
 
 ## decision-pick
 
-The automatic decision pick before a brief challenge and reassessment at a later step boundary. Delivery gives the roles that shape, plan and judge a Change the complete list of decisions in force; the builder, the preparer, the visual reviewer and the design judge get none. Explicit decision lookup, clarification and worker option admission remain.
+The automatic decision pick before a brief challenge and reassessment at a later step boundary. Delivery gives the roles that shape, plan and judge a Change the complete list of decisions in force; the builder, the preparer, the visual reviewer and the design judge get none. Clarification and worker option admission remain; the explicit lookup's picker session is parked as `lookup-picker`.
 
 Tag: `parked/decision-pick`, the last commit on `main` containing the subsystem before it was parked.
 
@@ -77,7 +77,7 @@ Removed paths:
 - `serve/delivery-next/tests/test_decision_pick.py`
 - `serve/delivery-next/tests/test_decision_picked.py`
 
-The automatic pick and its reassessment were also removed from `workflow_steps/pick.py` under the Delivery package, which stays with the helpers that decision lookup, clarification and worker option admission use. Read the tag for that code and for the old code in surviving callers and mixed test files.
+The automatic pick and its reassessment were also removed from `workflow_steps/pick.py` under the Delivery package, which stays with the helpers that clarification and worker option admission use. The explicit lookup's picker session is parked as `lookup-picker`. Read the tag for that code and for the old code in surviving callers and mixed test files.
 
 ## brief-loop
 
@@ -651,3 +651,28 @@ Under `serve/delivery-next/src/owlbear_delivery_next/`:
 - `change_flow/decision_baseline.py`
 
 Read the tag for the old code in `workflow_steps/decisions_gate.py`, `change_contracts/{decision_records,inbox,models}.py`, `change_flow/{amend_apply,loop}.py`, `state_store/store.py`, `settings/migrations.py`, `project_host/{brief_routes,decision_routes}.py`, `machine_host/app.py`, `web/pages/decisions/{actions,entry}.mjs` and the surviving test files.
+
+## lookup-picker
+
+The picker session selected the decisions governing a caller's question, using its prompt, its submitted pick
+and its correction log `picker-log.md`. A slot admitted one chat lookup at a time and refused a second when
+busy. The host kept the answers of started lookups for `await_lookup`, and a lookup recorded its spend.
+`lookup_decisions` now returns every decision in force, and the chat contract is 21.
+
+Tag: `parked/lookup-picker`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/lookup-picker -- <paths>` with their full repository-relative paths.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `project_host/lookup_routes.py`
+
+Under `serve/delivery-next/tests/fixtures/`:
+
+- `chat_contract_20.json`
+
+Read the tag for the old code in `workflow_steps/{lookup,pick,exception_chats,exception_workers,exceptions}.py`,
+`change_contracts/{chat_contract,pick_tools,tools}.py`, `commands/{chat_client,mcp_server}.py`,
+`project_host/{chat_routes,decision_routes,exception_routes}.py`, `change_flow/step_stages.py`, `settings/roles.py`,
+and for the old instructions, agent files, release analysis skill and surviving tests.

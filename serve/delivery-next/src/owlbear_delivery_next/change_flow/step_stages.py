@@ -82,7 +82,7 @@ def of(c: Change, events: Sequence[dict[str, Any]], own: str) -> str | None:  # 
         return "starting"
     if judging := _judging(c, runs):
         return judging
-    if any(r.open and r.role == "picker" for r in runs):  # a lookup runs inside the worker's turn
+    if any(r.open and r.role == "picker" for r in runs):  # clarification or question admission
         return "checking decisions"
     worker = next((r for r in reversed(runs) if r.open and r.role != "picker"), None)
     if worker and worker.result is False:

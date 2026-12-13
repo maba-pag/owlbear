@@ -51,7 +51,7 @@ def worker(store: Store, c: Change, root: Path, where: spend_ledger.Where) -> tu
 
 
 class Asked(lookup.Asked):
-    """Use lookup's admission, teardown and caller-owned spend accounting for the exception judge."""
+    """Share helper admission and settlement; bind the exception judge to its own spend location."""
 
     def __init__(self, store: Store, lock: Lock, current: Callable[[], Change], root: Path) -> None:
         """Bind host-owned Change, checkout and spend location, never agent-supplied identity."""
@@ -59,7 +59,7 @@ class Asked(lookup.Asked):
         if not place.project:
             change = current()
             place = spend_ledger.Where.of(store, change=change.slug, step=str(change.step.kind), job=exceptions.JOB)
-        super().__init__(store, lock, current, answer=lambda _: worker(store, current(), root, place))
+        super().__init__(store, lock, current, answer=lambda: worker(store, current(), root, place))
         self.label = exceptions.JOB
 
     def helper(self) -> tuple[tools.Spec, Callable[[tools.Args], str]]:

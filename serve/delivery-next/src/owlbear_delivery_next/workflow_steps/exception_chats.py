@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import subprocess
+import threading
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -13,11 +15,15 @@ from owlbear_delivery_next.change_flow import quality, worktree
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.state_store import spend_ledger
 from owlbear_delivery_next.state_store.store import StoreError
-from owlbear_delivery_next.workflow_steps import exceptions, lookup
+from owlbear_delivery_next.workflow_steps import exceptions
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.exception_chat import Request
     from owlbear_delivery_next.state_store.store import Store
+
+
+SLOT_WAIT = 5.0
+KEPT = 16
 
 
 def answer(store: Store, request: Request) -> dict[str, Any]:
@@ -83,11 +89,31 @@ def _proposed(request: Request) -> list[dict]:
 
 
 class Runs:
-    """The lookup's bounded answer storage and admission, for exception requests only."""
+    """Admit one exception request at a time and keep the latest answers until the host restarts."""
 
     def __init__(self, store: Store) -> None:
         """Bind host-owned storage; requests cannot name a Change's ledger scope."""
-        self.store, self.runs = store, lookup.Chats()
+        self.store = store
+        self.slot = threading.BoundedSemaphore(1)  # a different thread can finish the run
+        self.lock = threading.Lock()
+        self.answers: dict[str, dict[str, Any] | None] = {}
+
+    def start(self) -> str | None:
+        """Hold the slot and return a new run's id, or None if the slot stays busy."""
+        if not self.slot.acquire(timeout=SLOT_WAIT):
+            return None
+        run_id = uuid.uuid4().hex
+        with self.lock:
+            self.answers[run_id] = None
+        return run_id
+
+    def read(self, run_id: str) -> dict[str, Any] | None:
+        """Report the run's state and answer, or None if the host does not hold it."""
+        with self.lock:
+            if run_id not in self.answers:
+                return None
+            said = self.answers[run_id]
+        return {"running": True} if said is None else {"running": False, "answer": said}
 
     def finish(self, run_id: str, request: Request) -> None:
         """Keep the complete failure as an answer too, then release the host's running slot."""
@@ -99,8 +125,8 @@ class Runs:
             said = {"failed": failure(exc)}
             raise
         finally:
-            with self.runs.lock:
-                self.runs.answers[run_id] = said
-                for key in list(self.runs.answers)[: -lookup.KEPT]:
-                    del self.runs.answers[key]
-            self.runs.slot.release()
+            with self.lock:
+                self.answers[run_id] = said
+                for key in list(self.answers)[:-KEPT]:
+                    del self.answers[key]
+            self.slot.release()

@@ -747,7 +747,8 @@ class Picking:
         self.store = Store(tmp_path / "store", shared, self.PROJECT)
         self.http = TestClient(api.create_app(self.store, "t", Host()), base_url="http://127.0.0.1",
                                headers={"authorization": "Bearer t"})  # fmt: skip
-        self.picks: list[pick_tools.PickResult | str] = []  # a str is the ending of a failed session
+        # A string is the ending of a failed session.
+        self.picks: list[pick_tools.ClarificationResult | pick_tools.QuestionJudgment | str] = []
         self.verdicts: list[tools.ReviewResult] = []
         self.told: list[sdk_adapter.Session] = []
         monkeypatch.setattr(runner.sdk_adapter, "run", self.run)

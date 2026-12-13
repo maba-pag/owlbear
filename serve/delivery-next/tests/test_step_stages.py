@@ -36,7 +36,8 @@ def step(kind: StepKind, task: str | None = "t1", started: datetime | None = STA
 
 
 BUILD, PLAN, CHECK = step(StepKind.BUILD), step(StepKind.PLAN, None), step(StepKind.CHECK, VISUAL)
-PICKED = [opened(3, "p1", "picker"), result(9, ok=True, sid="p1", role="picker")]  # a picker's own submit_result
+ADMISSION = "c1-question-admission-12345678"
+ADMITTING = [opened(3, ADMISSION, "picker"), result(9, ok=True, sid=ADMISSION, role="picker")]
 PREVIOUS = [opened(-30, "r0", "reviewer"), result(-1, ok=True, sid="r0", role="reviewer"), ended(0, "r0", "reviewer")]
 CHALLENGED = Outcome(exit=Exit.RETRY, reason="plan challenge: …", challenged=True, at=START)
 
@@ -52,10 +53,10 @@ CHALLENGED = Outcome(exit=Exit.RETRY, reason="plan challenge: …", challenged=T
         (BUILD, [opened(1), result(20, ok=False)], "builder", "fixing its refused result"),
         (BUILD, [opened(1), result(20, ok=False), result(30, ok=True)], "builder", "handing in its result"),
         (BUILD, [opened(1), result(20, ok=True), ended(25)], "builder", "recording the result"),
-        (BUILD, [opened(1), *PICKED], "builder", "checking decisions"),
-        (BUILD, [opened(1), *PICKED, ended(10, "p1", "picker")], "builder", None),
-        (BUILD, [opened(1), result(4, ok=False), *PICKED], "builder", "checking decisions"),  # Copilot on #931
-        (BUILD, [opened(1), result(2, ok=False), *PICKED, ended(10, "p1", "picker")], "builder",
+        (BUILD, [opened(1), *ADMITTING], "builder", "checking decisions"),
+        (BUILD, [opened(1), *ADMITTING, ended(10, ADMISSION, "picker")], "builder", None),
+        (BUILD, [opened(1), result(4, ok=False), *ADMITTING], "builder", "checking decisions"),  # Copilot on #931
+        (BUILD, [opened(1), result(2, ok=False), *ADMITTING, ended(10, ADMISSION, "picker")], "builder",
          "fixing its refused result"),
         (BUILD, [opened(1), result(20, ok=True), ev(21, "tool", tool="submit_result", accepted=False,
                                                     errors=["the step has already ended"])], "builder",

@@ -19,7 +19,7 @@ from owlbear_delivery_next.settings import roles
 from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.state_store import decision_store, spend_ledger
 from owlbear_delivery_next.state_store.store import StoreError
-from owlbear_delivery_next.workflow_steps import decisions_gate, lookup, sessions
+from owlbear_delivery_next.workflow_steps import lookup, sessions
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -34,14 +34,7 @@ LIMIT = 60
 
 def authority(store: Store, c: Change) -> dict[str, Any]:
     """The same whole, in-force set as the worker's lookup, including its own decisions and clarifications."""
-    if store.shared is None:
-        return {"failed": lookup.NO_SHARED}
-    view = decision_store.load(store.shared, store.name)
-    found = decisions_gate.in_force(view.snapshot, c)
-    if blocked := lookup.unresolved(view.snapshot, found):
-        return blocked
-    found += lookup.own(c, store.name, found)
-    return {"decisions": [lookup.row(d, "") for d in found]}
+    return lookup.authority(store.shared, store.name, c)
 
 
 def chat_authority(store: Store) -> dict[str, Any]:

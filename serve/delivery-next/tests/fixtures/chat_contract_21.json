@@ -28,6 +28,7 @@
       "decisions_in_force[].scope",
       "decisions_in_force[].origin"
     ],
+    "GET /chat/exceptions/{run_id}": ["running"],
     "GET /decisions": [
       "available",
       "decisions[].id",
@@ -41,7 +42,14 @@
       "decisions[].revision",
       "decisions[].created_at"
     ],
-    "GET /decisions/lookups/{lookup_id}": ["running"],
+    "GET /decisions-in-force": [
+      "decisions[]",
+      "decisions[].id",
+      "decisions[].title",
+      "decisions[].statement",
+      "decisions[].scope",
+      "decisions[].origin"
+    ],
     "GET /decisions/{decision_id}": [
       "title",
       "statement",
@@ -53,7 +61,7 @@
       "links[].id"
     ],
     "POST /briefs/challenge": ["slug", "round", "paused"],
-    "POST /decisions/lookups": ["lookup_id"]
+    "POST /chat/exceptions": ["run_id"]
   },
   "routes": {
     "GET /changes": {
@@ -231,19 +239,9 @@
         }
       ]
     },
-    "GET /decisions/lookups/{lookup_id}": {
+    "GET /decisions-in-force": {
       "body": null,
-      "parameters": [
-        {
-          "in": "path",
-          "name": "lookup_id",
-          "required": true,
-          "schema": {
-            "maxLength": 64,
-            "type": "string"
-          }
-        }
-      ]
+      "parameters": []
     },
     "GET /decisions/{decision_id}": {
       "body": null,
@@ -856,50 +854,6 @@
       },
       "parameters": []
     },
-    "POST /decisions/lookup": {
-      "body": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "additionalProperties": false,
-              "properties": {
-                "question": {
-                  "maxLength": 1000,
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": ["question"],
-              "type": "object"
-            }
-          }
-        },
-        "required": true
-      },
-      "parameters": []
-    },
-    "POST /decisions/lookups": {
-      "body": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "additionalProperties": false,
-              "properties": {
-                "question": {
-                  "maxLength": 1000,
-                  "minLength": 1,
-                  "type": "string"
-                }
-              },
-              "required": ["question"],
-              "type": "object"
-            }
-          }
-        },
-        "required": true
-      },
-      "parameters": []
-    },
     "POST /decisions/propose": {
       "body": {
         "content": {
@@ -1271,22 +1225,6 @@
         "type": "object"
       }
     },
-    "await_lookup": {
-      "input": {
-        "properties": {
-          "lookup_id": {
-            "maxLength": 64,
-            "type": "string"
-          }
-        },
-        "required": ["lookup_id"],
-        "type": "object"
-      },
-      "output": {
-        "additionalProperties": true,
-        "type": "object"
-      }
-    },
     "challenge_brief": {
       "input": {
         "$defs": {
@@ -1498,14 +1436,7 @@
     },
     "lookup_decisions": {
       "input": {
-        "properties": {
-          "question": {
-            "maxLength": 1000,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": ["question"],
+        "properties": {},
         "type": "object"
       },
       "output": {
