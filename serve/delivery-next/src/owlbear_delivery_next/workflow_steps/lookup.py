@@ -142,7 +142,7 @@ def row(d: Decision) -> dict[str, str]:
 
 
 def agent_reply(answer: dict[str, Any]) -> dict[str, Any]:
-    """An older checkout's instructions still call this; decision rows no longer carry a note to strip."""
+    """The instructions' fallback calls this on the installed runtime: an older one's leaves out its picker's notes."""
     return answer
 
 
