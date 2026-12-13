@@ -57,7 +57,7 @@ stale     ──[resolve*]──► approved    [delete: soft → deleted]
 
 - **pending** → invisible to `recall_memory`, not committed to git
 - **curated** → visible to scoped agents, committable
-- **approved** → highest-trust retrieval priority, committable
+- **approved** → approved by the owner; visible to scoped agents and ranked like a curated entry, committable
 - **contested** → visible to `recall_memory`; `curate_memory` (edit) blocked; delete soft-deletes
 - **disputed** → excluded from `recall_memory`; `curate_memory` (edit) blocked; delete soft-deletes
 - **stale** → existing stale lessons stay excluded from recall until resolved; ratings create no new stale lessons

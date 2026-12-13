@@ -58,7 +58,7 @@ States: `pending -> curated -> approved`, plus the exceptional `contested`, `dis
 2. The curator lists pending entries (`list_memories(states=["pending"])`) and checks them and the listed stored
    lessons against the project's source. A pending lesson that can still come true waits for the source to support
    it. To promote one, use `curate_memory` with a non-empty `scope_agents` and the vouched-for names described below.
-3. The owner approves curated entries on the Memory page. Approved entries are the highest-trust recall candidates.
+3. The owner approves curated entries on the Memory page. Recall lists approved and curated entries alike.
 4. A factually wrong report can move an entry to `contested` or `disputed`. No rating makes entries stale.
    The Memory page lists these and existing stale entries first; the owner
    resolves them to `approved` or retires them there. No MCP tool resolves them: `curate_memory` rejects them, and

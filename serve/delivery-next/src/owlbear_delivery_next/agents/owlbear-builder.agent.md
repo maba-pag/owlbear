@@ -79,7 +79,7 @@ memory tools, go on without them.
   stop every process you started.
 - Files: `view`, `create`, `edit`, `glob`, `grep`: read, find and change files, as "Stay inside the task" says.
 - Memory (each also as `owlbear-memory/<name>`): `recall_memory`, `save_memory` and `assess_memories`,
-  used as Required reading says; assessing marks each lesson you were given or recalled helped, unused or factually wrong.
+  used as Required reading says; assessing marks each lesson you read as helped, unused or factually wrong.
 - Copilot Memory: `store_memory` and `vote_memory`, present only while the owner has Copilot Memory on for
   Delivery: store a durable fact about this repository that later chats should know, or vote on a recalled
   one; a lesson for Delivery's agents still goes to `save_memory`.
