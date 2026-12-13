@@ -172,6 +172,7 @@ class Host:
         self.updating: Callable[[], str] = lambda: ""  # the machine's update fence: why nothing starts now
         # a Change's pull request merged: the machine may curate memory; it gets the Change's worktree
         self.merged: Callable[[Path], None] = lambda _at: None
+        self.merges: set[str] = set()  # Changes whose merge this host has told the machine
         # the machine's curation holds a folder while it moves; it yields why that folder cannot move now, else ''
         self.curating: Callable[[str], AbstractContextManager[str]] = lambda _f: contextlib.nullcontext("")
         self.passing: set[str] = set()  # Changes whose next step runs while paused (TD-287, TD-303)
@@ -349,9 +350,7 @@ class Host:
         if paused:
             state, moved = (state if state in {"merged", "closed", "misdelivered"} else None), False
         c, _ = self.store.fold(lock, slug, now, state, moved=moved, leave=queue.barrier(self.store, self.repo))
-        if state == "merged" and prior.step.kind != StepKind.CLEANUP and c.step.kind == StepKind.CLEANUP:
-            # its project's memory may hold what the Change's agents saved, or name a file the Change changed
-            self.merged(Path(c.names.worktree))
+        self._merge_seen(prior, c, state)
         if moved:
             self.pr_seen.pop(slug, None)  # not applied again to the merge step's next offer
         c = self._woken(self._pull(lock, c, now) if not paused or self.owner_runs() else c, now)
@@ -375,6 +374,21 @@ class Host:
         c = handover.current(c, now)  # it starts nothing: the waiting hand-over still shows the commit he checks now
         self.store.write(lock, c)
         return False
+
+    def _merge_seen(self, prior: Change, c: Change, state: PrState | None) -> None:
+        """Tell the machine once that *c* merged: its memory may hold new lessons or name a file the Change changed.
+
+        A Change reaches its cleanup in two ways: this host folds a pull request it finds merged, or the merge
+        step's runner merged it and moved the Change on itself, before this host's next pass.
+        """
+        if c.step.kind != StepKind.CLEANUP or c.step.mode == "abandon" or c.slug in self.merges:
+            return
+        folded = state == "merged" and prior.step.kind != StepKind.CLEANUP
+        stepped = not c.finished_at and c.outcome is not None and c.outcome.exit == Exit.DONE
+        at = Path(c.names.worktree)
+        if (folded or stepped) and at.is_dir():  # the machine reads the worktree, which the cleanup removes
+            self.merges.add(c.slug)
+            self.merged(at)
 
     def _gone(self, lock: Lock, c: Change, rec: RunnerRecord | None, now: datetime) -> bool:
         """Whether nothing of the last step remains; then its runner is forgotten and its liveness stop cleared."""
