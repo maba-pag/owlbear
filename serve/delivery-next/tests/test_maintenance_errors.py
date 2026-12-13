@@ -49,6 +49,7 @@ def start(page, pds, folder="shop"):
     dialog = pds.modal(page)
     expect(dialog).to_contain_text("against the project's source")
     expect(dialog).to_contain_text("approved ones included")
+    expect(dialog).to_contain_text("promotes, prunes or makes global alone")
     expect(dialog).to_contain_text("a project on this machine")
     expect(dialog).to_contain_text("up to 20 stored entries")
     with page.expect_response(

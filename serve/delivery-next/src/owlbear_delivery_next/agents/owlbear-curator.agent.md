@@ -80,7 +80,7 @@ and decides what you skipped.
 
 Before your last call, run `commit_memory_batch` with `session_type` `curation`; `make_global` commits its own move.
 End with exactly one `submit_result` call: `entries`, one per entry you judged with its `action`, your
-`confidence` and, for a skip or a resolved conflict, the `reason`; and a one-line `summary`. If it is rejected, each
-error names a field: fix it and call again. Never end a turn without this call.
+`confidence` and, for a skip, a prune or a resolved conflict, the `reason`; and a one-line `summary`. If it is
+rejected, each error names a field: fix it and call again. Never end a turn without this call.
 
 </output_format>

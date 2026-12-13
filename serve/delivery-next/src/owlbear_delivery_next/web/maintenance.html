@@ -161,9 +161,10 @@ async function curate(folder) {
     title: `Curate ${folder === "all" ? "all memory" : folder} now?`, yes: "Curate now", no: "Cancel",
     now: `The memory curator checks the pending entries of ${which}, and up to 20 stored entries, against the `
       + "project's source, with Global memory beside them. Only a folder with a project on this machine is curated.",
-    then: "At or above your threshold it promotes or prunes alone, and it may edit or prune stored entries, approved "
-      + "ones included. A pending entry that the source does not support yet waits. It leaves the rest as they are "
-      + "and reports them here. It runs now, also while Delivery is paused, and uses AI credits.",
+    then: "At or above your threshold it promotes, prunes or makes global alone, and it may edit or prune stored "
+      + "entries, approved ones included. A pending entry that the source does not support yet waits. It leaves "
+      + "the rest as they are and reports them here. It runs now, also while Delivery is paused, and uses AI "
+      + "credits.",
     after: "Approve, edit or move its results on the Memory page.",
     instead: "Nothing starts.",
   });

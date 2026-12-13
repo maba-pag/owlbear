@@ -20,7 +20,9 @@ class Judged(tools.Args):
     action: Action = Field(description="What you did to it; skipped when your confidence was below the threshold")
     confidence: int = Field(ge=0, le=100, description="Your confidence, in percent, in everything you would do to it")
     reason: str = Field(
-        default="", max_length=300, description="Why you skipped it, or which side of a conflict stands; else empty"
+        default="",
+        max_length=300,
+        description="Why you skipped or pruned it, or which side of a conflict stands; else empty",
     )
 
 

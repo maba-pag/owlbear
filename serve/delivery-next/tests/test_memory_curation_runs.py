@@ -264,6 +264,7 @@ def test_a_merge_triggers_curation_only_if_a_lesson_names_a_changed_path(repo, c
     merged = worktree.head(clone)
     assert not job.due("shop")
     assert job.due("shop", merged)  # a seen, still-pending lesson now has a different place
+    assert job.due("shop", "f" * 40)  # a head another clone of the project merged: this clone cannot tell its paths
 
     for state in ("curated", "approved", "deleted"):
         if state == "curated":

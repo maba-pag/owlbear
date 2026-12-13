@@ -36,10 +36,16 @@ def again(entries: list[MemoryEntry], prior: FolderRun, repo: Path, commit: str)
 
 
 def due(entries: list[MemoryEntry], prior: FolderRun, repo: Path, merged: str) -> bool:
-    """Whether a pending revision is new, or the merged head changes a file an eligible lesson names."""
+    """Whether a pending revision is new, or the merged head changes a file an eligible lesson names.
+
+    A merged head this clone does not hold makes a folder with an eligible lesson due: its paths cannot be told.
+    """
     if any(e.state == MemoryState.PENDING and prior.seen.get(e.id) != e.revision for e in entries):
         return True
     if not prior.source or not merged:
         return False
+    eligible = [e for e in entries if e.state in STORED | {MemoryState.PENDING}]
+    if not worktree.known(repo, merged):  # another clone of the project merged it: the run's own diff finds the files
+        return bool(eligible)
     paths = worktree.between(repo, prior.source, merged)
-    return any(e.state in STORED | {MemoryState.PENDING} and names_path(e.content, paths) for e in entries)
+    return any(names_path(e.content, paths) for e in eligible)
