@@ -253,13 +253,12 @@ class Answer(io.BytesIO):
 
 
 class Loopback:
-    """The chat server's opener, answered in-process by a host; it keeps each request's timeout."""
+    """The chat server's opener, answered in-process by a host."""
 
     def __init__(self, http: TestClient) -> None:
-        self.http, self.waited, self.sent = http, [], []
+        self.http, self.sent = http, []
 
-    def open(self, request, timeout):
-        self.waited.append(timeout)
+    def open(self, request, **_kw):
         self.sent.append(request)
         url = urllib.parse.urlsplit(request.full_url)
         r = self.http.request(request.get_method(), f"{url.path}?{url.query}", content=request.data,
