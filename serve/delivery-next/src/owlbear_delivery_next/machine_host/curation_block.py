@@ -2,7 +2,8 @@
 
 A folder is its project's memory, so a folder with a project layer counts all its project's settings beside the ones
 curation itself reads outside any project; a folder with none has no project's work to hold, so only those count
-(D-01M6A32JGMSYG3HQ58HF4QAB1T). This machine's settings count for every folder.
+(D-01M6A32JGMSYG3HQ58HF4QAB1T). This machine's settings count for every folder. A run also needs the project's
+source: a folder no project on this machine owns, and a fetch that fails, are refused with ``SOURCE_UNAVAILABLE``.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.curation_runs import FolderRun
 
 LABEL = "memory-curation"
+SOURCE_UNAVAILABLE = "curation source unavailable: "
+NO_PROJECT = "no project on this machine owns this folder, so there is no source to check its lessons against"
 
 
 def unset_block(settings: Settings) -> work_block.Block:
@@ -52,14 +55,16 @@ def refusal(shared: DataRepo, folder: str, prior: FolderRun, started: datetime) 
     return refused(prior, why, started) if (why := block(shared, folder)) else None
 
 
-def refused(prior: FolderRun, why: work_block.Block, started: datetime, ended: datetime | None = None) -> FolderRun:
+def refused(
+    prior: FolderRun, why: work_block.Block | str, started: datetime, ended: datetime | None = None
+) -> FolderRun:
     """*prior* as a failed run for *why*, which it keeps in words and, when settings are unset, as their count."""
     return prior.model_copy(
         update={
             "state": "failed",
             "started_at": started,
             "ended_at": ended or started,
-            "reason": why.text(),
-            "reason_unset": 0 if why.reason else len(why.keys),
+            "reason": why if isinstance(why, str) else why.text(),
+            "reason_unset": 0 if isinstance(why, str) or why.reason else len(why.keys),
         }
     )

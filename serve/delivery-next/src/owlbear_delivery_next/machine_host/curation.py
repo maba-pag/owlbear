@@ -1,13 +1,17 @@
 """Automatic memory curation (item 5 slice 4; TD-292, TD-400): one curator session per memory folder.
 
 A run binds the memory server to one project folder of the shared repository, OwlBear's own included (TD-435), with
-Global memory beside it, and gives the curator role its automatic workflow. The job keeps each folder's last run, its
-report and what it saw in ``~/.owlbear/curation.json``, one run at a time, each holding one of the machine's
-session slots (TD-336). The Maintenance page's button starts it now. A merge starts its project's folder, and idle time
-every folder, when the folder holds a pending entry no run has seen; while paused only with "Curate memory while
-paused" on (the owner, 2026-10-22). An entry a run left pending starts no other run until it changes. A rename of a
-project's folder waits until no curation of it runs or waits, and no run starts in a folder while it moves (#678).
-A run works on its own worktree of the repository; only an accepted run's edits reach the shared checkout (#746).
+Global memory beside it, and gives the curator role its automatic workflow. Only the folder of a project registered
+on this machine is curated: a run fetches that project's default branch, gives the curator a detached checkout of
+it as ``source/`` and names up to 20 stored lessons to check again (``curation_list``). The job keeps each folder's
+last run, its report, what it saw, the source commit of its last finished run and the stored lessons still to check
+in ``~/.owlbear/curation.json``, one run at a time, each holding one of the machine's session slots (TD-336). The
+Maintenance page's button starts it now. A merge starts its project's folder, and idle time every folder, when the
+folder holds a pending entry no run has seen; a merge also when it changes a file that a lesson of the folder
+names; while paused only with "Curate memory while paused" on (the owner, 2026-10-22). An entry a run left pending
+starts no other run until it changes, and the stored lessons still to check start none. A rename of a project's
+folder waits until no curation of it runs or waits, and no run starts in a folder while it moves (#678). A run
+works on its own worktree of the repository; only an accepted run's edits reach the shared checkout (#746).
 """
 
 from __future__ import annotations
@@ -19,13 +23,25 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from owlbear_memory import MemoryState
+
 from owlbear_delivery_next.change_contracts import memory_curation_tools, tools
 from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.permissions import Policy
+from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.git.command_failure import failure
+from owlbear_delivery_next.git.remote_git import RemoteGitError
+from owlbear_delivery_next.github.account import AccountMissing
 from owlbear_delivery_next.local_system import data_repo, local_home, maintenance
 from owlbear_delivery_next.local_system.storage_io import atomic_write
-from owlbear_delivery_next.machine_host import curation_block, curation_resume, curation_snapshots, curation_tree
+from owlbear_delivery_next.machine_host import (
+    curation_block,
+    curation_list,
+    curation_reads,
+    curation_resume,
+    curation_snapshots,
+    curation_tree,
+)
 from owlbear_delivery_next.machine_host.curation_block import LABEL
 from owlbear_delivery_next.machine_host.curation_reads import folders
 from owlbear_delivery_next.machine_host.curation_reads import pending as _pending
@@ -40,6 +56,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from owlbear_delivery_next.local_system.slots import Slots
+    from owlbear_delivery_next.machine_host.curation_source import Source
     from owlbear_delivery_next.runtimes.session_result import Run
 
 _log = logging.getLogger(__name__)
@@ -60,12 +77,14 @@ MOVED = "its folder is being renamed or is gone; curate it again under its new n
 UNKNOWN = "its processes could not be identified, so none could be confirmed gone; check for a stray copilot process"
 
 
-def message(folder: str) -> str:
-    """What one automatic run is asked: its folder, the workflow being the agent file's."""
-    return (
+def message(folder: str, commit: str, again: list[str]) -> str:
+    """Name the bound folder, pinned source and ordered lessons to check again."""
+    opening = (
         f"Curate: automatic. Your memory server is bound to the folder `{folder}` of the shared repository, with "
-        "Global memory beside it. Curate it as your agent file says, then commit and submit your report."
+        f"Global memory beside it. The project's source is in `source/` at commit `{commit}`."
     )
+    listed = f"\nCheck again, in this order: {', '.join(again)}" if again else ""
+    return f"{opening}{listed}\nCurate as your agent file says, then commit and submit your report."
 
 
 def _run(cfg: sdk_adapter.Session) -> Run:
@@ -84,6 +103,8 @@ class Curation:
         paused: Callable[[], bool] = lambda: False,
         admission: Callable[[], AbstractContextManager[object]] = nullcontext,
         ownership: maintenance.Maintenance | None = None,
+        *,
+        source: Callable[[str], Source | None],
     ) -> None:
         """Runs a restart interrupted end as failed; their processes, if any, still count until they are gone.
 
@@ -91,11 +112,13 @@ class Curation:
         every admitted run. It is taken before ``lock``, never after.
         """
         self.slots, self.shared, self.run, self.fenced, self.paused = slots, shared, run, fenced, paused
+        self.source = source
         self.admission = admission
         self.lock = threading.RLock()
         self.queue, self.worker, self.running = list[str](), None, ""
         self.asked: dict[str, Asked] = {}  # each queued folder's trigger, read again at its grant
-        self.again: dict[str, Trigger] = {}  # a running folder's follow-up, when an automatic trigger asks for one
+        # a running folder's follow-up, when an automatic trigger asks for one: the trigger and a merge's head
+        self.again: dict[str, tuple[Trigger, str]] = {}
         self.renaming = set[str]()  # folders a rename holds: none of them is admitted
         runs = self.load()
         self.maintenance = ownership or maintenance.Maintenance(slots)
@@ -171,6 +194,9 @@ class Curation:
     def _save(self, folder: str, run: FolderRun) -> None:
         with self.lock:
             runs = self.load()
+            if run.state != "done":
+                prior = runs.folders.get(folder, FolderRun())
+                run = run.model_copy(update={"source": prior.source, "backlog": prior.backlog})
             runs.folders[folder] = run
             runs.left = dict(self.left)
             self._write(runs)
@@ -239,13 +265,13 @@ class Curation:
                 with self.lock:
                     self.renaming.discard(folder)
 
-    def due(self, folder: str) -> bool:
-        """Whether *folder* holds a pending entry, or a changed one, that no finished run saw."""
+    def due(self, folder: str, merged: str = "") -> bool:
+        """Whether a registered folder has a new pending revision or a lesson affected by a merge."""
         shared = self.shared()
-        if shared is None:
+        if shared is None or (source := self.source(folder)) is None:
             return False
-        seen = self.load().folders.get(folder, FolderRun()).seen
-        return any(seen.get(e.id) != e.revision for e in _pending(shared.root / folder / "memory"))
+        prior = self.load().folders.get(folder, FolderRun())
+        return curation_list.due(curation_reads.entries(shared.root / folder / "memory"), prior, source.repo, merged)
 
     def allowed(self, trigger: Trigger) -> bool:
         """Whether a merge or idle time may start a run now: its machine setting on, and while paused set so."""
@@ -265,7 +291,7 @@ class Curation:
         said = settings.curate_after_merge if trigger == "merge" else settings.curate_when_idle
         return PAUSED if said == "on" and self.paused() else OFF
 
-    def nudge(self, wanted: list[str] | None, trigger: Trigger) -> list[str]:
+    def nudge(self, wanted: list[str] | None, trigger: Trigger, merged: Path | None = None) -> list[str]:
         """Start each of *wanted* (every folder for None) that is due, when *trigger* may start runs now.
 
         A folder waiting for its slot already runs once with its own trigger, so it gets no second run. A folder
@@ -274,12 +300,15 @@ class Curation:
         shared = self.shared()
         if shared is None or not self.allowed(trigger):
             return []
+        head = worktree.head(merged) if merged is not None else ""
         known = folders(shared.root)
         candidates = [f for f in (known if wanted is None else wanted) if f in known]
         with self.lock:
-            self.again |= {f: trigger for f in candidates if f == self.running}
+            for f in candidates:
+                if f == self.running and (head or not self.again.get(f, (trigger, ""))[1]):
+                    self.again[f] = (trigger, head)
             free = [f for f in candidates if f not in self.queue]
-        return [f for one in free if self.due(one) for f in self.start(one, trigger)]
+        return [f for one in free if self.due(one, head) for f in self.start(one, trigger)]
 
     def start(self, folder: str, asked: Asked = "manual") -> list[str]:
         """Queue *folder*, or every folder for ``all``; a folder already waiting keeps its place.
@@ -328,10 +357,10 @@ class Curation:
                 failed = FolderRun(state="failed", started_at=started, ended_at=datetime.now(UTC), reason=why, key=key)
                 self._save(folder, failed)  # its session, if one began, is the ledger's lease under this key
             with self.lock:  # a follow-up joins before the run leaves, so the queue never looks empty between
-                trigger = self.again.pop(folder, None)
+                follow = self.again.pop(folder, None)
                 # a Curate now that landed after this automatic request was refused is not lost: it runs once
                 manual = refused and self.asked.get(folder) == "manual"
-                again = trigger is not None and self.due(folder)
+                again = follow if follow is not None and self.due(folder, follow[1]) else None
                 self.running = ""
                 self.queue.remove(folder)
                 self.asked.pop(folder, None)
@@ -340,7 +369,7 @@ class Curation:
                         folder, self.load().folders.get(folder, FolderRun()).model_copy(update={"state": "waiting"})
                     )
                     self.queue.append(folder)
-                    self.asked[folder] = "manual" if manual else trigger
+                    self.asked[folder] = again[0] if again and not manual else "manual"
 
     def _one(self, folder: str, started: datetime, key: str) -> bool:
         """Run one folder's curation under admission *key*; True when an automatic request was refused its admission.
@@ -387,27 +416,47 @@ class Curation:
                 update["reason_unset"] = 0  # the earlier refusal's count belongs to its own reason
                 self._save(folder, prior.model_copy(update=update))
                 return True
+            prior = self.load().folders.get(folder, FolderRun())
             self._save(folder, FolderRun(state="running", started_at=started, key=key))
-            self._save(folder, self._session(shared, folder, started, key))
+            self._save(folder, self._session(shared, folder, started, key, prior))
         finally:
             if not self.maintenance.held(SLOT, key):
                 self.slots.give(SLOT, key)
         return False
 
     def _blocked(self, shared: data_repo.DataRepo, folder: str, started: datetime) -> FolderRun | None:
-        return curation_block.refusal(shared, folder, self.load().folders.get(folder, FolderRun()), started)
+        prior = self.load().folders.get(folder, FolderRun())
+        refused = curation_block.refusal(shared, folder, prior, started)
+        if refused is None and self.source(folder) is None:
+            return _source_refusal(prior, curation_block.NO_PROJECT, started)
+        return refused
 
-    def _session(self, shared: data_repo.DataRepo, folder: str, started: datetime, key: str) -> FolderRun:
+    def _session(
+        self, shared: data_repo.DataRepo, folder: str, started: datetime, key: str, prior: FolderRun
+    ) -> FolderRun:
+        """Fetch and stage the source, then run and record what the curator checked."""
         settings = lookup.machine(shared)
         # cleared just after the grant's check: the run never starts, its entries unseen
         if why := curation_block.unset_block(settings):
             return curation_block.refused(FolderRun(), why, started, datetime.now(UTC))
+        if (source := self.source(folder)) is None:
+            return _source_refusal(prior, curation_block.NO_PROJECT, started)
+        try:
+            commit = source.fetch()
+        except (AccountMissing, RemoteGitError) as exc:
+            return _source_refusal(prior, failure(exc), started)
         role = roles.chosen(settings, LABEL)
-        with curation_tree.forgetting(shared), self.maintenance.workspace("owlbear-curation-") as at:
+        with (
+            curation_tree.forgetting(shared),
+            self.maintenance.workspace("owlbear-curation-") as at,
+            worktree.detached(source.repo, commit, at / "source"),
+        ):
             tree = curation_tree.seed(shared, at / "data", folders(shared.root))
             store = tree.root / folder / "memory"
-            before = {e.id: e.revision for e in _pending(store)}  # what the curator can see when it starts
-            said = message(folder)
+            entries = curation_reads.entries(store)
+            before = {e.id: e.revision for e in entries if e.state == MemoryState.PENDING}
+            again = curation_list.again(entries, prior, source.repo, commit)
+            said = message(folder, commit, again[: curation_list.LIMIT])
             cfg = sdk_adapter.Session(
                 kind=StepKind.REVIEW, worktree=at, session_id=f"{LABEL}-{folder}-{uuid.uuid4().hex[:8]}",
                 message=said, fresh=said, resume=False, policy=Policy(at, write=False),
@@ -434,7 +483,9 @@ class Curation:
         skipped = {
             j.entry_id: after[j.entry_id] for j in judged.entries if j.action == "skipped" and j.entry_id in after
         }
-        return judged.model_copy(update={"skipped": skipped, "seen": seen})
+        reported = {j.entry_id for j in judged.entries}
+        backlog = [entry for entry in again if entry not in reported]
+        return judged.model_copy(update={"skipped": skipped, "seen": seen, "source": commit, "backlog": backlog})
 
     def _judged(self, tree: curation_tree.Tree, folder: str, started: datetime, key: str, done: Run) -> FolderRun:
         """The run's row: a refused run's edits held, an accepted one's in the checkout and published."""
@@ -466,6 +517,10 @@ class Curation:
             state="done", started_at=started, ended_at=ended, summary=report.summary, reason=notice,
             entries=report.entries,
         )  # fmt: skip
+
+
+def _source_refusal(prior: FolderRun, reason: str, started: datetime) -> FolderRun:
+    return curation_block.refused(prior, f"{curation_block.SOURCE_UNAVAILABLE}{reason}", started, datetime.now(UTC))
 
 
 def legacy_uncertain(run: FolderRun) -> bool:

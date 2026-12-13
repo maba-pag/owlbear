@@ -15,18 +15,21 @@ from playwright.sync_api import Error, expect, sync_playwright
 
 from owlbear_delivery_next.change_contracts import memory_curation_tools, tools
 from owlbear_delivery_next.change_contracts.memory_curation_tools import Judged, MemoryCurationResult
+from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.local_system import local_home, maintenance, processes
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.local_system.slots import Slots
-from owlbear_delivery_next.machine_host import curation, curation_snapshots, curation_tree
+from owlbear_delivery_next.machine_host import curation, curation_block, curation_snapshots, curation_tree
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import GlobalLayer
 from owlbear_delivery_next.state_store import layers, registry, settings_carry, spend_ledger
-from owlbear_delivery_next.state_store.curation_runs import Runs
+from owlbear_delivery_next.state_store.curation_runs import FolderRun, Runs
 from owlbear_delivery_next.state_store.store import Store, update_layer
+
+pytestmark = pytest.mark.usefixtures("default_curation_source")
 
 
 def pending(folder: Path, title: str):
@@ -74,7 +77,7 @@ def drained(job: curation.Curation) -> None:
 
 
 def test_discovery_excludes_global_links_and_non_memory_folders_and_reports_no_shared_repository(root) -> None:
-    job = curation.Curation(Slots(lambda: 1), shared=lambda: DataRepo(root))
+    job = curation.Curation(Slots(lambda: 1), shared=lambda: DataRepo(root), source=lambda _folder: None)
     got = job.read()
     assert [(f["folder"], f["state"]) for f in got["folders"]] == [("owlbear", "never"), ("shop", "never")]
     with pytest.raises(ValueError, match="no memory folder"):
@@ -82,23 +85,37 @@ def test_discovery_excludes_global_links_and_non_memory_folders_and_reports_no_s
     (root / "alias").mkdir()
     (root / "alias" / "memory").symlink_to(root / "memory")
     assert [f["folder"] for f in job.read()["folders"]] == ["owlbear", "shop"]
+    waiting = pending(root / "shop" / "memory", "Waiting")
+    assert not job.due("shop")
+    prior = FolderRun(seen={waiting.id: waiting.revision})
+    job.path().write_text(Runs(folders={"shop": prior}).model_dump_json())
+    assert job.start("shop") == ["shop"]
+    drained(job)
+    refused = job.load().folders["shop"]
+    assert refused.reason == f"{curation_block.SOURCE_UNAVAILABLE}{curation_block.NO_PROJECT}"
+    assert refused.seen == prior.seen
     job = curation.Curation(Slots(lambda: 1), shared=lambda: None)
     assert job.read() == {"available": False, "reason": curation.NO_SHARED, "folders": []}
     with pytest.raises(ValueError, match="no shared repository"):
         job.start("all")
 
 
-def test_a_run_curates_one_folder_as_the_curator_and_keeps_its_report_and_what_it_skipped(repo) -> None:
+def test_a_run_curates_one_folder_as_the_curator_and_keeps_its_report_and_what_it_skipped(
+    repo, curation_source
+) -> None:
     (repo / "config.json").write_text(
         '{"format": 21, "curator_threshold": 90, "memory": {"stale_factor": 50, "purge_days": 14}}'
     )
     settings = DataRepo(repo).global_path.read_bytes()
     left, done = pending(repo / "shop" / "memory", "Unsure lesson"), pending(repo / "shop" / "memory", "Clear one")
     seen, places = [], []
+    commit = worktree.head(curation_source.repo)
 
     def run(cfg) -> Run:
         seen.append(cfg)
         places.append(spend_ledger.where())
+        assert worktree.head(cfg.worktree / "source") == commit
+        assert worktree.git(cfg.worktree / "source", "rev-parse", "--abbrev-ref", "HEAD").strip() == "HEAD"
         assert (cfg.memory.parent.parent / "config.json").read_bytes() == settings
         report = MemoryCurationResult(summary="1 pruned, 1 skipped", entries=[
             Judged(entry_id=left.id, action="skipped", confidence=60, reason="only one project shows it"),
@@ -119,13 +136,19 @@ def test_a_run_curates_one_folder_as_the_curator_and_keeps_its_report_and_what_i
     )
     assert not cfg.memory.is_relative_to(repo)
     assert not (repo / "shop" / "memory" / f"{done.id}.md").exists()  # the accepted deletion reached the checkout
-    assert "`shop`" in cfg.message
+    assert cfg.message == (
+        "Curate: automatic. Your memory server is bound to the folder `shop` of the shared repository, with "
+        f"Global memory beside it. The project's source is in `source/` at commit `{commit}`.\n"
+        "Curate as your agent file says, then commit and submit your report."
+    )
+    assert not (cfg.worktree / "source").exists()
     assert cfg.policy.write is False
     shop = {f["folder"]: f for f in job.read()["folders"]}["shop"]
     assert (shop["state"], shop["summary"], [e["action"] for e in shop["entries"]]) == (
         "done", "1 pruned, 1 skipped", ["skipped", "pruned"]
     )  # fmt: skip
     assert shop["skipped"] == {left.id: left.revision}  # unchanged, an idle run passes it by
+    assert (shop["source"], shop["backlog"]) == (commit, [])
     assert places == [spend_ledger.Where(project="shop", name="shop")]  # its spend counts for the folder's project
 
 
@@ -143,6 +166,113 @@ def test_a_run_without_a_report_or_while_fenced_fails_with_its_reason(repo) -> N
     runs = {f["folder"]: f for f in fenced.read()["folders"]}
     assert (runs["owlbear"]["state"], "model unavailable" in runs["owlbear"]["reason"]) == ("failed", True)
     assert (runs["shop"]["state"], runs["shop"]["reason"]) == ("failed", "updating")
+
+
+def _pass_lessons(memory: Path, tracked: str) -> list:
+    engine = MemoryEngine(memory)
+    old = []
+    for i in range(25):
+        lesson = pending(memory, f"Lesson {i}")
+        details = f"Read {tracked} for this check" if i == 0 else f"Run check {i}"
+        old.append(engine.edit(lesson.id, {"scope_agents": ["builder"], "content": details}, lesson.updated_at))
+    already = pending(memory, "Already checked")
+    engine.edit(
+        already.id, {"scope_agents": ["builder"], "content": "Run a check.\nSeen: README.md, Check"}, already.updated_at
+    )
+    return sorted(old, key=lambda e: e.updated_at)
+
+
+def test_source_checks_take_twenty_at_a_time_and_keep_the_backlog_across_failure(repo, curation_source) -> None:
+    clone = curation_source.repo
+    tracked = clone / "checks.txt"
+    tracked.write_text("first\n")
+    worktree.git(clone, "add", tracked.name)
+    worktree.git(clone, "commit", "-qm", "add check")
+    worktree.git(clone, "push", "-q")
+    initial = worktree.head(clone)
+
+    memory = repo / "shop" / "memory"
+    ids = [e.id for e in _pass_lessons(memory, tracked.name)]
+    still_pending = pending(memory, "Waiting for its place")
+    lists = []
+
+    def run(cfg) -> Run:
+        line = cfg.message.splitlines()[1]
+        assert line.startswith("Check again, in this order: ")
+        given = line.removeprefix("Check again, in this order: ").split(", ")
+        assert f"at commit `{worktree.head(cfg.worktree / 'source')}`" in cfg.message
+        lists.append(given)
+        judged = [Judged(entry_id=eid, action="kept", confidence=99) for eid in given[:-1]]
+        report = MemoryCurationResult(summary="Checked source", entries=judged)
+        return Run(cfg.session_id, ending="result", payload=report, termination=Termination(confirmed=True))
+
+    job = curation.Curation(Slots(lambda: 1), shared=lambda: DataRepo(repo), run=run)
+    job.start("shop")
+    drained(job)
+    first = job.load().folders["shop"]
+    assert (lists, first.source, first.backlog) == ([ids[:20]], initial, ids[19:])
+    assert first.seen == {still_pending.id: still_pending.revision}
+    assert not job.due("shop")  # the backlog starts no run of its own
+
+    remote = worktree.git(clone, "remote", "get-url", "origin").strip()
+    absent = str(clone.parent / "missing-project-remote")
+    worktree.git(clone, "remote", "set-url", "origin", absent)
+    job.start("shop")
+    drained(job)
+    refused = job.load().folders["shop"]
+    assert (refused.state, len(lists), curation_snapshots.refused(refused)) == ("failed", 1, True)
+    assert refused.reason.startswith(curation_block.SOURCE_UNAVAILABLE)
+    assert absent in refused.reason
+    assert "fatal:" in refused.reason
+    fields = {"summary", "entries", "seen", "skipped", "source", "backlog"}
+    assert refused.model_dump(include=fields) == first.model_dump(include=fields)
+
+    worktree.git(clone, "remote", "set-url", "origin", remote)
+    tracked.write_text("second\n")
+    worktree.git(clone, "commit", "-qam", "change check")
+    worktree.git(clone, "push", "-q")
+    job.start("shop")
+    drained(job)
+    second = job.load().folders["shop"]
+    assert lists[1] == [ids[0], *ids[19:]]
+    assert (second.source, second.backlog) == (worktree.head(clone), ids[-1:])
+
+
+def test_a_merge_triggers_curation_only_if_a_lesson_names_a_changed_path(repo, curation_source) -> None:
+    clone = curation_source.repo
+    store = repo / "shop" / "memory"
+    lesson = pending(store, "Read changed.txt")
+    engine = MemoryEngine(store)
+    for name in ("changed.txt", "not-mentioned.txt"):
+        (clone / name).write_text("initial\n")
+    worktree.git(clone, "add", ".")
+    worktree.git(clone, "commit", "-qm", "add files")
+    base = worktree.head(clone)
+    configure_machine(curate_after_merge="on")
+    paused = [True]
+    job = curation.Curation(Slots(lambda: 1), shared=lambda: DataRepo(repo), paused=lambda: paused[0])
+    prior = FolderRun(state="done", seen={lesson.id: lesson.revision}, source=base)
+    job.path().write_text(Runs(folders={"shop": prior}).model_dump_json())
+    assert job.nudge(["shop"], "merge", clone / "not-a-worktree") == []  # no HEAD read while disabled
+    paused[0] = False
+
+    (clone / "not-mentioned.txt").write_text("changed\n")
+    worktree.git(clone, "commit", "-qam", "change unrelated file")
+    assert not job.due("shop", worktree.head(clone))
+    worktree.git(clone, "mv", "changed.txt", "renamed.txt")
+    worktree.git(clone, "commit", "-qm", "rename named file")
+    merged = worktree.head(clone)
+    assert not job.due("shop")
+    assert job.due("shop", merged)  # a seen, still-pending lesson now has a different place
+
+    for state in ("curated", "approved", "deleted"):
+        if state == "curated":
+            lesson = engine.edit(lesson.id, {"scope_agents": ["builder"]}, lesson.updated_at)
+        elif state == "approved":
+            lesson = engine.approve(lesson.id, lesson.updated_at)
+        else:
+            engine.delete(lesson.id, lesson.updated_at)
+        assert job.due("shop", merged) == (state != "deleted")
 
 
 def test_a_report_whose_model_is_unproven_fails_publishes_nothing_and_leaves_its_entries_due(repo, monkeypatch):
@@ -167,7 +297,9 @@ def test_a_report_whose_model_is_unproven_fails_publishes_nothing_and_leaves_its
     assert (job.due("shop"), job.slots.counts(curation.SLOT)[2]) == (True, 0)
 
 
-def test_a_trigger_starts_only_folders_with_pending_entries_no_run_saw_and_as_its_own_setting_says(repo) -> None:
+def test_a_trigger_starts_only_folders_with_pending_entries_no_run_saw_and_as_its_own_setting_says(
+    repo, curation_source
+) -> None:
     """The merge and idle triggers: a skipped entry starts no run until it changes; each trigger's machine setting
     is off, on (not while paused, the default) or on even while paused (the owner, 2026-10-23)."""
     left = pending(repo / "shop" / "memory", "Unsure lesson")
@@ -187,7 +319,7 @@ def test_a_trigger_starts_only_folders_with_pending_entries_no_run_saw_and_as_it
     paused[0] = False
     assert job.nudge(None, "idle") == ["shop"]
     finished(job)
-    assert (job.due("shop"), job.nudge(["shop"], "merge")) == (False, [])  # unchanged: no other run
+    assert (job.due("shop"), job.nudge(["shop"], "merge", curation_source.repo)) == (False, [])  # unchanged: no run
 
     MemoryEngine(repo / "shop" / "memory").edit(
         left.id, {"content": "Unsure lesson: now with evidence"}, left.updated_at
@@ -197,7 +329,7 @@ def test_a_trigger_starts_only_folders_with_pending_entries_no_run_saw_and_as_it
     registry.configure(saved.settings.model_copy(update=chosen), registry.revision(saved.settings))
     assert job.nudge(["shop"], "idle") == []  # idle curation off
     paused[0] = True
-    assert job.nudge(["shop"], "merge") == ["shop"]  # changed, and the merge runs it while paused
+    assert job.nudge(["shop"], "merge", curation_source.repo) == ["shop"]  # changed, allowed while paused
     finished(job)
     assert runs == ["shop", "shop"]
 
@@ -210,7 +342,7 @@ def test_a_trigger_starts_only_folders_with_pending_entries_no_run_saw_and_as_it
         runs.append(cfg.session_id)
         if len(runs) == 1:  # an agent saves while the curator runs, and its Change merges
             pending(repo / "shop" / "memory", "Saved meanwhile")
-            assert job.nudge(["shop"], "merge") == []
+            assert job.nudge(["shop"], "merge", curation_source.repo) == []
         report = MemoryCurationResult(summary="judged", entries=[])
         return Run(cfg.session_id, ending="result", payload=report, termination=Termination(confirmed=True))
 

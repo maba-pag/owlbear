@@ -3307,7 +3307,7 @@ def test_host_terminal_observation_preserves_delivery_and_curation_boundaries(
     host = scheduler.Host(store, tmp_path)
     host.observe_pr = lambda slug: engine.pr_state(gh, "o/r", store.read(slug))
     curated = []
-    host.merged = lambda: curated.append("merged")
+    host.merged = curated.append
     monkeypatch.setattr(profile, "provider", lambda *_a: gh)
     with store.lock("c1") as lock:
         folded = host._folded(lock, "c1", None, NOW, paused=paused)  # noqa: SLF001 - scheduler observation seam
@@ -3322,7 +3322,7 @@ def test_host_terminal_observation_preserves_delivery_and_curation_boundaries(
             assert restored.queue == c.queue
     else:
         assert restored.step.kind is StepKind.CLEANUP
-        assert curated == ["merged"]
+        assert curated == [Path(c.names.worktree)]
 
 
 @pytest.mark.parametrize("merged", [False, True])

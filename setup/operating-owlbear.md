@@ -99,7 +99,7 @@ to move the old store or finish the move before opening the project here.
 **Resume**; your own actions, such as settings, memory and **New Change**, still run. While paused,
 **Pause and stop when idle** stops OwlBear once the running steps end. Automatic memory curation
 after a merge and when idle each has its own setting in **Settings → This machine**: off, on, or on
-even while paused; **Curate now** on the Maintenance page always runs.
+even while paused; **Curate now** on the Maintenance page also works while paused.
 
 Existing audit findings remain in Backlog. Entries filed by the suppression review still have their own folded
 **Suppression reviews** section while untriaged.
@@ -217,6 +217,12 @@ starts with** (their count and their characters), the **entries the recall tool 
 limit, its **recall slots** for the least-rated and the least-outstanding entries, and the **days a deleted entry
 waits** before the Memory page's **Remove** button may delete its file. The curator's confidence threshold sits in this
 group too, moved from Guardrails.
+
+The curator checks pending entries, and stored entries it has not checked yet or whose files changed, against the
+project's default branch, at most 20 stored entries a run, only for folders with a project on this machine. A
+pending entry waits until the source supports it. At or above your threshold the curator acts alone and may edit
+or prune stored entries, including ones you approved. The Maintenance page shows its report. Use **Curate now**
+there to start a run without waiting for a trigger.
 
 None of the nine values has a default: while one is unset, the project's work waits as described above, the memory
 tools refuse the ratings and recalls that need it, naming it, and a step's starting lessons say so instead of listing

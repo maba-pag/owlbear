@@ -7,7 +7,7 @@ import re
 import subprocess
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,7 +21,13 @@ from owlbear_delivery_next.local_system import curation_apply, data_place, prelo
 from owlbear_delivery_next.local_system.data_repo import DataRepo, DataRepoError
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.local_system.slots import Slots
-from owlbear_delivery_next.machine_host import curation, curation_resume, curation_snapshots, curation_tree
+from owlbear_delivery_next.machine_host import (
+    curation,
+    curation_block,
+    curation_resume,
+    curation_snapshots,
+    curation_tree,
+)
 from owlbear_delivery_next.runtimes.session_result import Run
 
 REPORT = MemoryCurationResult(summary="curated", entries=[])
@@ -30,6 +36,7 @@ HELD = re.compile(r"refs/owlbear/curation/[0-9a-f]{32}")
 WHOLE = "the session broke at its start\n" + "and then in its middle\n" * 30 + "and at its end"
 NOTE = "a note added on the way up"
 FULL = "[Errno 28] No space left on device"
+pytestmark = pytest.mark.usefixtures("default_curation_source")
 
 
 @pytest.fixture
@@ -711,13 +718,14 @@ def test_an_entry_changed_after_a_stop_before_its_move_stays_where_it_was(repo, 
 
 
 @pytest.mark.parametrize(
-    "refusal",
+    ("refusal", "delay"),
     [
-        "this automatic trigger is off in the machine settings; it waits until it is turned on",
-        f"{curation_snapshots.UNSET[0]}agents.curator.model{curation_snapshots.UNSET[1]}",
+        ("this automatic trigger is off in the machine settings; it waits until it is turned on", 0),
+        (f"{curation_snapshots.UNSET[0]}agents.curator.model{curation_snapshots.UNSET[1]}", 0),
+        (f"{curation_block.SOURCE_UNAVAILABLE}the project remote failed\nwith its full output", 1),
     ],
 )
-def test_a_refusal_whose_folders_apply_stays_cut_short_is_still_one_with_one_note(repo, refusal) -> None:
+def test_a_refusal_whose_folders_apply_stays_cut_short_is_still_one_with_one_note(repo, refusal, delay) -> None:
     entry = curated(repo / "shop" / "memory", "Lesson")
     pushed(repo, "a curated entry")
     shared = DataRepo(repo)
@@ -728,7 +736,9 @@ def test_a_refusal_whose_folders_apply_stays_cut_short_is_still_one_with_one_not
     job, at = idle(repo), datetime.now(UTC)
     with job.lock:
         runs = job.load()
-        runs.folders["shop"] = curation.FolderRun(state="failed", started_at=at, ended_at=at, reason=refusal)
+        runs.folders["shop"] = curation.FolderRun(
+            state="failed", started_at=at, ended_at=at + timedelta(seconds=delay), reason=refusal
+        )
         job._write(runs)  # noqa: SLF001 - a refusal main wrote before any session
 
     curation_resume.recover(job)

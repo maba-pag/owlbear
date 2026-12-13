@@ -66,6 +66,9 @@ def test_the_sdk_agent_is_offered_its_own_tools_and_the_result_tools() -> None:
         assert sdk_adapter.agent(kind)["tools"] == [*preload.tools(role), *RESULT_TOOLS, tools.LOOKUP, *approval]
     reviewer = [*preload.tools("reviewer"), *RESULT_TOOLS, tools.LOOKUP]
     assert options(kind=StepKind.REVIEW)["agents"]["definitions"][0]["tools"] == reviewer
+    curator = options(kind=StepKind.REVIEW, role=tools.CURATOR)["agents"]["definitions"][0]["tools"]
+    assert set(curator) & SDK_TOOLS == {"view", "glob", "grep"}
+    assert "submit_result" in curator
 
 
 def test_the_projects_memory_folder_and_global_memory_are_given_to_the_memory_server(tmp_path, monkeypatch) -> None:

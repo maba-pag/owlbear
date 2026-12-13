@@ -182,8 +182,14 @@ def test_curation_never_starts_with_its_threshold_or_role_unset(shared_repo):
     assert not curation_block.unset_block(lookup.machine(shared))
     shared.global_path.write_text(glob.model_copy(update={"curator_threshold": None}).model_dump_json())
     assert "curator_threshold" in curation_block.unset_block(lookup.machine(shared)).text()
-    job = curation.Curation(Slots(lambda: 1), shared=lambda: shared, run=lambda _cfg: pytest.fail("never started"))
-    ran = job._session(shared, "shop", datetime.now(UTC), "curate:shop")  # noqa: SLF001 - cleared while it waited
+    job = curation.Curation(
+        Slots(lambda: 1),
+        shared=lambda: shared,
+        run=lambda _cfg: pytest.fail("never started"),
+        source=lambda _folder: None,
+    )
+    prior = curation.FolderRun(seen={"left": "old"}, summary="previous report")
+    ran = job._session(shared, "shop", datetime.now(UTC), "curate:shop", prior)  # noqa: SLF001 - cleared after grant
     assert (ran.state, "curator_threshold" in ran.reason, ran.seen) == ("failed", True, {})
     assert ran.reason_unset == 1  # the threshold alone: the role is set
     agents = {r: a for r, a in glob.agents.items() if r != "curator"}

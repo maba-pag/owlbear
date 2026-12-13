@@ -122,7 +122,7 @@ function folderRun(f) {
       : nothing}
     <p-text size="sm">${said}</p-text>
     ${Object.keys(f.read_errors ?? {}).length ? html`<p-text class="read-errors" size="xs">${
-      "Some memory files could not be read; automatic curation considers only readable pending entries:\n"}${
+      "Some memory files could not be read; automatic curation considers only readable entries:\n"}${
       Object.entries(f.read_errors).map(([path, error]) => `${path}: ${error}`).join("\n")}</p-text>` : nothing}
     ${f.summary ? html`<p-text size="sm">${f.summary}</p-text>` : nothing}
     ${reason ? html`<p-text class="curation-reason" size="xs" color="contrast-medium">${reason}</p-text>` : nothing}
@@ -136,10 +136,13 @@ function curationSection() {
   if (!c && !state.unread.curation && !state.refused.size) return nothing;
   return html`<section aria-labelledby="curation-title">
     <p-heading size="lg"><h2 id="curation-title">Memory curation</h2></p-heading>
-    <p-text size="sm">The memory curator judges each folder's pending entries: alone at or above your threshold
-      (Settings, Memory curation), and leaves the rest for you on the Memory page. It runs after a merge and when
-      OwlBear is idle, for folders with entries no run has seen, as each trigger's setting in Settings → This machine
-      says: off, on, or on even while paused. Each run is one agent session.${c?.inspection_error
+    <p-text size="sm">The memory curator checks each folder's pending entries, and stored entries it has not
+      checked yet or whose files changed, against the project's source: alone at or above your threshold (Settings,
+      Memory curation), and leaves the rest for you on the Memory page. A pending entry waits until the source
+      supports it. Only folders with a project on this machine are curated. It runs after a merge and when OwlBear
+      is idle, for folders with pending entries no run has seen, and after a merge that changes a file an entry
+      names, as each trigger's setting in Settings → This machine says: off, on, or on even while paused. Each run
+      is one agent session.${c?.inspection_error
         ? html` The last idle inspection failed: <span class="failure-detail">${c.inspection_error}</span>`
         : nothing}</p-text>
     ${refusal()}${readError()}
@@ -153,12 +156,14 @@ function curationSection() {
 }
 
 async function curate(folder) {
-  const which = folder === "all" ? "every memory folder, one after the other" : folder;
+  const which = folder === "all" ? "every folder with a project on this machine, one after the other" : folder;
   const sure = await ask({
     title: `Curate ${folder === "all" ? "all memory" : folder} now?`, yes: "Curate now", no: "Cancel",
-    now: `The memory curator judges the pending entries of ${which}, with Global memory beside them.`,
-    then: "At or above your threshold it promotes, prunes or makes global alone; it leaves the rest as they are and "
-      + "reports them here. It runs now, also while Delivery is paused, and uses AI credits.",
+    now: `The memory curator checks the pending entries of ${which}, and up to 20 stored entries, against the `
+      + "project's source, with Global memory beside them. Only a folder with a project on this machine is curated.",
+    then: "At or above your threshold it promotes or prunes alone, and it may edit or prune stored entries, approved "
+      + "ones included. A pending entry that the source does not support yet waits. It leaves the rest as they are "
+      + "and reports them here. It runs now, also while Delivery is paused, and uses AI credits.",
     after: "Approve, edit or move its results on the Memory page.",
     instead: "Nothing starts.",
   });

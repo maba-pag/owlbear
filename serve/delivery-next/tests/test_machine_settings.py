@@ -21,6 +21,8 @@ from owlbear_delivery_next.settings.config import GlobalLayer, MachineValues
 from owlbear_delivery_next.state_store import machine_settings, registry, settings_carry
 from owlbear_delivery_next.state_store.store import read_layer
 
+pytestmark = pytest.mark.usefixtures("default_curation_source")
+
 LEGACY = registry.Settings(
     channel="major", update_when_idle=False, update_while_paused=True, curate_after_merge="paused",
     curate_when_idle="off", sessions=3,
