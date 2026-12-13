@@ -253,12 +253,13 @@ class Answer(io.BytesIO):
 
 
 class Loopback:
-    """The chat server's opener, answered in-process by a host."""
+    """The chat server's opener, answered in-process by a host; it keeps each request's timeout."""
 
     def __init__(self, http: TestClient) -> None:
-        self.http, self.sent = http, []
+        self.http, self.waited, self.sent = http, [], []
 
-    def open(self, request, **_kw):
+    def open(self, request, timeout):
+        self.waited.append(timeout)
         self.sent.append(request)
         url = urllib.parse.urlsplit(request.full_url)
         r = self.http.request(request.get_method(), f"{url.path}?{url.query}", content=request.data,
@@ -297,6 +298,7 @@ def test_a_lead_chats_lookup_returns_project_and_global_rules_or_the_load_failur
         ("GET", "/api/next/decisions-in-force"),
         ("GET", "/api/next/decisions-in-force"),
     ]
+    assert opener.waited == [15.0] * 3  # the host's chat contract once first, then each lookup's read
 
 
 @pytest.fixture
@@ -432,6 +434,7 @@ def test_a_lead_chats_lookup_in_owlbears_workspace_goes_through_the_machine_host
         ("GET", "/api/next/chat/contract"),
         ("GET", "/api/next/owlbear/decisions-in-force"),
     ]
+    assert opener.waited == [15.0] * 2  # the host's chat contract first, then the read
 
 
 def unresolved_rule(kind, scope=Scope.PROJECT):
