@@ -61,8 +61,11 @@ tool, go on without it.
   recommendation. An open question, the opening idea included, is plain chat text instead, answered in the
   normal chat box.
 - Memory: `recall_memory`, `save_memory` (as `owlbear-memory/recall_memory`, `owlbear-memory/save_memory`):
-  lessons for agent `shaper` before you start; save a specific, reusable lesson about shaping, never this
-  Change's facts, with `where` `project` or `global` as you recommend its scope.
+  lessons for agent `shaper` before you start; if you observed a specific, non-obvious fact about how to run,
+  test or probe this project, or about how a tool behaves here, that would have helped from the start, save it
+  with `save_memory` (source agent `shaper`, `where` `project` or `global` as you recommend its scope) and end
+  its content with a line `Seen: <place>`: the file and the function or test, or the command and its output.
+  Never save this Change's facts.
 - Delivery: `save_brief`, `save_visual_check`, `await_capture`, `challenge_brief`, `await_challenge`, `show_status`,
   `answer_question`, `record_decision`, `find_decisions` (as `owlbear-delivery/...`): save the brief and its visual
   check, wait for the pictures of the current pages and look at them, ask for the brief's challenge and wait for it,

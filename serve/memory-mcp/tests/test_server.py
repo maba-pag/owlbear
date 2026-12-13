@@ -572,6 +572,37 @@ async def test_live_assessment_capacity_refusal_preserves_entry(
 
 
 @pytest.mark.asyncio
+async def test_save_requires_a_final_seen_line(monkeypatch, tmp_path) -> None:
+    _bound_store(monkeypatch, tmp_path)
+    args = {
+        "title": "Use the locked check",
+        "categories": ["process"],
+        "confidence": 0.8,
+        "source_agent": "builder",
+        "where": "project",
+    }
+    async with mcp.Client(memory_mcp) as client:
+        for content in (
+            "Run the locked check.",
+            "Run the locked check.\nSeen: \n",
+            "Run the locked check.\n Seen: README.md, Checks",
+            "Run the locked check.\nSeen: README.md, Checks\nExtra text.",
+        ):
+            refused = await client.call_tool("save_memory", args | {"content": content})
+            assert refused.is_error
+            assert "content must end with a line `Seen: <place>`" in _text(refused)
+            assert "Nothing was saved." in _text(refused)
+        assert not list(tmp_path.rglob("*.md"))
+        saved = _payload(
+            await client.call_tool(
+                "save_memory", args | {"content": "Run the locked check.\nSeen: README.md, Checks  \n\n"}
+            )
+        )
+    assert saved["state"] == "pending"
+    assert saved["content"] == "Run the locked check.\nSeen: README.md, Checks"
+
+
+@pytest.mark.asyncio
 async def test_live_server_accepts_optional_recall_and_open_provenance(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -587,7 +618,7 @@ async def test_live_server_accepts_optional_recall_and_open_provenance(
             "save_memory",
             {
                 "title": "Wildcard provenance",
-                "content": "Curator assigns the audience.",
+                "content": "Curator assigns the audience.\nSeen: tools.py, curate_memory",
                 "categories": ["process"],
                 "confidence": 0.8,
                 "source_agent": "*",
@@ -759,7 +790,7 @@ async def test_live_project_store_reads_late_global_memory_without_writing_it(
     monkeypatch.chdir(work)
     args = {
         "title": title,
-        "content": "Saved into the shared repository's project folder.",
+        "content": "Saved into the shared repository's project folder.\nSeen: store.py, shared_stores",
         "categories": ["process"],
         "confidence": 0.8,
         "source_agent": "builder",
@@ -798,7 +829,14 @@ async def test_live_project_store_reads_late_global_memory_without_writing_it(
         saved = _payload(await client.call_tool("save_memory", args))
         recommendation = _payload(
             await client.call_tool(
-                "save_memory", args | {"title": "New", "content": "new", "source_agent": "*", "where": "global"}
+                "save_memory",
+                args
+                | {
+                    "title": "New",
+                    "content": "new\nSeen: store.py, shared_stores",
+                    "source_agent": "*",
+                    "where": "global",
+                },
             )
         )
 

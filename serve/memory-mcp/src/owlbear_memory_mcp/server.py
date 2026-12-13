@@ -169,7 +169,14 @@ async def save_memory(  # noqa: PLR0913
     source_agent: _Agent,
     where: _Where,
 ) -> dict[str, Any]:  # pragma: no cover
-    """Create a new pending memory entry with explicit source agent and its recommended scope."""
+    """Create a new pending memory entry.
+
+    Save only a fact about how to run, test or probe this project, or about how a tool behaves here, that you
+    observed in this session, or that a reviewer working for you observed and handed to you; save a reviewer's
+    fact with the reviewer's `source_agent`. End `content` with a line `Seen: <place>`: the file by its
+    repository path and the function, test or heading, or the command and the output that showed it. Never a
+    rule about the code's design, a decision, a plan note, task notes or code.
+    """
     return await save_memory_impl(
         ctx,
         title=title,

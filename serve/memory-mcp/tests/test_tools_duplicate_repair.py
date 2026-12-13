@@ -129,7 +129,7 @@ async def test_mutation_tools_translate_duplicate_errors_to_tool_errors(
         "save_memory": lambda: tools.save_memory(
             ctx,
             title="Blocked save",
-            content="Not written.",
+            content="Not written.\nSeen: storage.py, write",
             categories=["domain-knowledge"],
             confidence=0.9,
             source_agent="test-agent",

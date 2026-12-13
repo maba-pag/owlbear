@@ -25,6 +25,7 @@ from owlbear_memory import (
     TransitionError,
     Where,
     entry_score,
+    has_seen_line,
     selection,
     storage,
     validate_scope_agents,
@@ -428,13 +429,19 @@ async def save_memory(  # noqa: PLR0913
     source_agent: str,
     where: Where,
 ) -> dict[str, Any]:
-    """Create a pending memory entry with explicit source_agent and the saver's recommended scope."""
+    """Save an evidenced lesson as pending and unscoped in the bound project."""
+    if not has_seen_line(content):
+        msg = (
+            "content must end with a line `Seen: <place>` that names where you observed the fact: a "
+            "file with a function, test or heading, or the command and its output. Nothing was saved."
+        )
+        raise ToolError(msg)
     engine = _engine_from_ctx(ctx)
     coerced_categories = _coerce_categories(categories)
     try:
         entry = engine.save(
             title=title,
-            content=content,
+            content=content.rstrip(),
             categories=coerced_categories,
             confidence=confidence,
             scope_agents=[],
