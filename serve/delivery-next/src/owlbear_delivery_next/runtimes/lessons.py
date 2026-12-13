@@ -40,8 +40,6 @@ FRAME = (
 )
 NONE = "No eligible lessons: memory holds none for your role. That was your startup recall."
 UNREAD = "Delivery could not read them all ({why}): call `recall_memory` with agent `{role}` before you start."
-UNFIT = "{n} {noun} did not fit this message: `recall_memory` with agent `{role}` lists all."
-MORE = "{n} more {noun} did not fit this message: `recall_memory` with agent `{role}` lists all."
 OPEN, CLOSE = "```json", "```"
 
 
@@ -151,16 +149,18 @@ def block(role: str, memory: Path) -> tuple[str, Exposure]:
     if chosen:
         parts = [head, *(lines[c.entry.id] for c in picked.chosen), CLOSE]
         if omitted:
-            parts.append(MORE.format(n=len(omitted), noun=_noun(len(omitted)), role=role))
+            parts.append(_unfit(len(omitted), role, beside_others=True))
         return "\n".join(parts), Exposure(role, "shown", chosen, omitted)
     if omitted:
-        note = UNFIT.format(n=len(omitted), noun=_noun(len(omitted)), role=role)
+        note = _unfit(len(omitted), role, beside_others=False)
         return f"{HEADING}\n{note}", Exposure(role, "unfit", omitted=omitted)
     return f"{HEADING}\n{NONE}", Exposure(role, "none")
 
 
-def _noun(count: int) -> str:
-    return "lesson" if count == 1 else "lessons"
+def _unfit(count: int, role: str, *, beside_others: bool) -> str:
+    """The note on *count* lessons that did not fit, "more" when the message lists others."""
+    what = f"{'more ' if beside_others else ''}{'lesson' if count == 1 else 'lessons'}"
+    return f"{count} {what} did not fit this message: `recall_memory` with agent `{role}` lists all."
 
 
 def _fit(ranked: list[selection.Candidate], lines: dict[str, str], room: int, role: str) -> selection.Selection:
@@ -172,7 +172,7 @@ def _fit(ranked: list[selection.Candidate], lines: dict[str, str], room: int, ro
     picked = selection.select(ranked, cost=cost, room=room)
     if not picked.omitted:
         return picked
-    note = len(MORE.format(n=len(ranked), noun=_noun(len(ranked)), role=role)) + 1  # its longest form
+    note = len(_unfit(len(ranked), role, beside_others=True)) + 1  # its longest form
     return selection.select(ranked, cost=cost, room=room - note)
 
 

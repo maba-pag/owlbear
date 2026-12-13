@@ -161,7 +161,9 @@ def test_read_cap_is_an_instruction_not_a_list_quota(memory: Path) -> None:
 
     owner_holds(memory, preflight_cap=5, preflight_budget=len(lessons.HEADING) + 1)
     text, log = told("builder", memory)
-    assert text.startswith(f"{lessons.HEADING}\n{lessons.UNFIT.format(n=8, noun='lessons', role='builder')}")
+    assert text.startswith(
+        f"{lessons.HEADING}\n8 lessons did not fit this message: `recall_memory` with agent `builder` lists all."
+    )
     assert {o["reason"] for o in log[0]["omitted"]} == {"budget"}
 
 
