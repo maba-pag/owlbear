@@ -33,7 +33,9 @@ class StepTools:
         return ToolResult(text_result_for_llm=text, result_type=kind)
 
     async def _helped(self, spec: tools.Spec, inv: ToolInvocation) -> ToolResult:  # off the loop: deadlines hold
-        return ToolResult(text_result_for_llm=(await self.workers.call(lambda: self.gate.call(spec, inv.arguments)))[0])
+        text = (await self.workers.call(lambda: self.gate.call(spec, inv.arguments)))[0]
+        # The runtime turns a result above about 20 KB into a note naming a file; the decisions reach the model whole.
+        return ToolResult(text_result_for_llm=text, skip_large_output_processing=spec.name == tools.LOOKUP)
 
     async def _submitted(self, spec: tools.Spec, inv: ToolInvocation) -> ToolResult:  # lints off the loop (TD-87)
         return await self.workers.call(lambda: self._handle(spec, inv))
