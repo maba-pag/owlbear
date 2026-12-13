@@ -205,23 +205,18 @@ class MachineValues(Record):
 
 
 class MemoryValues(Record):
-    """The memory-management values, Global only: what rating, recall and purge do with a memory entry.
+    """Global-only settings for ranking, listing, reading and purging lessons.
 
     ``None`` is unset: code ships no value for any of them, and while one is unset no project's work starts.
-    The memory tools read these from the global file at each request.
+    Recall reads its values from the global file at each request.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
     outstanding_boost: Worth | None = None  # what an "outstanding" rating adds to an entry's score
-    unremarkable_penalty: Worth | None = None  # what an "unremarkable" rating takes off it
-    stale_factor: int | None = Field(default=None, ge=1)  # skipped ratings beyond this times the others: stale
     purge_days: int | None = Field(default=None, ge=0, le=PURGE_DAYS)  # days a deleted entry waits before its files go
-    preflight_cap: int | None = Field(default=None, ge=1)  # entries a step's pre-flight recall may hold
-    preflight_budget: int | None = Field(default=None, ge=1)  # characters the pre-flight recall may use in all
-    recall_limit: int | None = Field(default=None, ge=1)  # entries the recall tool returns when it is given no limit
-    explore_slots: int | None = Field(default=None, ge=0)  # recall slots for the least-rated entries
-    challenge_slots: int | None = Field(default=None, ge=0)  # recall slots for the least-outstanding entries
+    preflight_cap: int | None = Field(default=None, ge=1)  # lessons a session is told to read at most
+    preflight_budget: int | None = Field(default=None, ge=1)  # characters the first-message list may use
 
 
 class GlobalLayer(WideLayer):

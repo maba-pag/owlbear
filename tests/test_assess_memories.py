@@ -7,13 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
-from owlbear_memory import MemoryEngine, MemoryEntry, MemoryState, storage
+from owlbear_memory import MemoryEngine, MemoryEntry, storage
 from owlbear_memory.errors import ConcurrencyError, TransitionError
 
 from owlbear_memory_mcp.server import AppContext, mcp
 from owlbear_memory_mcp.tools import assess_memories
 
-pytestmark = pytest.mark.usefixtures("todays_memory_values")
 _TS = "2026-05-25T10:00:00+00:00"
 _ID_APPROVED = "550e8400-e29b-41d4-a716-446655441860"
 _ID_CURATED = "550e8400-e29b-41d4-a716-446655441861"
@@ -111,7 +110,7 @@ def test_rating_write_contract(tmp_path: Path, state: str, bucket: str) -> None:
     entry = _make_entry(_ID_APPROVED, state, outstanding_count=2, unremarkable_count=5, didnt_use_count=10, score=0.123)
     path = _seed_entry(tmp_path, entry)
     outcome = MemoryEngine(tmp_path).record_assessment(
-        entry.id, bucket, task_id="rating-write", expected_revision=entry.revision, stale_factor=50
+        entry.id, bucket, task_id="rating-write", expected_revision=entry.revision
     )
     persisted = MemoryEngine(tmp_path).get_entry(entry.id)
     before, after = entry.model_dump(), persisted.model_dump()
@@ -138,28 +137,9 @@ def test_rating_state_and_revision_guards(tmp_path: Path, state: str) -> None:
     before = path.read_bytes()
     with pytest.raises(ConcurrencyError if state == "approved" else TransitionError):
         engine.record_assessment(
-            entry.id, "outstanding", task_id="assessment-conflict", expected_revision=entry.revision, stale_factor=50
+            entry.id, "outstanding", task_id="assessment-conflict", expected_revision=entry.revision
         )
     assert path.read_bytes() == before
-
-
-@pytest.mark.parametrize(("factor", "expected"), [(51, MemoryState.APPROVED), (50, MemoryState.STALE)])
-def test_the_stale_factor_decides_at_the_boundary(tmp_path: Path, factor: int, expected: MemoryState) -> None:
-    entry = _make_entry(_ID_APPROVED, "approved", didnt_use_count=50)
-    _seed_entry(tmp_path, entry)
-    outcome = MemoryEngine(tmp_path).record_assessment(
-        entry.id, "didnt_use", task_id="stale-boundary", expected_revision=entry.revision, stale_factor=factor
-    )
-    assert outcome.entry.state == expected
-
-
-def test_slot_efficiency_not_exceeded_state_unchanged(tmp_path: Path) -> None:
-    entry = _make_entry(_ID_APPROVED, "approved", outstanding_count=10, didnt_use_count=1)
-    _seed_entry(tmp_path, entry)
-    result = MemoryEngine(tmp_path).record_assessment(
-        entry.id, "didnt_use", task_id="slot-efficient", expected_revision=entry.revision, stale_factor=50
-    )
-    assert result.entry.state == MemoryState.APPROVED
 
 
 @pytest.mark.asyncio

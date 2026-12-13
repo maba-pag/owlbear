@@ -1,13 +1,14 @@
-"""Bounded rating/revision journey, adversarial recall pools and real stale transitions."""
+"""Rating and revision behavior, deterministic recall and exceptional states."""
 
 from __future__ import annotations
 
+import json
 from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from owlbear_memory import MemoryEngine, MemoryEntry, MemoryState, Points, entry_score, storage
+from owlbear_memory import MemoryEngine, MemoryEntry, MemoryState, entry_score, storage
 from owlbear_memory.engine import compute_score
 from owlbear_memory.errors import ConcurrencyError
 from owlbear_memory.models import ChallengeRecord
@@ -17,8 +18,7 @@ from owlbear_memory_mcp.tools import assess_memories, recall_memory
 
 pytestmark = pytest.mark.usefixtures("todays_memory_values")
 
-_POINTS = Points(outstanding_boost=0.1, unremarkable_penalty=0.01)
-_STALE_FACTOR = 50
+_BOOST = 0.1
 
 # ---------------------------------------------------------------------------
 # Shared constants
@@ -31,9 +31,6 @@ _TASK_A = "task-alpha"
 _TASK_B = "task-beta"
 _ASSESSMENT_TASK_IDS = count()
 
-# Fixed UUIDs for AC1/AC2 tests (100-series)
-_IDS_BULK = [f"550e8400-e29b-41d4-a716-4466554811{i:02d}" for i in range(22)]
-
 # Fixed UUIDs for score / counter / sort tests (200-series)
 _ID_SCORE_A = "550e8400-e29b-41d4-a716-446655482001"
 _ID_SCORE_B = "550e8400-e29b-41d4-a716-446655482002"
@@ -42,14 +39,6 @@ _ID_SCORE_B = "550e8400-e29b-41d4-a716-446655482002"
 _ID_TRANS_A = "550e8400-e29b-41d4-a716-446655483001"
 _ID_TRANS_B = "550e8400-e29b-41d4-a716-446655483002"
 _ID_STALE_A = "550e8400-e29b-41d4-a716-446655483003"
-
-# Fixed UUIDs for AC1 slot-split test (500-series)
-_ID_SLOT_EXPLORE_0 = "550e8400-e29b-41d4-a716-446655485001"
-_ID_SLOT_EXPLORE_1 = "550e8400-e29b-41d4-a716-446655485002"
-_ID_SLOT_CHALLENGE_0 = "550e8400-e29b-41d4-a716-446655485003"
-_ID_SLOT_CHALLENGE_1 = "550e8400-e29b-41d4-a716-446655485004"
-_IDS_SLOT_REG_HIGH = [f"550e8400-e29b-41d4-a716-4466554851{i:02d}" for i in range(16)]
-_IDS_SLOT_REG_LOW = [f"550e8400-e29b-41d4-a716-4466554852{i:02d}" for i in range(2)]
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -68,7 +57,7 @@ def _make_approved_entry(  # noqa: PLR0913, PLR0917
     challenge_task_ids: list[str] | None = None,
 ) -> MemoryEntry:
     agents = scope_agents if scope_agents is not None else [_AGENT]
-    score = compute_score(confidence, outstanding_count, unremarkable_count, _POINTS)
+    score = compute_score(confidence, outstanding_count, _BOOST)
     approved_at = _TS_APPROVED if state == MemoryState.APPROVED else None
     entry = MemoryEntry(
         id=entry_id,
@@ -106,8 +95,7 @@ def _make_ctx(engine: MemoryEngine, directory: Path) -> SimpleNamespace:
 
 
 def _recall_titles(result: str) -> list[str]:
-    """Extract title tokens from recall_memory output (## {title} headings)."""
-    return [line[3:].strip() for line in result.splitlines() if line.startswith("## ")]
+    return [json.loads(line)["title"] for line in result.splitlines() if line.startswith("{")]
 
 
 def _record_assessment(engine: MemoryEngine, entry_id: str, bucket: str) -> MemoryEntry:
@@ -117,7 +105,6 @@ def _record_assessment(engine: MemoryEngine, entry_id: str, bucket: str) -> Memo
         bucket,
         task_id=f"voting-assessment-{next(_ASSESSMENT_TASK_IDS)}",
         expected_revision=entry.revision,
-        stale_factor=_STALE_FACTOR,
     )
     return result.entry
 
@@ -134,81 +121,7 @@ def _record_factually_wrong(engine: MemoryEngine, entry_id: str, task_id: str) -
 
 
 class TestMemoryVotingLifecycle:
-    """Ratings persist independently of lifecycle setup; recall retains its allocation rules."""
-
-    @pytest.mark.asyncio
-    async def test_recall_exercises_explore_pool_with_lowest_activity_entries(self, tmp_path: Path) -> None:
-        """Explore pool (2 slots) filled by entries with lowest total assessment activity.
-
-        Entry A and B have zero activity; C through V have high total activity.
-        A and B must appear in recall result; the pool logic must include them.
-        """
-        # Two entries with zero activity → will land in explore pool
-        entry_low_a = _make_approved_entry(_ID_SCORE_A, "Low Activity A", confidence=0.7)
-        entry_low_b = _make_approved_entry(_ID_SCORE_B, "Low Activity B", confidence=0.7)
-        _write_entry(tmp_path, entry_low_a)
-        _write_entry(tmp_path, entry_low_b)
-
-        # 20 more entries with high didnt_use activity
-        for i, entry_id in enumerate(_IDS_BULK[:20]):
-            entry = _make_approved_entry(
-                entry_id,
-                f"High Activity {i:02d}",
-                confidence=0.8,
-                didnt_use_count=10,
-            )
-            _write_entry(tmp_path, entry)
-
-        engine = MemoryEngine(memory_dir=tmp_path)
-        ctx = _make_ctx(engine, tmp_path)
-
-        result = await recall_memory(ctx, agent=_AGENT, limit=20)
-        titles = _recall_titles(result)
-
-        assert "Low Activity A" in titles
-        assert "Low Activity B" in titles
-
-    @pytest.mark.asyncio
-    async def test_recall_exercises_challenge_pool_with_lowest_outstanding_entries(self, tmp_path: Path) -> None:
-        """Challenge pool (2 slots) filled by entries with lowest outstanding_count not in explore pool.
-
-        Two entries have zero outstanding but non-zero didnt_use → excluded from explore by tiebreak.
-        Twenty entries have high outstanding → go to regular pool.
-        The zero-outstanding entries appear in challenge pool.
-        """
-        # Give these two entries some total activity (didnt_use=1) so they're
-        # NOT the lowest-activity entries (explore pool gets truly-zero ones).
-        # We seed 20 entries with no activity (→ explore candidates by activity=0),
-        # but only 2 explore slots available. The next 2 lowest by outstanding=0 go to challenge.
-        # Seed 2 entries with outstanding=0, didnt_use=5 (some activity but no outstanding)
-        entry_ch_a = _make_approved_entry(
-            _ID_SCORE_A, "Challenge A", confidence=0.8, outstanding_count=0, didnt_use_count=5
-        )
-        entry_ch_b = _make_approved_entry(
-            _ID_SCORE_B, "Challenge B", confidence=0.8, outstanding_count=0, didnt_use_count=5
-        )
-        _write_entry(tmp_path, entry_ch_a)
-        _write_entry(tmp_path, entry_ch_b)
-
-        # 20 entries with zero activity → will fill explore pool (only 2 slots)
-        # and overflow into regular pool
-        for i, entry_id in enumerate(_IDS_BULK[:20]):
-            entry = _make_approved_entry(
-                entry_id,
-                f"Zero Activity {i:02d}",
-                confidence=0.8,
-                outstanding_count=3,  # high outstanding → go to regular pool
-            )
-            _write_entry(tmp_path, entry)
-
-        engine = MemoryEngine(memory_dir=tmp_path)
-        ctx = _make_ctx(engine, tmp_path)
-
-        result = await recall_memory(ctx, agent=_AGENT, limit=20)
-        titles = _recall_titles(result)
-
-        assert "Challenge A" in titles
-        assert "Challenge B" in titles
+    """Ratings persist and change the order of the next lesson list."""
 
     @pytest.mark.asyncio
     async def test_ratings_persist_reorder_replay_and_follow_content_revision(self, tmp_path: Path) -> None:
@@ -234,7 +147,7 @@ class TestMemoryVotingLifecycle:
             }
         persisted = MemoryEngine(tmp_path).get_entry(rated.id)
         assert (persisted.outstanding_count, persisted.unremarkable_count, persisted.didnt_use_count) == (2, 1, 1)
-        assert entry_score(persisted, _POINTS) == pytest.approx(0.7 + 2 * 0.1 - 0.01)
+        assert entry_score(persisted, _BOOST) == pytest.approx(0.7 + 2 * 0.1)
         assert persisted.score == rated.score == 0.7
         assert persisted.updated_at != rated.updated_at
         assert persisted.revision == rated.revision
@@ -258,86 +171,11 @@ class TestMemoryVotingLifecycle:
         assert MemoryEngine(tmp_path).get_entry(rated.id).assessment_receipts == []
         before = path.read_bytes()
         with pytest.raises(ConcurrencyError):
-            engine.record_assessment(
-                rated.id, "outstanding", task_id="rating-0", expected_revision=rated.revision, stale_factor=50
-            )
+            engine.record_assessment(rated.id, "outstanding", task_id="rating-0", expected_revision=rated.revision)
         assert path.read_bytes() == before
 
     @pytest.mark.asyncio
-    async def test_recall_slot_allocation_exactly_16_regular_2_explore_2_challenge(self, tmp_path: Path) -> None:
-        """Exact 16+2+2 slot allocation with the configured default of 20 and 22 candidates.
-
-        Setup:
-        - 2 ExploreEntry: total_activity=0 (all counters zero) -> explore pool (2 slots)
-        - 2 ChallengeEntry: total_activity=3 (didnt_use=3), outstanding=0 -> challenge pool (2 slots)
-        - 16 RegularHigh: outstanding=5, confidence=0.9 -> score=1.4 -> regular pool (top 16, included)
-        - 2 RegularLow: outstanding=5, confidence=0.5 -> score=1.0 -> regular candidates, excluded
-
-        The assertions are tight enough that each wrong allocation size causes a failure:
-        - explore<2: ExploreEntry displaced by high-activity entries
-        - challenge<2: ChallengeEntry displaced by high-outstanding entries
-        - regular>16: RegularLow 00/01 appear in results
-        """
-        # Explore pool candidates: total activity=0 (lowest _explore_metric)
-        for eid, name in [
-            (_ID_SLOT_EXPLORE_0, "ExploreEntry 0"),
-            (_ID_SLOT_EXPLORE_1, "ExploreEntry 1"),
-        ]:
-            _write_entry(
-                tmp_path,
-                _make_approved_entry(eid, name, confidence=0.8, outstanding_count=0),
-            )
-
-        # Challenge pool candidates: activity=3 (NOT explore), outstanding=0 (lowest among non-explore)
-        for eid, name in [
-            (_ID_SLOT_CHALLENGE_0, "ChallengeEntry 0"),
-            (_ID_SLOT_CHALLENGE_1, "ChallengeEntry 1"),
-        ]:
-            _write_entry(
-                tmp_path,
-                _make_approved_entry(eid, name, confidence=0.8, outstanding_count=0, didnt_use_count=3),
-            )
-
-        # 16 high-score regular entries: outstanding=5, confidence=0.9 -> score=1.4
-        for i, eid in enumerate(_IDS_SLOT_REG_HIGH):
-            _write_entry(
-                tmp_path,
-                _make_approved_entry(eid, f"RegularHigh {i:02d}", confidence=0.9, outstanding_count=5),
-            )
-
-        # 2 low-score regular candidates: outstanding=5, confidence=0.7 -> score=1.2 -> excluded
-        # (RegularHigh score=1.4 > RegularLow score=1.2; top 16 slots taken by RegularHigh)
-        for i, eid in enumerate(_IDS_SLOT_REG_LOW):
-            _write_entry(
-                tmp_path,
-                _make_approved_entry(eid, f"RegularLow {i:02d}", confidence=0.7, outstanding_count=5),
-            )
-
-        engine = MemoryEngine(memory_dir=tmp_path)
-        ctx = _make_ctx(engine, tmp_path)
-        result = await recall_memory(ctx, agent=_AGENT)
-        titles = _recall_titles(result)
-
-        assert len(titles) == 20
-
-        # Explore pool (2 slots): zero-activity entries must appear
-        assert "ExploreEntry 0" in titles
-        assert "ExploreEntry 1" in titles
-
-        # Challenge pool (2 slots): zero-outstanding, some-activity entries must appear
-        assert "ChallengeEntry 0" in titles
-        assert "ChallengeEntry 1" in titles
-
-        # Regular pool (16 slots): all high-score entries included
-        for i in range(16):
-            assert f"RegularHigh {i:02d}" in titles
-
-        # Regular pool overflow: low-score candidates must be excluded (proves regular<=16)
-        assert "RegularLow 00" not in titles
-        assert "RegularLow 01" not in titles
-
-    @pytest.mark.asyncio
-    async def test_recall_id_order_matches_source_head_selection(self, tmp_path: Path) -> None:
+    async def test_explicit_limit_keeps_the_highest_ranked_ids_across_recall_states(self, tmp_path: Path) -> None:
         """Pin selection and ordering for entries spanning all recall states and scores."""
         specifications = [
             ("550e8400-e29b-41d4-a716-446655486001", "Explore approved", MemoryState.APPROVED, 0.70, 0, 0),
@@ -363,19 +201,15 @@ class TestMemoryVotingLifecycle:
 
         engine = MemoryEngine(memory_dir=tmp_path)
         result = await recall_memory(_make_ctx(engine, tmp_path), agent=_AGENT, limit=6)
-        actual_ids = [
-            line.removeprefix("Entry ID: `").removesuffix("`")
-            for line in result.splitlines()
-            if line.startswith("Entry ID: ")
-        ]
+        actual_ids = [json.loads(line)["id"] for line in result.splitlines() if line.startswith("{")]
 
         assert actual_ids == [
             "550e8400-e29b-41d4-a716-446655486008",
             "550e8400-e29b-41d4-a716-446655486005",
-            "550e8400-e29b-41d4-a716-446655486001",
+            "550e8400-e29b-41d4-a716-446655486007",
+            "550e8400-e29b-41d4-a716-446655486006",
             "550e8400-e29b-41d4-a716-446655486004",
             "550e8400-e29b-41d4-a716-446655486003",
-            "550e8400-e29b-41d4-a716-446655486002",
         ]
 
 
@@ -385,51 +219,26 @@ class TestMemoryVotingLifecycle:
 
 
 class TestMemoryVotingStateTransitions:
-    """AC2: State transitions verified end-to-end via recall_memory inclusion/exclusion.
+    """Disputed and previously stale lessons are excluded; contested lessons stay eligible."""
 
-    Covers: (a) approved→contested via factually_wrong (included in recall),
-    (b) contested→disputed via second factually_wrong different task (excluded),
-    (c) approved→stale via check_slot_efficiency (excluded).
-    """
-
-    def test_stale_transition_via_check_slot_efficiency_threshold(self, tmp_path: Path) -> None:
-        """Entry transitions to stale when didnt_use > 50 x max(outstanding+unremarkable, 1).
-
-        Threshold: 51 didnt_use with 0 outstanding and 0 unremarkable triggers stale.
-        """
-        entry = _make_approved_entry(_ID_STALE_A, "Will Become Stale")
+    def test_fifty_one_unused_ratings_leave_the_lesson_approved(self, tmp_path: Path) -> None:
+        """Unused ratings still accumulate without changing approval."""
+        entry = _make_approved_entry(_ID_STALE_A, "Still approved")
         _write_entry(tmp_path, entry)
         engine = MemoryEngine(memory_dir=tmp_path)
 
         for _ in range(51):
-            result = _record_assessment(engine, _ID_STALE_A, "didnt_use")
+            _record_assessment(engine, _ID_STALE_A, "didnt_use")
 
-        assert result.state == MemoryState.STALE
-
-    def test_stale_threshold_boundary_at_fifty_not_stale(self, tmp_path: Path) -> None:
-        """Exactly 50 didnt_use with 0 outstanding/unremarkable does NOT trigger stale.
-
-        Predicate: didnt_use > 50 x max(outstanding+unremarkable, 1) — must be strictly greater.
-        """
-        entry = _make_approved_entry(_ID_STALE_A, "At Boundary Not Stale", didnt_use_count=49)
-        _write_entry(tmp_path, entry)
-        engine = MemoryEngine(memory_dir=tmp_path)
-
-        result = _record_assessment(engine, _ID_STALE_A, "didnt_use")
-
-        assert result.state == MemoryState.APPROVED
+        persisted = MemoryEngine(tmp_path).get_entry(entry.id)
+        assert (persisted.state, persisted.didnt_use_count) == (MemoryState.APPROVED, 51)
 
     @pytest.mark.asyncio
     async def test_full_state_transition_pipeline_recall_inclusion_exclusion(self, tmp_path: Path) -> None:
-        """Integration: three entries cycle through contested/disputed/stale; recall reflects each.
-
-        Entry A: approved → contested → still in recall
-        Entry B: approved → contested → disputed → excluded from recall
-        Entry C: approved → stale (via 51 didnt_use) → excluded from recall
-        """
+        """Recall includes a contested lesson and excludes disputed and legacy stale lessons."""
         entry_a = _make_approved_entry(_ID_TRANS_A, "Entry A Contested")
         entry_b = _make_approved_entry(_ID_TRANS_B, "Entry B Disputed")
-        entry_c = _make_approved_entry(_ID_STALE_A, "Entry C Stale", didnt_use_count=50)
+        entry_c = _make_approved_entry(_ID_STALE_A, "Entry C Stale", state=MemoryState.STALE, didnt_use_count=51)
         for e in (entry_a, entry_b, entry_c):
             _write_entry(tmp_path, e)
 
@@ -440,8 +249,6 @@ class TestMemoryVotingStateTransitions:
         # Entry B → contested → disputed
         _record_factually_wrong(engine, _ID_TRANS_B, _TASK_A)
         _record_factually_wrong(engine, _ID_TRANS_B, _TASK_B)
-        # Entry C → stale
-        _record_assessment(engine, _ID_STALE_A, "didnt_use")
 
         states = {entry.id: entry.state for entry in MemoryEngine(tmp_path).get_entries()}
         assert states == {
@@ -451,8 +258,6 @@ class TestMemoryVotingStateTransitions:
         }
         ctx = _make_ctx(engine, tmp_path)
         result = await recall_memory(ctx, agent=_AGENT)
-        titles = _recall_titles(result)
-
-        assert "Entry A Contested" in titles
-        assert "Entry B Disputed" not in titles
-        assert "Entry C Stale" not in titles
+        assert [json.loads(line) for line in result.splitlines() if line.startswith("{")] == [
+            {"id": entry_a.id[:8], "title": entry_a.title, "state": "contested"}
+        ]

@@ -80,7 +80,7 @@ Pydantic `BaseModel` representing a single markdown-backed memory entry.
 | `outstanding_count` | `int` | Default: `0`; incremented by assessment tool when entry was outstanding |
 | `unremarkable_count` | `int` | Default: `0`; incremented by assessment tool when entry was unremarkable |
 | `didnt_use_count` | `int` | Default: `0`; incremented by assessment tool when entry was skipped |
-| `score` | `float` | Default: `0.0`; set to `confidence` on `save()` and never updated: ranking works the score out from the ratings and the owner's points |
+| `score` | `float` | Default: `0.0`; set to `confidence` on `save()` and never updated or used for ranking |
 | `scope_agents` | `list[str]` | Default: `[]`; supplied members must be nonblank strings; `*` means all agents. MCP curation requires scope when promoting pending entries. |
 | `source_agent` | `str` | Non-blank; frozen after creation |
 | `created_at` | `str` | Timezone-aware ISO 8601 timestamp |
@@ -212,37 +212,17 @@ for consumers that need to read or mutate memory entries.
 engine = MemoryEngine(memory_dir)  # memory_dir created if absent
 ```
 
-#### Scoring values
-
-The library ships no value for them: the owner sets them in the global settings and passes them in.
-
-| Value | Meaning |
-| --- | --- |
-| `Points(outstanding_boost, unremarkable_penalty)` | What each outstanding and unremarkable rating is worth to an entry's score |
-| `stale_factor` | The multiple of the outstanding and unremarkable ratings that skipped ratings must exceed before an entry goes stale |
-
-#### `compute_score(confidence, outstanding_count, unremarkable_count, points) → float`
+#### `compute_score(confidence, outstanding_count, outstanding_boost) → float`
 
 Computes a memory entry score:
 
 ```text
-score = confidence + (outstanding_count × points.outstanding_boost) − (unremarkable_count × points.unremarkable_penalty)
+score = confidence + (outstanding_count × outstanding_boost)
 ```
 
-`entry_score(entry, points)` applies it to an entry. Recall ranks by this score, worked out per request. The stored
-`score` is set to the confidence on `save()`, is never updated and ranks nothing.
-
-Both are exported from the `owlbear_memory` package top-level, together with `Points`.
-
-#### `check_slot_efficiency(entry: MemoryEntry, stale_factor: int) → bool`
-
-Returns `True` when `didnt_use` slots dominate assessed slots:
-
-```text
-entry.didnt_use_count > stale_factor × max(entry.outstanding_count + entry.unremarkable_count, 1)
-```
-
-Exported from the `owlbear_memory` package top-level. Used internally by `MemoryEngine.try_stale_transition`.
+`entry_score(entry, outstanding_boost)` applies the formula to an entry. Both functions take the boost from
+Global settings and are exported from the `owlbear_memory` package. The shared ranking uses this score to
+order lesson lists; agents choose which lessons to read by ID.
 
 #### `validate_scope_agents(value: list[str]) → list[str]`
 
@@ -257,10 +237,9 @@ string. The universal `*` member is allowed; an empty list is allowed for pendin
 | `approve(id, expected_updated_at=None, *, expected_revision=None)` | `(str, str \| None) → MemoryEntry` | curated → approved; exactly one OCC token; raises `TransitionError` / `ConcurrencyError` |
 | `resolve(id, expected_updated_at)` | `(str, str) → MemoryEntry` | contested/disputed/stale → approved; sets `approved_at` and clears challenges; raises `TransitionError` / `ConcurrencyError` |
 | `record_factually_wrong(entry_id, task_id, *, expected_revision)` | `(str, str, *, expected_revision: str) → AssessmentResult` | Records the factually-wrong confirmation cycle. A repeated task, entry, and revision returns the first result; raises `TransitionError`, `ConcurrencyError` (revision mismatch), or `ValidationError` (invalid `task_id`). |
-| `record_assessment(entry_id, bucket, *, task_id, expected_revision, stale_factor)` | `(str, str, *, task_id: str, expected_revision: str, stale_factor: int) → AssessmentResult` | Increments the selected counter, leaves the stored `score` alone, and may transition the entry to `stale` under *stale_factor*. A repeated task, entry, and revision returns the first recorded bucket without applying again; raises `TransitionError`, `ConcurrencyError`, or `ValidationError`. |
+| `record_assessment(entry_id, bucket, *, task_id, expected_revision)` | `(str, str, *, task_id: str, expected_revision: str) → AssessmentResult` | Increments the selected counter without changing state or stored score. A repeated task, entry, and revision returns the first recorded bucket without applying again; raises `TransitionError`, `ConcurrencyError`, or `ValidationError`. |
 | `edit(id, fields, expected_updated_at=None, *, expected_revision=None)` | `(str, EditPayload, str \| None) → MemoryEntry` | State-machine rules apply; exactly one OCC token; contested/disputed/stale preserve their state while fields are updated; deleted entries are blocked; raises `TransitionError` / `ConcurrencyError` |
 | `delete(id, expected_updated_at=None, *, expected_revision=None)` | `(str, str \| None) → MemoryEntry` | Hard-delete for pending, soft-delete for curated/approved/contested/disputed/stale; exactly one OCC token; raises `TransitionError` / `ConcurrencyError` |
-| `try_stale_transition(entry, stale_factor)` | `(MemoryEntry, int) → MemoryEntry` | Reloads under the writer lock and checks the passed entry's `updated_at`; raises `ConcurrencyError` if stale, even when no transition would occur. Returns unchanged entry when the predicate is False or state is ineligible; otherwise eligible entries become stale. |
 | `load()` | `() → list[MemoryEntry]` | Force full reparse; skips malformed files (lenient) |
 
 #### State Machine
@@ -289,8 +268,8 @@ string. The universal `*` member is allowed; an empty list is allowed for pendin
 | `stale` | `delete` | `deleted` | Soft-delete |
 | `contested`/`disputed`/`stale` | `edit` | (unchanged) | Field update only; preserves the exceptional state |
 | any | `approve`/`edit`/`delete` when `deleted` | — | Raises `TransitionError` |
-| `approved`/`curated`/`contested` | `try_stale_transition` (auto) | `stale` | After the OCC check, fires when `check_slot_efficiency` returns True |
-| any | `try_stale_transition` | (unchanged) | After the OCC check, no-op when the predicate is False or the state is ineligible |
+
+Ratings no longer make an entry stale. Existing stale entries stay excluded from recall until resolved.
 
 #### OCC
 
@@ -307,7 +286,7 @@ forms are validated by the same `MemoryEngine` against the current entry before 
 
 Before a mutation, the engine reloads under the writer lock and checks the token against the
 freshly loaded entry, so a stale token raises `ConcurrencyError` instead of overwriting a newer
-entry. `try_stale_transition(entry)` uses the passed entry's `updated_at` as its token.
+entry.
 
 #### Writer model
 

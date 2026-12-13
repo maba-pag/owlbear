@@ -1,5 +1,5 @@
 import { call } from "/assets/ui.mjs";
-import { INHERIT, LAYERS, NUMBERS, POINTS, WRITE, state, drafts, page, show, showIdle, notify, typedNumber,
+import { BOOST, INHERIT, LAYERS, NUMBERS, WRITE, state, drafts, page, show, showIdle, notify, typedNumber,
   turns } from "./state.mjs";
 import { USER_KEYS, mismatch, tierMismatch } from "./cells.mjs";
 import { draftGroup } from "./groups.mjs";
@@ -61,7 +61,7 @@ function keepEdit(key, raw, literal = false) {
   const field = key.split(".")[1] ?? key;
   // even a no-op clear is a review
 if (state.layer === "project" && key.startsWith("prefs.")) state.prefsReview = true;
-  const value = !literal && !NUMBERS.includes(field) && !POINTS.includes(field)
+  const value = !literal && !NUMBERS.includes(field) && field !== BOOST
     && raw === INHERIT ? "" : raw;
   if (!unpublished[state.layer].has(key) && value.trim() === saved(state.layer, key)) {
     delete drafts[state.layer][key];

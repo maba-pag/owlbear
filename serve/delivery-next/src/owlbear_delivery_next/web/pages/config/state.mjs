@@ -8,15 +8,12 @@ export const SOURCES = { default: "built-in default", global: "global", machine:
   project: "this project", builder: "the builder's value" };
 export const LAYERS = { project: "This project", machine: "This machine", global: "All projects" };
 export const NUMBERS = [...ROUNDS.map(([f]) => f), "challenge_wait", "minutes", "sessions", "curator_threshold",
-  "update_check_hours_owlbear",
-  "stale_factor", "purge_days", "preflight_cap", "preflight_budget", "recall_limit",
-  "explore_slots", "challenge_slots"];  // whole numbers
-// What a memory rating is worth: a fraction allowed.
-export const POINTS = ["outstanding_boost", "unremarkable_penalty"];
-// A typed number as sent: a whole number for NUMBERS, a decimal one for POINTS; other text as typed, which
+  "update_check_hours_owlbear", "purge_days", "preflight_cap", "preflight_budget"];  // whole numbers
+export const BOOST = "outstanding_boost";
+// A typed number as sent: a whole number for NUMBERS, a decimal one for the boost; other text as typed, which
 // the server refuses with its reason.
 export function typedNumber(field, value) {
-  if (POINTS.includes(field)) return /^\d+(\.\d+)?$/.test(value) ? Number(value) : value;
+  if (field === BOOST) return /^\d+(\.\d+)?$/.test(value) ? Number(value) : value;
   return /^\d+$/.test(value) ? Number(value) : value;
 }
 export const WRITE = 60000;  // a save commits and pushes the shared settings repository (TD-64): a network round trip

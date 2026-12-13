@@ -96,32 +96,20 @@ export function memoryGroup() {
     setting(`set-memory-${field}`, name, [`memory.${field}`], memoryValue(field, label, inputmode)));
   return html`
     <section class="panel" aria-labelledby="memory-title">
-      <p-heading size="lg"><h2 id="memory-title" tabindex="-1">Ratings and stale entries</h2></p-heading>
-      <p-text>Agents rate the memory they were given. An entry's score is its confidence, plus the boost for each
-        outstanding rating, minus the penalty for each unremarkable one. None of these has a default: until all are set,
-        the memory tools refuse the ratings that need them and a project's work waits.</p-text>
-      ${more("How the values act",
-        "Recall ranks by the score as it works it out when it ranks, so a changed value reorders the next recall at "
-        + "once and rewrites no entry.",
-        "An entry goes stale at a rating when its skipped ratings exceed the factor times its outstanding and "
-        + "unremarkable ratings together (counted as 1 when there are none). Stale entries wait for your review on "
-        + "the Memory page; nothing is deleted by score, and raising the factor does not revive a stale entry.")}
-      ${table("Ratings and stale entries: they apply to the next rating", ["Setting", "Value"], "memory-ratings",
-        rows(RATINGS))}
-      <p-text color="contrast-medium">Points are 0 or more, a fraction allowed; the factor is a whole number
-        of at least 1. One value for every project and machine.</p-text>
+      <p-heading size="lg"><h2 id="memory-title" tabindex="-1">Ratings</h2></p-heading>
+      <p-text>The builder rates lessons it reads. A lesson's score is its confidence plus the boost for each
+        outstanding rating. Changing the boost can reorder the next list without rewriting any lesson.</p-text>
+      ${table("Rating boost", ["Setting", "Value"], "memory-ratings", rows(RATINGS))}
+      <p-text color="contrast-medium">The boost is 0 or more and may be a fraction. One value for every project
+        and machine.</p-text>
     </section>
     <section class="panel" aria-labelledby="memory-recall-title">
       <p-heading size="lg"><h2 id="memory-recall-title" tabindex="-1">Recall</h2></p-heading>
-      <p-text>What agents are told from memory: a step's lessons at its start, and what the recall tool
-        returns.</p-text>
-      ${more("How recall fills its slots",
-        "A step's lessons are the best-ranked entries for its role that fit both the count and the characters; an "
-        + "entry never goes in cut short. The recall tool fills its explore slots with the entries rated least, its "
-        + "challenge slots with those rated outstanding least, and the rest of its limit with the best-ranked ones.")}
+      <p-text>The first message of a step lists lesson titles that fit the character budget. The read cap tells
+        the session how many lessons to read at most; it does not limit the list.</p-text>
       ${table("Recall: it applies to the next recall", ["Setting", "Value"], "memory-recall", rows(RECALLS))}
-      <p-text color="contrast-medium">Whole numbers: at least 1 for the counts and the characters, 0 or more
-        for the slots. One value for every project and machine.</p-text>
+      <p-text color="contrast-medium">Both values are whole numbers of at least 1. One value for every project
+        and machine.</p-text>
     </section>
     <section class="panel" aria-labelledby="memory-purge-title">
       <p-heading size="lg"><h2 id="memory-purge-title" tabindex="-1">Deleted entries</h2></p-heading>

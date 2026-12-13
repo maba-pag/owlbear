@@ -67,14 +67,9 @@ def page() -> dict[str, object]:
         curator_threshold=95,
         memory=MemoryValues(  # what the code held before these became settings
             outstanding_boost=0.1,
-            unremarkable_penalty=0.01,
-            stale_factor=50,
             purge_days=30,
             preflight_cap=5,
-            preflight_budget=2000,
-            recall_limit=20,
-            explore_slots=2,
-            challenge_slots=2,
+            preflight_budget=8000,
         ),
         prefs=Prefs(
             merge_method=MergeMethod.SQUASH,

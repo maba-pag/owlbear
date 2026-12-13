@@ -48,8 +48,8 @@ import { call, defined, here, shown as projects } from "/assets/ui.mjs";
 
 const ORDER = ["contested", "disputed", "stale", "curated", "pending", "approved", "deleted"];  // needs you first
 const GROUPS = [  // who acts next on an entry in each state
-  ["Needs your review", "Approve what the curator kept, or settle what agents contest.", ["contested", "disputed",
-    "stale", "curated"]],
+  ["Needs your review", "Approve what the curator kept, or resolve contested, disputed and existing stale lessons.",
+    ["contested", "disputed", "stale", "curated"]],
   ["Waiting for the curator", "The curator scopes these first; you can still edit or delete them.", ["pending"]],
   ["In use", "", ["approved"]],
   ["Deleted (history kept)", "", ["deleted"]],

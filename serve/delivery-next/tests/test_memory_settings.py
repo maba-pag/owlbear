@@ -18,26 +18,28 @@ from owlbear_delivery_next.state_store.store import read_layer
 
 NAMES = tuple(MemoryValues.model_fields)
 TODAYS = {
-    "outstanding_boost": 0.1, "unremarkable_penalty": 0.01, "stale_factor": 50, "purge_days": 30,
-    "preflight_cap": 5, "preflight_budget": 2000, "recall_limit": 20, "explore_slots": 2, "challenge_slots": 2,
-}  # fmt: skip
+    "outstanding_boost": 0.1,
+    "purge_days": 30,
+    "preflight_cap": 5,
+    "preflight_budget": 2000,
+}
 
 
-def test_nine_global_values_resolve_independently_of_the_separate_curator_threshold():
+def test_four_global_values_resolve_independently_of_the_separate_curator_threshold():
     assert set(NAMES) == set(TODAYS)
     assert "curator_threshold" in GlobalLayer.model_fields
     assert "curator_threshold" not in MemoryValues.model_fields
-    eff = resolve(GlobalLayer(memory=MemoryValues(stale_factor=7)), Layer())
-    assert eff.memory.stale_factor == 7
-    assert eff.sources["memory.stale_factor"] == "global"
-    assert eff.memory.recall_limit == 20  # the tests' layer under Global holds today's values
-    assert eff.sources["memory.recall_limit"] == "default"
+    eff = resolve(GlobalLayer(memory=MemoryValues(purge_days=7)), Layer())
+    assert eff.memory.purge_days == 7
+    assert eff.sources["memory.purge_days"] == "global"
+    assert eff.memory.preflight_cap == 5  # the tests' layer under Global holds today's values
+    assert eff.sources["memory.preflight_cap"] == "default"
 
 
 @pytest.mark.parametrize("model", [Layer, MachineLayer])
 def test_the_memory_values_are_global_only(model):
     with pytest.raises(ValidationError):
-        model.model_validate({"memory": {"stale_factor": 7}})
+        model.model_validate({"memory": {"purge_days": 7}})
 
 
 @pytest.mark.parametrize(
@@ -46,14 +48,9 @@ def test_the_memory_values_are_global_only(model):
         ("outstanding_boost", 0, True), ("outstanding_boost", 0.25, True), ("outstanding_boost", -0.1, False),
         ("outstanding_boost", float("nan"), False), ("outstanding_boost", float("inf"), False),
         ("outstanding_boost", "0.1", False), ("outstanding_boost", True, False),
-        ("unremarkable_penalty", 0, True), ("unremarkable_penalty", -0.01, False),
-        ("stale_factor", 1, True), ("stale_factor", 0, False), ("stale_factor", 2.5, False),
         ("purge_days", 0, True), ("purge_days", 3650, True), ("purge_days", 3651, False), ("purge_days", -1, False),
         ("preflight_cap", 1, True), ("preflight_cap", 0, False),
         ("preflight_budget", 1, True), ("preflight_budget", 0, False),
-        ("recall_limit", 1, True), ("recall_limit", 0, False),
-        ("explore_slots", 0, True), ("explore_slots", -1, False),
-        ("challenge_slots", 0, True), ("challenge_slots", -1, False),
     ],
 )  # fmt: skip
 def test_each_memory_value_keeps_to_its_bounds(name, value, ok):
@@ -82,12 +79,12 @@ def test_reading_old_global_then_partial_and_complete_values_never_rewrites_the_
     with pytest.raises(SettingsUnset, match=r"memory\.outstanding_boost"):
         empty.need("memory.outstanding_boost")
 
-    some = resolve(GlobalLayer(memory=MemoryValues(stale_factor=50, purge_days=0)), Layer())
+    some = resolve(GlobalLayer(memory=MemoryValues(purge_days=0)), Layer())
     assert [k for k in some.missing if k.startswith("memory.")] == [
-        f"memory.{n}" for n in NAMES if n not in {"stale_factor", "purge_days"}
+        f"memory.{n}" for n in NAMES if n != "purge_days"
     ]  # zero is a value, not an unset one
     assert some.page()["memory"]["purge_days"] == 0
-    assert some.page()["memory"]["recall_limit"] is None
+    assert some.page()["memory"]["preflight_cap"] is None
     eff = resolve(GlobalLayer(memory=MemoryValues.model_validate(TODAYS)), Layer())
     assert eff.memory.model_dump() == TODAYS
     assert not [k for k in eff.missing if k.startswith("memory.")]

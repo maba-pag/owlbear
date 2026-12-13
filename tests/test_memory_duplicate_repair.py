@@ -155,7 +155,6 @@ def test_reads_and_health_do_not_write_before_an_unrelated_mutation_repairs_iden
         "purge",
         "record_assessment",
         "record_factually_wrong",
-        "try_stale_transition",
     ],
 )
 def test_every_mutator_repairs_duplicates_before_its_own_change(tmp_path: Path, operation: str) -> None:
@@ -176,7 +175,6 @@ def test_every_mutator_repairs_duplicates_before_its_own_change(tmp_path: Path, 
         "resolve": MemoryState.DISPUTED,
         "record_assessment": MemoryState.APPROVED,
         "record_factually_wrong": MemoryState.APPROVED,
-        "try_stale_transition": MemoryState.CURATED,
     }
     target_updated_at = "2020-01-01T00:00:00+00:00" if operation == "purge" else "2026-01-02T00:00:00+00:00"
     target_created_at = "2020-01-01T00:00:00+00:00" if operation == "purge" else "2026-01-01T00:00:00+00:00"
@@ -188,8 +186,6 @@ def test_every_mutator_repairs_duplicates_before_its_own_change(tmp_path: Path, 
         state=target_states.get(operation, MemoryState.PENDING),
         id=_TARGET_ID,
     )
-    if operation == "try_stale_transition":
-        target = target.model_copy(update={"outstanding_count": 0, "unremarkable_count": 0, "didnt_use_count": 51})
 
     storage.write_entry(tmp_path / f"{_DUPLICATE_ID}.md", newest, memory_dir=tmp_path)
     storage.write_entry(tmp_path / "older-copy.md", older, memory_dir=tmp_path)
@@ -217,12 +213,10 @@ def test_every_mutator_repairs_duplicates_before_its_own_change(tmp_path: Path, 
             "outstanding",
             task_id="task-1",
             expected_revision=target.revision,
-            stale_factor=50,
         ),
         "record_factually_wrong": partial(
             engine.record_factually_wrong, _TARGET_ID, "task-1", expected_revision=target.revision
         ),
-        "try_stale_transition": partial(engine.try_stale_transition, target, 50),
     }
     operations[operation]()
 

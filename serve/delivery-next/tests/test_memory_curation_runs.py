@@ -103,9 +103,7 @@ def test_discovery_excludes_global_links_and_non_memory_folders_and_reports_no_s
 def test_a_run_curates_one_folder_as_the_curator_and_keeps_its_report_and_what_it_skipped(
     repo, curation_source
 ) -> None:
-    (repo / "config.json").write_text(
-        '{"format": 21, "curator_threshold": 90, "memory": {"stale_factor": 50, "purge_days": 14}}'
-    )
+    (repo / "config.json").write_text('{"format": 21, "curator_threshold": 90, "memory": {"purge_days": 14}}')
     settings = DataRepo(repo).global_path.read_bytes()
     left, done = pending(repo / "shop" / "memory", "Unsure lesson"), pending(repo / "shop" / "memory", "Clear one")
     seen, places = [], []

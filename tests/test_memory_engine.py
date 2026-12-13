@@ -112,7 +112,9 @@ async def test_saved_lesson_is_curated_approved_recalled_and_refreshed(tmp_path:
     entry_id, initial_revision = pending["id"], pending["revision"]
     entry_path = tmp_path / f"{entry_id}.md"
     assert (pending["state"], pending["scope_agents"], pending["recommended"]) == ("pending", [], "project")
-    assert entry_id not in await recall_memory(ctx, agent="test-agent")
+    listed = await recall_memory(ctx, agent="test-agent")
+    assert entry_id[:8] not in listed
+    assert "Revision lesson" not in listed
     assert (await read_memory(ctx, entry_id=entry_id))["revision"] == initial_revision
     assert MemoryEngine(tmp_path).get_entry(entry_id).revision == initial_revision
     assert "revision:" not in entry_path.read_text(encoding="utf-8")
@@ -126,11 +128,15 @@ async def test_saved_lesson_is_curated_approved_recalled_and_refreshed(tmp_path:
     assert approved["approved_at"] == approved["updated_at"] != curated["updated_at"]
     assert approved["revision"] == revision
     expected = f"## Revision lesson\nEntry ID: `{entry_id}`\nRevision: `{revision}`\n{content}"
-    assert await recall_memory(ctx, agent="test-agent") == expected
+    listed = await recall_memory(ctx, agent="test-agent")
+    assert [json.loads(line) for line in listed.splitlines() if line.startswith("{")] == [
+        {"id": entry_id[:8], "title": "Revision lesson"}
+    ]
+    assert await recall_memory(ctx, agent="test-agent", ids=[entry_id]) == expected
     engine.load()
     assert MemoryEngine(tmp_path).get_entry(entry_id) == engine.get_entry(entry_id)
     assert (await read_memory(ctx, entry_id=entry_id))["revision"] == revision
-    assert await recall_memory(ctx, agent="test-agent") == expected
+    assert await recall_memory(ctx, agent="test-agent", ids=[entry_id]) == expected
 
 
 @pytest.mark.parametrize("operation", ["approve", "edit", "delete"])
@@ -311,7 +317,6 @@ def test_assessment_receipt_window_keeps_only_the_twenty_most_recent(tmp_path: P
             "outstanding",
             task_id=f"task-{index}",
             expected_revision=entry.revision,
-            stale_factor=50,
         )
 
     persisted = MemoryEngine(tmp_path).get_entry(entry.id)
@@ -339,7 +344,6 @@ def test_standard_entry_fits_twenty_maximum_length_receipts(tmp_path: Path) -> N
             "outstanding",
             task_id=f"{index:03d}" + "x" * 125,
             expected_revision=entry.revision,
-            stale_factor=50,
         )
 
     persisted = MemoryEngine(tmp_path).get_entry(entry.id)
@@ -376,7 +380,6 @@ def test_assessment_receipts_are_evicted_oldest_first_to_fit_file_limit(tmp_path
         "outstanding",
         task_id="019" + "x" * 125,
         expected_revision=entry.revision,
-        stale_factor=50,
     )
 
     persisted = MemoryEngine(tmp_path).get_entry(entry.id)
@@ -387,26 +390,23 @@ def test_assessment_receipts_are_evicted_oldest_first_to_fit_file_limit(tmp_path
 
 
 @pytest.mark.parametrize(
-    ("operation", "state", "didnt_use_count"),
+    ("operation", "state"),
     [
-        ("approve", MemoryState.CURATED, 0),
-        ("resolve", MemoryState.STALE, 0),
-        ("delete", MemoryState.APPROVED, 0),
-        ("stale", MemoryState.APPROVED, 51),
+        ("approve", MemoryState.CURATED),
+        ("resolve", MemoryState.STALE),
+        ("delete", MemoryState.APPROVED),
     ],
 )
 def test_revision_preserving_single_entry_writes_keep_receipts(
     tmp_path: Path,
     operation: str,
     state: MemoryState,
-    didnt_use_count: int,
 ) -> None:
     """State-only writes retain receipts while the editable revision remains unchanged."""
     entry = MemoryEntry(
         **{
             **_valid_entry_data(),
             "state": state,
-            "didnt_use_count": didnt_use_count,
         }
     )
     receipt = AssessmentReceipt(task_id="current-task", revision=entry.revision, bucket="outstanding")
@@ -419,10 +419,8 @@ def test_revision_preserving_single_entry_writes_keep_receipts(
         updated = engine.approve(entry.id, expected_revision=entry.revision)
     elif operation == "resolve":
         updated = engine.resolve(entry.id, expected_updated_at=entry.updated_at)
-    elif operation == "delete":
-        updated = engine.delete(entry.id, expected_revision=entry.revision)
     else:
-        updated = engine.try_stale_transition(engine.get_entry(entry.id), 50)
+        updated = engine.delete(entry.id, expected_revision=entry.revision)
 
     assert updated.revision == entry.revision
     assert updated.assessment_receipts == [receipt]

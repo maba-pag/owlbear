@@ -25,19 +25,11 @@ export function agentName(role) {
 
 // A memory row: its key, its name, its control's label when that differs from the name, and its input mode.
 export const RATINGS = [
-  ["outstanding_boost", "Points an outstanding rating adds", "Points an outstanding rating adds to an entry's score",
-    "decimal"],
-  ["unremarkable_penalty", "Points an unremarkable rating takes off",
-    "Points an unremarkable rating takes off an entry's score", "decimal"],
-  ["stale_factor", "Skipped ratings per other rating before an entry is stale"],
+  ["outstanding_boost", "Outstanding rating boost", "Boost an outstanding rating adds to a lesson's score", "decimal"],
 ];
 export const RECALLS = [
-  ["preflight_cap", "Lessons a step starts with, at most", "Lessons a step is told at its start, at most"],
-  ["preflight_budget", "Characters of lessons a step starts with, at most",
-    "Character budget for a step's starting lessons"],
-  ["recall_limit", "Entries the recall tool returns when it is given no limit"],
-  ["explore_slots", "Recall slots for the least-rated entries"],
-  ["challenge_slots", "Recall slots for the least-outstanding entries"],
+  ["preflight_cap", "Lessons a session is told to read, at most"],
+  ["preflight_budget", "Character budget for the first-message lesson list"],
 ];
 export const PURGE = [["purge_days", "Days a deleted entry waits before its file can be removed"]];
 

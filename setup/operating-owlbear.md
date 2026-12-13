@@ -206,17 +206,16 @@ automatic memory curation ends without starting one. Right after the first insta
 choose the Global layer, set it (off for Copilot Memory, as recommended), and save.
 
 **Memory**, in **Settings → Memory**, holds the numbers memory management uses. Each is Global's alone, one value for
-every project and machine, and shows read-only on the other layers. An agent's rating of a memory entry moves its
-**score**: its confidence, plus the **points an outstanding rating adds** for each outstanding rating, minus the
-**points an unremarkable rating takes off** for each unremarkable one. Recall ranks by that score as it works it out
-when it ranks, so a changed value reorders the next recall and rewrites no entry. An entry goes stale at a rating when
-its skipped ratings exceed the **skipped ratings per other rating before an entry is stale** times its outstanding and
-unremarkable ratings together (counted as 1 when there are none); stale entries wait for your review on the Memory
-page, raising the factor revives none, and nothing is deleted by score. The other values are the **lessons a step
-starts with** (their count and their characters), the **entries the recall tool returns** when an agent gives it no
-limit, its **recall slots** for the least-rated and the least-outstanding entries, and the **days a deleted entry
-waits** before the Memory page's **Remove** button may delete its file. The curator's confidence threshold sits in this
-group too, moved from Guardrails.
+every project and machine, and shows read-only on the other layers. A lesson's **score** is its confidence plus the
+**outstanding rating boost** for each outstanding rating. Changing the boost can reorder the next list without
+rewriting any entry. Unremarkable and unused ratings still count, but there is no rating penalty or rule that makes
+lessons stale. Existing stale lessons wait for your review on the Memory page.
+
+The **read cap** tells a session how many lessons to read at most. The **character budget** limits the list of
+lesson titles in a step's first message, not the number of lessons an agent can list with `recall_memory`.
+There are no reserved recall slots or default recall limit. The **purge age** is how many days a deleted entry
+waits before **Remove** on the Memory page may delete its file. This group also holds the curator's confidence
+threshold.
 
 The curator checks pending entries, and stored entries it has not checked yet or whose files changed, against the
 project's default branch, at most 20 stored entries a run, only for folders with a project on this machine. A
@@ -224,13 +223,10 @@ pending entry waits until the source supports it. At or above your threshold the
 or prune stored entries, including ones you approved. The Maintenance page shows its report. Use **Curate now**
 there to start a run without waiting for a trigger.
 
-None of the nine values has a default: while one is unset, the project's work waits as described above, the memory
-tools refuse the ratings and recalls that need it, naming it, and a step's starting lessons say so instead of listing
-any. They start unset after the update that adds them, so choose the Global layer and use **Use recommended**, which
-drafts them with the values the code held before (0.1, 0.01, 50, 30 days, 5 lessons, 2000 characters, 20 entries, and 2
-and 2 slots); review the drafts and save once. The recommendations are only offered there and nothing resolves from
-them, so a value you never save stays unset. The Memory page links to this group, and its **Remove** button, which now
-takes the purge age from here, stays disabled with the reason while it is unset.
+The four values have no default. **Use recommended** on the Global layer drafts 0.1 for the boost, 5 lessons for
+the read cap, 8,000 characters for the list budget and 30 days for the purge age. Review and save the draft:
+recommendations do not take effect until saved. Recall and the first-message list name the values they need
+when those values are unset. **Remove** stays disabled while the purge age is unset.
 
 The machine settings in **Settings → This machine** (versions, updating itself, curation per
 trigger, sessions at once) work the same way: each machine follows the global ones, which you
@@ -271,10 +267,8 @@ memory and the spend history carry over.
   server over the same memory and knowledge stores, so a version that changes how they store data
   must read and write what the versions still running write, with tests that an older server's
   writes survive.
-- A memory server reads the memory values from the global settings at each request, but its code is the version it
-  started with: one started before the update that added them keeps ranking by each entry's stored score and its
-  built-in numbers until its chat ends or you stop and start it (**MCP: List Servers** → `owlbear-memory` → **Stop
-  Server**, then **Start Server**), so restart it after you set the values.
+- Restart any chat that stays open across the update to lesson lists and reading by ID before using Memory in it:
+  the old server still expects the removed settings.
 
 ---
 

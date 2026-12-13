@@ -1,11 +1,11 @@
-"""Current-points scoring and backward-compatible rating fields."""
+"""Recall scoring and backward-compatible rating fields."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
-from owlbear_memory import MemoryEngine, MemoryEntry, Points, compute_score, entry_score
+from owlbear_memory import MemoryEngine, MemoryEntry, compute_score, entry_score
 
 _TS = "2026-01-01T00:00:00+00:00"
 
@@ -29,38 +29,31 @@ def test_backward_compat_no_new_fields_owlbear_memory() -> None:
     assert (entry.outstanding_count, entry.unremarkable_count, entry.didnt_use_count, entry.score) == (0, 0, 0, 0.0)
 
 
-def test_points_ship_no_default_values() -> None:
-    with pytest.raises(TypeError):
-        Points()  # type: ignore[call-arg]
-    with pytest.raises(TypeError):
-        Points(outstanding_boost=0.1)  # type: ignore[call-arg]
-
-
 @pytest.mark.parametrize(
-    ("confidence", "outstanding", "unremarkable", "points", "expected"),
+    ("confidence", "outstanding", "unremarkable", "boost", "expected"),
     [
-        (0.8, 2, 3, Points(0.1, 0.01), 0.97),
-        (0.9, 0, 0, Points(0.1, 0.01), 0.9),
-        (0.8, 0, 0, Points(0.1, 0.01), 0.8),
-        (0.8, 4, 7, Points(0.1, 0.01), 1.13),
-        (0.8, 4, 7, Points(0.2, 0.01), 1.53),
-        (0.8, 4, 7, Points(0.1, 0.02), 1.06),
-        (0.8, 2, 2, Points(0.1, 0.01), 0.98),
-        (0.8, 2, 2, Points(0.3, 0.05), 1.3),
+        (0.8, 2, 3, 0.1, 1.0),
+        (0.9, 0, 0, 0.1, 0.9),
+        (0.8, 0, 0, 0.1, 0.8),
+        (0.8, 4, 7, 0.1, 1.2),
+        (0.8, 4, 7, 0.2, 1.6),
+        (0.8, 4, 0, 0.1, 1.2),
+        (0.8, 2, 2, 0.1, 1.0),
+        (0.8, 2, 2, 0.3, 1.4),
     ],
 )
-def test_current_points_score_contract(
-    confidence: float, outstanding: int, unremarkable: int, points: Points, expected: float
+def test_current_boost_score_contract(
+    confidence: float, outstanding: int, unremarkable: int, boost: float, expected: float
 ) -> None:
     entry = MemoryEntry(
         **_min_entry_data(
             confidence=confidence, outstanding_count=outstanding, unremarkable_count=unremarkable, score=9.0
         )
     )
-    computed = compute_score(confidence, outstanding, unremarkable, points)
+    computed = compute_score(confidence, outstanding, boost)
     assert isinstance(computed, float)
     assert computed == pytest.approx(expected)
-    assert entry_score(entry, points) == pytest.approx(expected)
+    assert entry_score(entry, boost) == pytest.approx(expected)
 
 
 def test_save_score_equals_confidence_varied(tmp_path: Path) -> None:
