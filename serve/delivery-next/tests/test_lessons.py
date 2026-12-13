@@ -171,7 +171,7 @@ def test_a_budget_omission_is_counted_in_the_message_and_logged_with_a_full_id(m
     keep(memory, long, short)
     text, log = told("builder", memory)
     assert shown(text) == [{"id": short.id, "title": short.title}]
-    assert "1 more lessons did not fit this message: `recall_memory` with agent `builder` lists all." in text
+    assert "1 more lesson did not fit this message: `recall_memory` with agent `builder` lists all." in text
     assert log[0]["omitted"] == [{"id": long.id, "revision": long.revision, "reason": "budget"}]
 
 

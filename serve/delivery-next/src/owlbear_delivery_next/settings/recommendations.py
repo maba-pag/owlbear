@@ -65,7 +65,7 @@ def page() -> dict[str, object]:
         github_account=account.REPOSITORY_OWNER,
         sessions=2,
         curator_threshold=95,
-        memory=MemoryValues(  # what the code held before these became settings
+        memory=MemoryValues(  # what the code held before these became settings; the budget fits a list of titles
             outstanding_boost=0.1,
             purge_days=30,
             preflight_cap=5,

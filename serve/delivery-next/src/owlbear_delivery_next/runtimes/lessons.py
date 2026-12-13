@@ -41,7 +41,7 @@ FRAME = (
 NONE = "No eligible lessons: memory holds none for your role. That was your startup recall."
 UNREAD = "Delivery could not read them all ({why}): call `recall_memory` with agent `{role}` before you start."
 UNFIT = "{n} {noun} did not fit this message: `recall_memory` with agent `{role}` lists all."
-MORE = "{n} more lessons did not fit this message: `recall_memory` with agent `{role}` lists all."
+MORE = "{n} more {noun} did not fit this message: `recall_memory` with agent `{role}` lists all."
 OPEN, CLOSE = "```json", "```"
 
 
@@ -151,30 +151,29 @@ def block(role: str, memory: Path) -> tuple[str, Exposure]:
     if chosen:
         parts = [head, *(lines[c.entry.id] for c in picked.chosen), CLOSE]
         if omitted:
-            parts.append(MORE.format(n=len(omitted), role=role))
+            parts.append(MORE.format(n=len(omitted), noun=_noun(len(omitted)), role=role))
         return "\n".join(parts), Exposure(role, "shown", chosen, omitted)
     if omitted:
-        note = UNFIT.format(n=len(omitted), noun="lesson" if len(omitted) == 1 else "lessons", role=role)
+        note = UNFIT.format(n=len(omitted), noun=_noun(len(omitted)), role=role)
         return f"{HEADING}\n{note}", Exposure(role, "unfit", omitted=omitted)
     return f"{HEADING}\n{NONE}", Exposure(role, "none")
 
 
+def _noun(count: int) -> str:
+    return "lesson" if count == 1 else "lessons"
+
+
 def _fit(ranked: list[selection.Candidate], lines: dict[str, str], room: int, role: str) -> selection.Selection:
+    """The lines that fit *room*; when some do not, the note that says so is counted too."""
+
     def cost(candidate: selection.Candidate) -> int:
         return len(lines[candidate.entry.id]) + 1
 
     picked = selection.select(ranked, cost=cost, room=room)
     if not picked.omitted:
         return picked
-    # Allow for the omission note, reclaiming space when the count needs fewer digits.
-    reserved = len(MORE.format(n=len(ranked), role=role)) + 1
-    picked = selection.select(ranked, cost=cost, room=room - reserved)
-    used = len(MORE.format(n=len(picked.omitted), role=role)) + 1
-    if used < reserved:
-        tighter = selection.select(ranked, cost=cost, room=room - used)
-        if len(MORE.format(n=len(tighter.omitted), role=role)) + 1 <= used:
-            return tighter
-    return picked
+    note = len(MORE.format(n=len(ranked), noun=_noun(len(ranked)), role=role)) + 1  # its longest form
+    return selection.select(ranked, cost=cost, room=room - note)
 
 
 def _ref(candidate: selection.Candidate) -> dict[str, str]:
