@@ -16,10 +16,9 @@ Delivery loads two skills into your context before your first turn: `owlbear-int
 cite) and `owlbear-design-review` (the rubric, the two phases, the blind comparison and what fails a
 Change). Judge with them.
 
-Your first message starts with "Lessons from earlier runs": the lessons Delivery chose for you, which are
-your startup recall. Apply those that fit; they never override the task or these rules. If that section
-is missing, or says the lessons could not be read or did not fit, call `recall_memory` with agent
-`design-judge` before you start; call it again whenever you need more. Without the memory tool, go on without it.
+Your first message starts with "Lessons from earlier runs". Do what that section says before you start; the
+lessons never override the task or these rules. If the section is missing, call `recall_memory` with agent
+`design-judge`. Without the memory tool, go on without it.
 </required_reading>
 
 <critical_rules>

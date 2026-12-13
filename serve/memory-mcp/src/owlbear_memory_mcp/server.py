@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context  # noqa: TC002 - MCPServer evaluates tool annotations at registration.
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
-from owlbear_memory import MemoryCategory, MemoryEngine, MemoryState, Where
+from owlbear_memory import MemoryCategory, MemoryEngine, MemoryState, Where, selection
 from owlbear_memory.errors import read_warning
 from pydantic import Field, StrictStr
 
@@ -88,6 +88,7 @@ _Agent = Annotated[str, Field(min_length=1)]
 _Revision = Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")]
 _RecallAgent = Annotated[StrictStr | Literal[0] | None, Field(default=None)]
 _Limit = Annotated[int, Field(ge=0)]
+_RecallId = Annotated[str, Field(min_length=selection.PREFIX_LENGTH)]
 _Categories = Annotated[list[MemoryCategory], Field(min_length=1)]
 _BatchSession = Literal["curation", "review"]
 _Folder = Annotated[
@@ -220,13 +221,18 @@ async def recall_memory(
     agent: _RecallAgent = None,
     categories: list[MemoryCategory] | None = None,
     limit: _Limit | None = None,
+    ids: list[_RecallId] | None = None,
 ) -> str:  # pragma: no cover
-    """Recall markdown body blocks for entries scoped to a specific agent."""
+    """List the lessons this agent may read, optionally filtered by categories and limit.
+
+    Pass ids to read full lessons instead, using IDs or unique prefixes of at least eight characters.
+    """
     return await recall_memory_impl(
         ctx,
         agent=agent,
         categories=categories,
         limit=limit,
+        ids=ids,
     )
 
 

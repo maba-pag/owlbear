@@ -240,11 +240,10 @@ def test_each_change_of_one_key_keeps_its_own_entry(tmp_path):
     settings_seen.Ledger(path, [].append).dismiss([got.notices[1].id])
     again = settings_seen.Ledger(path, [].append).load()
     assert [n.id for n in again.notices] == [got.notices[i].id for i in (0, 2, 3)]
-    tuned = found(machine={"channel": "major"}, memory={"purge_days": 14, "stale_factor": 50})
+    tuned = found(machine={"channel": "major"}, memory={"purge_days": 14})
     assert [(n.key, n.old, n.new) for n in tuned.notices] == [
         *[(n.key, n.old, n.new) for n in again.notices],
         ("memory.purge_days", None, "14"),
-        ("memory.stale_factor", None, "50"),
     ]
     assert settings_seen.Ledger(path, [].append).load() == tuned
 

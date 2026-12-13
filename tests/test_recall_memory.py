@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -49,6 +50,10 @@ def _seed_entry(directory: Path, entry: MemoryEntry) -> MemoryEntry:
     return entry
 
 
+def _lines(reply: str) -> list[dict[str, str]]:
+    return [json.loads(line) for line in reply.splitlines() if line.startswith("{")]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("state", "scope", "caller", "visible"),
@@ -67,7 +72,7 @@ async def test_recall_scope_matrix(tmp_path: Path, state: str, scope: list[str],
     entry = _seed_entry(tmp_path, _make_entry(state=state, scope_agents=scope))
     ctx = _make_ctx(MemoryEngine(tmp_path), tmp_path)
     result = await recall_memory(ctx, agent=caller)
-    assert (f"Entry ID: `{entry.id}`" in result) is visible
+    assert _lines(result) == ([{"id": entry.id[:8], "title": entry.title}] if visible else [])
 
 
 @pytest.mark.asyncio
@@ -75,7 +80,8 @@ async def test_mix_unscoped_and_scoped_only_scoped_returned(tmp_path: Path) -> N
     _seed_entry(tmp_path, _make_entry(id=_uuid(1), title="Unscoped entry", scope_agents=[]))
     scoped = _seed_entry(tmp_path, _make_entry(id=_uuid(2), title="Scoped entry"))
     result = await recall_memory(_make_ctx(MemoryEngine(tmp_path), tmp_path), agent="builder")
-    assert result == f"## Scoped entry\nEntry ID: `{scoped.id}`\nRevision: `{scoped.revision}`\nEntry body text."
+    assert _lines(result) == [{"id": scoped.id[:8], "title": "Scoped entry"}]
+    assert "Entry body text." not in result
 
 
 @pytest.mark.asyncio
@@ -92,11 +98,11 @@ async def test_wildcard_agent_receives_guidance(tmp_path: Path) -> None:
 async def test_revision_refreshes_after_edit_from_second_engine(tmp_path: Path) -> None:
     entry = _seed_entry(tmp_path, _make_entry(id=_uuid(99), title="Cross-engine revision", content="Original body."))
     ctx = _make_ctx(MemoryEngine(tmp_path), tmp_path)
-    initial = await recall_memory(ctx, agent="builder")
+    initial = await recall_memory(ctx, agent="builder", ids=[entry.id])
     assert f"Entry ID: `{entry.id}`\nRevision: `{entry.revision}`" in initial
     edited = MemoryEngine(tmp_path).edit(entry.id, {"content": "Updated body."}, expected_updated_at=entry.updated_at)
     assert edited.revision != entry.revision
-    result = await recall_memory(ctx, agent="builder")
+    result = await recall_memory(ctx, agent="builder", ids=[entry.id])
     assert f"Entry ID: `{entry.id}`\nRevision: `{edited.revision}`" in result
     assert f"Revision: `{entry.revision}`" not in result
     assert "Updated body." in result
@@ -121,7 +127,10 @@ async def test_two_entries_keep_ids_paired_and_use_double_newline_separator(tmp_
         tmp_path,
         _make_entry(id=_uuid(2), title="Beta Entry", content="Beta content.", scope_agents=["recall-scope-tester"]),
     )
-    result = await recall_memory(_make_ctx(MemoryEngine(tmp_path), tmp_path), agent="recall-scope-tester")
+    ctx = _make_ctx(MemoryEngine(tmp_path), tmp_path)
+    listed = await recall_memory(ctx, agent="recall-scope-tester")
+    assert _lines(listed) == [{"id": entry.id, "title": entry.title} for entry in (e1, e2)]
+    result = await recall_memory(ctx, agent="recall-scope-tester", ids=[e2.id, e1.id])
     assert result == (
         f"## Alpha Entry\nEntry ID: `{e1.id}`\nRevision: `{e1.revision}`\nAlpha content.\n\n"
         f"## Beta Entry\nEntry ID: `{e2.id}`\nRevision: `{e2.revision}`\nBeta content."
@@ -131,7 +140,10 @@ async def test_two_entries_keep_ids_paired_and_use_double_newline_separator(tmp_
 @pytest.mark.asyncio
 async def test_contested_entry_without_task_still_includes_state_marker(tmp_path: Path) -> None:
     entry = _seed_entry(tmp_path, _make_entry(title="Unreferenced challenge", state=MemoryState.CONTESTED))
-    result = await recall_memory(_make_ctx(MemoryEngine(tmp_path), tmp_path), agent="builder")
+    ctx = _make_ctx(MemoryEngine(tmp_path), tmp_path)
+    listed = await recall_memory(ctx, agent="builder")
+    assert _lines(listed) == [{"id": entry.id[:8], "title": entry.title, "state": "contested"}]
+    result = await recall_memory(ctx, agent="builder", ids=[entry.id])
     assert result == (
         f"## Unreferenced challenge\nEntry ID: `{entry.id}`\nRevision: `{entry.revision}`\n"
         "State: contested\nEntry body text."
@@ -159,7 +171,14 @@ async def test_mixed_recall_marks_only_contested_entries(tmp_path: Path) -> None
     contested = engine.record_factually_wrong(
         contested.id, "task-mixed-243", expected_revision=contested.revision
     ).entry
-    result = await recall_memory(_make_ctx(engine, tmp_path), agent="builder")
+    ctx = _make_ctx(engine, tmp_path)
+    listed = await recall_memory(ctx, agent="builder")
+    assert _lines(listed) == [
+        {"id": approved.id, "title": approved.title},
+        {"id": contested.id, "title": contested.title, "state": "contested"},
+        {"id": curated.id, "title": curated.title},
+    ]
+    result = await recall_memory(ctx, agent="builder", ids=[approved.id, contested.id, curated.id])
     assert result == "\n\n".join(
         (
             f"## Approved guidance\nEntry ID: `{approved.id}`\nRevision: `{approved.revision}`\nApproved body.",
@@ -177,4 +196,56 @@ async def test_limit_caps_number_of_entries_returned(tmp_path: Path) -> None:
     for i in range(1, 6):
         _seed_entry(tmp_path, _make_entry(id=_uuid(i), title=f"Entry {i}"))
     result = await recall_memory(_make_ctx(MemoryEngine(tmp_path), tmp_path), agent="builder", limit=2)
-    assert sum(line.startswith("## ") for line in result.splitlines()) == 2
+    assert len(_lines(result)) == 2
+
+
+@pytest.mark.asyncio
+async def test_ids_read_only_unambiguous_scoped_lessons_in_list_order(tmp_path: Path) -> None:
+    first = _seed_entry(tmp_path, _make_entry(title="First", confidence=0.99))
+    _seed_entry(tmp_path, _make_entry(id=_uuid(2), title="Ambiguous other"))
+    common = _seed_entry(tmp_path, _make_entry(id="abcdef01" + _uuid(3)[8:], title="Common", scope_agents=["*"]))
+    other = _seed_entry(tmp_path, _make_entry(id="abcdef02" + _uuid(4)[8:], title="Other", scope_agents=["reviewer"]))
+    ctx = _make_ctx(MemoryEngine(tmp_path), tmp_path)
+
+    reply = await recall_memory(
+        ctx,
+        agent="builder",
+        ids=[common.id[:8], first.id, first.id[:8], other.id, "short"],
+        categories=["pitfall"],
+        limit=0,
+    )
+    assert [line for line in reply.splitlines() if line.startswith("Entry ID:")] == [
+        f"Entry ID: `{first.id}`",
+        f"Entry ID: `{common.id}`",
+    ]
+    assert f"{first.id[:8]!r}: matches more than one lesson on your list." in reply
+    assert f"{other.id!r}: matches no lesson on your list." in reply
+    assert "'short': use an ID or prefix of at least 8 characters." in reply
+    unknown = await recall_memory(ctx, agent="unknown", ids=[first.id, common.id[:8]])
+    assert "not recognized" in unknown
+    assert f"{first.id!r}: matches no lesson on your list." in unknown
+    assert f"Entry ID: `{common.id}`" in unknown
+
+
+@pytest.mark.asyncio
+async def test_list_has_short_ids_and_contested_state_and_filters_before_limiting(tmp_path: Path) -> None:
+    high = _seed_entry(tmp_path, _make_entry(title="High", confidence=0.99))
+    challenged = _seed_entry(
+        tmp_path,
+        _make_entry(
+            id="abcdef01" + _uuid(2)[8:], title="Challenged", state=MemoryState.CONTESTED, categories=["pitfall"]
+        ),
+    )
+    low = _seed_entry(
+        tmp_path, _make_entry(id="abcdef02" + _uuid(3)[8:], title="Low", confidence=0.75, categories=["pitfall"])
+    )
+    ctx = _make_ctx(MemoryEngine(tmp_path), tmp_path)
+    reply = await recall_memory(ctx, agent="builder")
+    expected = [
+        {"id": high.id[:8], "title": high.title},
+        {"id": challenged.id[:8], "title": challenged.title, "state": "contested"},
+        {"id": low.id[:8], "title": low.title},
+    ]
+    assert "at most 5: call `recall_memory` with agent `builder` and their ids." in reply
+    assert _lines(reply) == expected
+    assert _lines(await recall_memory(ctx, agent="builder", categories=["pitfall"], limit=1)) == [expected[1]]

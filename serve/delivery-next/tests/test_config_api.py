@@ -120,9 +120,11 @@ def test_recommendations_cover_current_required_settings_without_filling_any_lay
     assert set(suggested.agents) == set(config.ROLES)
     assert config.resolve(suggested, config.Layer()).missing == []
     assert suggested.memory.model_dump() == {
-        "outstanding_boost": 0.1, "unremarkable_penalty": 0.01, "stale_factor": 50, "purge_days": 30,
-        "preflight_cap": 5, "preflight_budget": 2000, "recall_limit": 20, "explore_slots": 2, "challenge_slots": 2,
-    }  # what the code held before the Memory group; none is a default: resolution never reads them  # fmt: skip
+        "outstanding_boost": 0.1,
+        "purge_days": 30,
+        "preflight_cap": 5,
+        "preflight_budget": 8000,
+    }
     assert machine_settings.resolve(config.MachineValues(), suggested.machine).missing == []
     assert {name for name, agent in suggested.agents.items() if agent.context == "long"} == {"design-judge", "shaper"}
     shaper = suggested.agents["shaper"]

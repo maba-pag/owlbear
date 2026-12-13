@@ -48,6 +48,11 @@ _PARKED_KEYS = (
     "agents.retro",
     "agents.retro-review",
     "guard_level",
+    "memory.unremarkable_penalty",
+    "memory.stale_factor",
+    "memory.explore_slots",
+    "memory.challenge_slots",
+    "memory.recall_limit",
     *(f"machine.{key}" for key in PARKED_MACHINE_KEYS),
 )
 

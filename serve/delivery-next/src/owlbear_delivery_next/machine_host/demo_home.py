@@ -107,9 +107,7 @@ def _global() -> GlobalLayer:
         **dict.fromkeys(("load_user_instructions", "load_user_skills", "load_user_memory"), False),
         "prefs": Prefs(merge_method=MergeMethod.SQUASH, delete_remote_branch=False, ci_poll_seconds=20,
                        ci_start_window_seconds=300, ask_before_merge=False),
-        "memory": MemoryValues(outstanding_boost=0.1, unremarkable_penalty=0.01, stale_factor=50, purge_days=30,
-                               preflight_cap=5, preflight_budget=2000, recall_limit=20, explore_slots=2,
-                               challenge_slots=2),
+        "memory": MemoryValues(outstanding_boost=0.1, purge_days=30, preflight_cap=5, preflight_budget=8000),
     })  # fmt: skip
 
 

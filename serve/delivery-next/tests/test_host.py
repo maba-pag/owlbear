@@ -1336,6 +1336,21 @@ def test_a_pr_merged_while_paused_starts_its_cleanup(store, tmp_path):
     assert merges == [Path(store.read("c1").names.worktree)]
 
 
+def test_a_merge_by_the_merge_step_tells_the_machine_once(store, tmp_path):
+    """The merge step's runner moves the Change to cleanup itself, before the host sees the merged pull request."""
+    fake = Fake(store, tmp_path)
+    c = Change(slug="c1", step=Step(kind=StepKind.MERGE), names=Names(worktree=fake.worktree))
+    save(store, apply(c, StepResult(exit=Exit.DONE), NOW))
+    assert store.read("c1").step.kind == StepKind.CLEANUP
+    fake.host.observe_pr = lambda _slug: (None, False)
+    merges = []
+    fake.host.merged = merges.append
+    fake.host.tick(NOW)
+    fake.host.observe_pr = lambda _slug: ("merged", False)
+    fake.host.tick(NOW)  # the pull request's state arrives later: no second merge
+    assert merges == [Path(fake.worktree)]
+
+
 def test_a_permission_to_pass_the_pause_holds_only_for_its_own_pass(store, tmp_path):
     fake, flag = Fake(store, tmp_path), [True]
     paused(fake, flag)

@@ -45,14 +45,6 @@ _ASSESSMENT_RECEIPT_WINDOW = 20
 _DUPLICATE_COPY_THRESHOLD = 2
 
 
-@dataclass(frozen=True, slots=True)
-class Points:
-    """What each rating is worth to an entry's score: the owner's settings, of which the library ships no value."""
-
-    outstanding_boost: float
-    unremarkable_penalty: float
-
-
 @dataclass(slots=True)
 class _DuplicateRepairContext:
     memory_dir: Path
@@ -282,20 +274,14 @@ def repair_duplicate_ids(memory_dir: Path | str) -> None:
     _delete_duplicate_sources(directory, plans)
 
 
-def compute_score(confidence: float, outstanding_count: int, unremarkable_count: int, points: Points) -> float:
-    """An entry's score: its confidence plus what its ratings are worth under *points*."""
-    return confidence + outstanding_count * points.outstanding_boost - unremarkable_count * points.unremarkable_penalty
+def compute_score(confidence: float, outstanding_count: int, outstanding_boost: float) -> float:
+    """An entry's confidence plus the boost for its outstanding ratings."""
+    return confidence + outstanding_count * outstanding_boost
 
 
-def entry_score(entry: MemoryEntry, points: Points) -> float:
-    """The score recall ranks *entry* by now. The stored ``score`` is no longer read for ranking."""
-    return compute_score(entry.confidence, entry.outstanding_count, entry.unremarkable_count, points)
-
-
-def check_slot_efficiency(entry: MemoryEntry, stale_factor: int) -> bool:
-    """Return True when didnt_use exceeds *stale_factor* times the outstanding and unremarkable ratings together."""
-    denominator = max(entry.outstanding_count + entry.unremarkable_count, 1)
-    return entry.didnt_use_count > (stale_factor * denominator)
+def entry_score(entry: MemoryEntry, outstanding_boost: float) -> float:
+    """The current score for ranking *entry*, independent of its stored ``score``."""
+    return compute_score(entry.confidence, entry.outstanding_count, outstanding_boost)
 
 
 class EditPayload(TypedDict, total=False):
@@ -535,24 +521,6 @@ class MemoryEngine:
             )
             return self._write_updated_entry(updated)
 
-    def try_stale_transition(self, entry: MemoryEntry, stale_factor: int) -> MemoryEntry:
-        """Transition eligible entries to stale when slot-efficiency predicate fires."""
-        expected_updated_at = entry.updated_at
-        with self._writer():
-            entry = self.get_entry(entry.id)
-            self._validate_occ(entry, expected_updated_at)
-            if not check_slot_efficiency(entry, stale_factor):
-                return entry
-
-            if entry.state not in {MemoryState.APPROVED, MemoryState.CURATED, MemoryState.CONTESTED}:
-                return entry
-
-            updated = entry.model_copy(
-                update={"state": MemoryState.STALE, "updated_at": self._now_iso(entry.updated_at)}
-            )
-            _LOGGER.info("Auto-transitioned entry %s to stale via slot-efficiency", entry.id)
-            return self._write_updated_entry(updated)
-
     def edit(
         self,
         entry_id: str,
@@ -697,9 +665,8 @@ class MemoryEngine:
         *,
         task_id: str,
         expected_revision: str,
-        stale_factor: int,
     ) -> AssessmentResult:
-        """Record a counter-based assessment; the entry goes stale once its unused ratings pass *stale_factor* times."""
+        """Record a counter-based assessment without changing the entry's state."""
         with self._writer():
             entry = self.get_entry(entry_id)
             previous = self._existing_assessment_result(
@@ -736,10 +703,6 @@ class MemoryEngine:
                     "didnt_use_count": didnt_use_count,
                 }
             )
-            if check_slot_efficiency(updated, stale_factor):
-                updated = updated.model_copy(update={"state": MemoryState.STALE})
-                _LOGGER.info("Auto-transitioned entry %s to stale via slot-efficiency", entry.id)
-
             return self._write_assessment(
                 entry,
                 updated,

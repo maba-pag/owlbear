@@ -186,7 +186,6 @@ async def test_curate_memory_surfaces_duplicate_repair_failure_without_changes(
     assert _directory_snapshot(tmp_path) == before
 
 
-@pytest.mark.usefixtures("todays_memory_values")
 @pytest.mark.asyncio
 async def test_assess_memories_reports_duplicate_failure_and_continues(
     monkeypatch: pytest.MonkeyPatch,
@@ -217,7 +216,6 @@ async def test_assess_memories_reports_duplicate_failure_and_continues(
         *,
         task_id: str,
         expected_revision: str,
-        stale_factor: int,
     ) -> AssessmentResult:
         nonlocal failure_snapshot
         try:
@@ -226,7 +224,6 @@ async def test_assess_memories_reports_duplicate_failure_and_continues(
                 bucket,
                 task_id=task_id,
                 expected_revision=expected_revision,
-                stale_factor=stale_factor,
             )
         except DuplicateEntryError:
             failure_snapshot = _directory_snapshot(tmp_path)
@@ -292,12 +289,13 @@ async def test_purge_keeps_repaired_copy_pending_and_out_of_recall(
     pending_entries = await tools.list_memories(ctx, states=[MemoryState.PENDING])
 
     assert result.purged == 1
-    assert all(approved.content not in recall for recall in recalls)
     assert len(pending_entries) == 1
     pending = pending_entries[0]
     assert pending["state"] == str(MemoryState.PENDING)
     assert pending["id"] != _DUPLICATE_ID
     assert _DUPLICATE_ID in str(pending["title"])
+    assert all(str(pending["id"])[:8] not in recall and str(pending["title"]) not in recall for recall in recalls)
+    assert all(approved.id[:8] not in recall and approved.title not in recall for recall in recalls)
     restored = await tools.read_memory(ctx, entry_id=str(pending["id"]))
     assert restored["content"] == approved.content
 

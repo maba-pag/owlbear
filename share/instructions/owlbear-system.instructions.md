@@ -69,9 +69,9 @@ The VS Code built-in `/memories/` store is retired for OwlBear agents. Do not wr
 
 Do NOT store as memory: architecture decisions, research findings, code snippets, or task-specific working notes.
 
-For pre-flight loading, call `recall_memory(agent="{exact-agent-name}")` with categories omitted so
-all relevant memory types remain eligible. Add a category filter only when the task intentionally
-needs a narrower subset.
+For pre-flight loading, use the lesson list in the first message or call
+`recall_memory(agent="{exact-agent-name}")` to list the lessons. Follow the list's instruction to read a few
+relevant lessons by passing their `ids` to `recall_memory`.
 
 Before completing material work, decide whether you observed a specific, non-obvious fact about how to run, test
 or probe the project, or about how a tool behaves there, that would have improved the work had it been available

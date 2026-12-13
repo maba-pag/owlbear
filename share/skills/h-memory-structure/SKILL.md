@@ -63,7 +63,7 @@ MCP memory is canonical.
 | Standard post-task reflection | Write MCP via `save_memory` |
 | MCP tool unavailable or errors | Proceed without memory write; do not use `/memories/` fallback |
 | Curation pass | Check pending entries and selected stored lessons against their project's source |
-| Pre-flight knowledge load | MCP only (`recall_memory(agent="{agent_name}")`); a Delivery step gets them in its first message instead |
+| Pre-flight knowledge load | Pick from the first-message lesson list or list with `recall_memory(agent="{agent_name}")`; pass `ids` to read full lessons |
 
 The always-loaded `owlbear-system.instructions.md` Memory Governance section triggers post-work
 reflection.
@@ -81,18 +81,17 @@ for exceptional states.
 | `approved` | `curated` | Any curation edit (auto-downgrade) | `curate_memory` |
 | `curated` / `approved` | `contested` | First factually-wrong assessment | `assess_memories` |
 | `contested` | `disputed` | A second task reports the entry factually wrong | `assess_memories` |
-| `curated` / `approved` / `contested` | `stale` | Non-use exceeds the slot-efficiency threshold | `assess_memories` |
 | `contested` / `disputed` / `stale` | `approved` | User resolves the exceptional state | Memory page (`MemoryEngine.resolve`) |
 | `pending` | `deleted` | Prune noise/duplicates (hard delete from disk) | `delete_memory` |
 | `curated` / `approved` / `contested` / `disputed` / `stale` | `deleted` | Retire guidance (soft delete) | `delete_memory` |
 
-`contested` remains recallable at curated priority. `disputed` and `stale` are excluded from recall.
+`contested` remains recallable. `disputed` and existing `stale` entries are excluded from recall.
 MCP curation edits are blocked for all three exceptional states until the user resolves them on the
 Memory page. Tool responses include hints describing the transition or deletion branch applied.
 
 ## Revision-Bound Assessment Feedback
 
-Each `recall_memory` block places `Revision: {revision}` immediately after
+Each full lesson read with `recall_memory(ids=...)` places `Revision: {revision}` immediately after
 `Entry ID:`. An `assess_memories` batch has a `task_id` of 1-128 printable ASCII
 characters without whitespace; each item has exactly `entry_id`, `revision`,
 and `bucket`.

@@ -5,8 +5,6 @@ from __future__ import annotations
 from owlbear_memory import selection
 from owlbear_memory.engine import (
     MemoryEngine,
-    Points,
-    check_slot_efficiency,
     compute_score,
     entry_score,
     repair_duplicate_ids,
@@ -44,11 +42,9 @@ __all__ = [
     "MemoryHealth",
     "MemoryState",
     "NotFoundError",
-    "Points",
     "TransitionError",
     "ValidationError",
     "Where",
-    "check_slot_efficiency",
     "compute_score",
     "entry_score",
     "has_seen_line",

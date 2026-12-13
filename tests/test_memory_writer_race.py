@@ -94,7 +94,6 @@ def _record_assessments(
                     "outstanding",
                     task_id=f"task-{uuid4()}",
                     expected_revision=entry.revision,
-                    stale_factor=50,
                 )
             except ConcurrencyError:
                 continue
@@ -109,7 +108,7 @@ def _record_after_barrier(engine: MemoryEngine, entry_id: str, barrier: Barrier)
     barrier.wait(timeout=10)
     revision = engine.get_entry(entry_id).revision
     return engine.record_assessment(
-        entry_id, "outstanding", task_id=f"task-{uuid4()}", expected_revision=revision, stale_factor=50
+        entry_id, "outstanding", task_id=f"task-{uuid4()}", expected_revision=revision
     ).entry.outstanding_count
 
 
@@ -132,11 +131,8 @@ def _mutating_calls(engine: MemoryEngine, entry: MemoryEntry) -> list[Callable[[
         lambda: engine.resolve(entry.id, expected_updated_at=entry.updated_at),
         lambda: engine.delete(entry.id, expected_updated_at=entry.updated_at),
         lambda: engine.purge(min_age_days=30),
-        lambda: engine.record_assessment(
-            entry.id, "outstanding", task_id="task-1", expected_revision=entry.revision, stale_factor=50
-        ),
+        lambda: engine.record_assessment(entry.id, "outstanding", task_id="task-1", expected_revision=entry.revision),
         lambda: engine.record_factually_wrong(entry.id, "task-1", expected_revision=entry.revision),
-        lambda: engine.try_stale_transition(entry, 50),
     ]
 
 
@@ -359,8 +355,7 @@ def test_mutations_raise_busy_without_writes_when_another_thread_holds_lock(tmp_
             assert _directory_snapshot(tmp_path) == before
 
 
-def test_record_assessment_reenters_writer_lock_for_stale_transition(tmp_path: Path) -> None:
-    """The stale auto-transition can nest its writer lock without deadlocking."""
+def test_record_assessment_persists_the_unused_rating_without_changing_state(tmp_path: Path) -> None:
     engine = MemoryEngine(tmp_path)
     entry = engine.save(
         title="Stale candidate",
@@ -377,14 +372,13 @@ def test_record_assessment_reenters_writer_lock_for_stale_transition(tmp_path: P
 
     updated = (
         MemoryEngine(tmp_path)
-        .record_assessment(
-            entry.id, "didnt_use", task_id="task-stale", expected_revision=entry.revision, stale_factor=50
-        )
+        .record_assessment(entry.id, "didnt_use", task_id="task-stale", expected_revision=entry.revision)
         .entry
     )
 
     assert updated.didnt_use_count == 51
-    assert updated.state == MemoryState.STALE
+    assert updated.state == MemoryState.APPROVED
+    assert MemoryEngine(tmp_path).get_entry(entry.id).didnt_use_count == 51
 
 
 def test_multiple_engines_complete_sequential_and_threaded_mutations(tmp_path: Path) -> None:
@@ -402,12 +396,8 @@ def test_multiple_engines_complete_sequential_and_threaded_mutations(tmp_path: P
     entry = first_engine.edit(entry.id, {"scope_agents": ["test-agent"]}, expected_updated_at=entry.updated_at)
     entry = first_engine.approve(entry.id, expected_updated_at=entry.updated_at)
 
-    first_engine.record_assessment(
-        entry.id, "outstanding", task_id="task-a", expected_revision=entry.revision, stale_factor=50
-    )
-    second_engine.record_assessment(
-        entry.id, "outstanding", task_id="task-b", expected_revision=entry.revision, stale_factor=50
-    )
+    first_engine.record_assessment(entry.id, "outstanding", task_id="task-a", expected_revision=entry.revision)
+    second_engine.record_assessment(entry.id, "outstanding", task_id="task-b", expected_revision=entry.revision)
 
     barrier = Barrier(2)
     with ThreadPoolExecutor(max_workers=2) as executor:

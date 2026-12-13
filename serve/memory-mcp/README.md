@@ -3,9 +3,9 @@
 MCP server for agent institutional memory. Agents save observed procedural or tool facts with a final
 `Seen: <place>` line (see [lesson content rules](../../share/skills/h-memory-structure/SKILL.md)). The curator checks
 entries against the project's source before scoping and promoting them; the human operator approves. Approved,
-curated and contested entries surface during agent pre-flight via `recall_memory`; Delivery's step sessions get them
-in their first message instead, chosen by the memory package's shared policy (`owlbear_memory.selection`), and recall
-when that message says they could not be read or did not fit, or for more.
+curated and contested lesson titles appear in the first message of a Delivery step or in `recall_memory` without
+`ids`. The shared ranking policy uses confidence plus the outstanding rating boost for each outstanding rating.
+Agents choose from the list and read full lessons with `recall_memory(ids=...)`.
 
 Storage is file-based: each entry is a markdown file with YAML frontmatter in the memory store that
 [Configuration](#configuration) describes. The MCPServer app name and VS Code registration key are both `owlbear-memory`.
@@ -57,10 +57,10 @@ stale     ──[resolve*]──► approved    [delete: soft → deleted]
 
 - **pending** → invisible to `recall_memory`, not committed to git
 - **curated** → visible to scoped agents, committable
-- **approved** → highest-trust retrieval priority, committable
-- **contested** → visible to `recall_memory` (rank = curated); `curate_memory` (edit) blocked; delete soft-deletes
+- **approved** → approved by the owner; visible to scoped agents and ranked like a curated entry, committable
+- **contested** → visible to `recall_memory`; `curate_memory` (edit) blocked; delete soft-deletes
 - **disputed** → excluded from `recall_memory`; `curate_memory` (edit) blocked; delete soft-deletes
-- **stale** → excluded from `recall_memory`; `curate_memory` (edit) blocked; delete soft-deletes
+- **stale** → existing stale lessons stay excluded from recall until resolved; ratings create no new stale lessons
 - **deleted** → soft-deleted (curated/approved/contested/disputed/stale) or hard-deleted from disk (pending)
 
 ## Tools
@@ -70,13 +70,13 @@ stale     ──[resolve*]──► approved    [delete: soft → deleted]
 | `save_memory` | Create an unscoped `pending` entry from self-reported provenance and the saver's recommended scope (`where`: `project` or `global`); refuses content without a final `Seen: <place>` line |
 | `list_memories` | List metadata sorted by curation priority, including each entry's `revision`; filters: `states`, `categories`, `scope_agents` |
 | `read_memory` | Read one full entry by `entry_id`, including its `revision`; errors on deleted entries |
-| `recall_memory` | Identity-bearing markdown blocks scoped to one agent (`## title`, `Entry ID`, `Revision` immediately after the ID, then optional contested state/challenge lines and body; contested entries add one `Challenge task:` line per record); three-pool slot allocation (explore, challenge, regular) with final sort by `(state_rank, -score, id)`, where the score is worked out per request from confidence, the ratings and the owner's current points; the explore and challenge slots and the default limit come from the `memory` block of the global settings, and the tool refuses, naming them, when one is unset |
+| `recall_memory` | List the agent's eligible lessons as JSON lines containing ID, title and contested state, with optional `categories` and `limit`. Pass `ids` (full IDs or unique prefixes of at least eight characters) to read full Markdown blocks with revision, body and any contested details. Recall reads the outstanding boost and read cap from Global settings and names any unset values |
 | `curate_memory` | Requires `revision`; mutates fields, promotes `pending→curated` when scope is provided, or downgrades `approved→curated`; raises `TransitionError` for contested/disputed/stale; refuses a named scope agent nothing vouches for (see Agent Identity) |
 | `delete_memory` | Requires `revision`; hard-deletes pending entries and soft-deletes curated/approved/contested/disputed/stale entries |
 | `make_global` | Curator: moves a curated or approved entry into Global memory, records its project as `origin`, and commits both paths |
 | `curation_threshold` | Curator: the confidence threshold in percent from the shared repository's global settings; unset (the curator acts alone on nothing) when they hold none |
 | `approve_memory` | Requires `revision` to promote `curated→approved`; user-initiated only (not exposed to any agent) |
-| `assess_memories` | Process revision-bound batch assessments, applying counters or the factually-wrong confirmation cycle; each result includes `success`, `already_applied`, and `recorded_bucket` (plus `state` and `challenges` for a challenged entry), or `success=False` with `error`. A batch with a counting rating needs the owner's `stale_factor` from the global settings and is refused, naming it, while it is unset. Bound to the shared repository, it commits the receipts it wrote to entry files committed before the batch, locally and never pushed; Delivery's next publication pushes them |
+| `assess_memories` | Process revision-bound batch assessments, applying counters or the factually-wrong confirmation cycle; each result includes `success`, `already_applied`, and `recorded_bucket` (plus `state` and `challenges` for a challenged entry), or `success=False` with `error`. Ratings need no settings. Bound to the shared repository, it commits the receipts it wrote to entry files committed before the batch, locally and never pushed; Delivery's next publication pushes them |
 | `commit_memory_batch` | Commit non-pending memory entries for one explicit `curation` or `review` session; return the commit SHA or a no-op result, and any deferred duplicate deletions |
 
 All mutating tools return a `hint` field describing the transition or action taken.
@@ -109,7 +109,7 @@ before retrying. Re-read the entry and retry with its new revision.
 
 ## Revision-Bound Assessments
 
-Each `recall_memory` block places `Revision: {revision}` immediately after
+Each full lesson read with `recall_memory(ids=...)` places `Revision: {revision}` immediately after
 `Entry ID:`. `assess_memories` takes a batch-level `task_id` of 1-128 printable
 ASCII characters without whitespace and a non-empty `assessments` list. Each
 item has exactly `{entry_id, revision, bucket}`, using the revision from the

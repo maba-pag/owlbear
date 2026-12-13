@@ -73,11 +73,7 @@ def _bound_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     root = tmp_path / "common"
     held = {
         "outstanding_boost": 0.1,
-        "unremarkable_penalty": 0.01,
-        "stale_factor": 50,
-        "recall_limit": 20,
-        "explore_slots": 2,
-        "challenge_slots": 2,
+        "preflight_cap": 5,
     }
     root.mkdir(parents=True, exist_ok=True)
     _git(root, "init", "-q")
@@ -251,7 +247,9 @@ async def test_live_assessments_reject_stale_revision_and_apply_sibling_item(
     monkeypatch.chdir(tmp_path)
 
     async with mcp.Client(memory_mcp) as client:
-        recalled = await client.call_tool("recall_memory", {"agent": "test-agent"})
+        recalled = await client.call_tool(
+            "recall_memory", {"agent": "test-agent", "ids": [stale_entry.id, current_entry.id]}
+        )
         stale_revision = _recall_revision(recalled, stale_entry.id)
         current_revision = _recall_revision(recalled, current_entry.id)
 
@@ -306,7 +304,7 @@ async def test_live_rating_replay_keeps_the_first_bucket(
     monkeypatch.chdir(tmp_path)
 
     async with mcp.Client(memory_mcp) as client:
-        recalled = await client.call_tool("recall_memory", {"agent": "test-agent"})
+        recalled = await client.call_tool("recall_memory", {"agent": "test-agent", "ids": [entry.id]})
         revision = _recall_revision(recalled, entry.id)
 
         first = await client.call_tool(
@@ -473,12 +471,11 @@ async def test_live_assessments_reject_malformed_batches_without_mutation(
 
 
 @pytest.mark.asyncio
-async def test_live_assessment_replay_survives_transition_to_stale(
+async def test_live_unused_rating_replay_returns_the_original_bucket(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     memory_entry: Callable[..., MemoryEntry],
 ) -> None:
-    """An idempotent replay is returned before the now-stale state guard."""
     memory_dir = _bound_store(monkeypatch, tmp_path)
     entry = memory_entry(memory_dir, title="Stale replay", state=MemoryState.APPROVED)
     entry = entry.model_copy(update={"didnt_use_count": 50})
@@ -498,7 +495,6 @@ async def test_live_assessment_replay_survives_transition_to_stale(
         assert not first.is_error
         assert first_result["success"] is True
         assert first_result["already_applied"] is False
-        assert MemoryEngine(memory_dir).get_entry(entry.id).state == MemoryState.STALE
         before_replay = path.read_bytes()
 
         replay = await client.call_tool(
@@ -821,8 +817,9 @@ async def test_live_project_store_reads_late_global_memory_without_writing_it(
             payload = _payload(await client.call_tool("read_memory", {"entry_id": entry.id}))
             assert (payload["where"], payload["title"]) == (where, entry.title)
         before = {path.name: path.read_bytes() for path in shared.iterdir()}
+        full = await client.call_tool("recall_memory", {"agent": "test-agent", "ids": [common.id]})
         refused = await client.call_tool(
-            "approve_memory", {"entry_id": common.id, "revision": _recall_revision(recalled, common.id)}
+            "approve_memory", {"entry_id": common.id, "revision": _recall_revision(full, common.id)}
         )
         assert refused.is_error
         assert "not found" in _text(refused)

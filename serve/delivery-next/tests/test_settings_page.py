@@ -1039,26 +1039,24 @@ def test_preview_and_unset_lines_follow_the_shown_layer(store, pds, monkeypatch)
 
 
 def memory_restrictions_keep_saved_values_while_global_is_drafted(page, pds) -> None:
-    stale = page.get_by_label(MEMORY_LABELS["stale_factor"])
+    purge = page.get_by_label(MEMORY_LABELS["purge_days"])
     for layer in ("project", "machine"):
         pds.pick(page, "Layer", layer)
-        expect(stale).to_be_disabled()
-        expect(stale).to_have_value("7")
-        expect(page.locator("#set-memory-stale_factor")).to_contain_text("set on Global")
+        expect(purge).to_be_disabled()
+        expect(purge).to_have_value("7")
         expect(page.locator("#set-memory-purge_days")).to_contain_text("set on Global")
-        expect(page.get_by_label(MEMORY_LABELS["purge_days"])).to_be_disabled()
     pds.pick(page, "Layer", "global")
-    stale.fill("8")
+    purge.fill("8")
     pds.pick(page, "Layer", "project")
-    expect(stale).to_have_value("7")
+    expect(purge).to_have_value("7")
     pds.pick(page, "Layer", "global")
     rows = page.locator("main p-table-row[data-setting]:visible")
     pds.pick(page, "Show", "unset")
-    expect(rows).to_have_count(9)
-    expect(page.locator("#set-memory-stale_factor")).to_be_hidden()
+    expect(rows).to_have_count(4)
+    expect(page.locator("#set-memory-purge_days")).to_be_hidden()
     pds.pick(page, "Show", "set")
     expect(rows).to_have_count(1)
-    expect(page.locator("#set-memory-stale_factor")).to_be_visible()
+    expect(page.locator("#set-memory-purge_days")).to_be_visible()
     pds.pick(page, "Show", "all")
 
 
@@ -1066,15 +1064,15 @@ def memory_restrictions_keep_saved_values_while_global_is_drafted(page, pds) -> 
 def test_the_curator_threshold_shows_read_only_with_its_value_off_global(store, pds, monkeypatch) -> None:
     """#809: every layer shows the curator's threshold; one that can't hold it shows the saved value read-only, with
     its in-use line and where it is set; its unset link focuses the row; Global's unsaved edit stays Global's."""
-    _layered(store, monkeypatch, GLOBAL | {"memory": {"stale_factor": 7}}, {}, {})
+    _layered(store, monkeypatch, GLOBAL | {"memory": {"purge_days": 7}}, {}, {})
     with settings_page(store, pds) as page:
         threshold = page.get_by_label("Curator's confidence threshold in percent (50 to 100)")
         row, line = page.locator("#set-curator_threshold"), _in_use(page, "set-curator_threshold")
         url = page.url.split("#")[0]
         pds.group(page, "overview")
         expect(page.locator("#unset-memory")).to_contain_text("unset")
-        assert _unset_count(page, "memory") == 9
-        page.locator("#unset-memory").get_by_role("link", name="Points an outstanding rating adds", exact=True).click()
+        assert _unset_count(page, "memory") == 4
+        page.locator("#unset-memory").get_by_role("link", name="Outstanding rating boost", exact=True).click()
         expect(page).to_have_url(f"{url}#memory")
         expect(page.locator("#set-memory-outstanding_boost p-text[color='error']")).to_have_count(1)
         expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_be_disabled()
@@ -1409,39 +1407,36 @@ def test_cost_arrows_rank_every_rate_and_leave_models_efforts_and_rates_unmarked
 
 
 MEMORY_LABELS = {
-    "outstanding_boost": "Points an outstanding rating adds to an entry's score",
-    "unremarkable_penalty": "Points an unremarkable rating takes off an entry's score",
-    "stale_factor": "Skipped ratings per other rating before an entry is stale",
+    "outstanding_boost": "Boost an outstanding rating adds to a lesson's score",
     "purge_days": "Days a deleted entry waits before its file can be removed",
-    "preflight_cap": "Lessons a step is told at its start, at most",
-    "preflight_budget": "Character budget for a step's starting lessons",
-    "recall_limit": "Entries the recall tool returns when it is given no limit",
-    "explore_slots": "Recall slots for the least-rated entries",
-    "challenge_slots": "Recall slots for the least-outstanding entries",
+    "preflight_cap": "Lessons a session is told to read, at most",
+    "preflight_budget": "Character budget for the first-message lesson list",
 }
 MEMORY_VALUES = {
-    "outstanding_boost": 0.25, "unremarkable_penalty": 0.05, "stale_factor": 7, "purge_days": 14,
-    "preflight_cap": 3, "preflight_budget": 1500, "recall_limit": 12, "explore_slots": 1, "challenge_slots": 3,
-}  # fmt: skip
+    "outstanding_boost": 0.25,
+    "purge_days": 14,
+    "preflight_cap": 3,
+    "preflight_budget": 1500,
+}
 
 
 @pytest.mark.browser
 def test_every_memory_value_is_saved_to_global_exactly_and_shown_again_after_a_reload(store, pds, monkeypatch) -> None:
-    """The Memory group: nine values, each unset until saved on Global; decimals and zero reach the file as typed."""
+    """The four Memory values are unset until saved on Global; decimals and zero reach the file as typed."""
     _layered(store, monkeypatch, GLOBAL, {}, {})
     with settings_page(store, pds) as page:
         url = page.url.split("#")[0]
         pds.group(page, "overview")
-        assert _unset_count(page, "memory") == 10
+        assert _unset_count(page, "memory") == 5
         pds.pick(page, "Layer", "global")
         pds.group(page, "memory")
         for label in MEMORY_LABELS.values():
             expect(page.get_by_label(label)).to_have_attribute("placeholder", "Unset")
         for field, label in MEMORY_LABELS.items():
             page.get_by_label(label).fill(str(MEMORY_VALUES[field]))
-        expect(page.locator("#groups a[href='#memory'] p-tag")).to_have_text("9 unsaved")
+        expect(page.locator("#groups a[href='#memory'] p-tag")).to_have_text("4 unsaved")
         expect(page.locator("#groups a[href='#guardrails'] p-tag")).to_have_count(0)
-        expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['stale_factor']}: unset → 7")
+        expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['preflight_cap']}: unset → 3")
         _saved(page, pds, "Save global defaults", "the global")
         assert json.loads(store.global_path.read_text())["memory"] == MEMORY_VALUES
 
@@ -1450,13 +1445,13 @@ def test_every_memory_value_is_saved_to_global_exactly_and_shown_again_after_a_r
             expect(page.get_by_label(label)).to_have_value(str(MEMORY_VALUES[field]))
 
         page.get_by_label(MEMORY_LABELS["purge_days"]).fill("0")  # zero is a value, not an unset one
-        page.get_by_label(MEMORY_LABELS["explore_slots"]).fill("")  # blank clears it again
+        page.get_by_label(MEMORY_LABELS["preflight_cap"]).fill("")  # blank clears it again
         expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['purge_days']}: 14 → 0")
-        expect(page.locator("#pending")).to_contain_text("Recall slots for the least-rated entries: 1 → unset")
+        expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['preflight_cap']}: 3 → unset")
         _saved(page, pds, "Save global defaults", "the global")
     assert json.loads(store.global_path.read_text())["memory"] == MEMORY_VALUES | {
         "purge_days": 0,
-        "explore_slots": None,
+        "preflight_cap": None,
     }
 
 
@@ -1467,15 +1462,15 @@ def test_a_refused_memory_save_keeps_the_typed_values_and_says_why(store, pds, m
     with settings_page(store, pds) as page:
         pds.pick(page, "Layer", "global")
         pds.group(page, "memory")
-        wrong = page.get_by_label(MEMORY_LABELS["stale_factor"])
-        wrong.fill("0")  # the factor is at least 1
-        page.get_by_label(MEMORY_LABELS["recall_limit"]).fill("12")
+        wrong = page.get_by_label(MEMORY_LABELS["preflight_cap"])
+        wrong.fill("0")  # the cap is at least 1
+        page.get_by_label(MEMORY_LABELS["preflight_budget"]).fill("1200")
         page.locator(".bar").get_by_role("button", name="Save global defaults").click()
         pds.answer(page, "Save global defaults")
         expect(page.locator("#error")).to_be_visible()
-        expect(page.locator("#error")).to_contain_text("stale_factor")
+        expect(page.locator("#error")).to_contain_text("preflight_cap")
         expect(wrong).to_have_value("0")
-        expect(page.get_by_label(MEMORY_LABELS["recall_limit"])).to_have_value("12")
+        expect(page.get_by_label(MEMORY_LABELS["preflight_budget"])).to_have_value("1200")
         expect(page.locator("#groups a[href='#memory'] p-tag")).to_have_text("2 unsaved")
     assert store.global_path.read_bytes() == before
 

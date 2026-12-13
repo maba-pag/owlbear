@@ -18,11 +18,7 @@ from owlbear_memory_mcp import tools
 _TS = "2026-10-01T10:00:00+00:00"
 _VALUES = {
     "outstanding_boost": 0.1,
-    "unremarkable_penalty": 0.01,
-    "stale_factor": 50,
-    "recall_limit": 20,
-    "explore_slots": 2,
-    "challenge_slots": 2,
+    "preflight_cap": 5,
 }
 
 
@@ -82,7 +78,7 @@ def seed(folder: Path, n: int, title: str, **fields: object) -> MemoryEntry:
 
 
 def titles(recalled: str) -> list[str]:
-    return [line[3:] for line in recalled.splitlines() if line.startswith("## ")]
+    return [json.loads(line)["title"] for line in recalled.splitlines() if line.startswith("{")]
 
 
 def snapshot(folder: Path) -> dict[str, bytes]:
@@ -97,13 +93,11 @@ async def test_recall_refuses_naming_the_values_the_settings_do_not_hold(
 ) -> None:
     seed(store, 1, "one")
 
-    with pytest.raises(ToolError, match="outstanding_boost, unremarkable_penalty, explore_slots, challenge_slots"):
+    with pytest.raises(ToolError, match="outstanding_boost, preflight_cap"):
         await tools.recall_memory(ctx, agent="builder", limit=5)
 
-    hold(root, **{k: v for k, v in _VALUES.items() if k != "recall_limit"})
-    assert titles(await tools.recall_memory(ctx, agent="builder", limit=5)) == ["one"]  # a limit asked for needs none
-    with pytest.raises(ToolError, match="recall_limit"):
-        await tools.recall_memory(ctx, agent="builder")
+    hold(root, **_VALUES)
+    assert titles(await tools.recall_memory(ctx, agent="builder", limit=5)) == ["one"]
 
 
 @pytest.mark.asyncio
@@ -125,7 +119,7 @@ async def test_settings_that_cannot_be_read_are_refused_with_the_file_and_the_re
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("raw", ["1e309", "Infinity", "NaN", "-1"])
-async def test_a_point_value_that_is_not_a_finite_amount_is_unset(
+async def test_a_boost_that_is_not_a_finite_amount_is_unset(
     root: Path,
     store: Path,
     raw: str,
@@ -157,14 +151,17 @@ async def test_a_server_keeping_its_own_store_reads_the_machines_shared_reposito
 ) -> None:
     """An unclaimed workspace has no folder in the shared repository; saved settings must still unblock it."""
     local = tmp_path / "local"
-    seed(local, 1, "one")
+    entry = seed(local, 1, "one")
     ctx = memory_context(local)
     name_shared_repository(monkeypatch, root)
 
     with pytest.raises(ToolError, match="outstanding_boost"):  # the repository holds no settings yet
         await tools.recall_memory(ctx, agent="builder", limit=5)
     hold(root, **_VALUES)
-    assert titles(await tools.recall_memory(ctx, agent="builder", limit=5)) == ["one"]  # saving them unblocks it
+    reply = await tools.recall_memory(ctx, agent="builder", limit=5)
+    assert [json.loads(line) for line in reply.splitlines() if line.startswith("{")] == [
+        {"id": entry.id[:8], "title": "one"}
+    ]
 
     name_shared_repository(monkeypatch, tmp_path / "no-repository")
     with pytest.raises(ToolError, match="no git repository"):  # a named place that is no repository says so
@@ -173,18 +170,11 @@ async def test_a_server_keeping_its_own_store_reads_the_machines_shared_reposito
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("git_repository")
-async def test_assessing_refuses_without_the_stale_factor_but_a_wrong_report_needs_none(
+async def test_a_wrong_report_needs_no_memory_settings(
     store: Path,
     ctx: SimpleNamespace,
 ) -> None:
     entry = seed(store, 1, "one")
-    before = snapshot(store)
-    rated = [{"entry_id": entry.id, "revision": entry.revision, "bucket": "outstanding"}]
-
-    with pytest.raises(ToolError, match="stale_factor"):
-        await tools.assess_memories(ctx, assessments=rated, task_id="task-a")
-    assert snapshot(store) == before
-
     wrong = [{"entry_id": entry.id, "revision": entry.revision, "bucket": "factually_wrong"}]
     result = await tools.assess_memories(ctx, assessments=wrong, task_id="task-b")
     assert result["results"][0]["success"] is True
@@ -200,8 +190,8 @@ async def test_a_changed_setting_applies_to_the_next_request_of_the_same_server(
     for n in (1, 2, 3):
         seed(store, n, f"entry {n}")
 
-    hold(root, **_VALUES | {"recall_limit": 1, "explore_slots": 0, "challenge_slots": 0, "stale_factor": 100})
-    assert len(titles(await tools.recall_memory(ctx, agent="builder"))) == 1
+    hold(root, **_VALUES | {"preflight_cap": 1})
+    assert "at most 1:" in await tools.recall_memory(ctx, agent="builder")
     first = MemoryEngine(store).get_entry(seed(store, 6, "to rate", didnt_use_count=5).id)
     await tools.assess_memories(
         ctx,
@@ -210,95 +200,68 @@ async def test_a_changed_setting_applies_to_the_next_request_of_the_same_server(
     )
     assert MemoryEngine(store).get_entry(first.id).state == MemoryState.APPROVED
 
-    hold(root, **_VALUES | {"recall_limit": 3, "explore_slots": 0, "challenge_slots": 0, "stale_factor": 5})
-    assert len(titles(await tools.recall_memory(ctx, agent="builder"))) == 3
+    hold(root, **_VALUES | {"preflight_cap": 3})
+    assert "at most 3:" in await tools.recall_memory(ctx, agent="builder")
     second = MemoryEngine(store).get_entry(seed(store, 7, "to rate again", didnt_use_count=5).id)
     await tools.assess_memories(
         ctx,
         assessments=[{"entry_id": second.id, "revision": second.revision, "bucket": "didnt_use"}],
         task_id="task-a",
     )
-    assert MemoryEngine(store).get_entry(second.id).state == MemoryState.STALE
+    assert MemoryEngine(store).get_entry(second.id).state == MemoryState.APPROVED
 
 
-def fixed(folder: Path) -> None:
-    """Two entries recall always takes for its explore slots and two for its challenge slots."""
-    seed(folder, 1, "explore one")
-    seed(folder, 2, "explore two")
-    seed(folder, 3, "challenge one", didnt_use_count=3)
-    seed(folder, 4, "challenge two", didnt_use_count=3)
-
-
-def competing(folder: Path, kind: str) -> None:
-    """Two regular candidates whose order the points decide, with stored scores that say the opposite."""
-    if kind == "boost":  # a leads when a boost is worth more than 0.2
-        seed(folder, 5, "regular a", confidence=0.8, score=9.0, outstanding_count=2)
-        seed(folder, 6, "regular b", confidence=1.0, score=0.1, outstanding_count=1)
-    else:  # a leads when a penalty is worth less than 0.02
-        seed(folder, 5, "regular a", confidence=0.8, score=0.1, outstanding_count=1, unremarkable_count=5)
-        seed(folder, 6, "regular b", confidence=0.7, score=9.0, outstanding_count=1)
+def competing(folder: Path) -> None:
+    """Two candidates whose order changes when the boost exceeds 0.2."""
+    seed(folder, 5, "rated", confidence=0.8, score=9.0, outstanding_count=2)
+    seed(folder, 6, "confident", confidence=1.0, score=0.1, outstanding_count=1)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "case",
+    ("boost", "order"),
     [
-        pytest.param(("boost", {"outstanding_boost": 0.1}, "regular b"), id="small-boost"),
-        pytest.param(("boost", {"outstanding_boost": 0.3}, "regular a"), id="large-boost"),
-        pytest.param(("penalty", {"unremarkable_penalty": 0.01}, "regular a"), id="small-penalty"),
-        pytest.param(("penalty", {"unremarkable_penalty": 0.05}, "regular b"), id="large-penalty"),
+        (0.1, ["confident", "rated"]),
+        (0.3, ["rated", "confident"]),
     ],
 )
-async def test_recall_ranks_by_the_current_points_and_never_by_the_stored_score(
+async def test_recall_ranks_by_the_current_boost_and_never_by_the_stored_score(
     root: Path,
     store: Path,
-    case: tuple,
+    boost: float,
+    order: list[str],
     ctx: SimpleNamespace,
 ) -> None:
-    kind, points, winner = case
-    loser = ({"regular a", "regular b"} - {winner}).pop()
-    fixed(store)
-    competing(store, kind)
-    hold(root, **_VALUES | points)
+    competing(store)
+    hold(root, **_VALUES | {"outstanding_boost": boost})
     before = snapshot(store)
 
-    one_regular_slot = titles(await tools.recall_memory(ctx, agent="builder", limit=5))
-    assert (winner in one_regular_slot, loser in one_regular_slot) == (True, False)  # regular pool membership
-
-    every_slot = titles(await tools.recall_memory(ctx, agent="builder", limit=6))
-    assert every_slot.index(winner) < every_slot.index(loser)  # the final order
+    assert titles(await tools.recall_memory(ctx, agent="builder")) == order
     assert snapshot(store) == before  # a recall writes nothing
 
 
 @pytest.mark.asyncio
-async def test_the_slots_come_from_the_settings(root: Path, store: Path, ctx: SimpleNamespace) -> None:
-    fixed(store)
-    competing(store, "boost")
-
-    hold(root, **_VALUES | {"explore_slots": 0, "challenge_slots": 0})
-    plain = titles(await tools.recall_memory(ctx, agent="builder", limit=3))
-    assert len(plain) == 3
-    assert "explore two" not in plain  # ranked by score alone, it is not among the best three
-    hold(root, **_VALUES | {"explore_slots": 0, "challenge_slots": 2})  # only the challenge slots changed
-    challenged = titles(await tools.recall_memory(ctx, agent="builder", limit=3))
-    assert len(challenged) == 3
-    assert {"explore one", "explore two"} <= set(challenged)  # the two entries rated outstanding least
-    hold(root, **_VALUES | {"explore_slots": 4, "challenge_slots": 0})
-    explored = titles(await tools.recall_memory(ctx, agent="builder", limit=4))
-    assert {"explore one", "explore two"} <= set(explored)
-    assert len(explored) == 4
+async def test_explicit_limit_cuts_the_ranked_list(root: Path, store: Path, ctx: SimpleNamespace) -> None:
+    competing(store)
+    seed(store, 7, "higher", confidence=1.0, outstanding_count=3)
+    seed(store, 8, "highest", confidence=1.0, outstanding_count=4)
+    hold(root, **_VALUES)
+    assert titles(await tools.recall_memory(ctx, agent="builder", limit=3)) == ["highest", "higher", "confident"]
+    assert titles(await tools.recall_memory(ctx, agent="builder", limit=4)) == [
+        "highest",
+        "higher",
+        "confident",
+        "rated",
+    ]
 
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("git_repository")
-async def test_writers_need_no_points_and_leave_the_stored_score_alone(
-    root: Path,
+async def test_writers_need_no_recall_settings_and_leave_the_stored_score_alone(
     store: Path,
     ctx: SimpleNamespace,
 ) -> None:
     rated, curated = seed(store, 1, "rated", score=0.3), seed(store, 2, "curated", state="curated", score=0.3)
-    hold(root, stale_factor=50)  # no points held: nothing that writes may need them
-
     await tools.assess_memories(
         ctx,
         assessments=[{"entry_id": rated.id, "revision": rated.revision, "bucket": "outstanding"}],

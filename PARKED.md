@@ -676,3 +676,22 @@ Read the tag for the old code in `workflow_steps/{lookup,pick,exception_chats,ex
 `change_contracts/{chat_contract,pick_tools,tools}.py`, `commands/{chat_client,mcp_server}.py`,
 `project_host/{chat_routes,decision_routes,exception_routes}.py`, `change_flow/step_stages.py`, `settings/roles.py`,
 and for the old instructions, agent files, release analysis skill and surviving tests.
+
+## memory-ranked-recall
+
+A step's first message held the bodies of the highest-ranked lessons up to the cap, and `recall_memory` returned
+ranked lesson bodies with explore and challenge slots and a default limit. An unremarkable rating lowered the
+score and a lesson went stale once its unused ratings passed a factor. The five settings for the penalty, stale
+factor, default limit and two kinds of slots were parked. Lesson lists and reading by ID replace body selection,
+and ranking uses a score without the penalty or a stale rule.
+
+Tag: `parked/memory-ranked-recall`, the last commit on `main` containing the subsystem before it was parked.
+
+No whole files were removed. To restore files from the repository root, run
+`git checkout parked/memory-ranked-recall -- <paths>` with their full repository-relative paths. Read the tag
+for the old code in surviving callers and mixed test files rather than overwriting them.
+
+Read the tag for the old code in Memory's `engine.py`, `selection.py` and `__init__.py`, the Memory server's
+`tools.py` and `server.py`, and Delivery's `runtimes/lessons.py`, `settings/{config,recommendations}.py`,
+`machine_host/demo_home.py`, `web/pages/config/{layers,names,panels,state}.mjs` and `web/memory.html`, and for
+the old instructions, agent files, documentation and tests.

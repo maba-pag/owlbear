@@ -35,17 +35,13 @@ def run_init_without_test_surface() -> Callable[..., None]:
 
 TODAYS_MEMORY_VALUES = {
     "outstanding_boost": 0.1,
-    "unremarkable_penalty": 0.01,
-    "stale_factor": 50,
-    "recall_limit": 20,
-    "explore_slots": 2,
-    "challenge_slots": 2,
+    "preflight_cap": 5,
 }
 
 
 @pytest.fixture
 def todays_memory_values(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the memory tools the values they once had in code, for tests of other behaviour than the values.
+    """Give the recall tool the settings it needs, for tests of other behaviour than those values.
 
     Tests of the values themselves write a real ``config.json`` and leave this fixture out.
     """
