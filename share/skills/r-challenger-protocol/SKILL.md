@@ -129,15 +129,15 @@ Every repaired candidate requires a fresh review against its new immutable ident
 
 ## Memory Candidate Routing
 
-Reviewers may recall memory but remain mutation-free. When a review establishes one specific,
-non-obvious, reusable lesson that meets `h-memory-structure`, return exactly one optional candidate
+Reviewers may recall memory but remain mutation-free. When a review observes one procedural or tool fact that
+meets `h-memory-structure`, return exactly one optional candidate
 inside the advisory mapping:
 
 ```yaml
 memory_candidate:
   source_agent: <reviewer's canonical agent name>
   title: <concise title>
-  content: <single actionable lesson with exact evidence locator>
+  content: <single actionable lesson ending with a Seen line as specified in h-memory-structure>
   categories: [<memory categories>]
   confidence: <0.7-0.9>
   where: <project or global: the recommended scope>

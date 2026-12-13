@@ -99,10 +99,11 @@ async def test_saved_lesson_is_curated_approved_recalled_and_refreshed(tmp_path:
     ctx = SimpleNamespace(
         request_context=SimpleNamespace(lifespan_context=AppContext(engine, tmp_path, agents=frozenset({"test-agent"})))
     )
+    content = "Stable content\nSeen: engine.py, save"
     pending = await save_memory(
         ctx,
         title="Revision lesson",
-        content="Stable content",
+        content=content,
         categories=["domain-knowledge"],
         confidence=0.9,
         source_agent="test-agent",
@@ -124,7 +125,7 @@ async def test_saved_lesson_is_curated_approved_recalled_and_refreshed(tmp_path:
     assert approved["state"] == "approved"
     assert approved["approved_at"] == approved["updated_at"] != curated["updated_at"]
     assert approved["revision"] == revision
-    expected = f"## Revision lesson\nEntry ID: `{entry_id}`\nRevision: `{revision}`\nStable content"
+    expected = f"## Revision lesson\nEntry ID: `{entry_id}`\nRevision: `{revision}`\n{content}"
     assert await recall_memory(ctx, agent="test-agent") == expected
     engine.load()
     assert MemoryEngine(tmp_path).get_entry(entry_id) == engine.get_entry(entry_id)

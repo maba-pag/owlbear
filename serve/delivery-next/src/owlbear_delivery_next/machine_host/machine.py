@@ -14,19 +14,22 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_flow.status import RESUME, status
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import data_repo, maintenance
 from owlbear_delivery_next.local_system.slots import Slots
 from owlbear_delivery_next.machine_host.auto_update import Auto
 from owlbear_delivery_next.machine_host.curation import Curation
+from owlbear_delivery_next.machine_host.curation_source import Source
 from owlbear_delivery_next.machine_host.impeccable import Impeccable
 from owlbear_delivery_next.machine_host.onboarding import Onboarding
 from owlbear_delivery_next.machine_host.project import Project, recorded
 from owlbear_delivery_next.machine_host.update import Updater
 from owlbear_delivery_next.machine_host.update_checks import Checks
 from owlbear_delivery_next.runtimes import settings_read, spend_reconcile
-from owlbear_delivery_next.state_store import machine_settings, registry, settings_carry
+from owlbear_delivery_next.settings import profile
+from owlbear_delivery_next.state_store import github_writer, machine_settings, registry, settings_carry
 from owlbear_delivery_next.state_store.store import StoreError
 
 if TYPE_CHECKING:
@@ -90,7 +93,17 @@ class Machine:
             paused=lambda: self.paused,
             admission=lambda: self.lock,  # the stop barrier pause_stop and idle_stop already use
             ownership=self.maintenance,
+            source=self._curation_source,
         )
+
+    def _curation_source(self, folder: str) -> Source | None:
+        """Find the registered clone whose store owns this memory folder."""
+        for project in list(self.projects.values()):
+            if (store := project.store) is not None and store.name == folder:
+                repo = Path(project.entry.path)
+                branch = profile.value(store.read_profile() or Profile(), profile.DEFAULT, "main")
+                return Source(repo, branch, github_writer.of(store, repo).access)
+        return None
 
     def _curation_fence(self) -> str:
         """Why no memory curation starts now: an update's fence, a stop, or a stop when idle, which starts nothing."""
@@ -146,7 +159,7 @@ class Machine:
             h.updating = lambda: self.updating
             h.slots = self.slots
             h.maintenance = self.maintenance
-            h.merged = lambda: self.curation.nudge([h.store.name], "merge")
+            h.merged = lambda at: self.curation.nudge([h.store.name], "merge", at)
             h.curating = self.curation.fence
 
         try:

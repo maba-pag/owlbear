@@ -115,7 +115,7 @@ def _load(machine: Machine) -> None:
             h.updating = lambda: machine.updating
             h.slots = machine.slots
             h.maintenance = machine.maintenance
-            h.merged = lambda: machine.curation.nudge([h.store.name], "merge")
+            h.merged = lambda at: machine.curation.nudge([h.store.name], "merge", at)
             h.curating = machine.curation.fence
 
         p.scheduled = False

@@ -22,6 +22,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
 from owlbear_delivery_next.change_contracts.memory_curation_tools import MemoryCurationResult
+from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.github.provider import FailureCode, ProviderError
 from owlbear_delivery_next.local_system import data_place
@@ -975,12 +976,16 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_
 
 @pytest.mark.browser
 def test_maintenance_curates_a_memory_folder_now_and_shows_its_report(
-    tmp_path: Path, shared_repo, pds, monkeypatch
+    tmp_path: Path, shared_repo, pds, monkeypatch, curation_source
 ) -> None:
     """Item 5 slice 4: each folder of the shared repository with its last run; Curate now runs one at once."""
     root = shared_repo[0]
     monkeypatch.setenv(data_place.VIEW, str(root))
-    shop = registry.register(clone(tmp_path / "shop", origin="https://github.com/acme/shop-site.git"))
+    url = "https://github.com/acme/shop-site.git"
+    clone_path = clone(tmp_path / "shop", origin=url)
+    remote = worktree.git(curation_source.repo, "remote", "get-url", "origin").strip()
+    worktree.git(clone_path, "config", f"url.{remote}.insteadOf", url)
+    shop = registry.register(clone_path)
     curated(root / "shop-site" / "memory", "Run ruff first")
     monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
     monkeypatch.setattr(host.Host, "_launch", lambda _self, _slug: False)
@@ -994,6 +999,8 @@ def test_maintenance_curates_a_memory_folder_now_and_shows_its_report(
             folders = page.locator("#curation li")
             expect(folders).to_have_count(1)
             expect(folders.first).to_contain_text("Never curated.")
+            hint = page.get_by_text("A pending entry waits until the source supports it.", exact=False)
+            expect(hint).to_be_visible()
             folders.first.get_by_role("button", name="Curate shop-site now").click()
             pds.answer(page, "Curate now")
             expect(page.locator("#status")).to_contain_text("Curating shop-site")

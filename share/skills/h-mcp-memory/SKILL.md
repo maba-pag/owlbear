@@ -16,13 +16,14 @@ repeat them. Delivery's `owlbear-curator` role ships its own curation workflow.
 
 | Role | Agents | Available Tools |
 | --- | --- | --- |
-| Outcome owners | the Delivery engine's builder, planner, preparer, updater, shaper | `recall_memory`, `save_memory` (`builder` also assesses) |
+| Outcome owners | the Delivery engine's builder, planner, preparer, shaper | `recall_memory`, `save_memory` (`builder` also assesses) |
 | Read-only reviewers | the Delivery engine's reviewer, challenger, design-judge | `recall_memory`; return candidates to their parent |
 | Memory curator | Delivery's `owlbear-curator` | `list_memories`, `read_memory`, `curate_memory`, `delete_memory`, `commit_memory_batch`, `make_global`, `curation_threshold`; each run is bound to one folder, so it never passes `folder` |
 
-Producers save unscoped pending candidates with any non-blank provenance label; the curator later deduplicates and
-assigns relevance scope. Reviewers stay mutation-free and return qualified `memory_candidate` values to their
-task-owning parent.
+Producers save observed procedural or tool facts with a final `Seen: <place>` line (see `h-memory-structure`).
+They save unscoped pending candidates with any non-blank provenance label; the curator checks at the source,
+deduplicates and assigns relevance scope. Reviewers stay mutation-free and return qualified
+`memory_candidate` values to their task-owning parent.
 
 `approve_memory` is exposed to no agent. The owner approves curated entries on the Delivery engine's Memory page.
 
@@ -30,7 +31,7 @@ task-owning parent.
 
 | Tool | What it does |
 | --- | --- |
-| `save_memory` | Create a `pending`, unscoped entry in the bound project; `where` is only a recommendation |
+| `save_memory` | Create a `pending`, unscoped entry in the bound project; `where` is only a recommendation and `content` must end with `Seen: <place>` |
 | `list_memories` | Metadata of every non-deleted entry, or of the given `states`, with its `revision` and `where` |
 | `read_memory` | One full entry with its `revision`; an error for a `deleted` entry |
 | `recall_memory` | Markdown blocks scoped to one agent, for pre-flight loading |
@@ -54,8 +55,9 @@ a folder; it changes only by `make_global`, and the owner moves an entry back on
 States: `pending -> curated -> approved`, plus the exceptional `contested`, `disputed` and `stale`, and `deleted`.
 
 1. Producers call `save_memory`. Pending entries are unreviewed and invisible to recall.
-2. The curator lists pending entries (`list_memories(states=["pending"])`), reads each, and either curates it with a
-   non-empty `scope_agents` (`pending -> curated`) or deletes it. Its named agents must be vouched for, as below.
+2. The curator lists pending entries (`list_memories(states=["pending"])`) and checks them and the listed stored
+   lessons against the project's source. A pending lesson that can still come true waits for the source to support
+   it. To promote one, use `curate_memory` with a non-empty `scope_agents` and the vouched-for names described below.
 3. The owner approves curated entries on the Memory page. Approved entries are the highest-trust recall candidates.
 4. Assessment can move an entry to `contested`, `disputed` or `stale`. The Memory page lists these first; the owner
    resolves them to `approved` or retires them there. No MCP tool resolves them: `curate_memory` rejects them, and
@@ -191,8 +193,8 @@ content not yet seen.
   user reviews pending entries on the Memory page.
   At or above `curation_threshold()` the curator acts alone, Make global
   included; below it, it skips the entry and leaves it pending.
-- Curation is opportunistic, not an eventual-processing SLA. No durable due
-  state or age scheduler is implied.
+- The machine's run record keeps the pending revisions seen, the last successful source commit and the stored
+  lesson IDs still to check. Those IDs wait for the next run; they do not start one.
 - The pending backlog is visible through
   `list_memories(states=["pending"])`, including `created_at`; the operator is
   responsible for manually invoking the curator when pending age, volume, or

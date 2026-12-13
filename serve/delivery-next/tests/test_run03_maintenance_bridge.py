@@ -294,6 +294,7 @@ def curator(root, **changes):
 
 
 @pytest.mark.parametrize(("resistant", "absent", "held"), [(True, None, True), (False, False, False)])
+@pytest.mark.usefixtures("default_curation_source")
 def test_a_curation_worker_keeps_its_workspace_only_while_its_deadline_lease_is_held(
     bridge, shared_repo, resistant, absent, held
 ):

@@ -6,6 +6,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,17 @@ def git(cwd: Path, *args: str) -> str:
     return subprocess.run(  # noqa: S603 - fixed Git executable and argument vector.
         [GIT, *args], cwd=cwd, capture_output=True, text=True, check=True, timeout=60
     ).stdout
+
+
+@contextmanager
+def detached(repo: Path, commit: str, at: Path) -> Iterator[Path]:
+    """Keep a detached checkout of *commit* at *at* for the caller's work."""
+    git(repo, "worktree", "add", "--quiet", "--detach", str(at), commit)
+    try:
+        yield at
+    finally:
+        git(repo, "worktree", "remove", "--force", str(at))
+        git(repo, "worktree", "prune")
 
 
 def data_root() -> Path:

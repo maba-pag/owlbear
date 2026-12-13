@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.memory_curation_tools import MemoryCurationResult
 from owlbear_delivery_next.change_contracts.models import Change, Environment, Step, StepKind
+from owlbear_delivery_next.change_flow import worktree
 from owlbear_delivery_next.commands import chat_client, cli, mcp_server, setup
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import codebase, data_place, local_home, maintenance, processes
@@ -990,9 +991,9 @@ def test_the_machine_s_settings_are_saved_against_the_revision_the_page_read(htt
     assert (inherit.json()["settings"]["channel"], inherit.json()["resolved"]["channel"]) == (None, "minor")
 
 
-def test_the_maintenance_button_curates_a_memory_folder_now_also_while_paused(http, machine, shared_repo, monkeypatch):
+def test_the_maintenance_button_curates_a_memory_folder_now_also_while_paused(http, machine, curation_runs):
     """Item 5 slice 4: the machine's curation lists the shared repository's memory folders and runs one at once."""
-    _curation_runs(machine, shared_repo, monkeypatch)
+    curation_runs()
     assert machine.paused  # the button runs also while paused (the owner, 2026-10-22)
 
     listed = http.get("/api/next/curation").json()
@@ -1011,22 +1012,36 @@ def test_the_maintenance_button_curates_a_memory_folder_now_also_while_paused(ht
 HELD_SLOT = "0123456789abcdef"
 
 
-def _curation_runs(machine, shared_repo, monkeypatch, gate=None) -> list:
-    """Machine curation with a synthetic run that records each start; *gate* holds it open until set."""
-    (shared_repo[0] / "shop" / "memory").mkdir(parents=True)
-    monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))
-    machine.slots.open()
-    ran = []
+@pytest.fixture
+def curation_runs(machine, shared_repo, monkeypatch, curation_source):
+    """Prepare a registered project with an offline source and a synthetic curation session."""
+    shared = DataRepo(shared_repo[0])
+    monkeypatch.setenv("OWLBEAR_DATA", str(shared.root))
 
-    def run(cfg) -> Run:
-        ran.append(cfg.session_id)
-        if gate is not None:
-            gate.wait(5)
-        return Run(cfg.session_id, ending="result", payload=MemoryCurationResult(summary="ok", entries=[]),
-                   termination=processes.Termination(confirmed=True))  # fmt: skip
+    def prepare(gate=None):
+        (shared.root / "shop" / "memory").mkdir(parents=True)
+        machine.slots.open()
+        ran = []
+        if not machine.projects:
+            entry = registry.Project(id="shop", path=str(curation_source.repo), added_at=datetime.now(UTC))
+            own = machine.projects[entry.id] = project.Project(entry)
+            own.store = Store(curation_source.repo.parent / "shop-store", shared, name="shop")
 
-    machine.curation.run = run
-    return ran
+        def run(cfg) -> Run:
+            ran.append(cfg.session_id)
+            if gate is not None:
+                gate.wait(5)
+            return Run(
+                cfg.session_id,
+                ending="result",
+                payload=MemoryCurationResult(summary="ok", entries=[]),
+                termination=processes.Termination(confirmed=True),
+            )
+
+        machine.curation.run = run
+        return ran
+
+    return prepare
 
 
 def _curation_finished(machine) -> None:
@@ -1037,10 +1052,8 @@ def _curation_finished(machine) -> None:
     pytest.fail("the curation did not finish")
 
 
-def test_a_curate_now_queued_behind_a_step_never_starts_once_a_stop_when_idle_is_asked(
-    machine, shared_repo, monkeypatch
-):
-    ran = _curation_runs(machine, shared_repo, monkeypatch)
+def test_a_curate_now_queued_behind_a_step_never_starts_once_a_stop_when_idle_is_asked(machine, curation_runs):
+    ran = curation_runs()
     assert machine.slots.take(HELD_SLOT, "a-change", 1, 1) == 1  # a step holds the only slot
     machine.curation.start("shop")  # queued behind it
     machine.pause_stop()
@@ -1051,9 +1064,9 @@ def test_a_curate_now_queued_behind_a_step_never_starts_once_a_stop_when_idle_is
 
 
 def test_a_stop_when_idle_landing_right_after_a_curation_grant_stops_it_before_its_run(
-    machine, shared_repo, monkeypatch
+    machine, curation_runs, monkeypatch
 ):
-    ran = _curation_runs(machine, shared_repo, monkeypatch)
+    ran = curation_runs()
     assert machine.slots.take(HELD_SLOT, "a-change", 1, 1) == 1
     grant = machine.slots.take
 
@@ -1070,9 +1083,9 @@ def test_a_stop_when_idle_landing_right_after_a_curation_grant_stops_it_before_i
     assert (ran, machine.idle_stop()) == ([], True)
 
 
-def test_a_curation_admitted_before_a_stop_when_idle_stays_pinned_and_finishes(machine, shared_repo, monkeypatch):
+def test_a_curation_admitted_before_a_stop_when_idle_stays_pinned_and_finishes(machine, curation_runs):
     gate = threading.Event()
-    ran = _curation_runs(machine, shared_repo, monkeypatch, gate)
+    ran = curation_runs(gate)
     machine.curation.start("shop")
     for _ in range(200):
         if ran:
@@ -1087,25 +1100,35 @@ def test_a_curation_admitted_before_a_stop_when_idle_stays_pinned_and_finishes(m
 
 
 def test_a_rename_is_refused_while_memory_curation_works_in_the_folder_and_passes_after(
-    tmp_path, http, machine, shared_repo, monkeypatch
+    tmp_path, http, machine, curation_runs, monkeypatch
 ):
     """#678: the folder never moves under a curator; the same rename passes once its run has ended."""
-    monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))
-    p = add(http, origin(clone(tmp_path / "shop"), "https://github.com/acme/shop.git"))  # its folder: shop
+    data = machine.curation.shared()
+    url = "https://github.com/acme/shop.git"
+    clone_path = origin(clone(tmp_path / "shop"), url)
+    worktree.git(clone_path, "config", f"url.{tmp_path / 'curation-source' / 'remote.git'}.insteadOf", url)
+    p = add(http, clone_path)  # its folder: shop
+    host = machine.projects[p["id"]].host
+    nudged = []
+    with monkeypatch.context() as patch:
+        patch.setattr(machine.curation, "nudge", lambda *args: nudged.append(args))
+        changed = clone_path / "change-worktree"
+        host.merged(changed)
+    assert nudged == [(["shop"], "merge", changed)]
     gate = threading.Event()
-    ran = _curation_runs(machine, shared_repo, monkeypatch, gate)
+    ran = curation_runs(gate)
     machine.curation.start("shop")
     for _ in range(200):
         if ran:
             break
         time.sleep(0.02)
     busy = http.put(f"/p/{p['id']}/api/next/config/folder", json={"name": "acme-shop"})
-    still = (shared_repo[0] / "shop" / "memory").is_dir()
+    still = (data.root / "shop" / "memory").is_dir()
     gate.set()
     _curation_finished(machine)
     moved = http.put(f"/p/{p['id']}/api/next/config/folder", json={"name": "acme-shop"})
     assert (busy.status_code, "memory curation of shop" in busy.json()["detail"], still) == (409, True, True)
-    assert (moved.status_code, (shared_repo[0] / "acme-shop" / "memory").is_dir()) == (200, True)
+    assert (moved.status_code, (data.root / "acme-shop" / "memory").is_dir()) == (200, True)
 
 
 @pytest.mark.parametrize(("old", "both"), [(False, "on"), (True, "paused"), ("false", "on"), ("true", "paused")])

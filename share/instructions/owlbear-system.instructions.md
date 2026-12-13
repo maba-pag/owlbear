@@ -73,7 +73,13 @@ For pre-flight loading, call `recall_memory(agent="{exact-agent-name}")` with ca
 all relevant memory types remain eligible. Add a category filter only when the task intentionally
 needs a narrower subset.
 
-Before completing material work, decide whether you learned a specific, non-obvious, reusable fact that would have improved the work had it been available at the start. If `save_memory` is available and an insight qualifies, load `h-memory-structure` for the content-quality bar and `h-mcp-memory` for tool syntax, then save each distinct insight. Do not save generic advice or information already documented elsewhere. Saving creates a pending candidate; the memory curator owns deduplication, scoping, and retention. If `save_memory` is unavailable, continue without a memory write.
+Before completing material work, decide whether you observed a specific, non-obvious fact about how to run, test
+or probe the project, or about how a tool behaves there, that would have improved the work had it been available
+at the start. If `save_memory` is available and one qualifies, load `h-memory-structure` for the content rules and
+`h-mcp-memory` for the calls, then save each distinct fact, its content ending with a line `Seen: <place>`. Do not
+save design rules, decisions, generic advice or information already documented elsewhere. Saving creates a
+pending candidate; the memory curator checks it at the source and owns deduplication, scoping and retention. If
+`save_memory` is unavailable, continue without a memory write.
 
 Memory provenance is non-blank historical input, not active-agent runtime validation. Curators assess
 content before identity and scope; `*` provenance is anonymous. `curate_memory` scopes an entry to a

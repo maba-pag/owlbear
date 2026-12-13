@@ -54,7 +54,7 @@ async def test_save_accepts_nonblank_provenance_and_defaults_to_unscoped(tmp_pat
     result = await save_memory(
         ctx,
         title="External provenance",
-        content="Curator decides the audience.",
+        content="Curator decides the audience.\nSeen: tools.py, curate_memory",
         categories=[MemoryCategory.PROCESS],
         confidence=0.8,
         source_agent="GitHub Copilot",

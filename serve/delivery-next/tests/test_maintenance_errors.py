@@ -46,10 +46,16 @@ def maintenance(tmp_path, pds):
 
 def start(page, pds, folder="shop"):
     page.get_by_role("button", name=f"Curate {folder} now", exact=True).click()
+    dialog = pds.modal(page)
+    expect(dialog).to_contain_text("against the project's source")
+    expect(dialog).to_contain_text("approved ones included")
+    expect(dialog).to_contain_text("promotes, prunes or makes global alone")
+    expect(dialog).to_contain_text("a project on this machine")
+    expect(dialog).to_contain_text("up to 20 stored entries")
     with page.expect_response(
         lambda r: r.request.method == "GET" and r.url.endswith("/api/next/curation"),
     ) as refreshed:
-        pds.modal(page).get_by_role("button", name="Curate now", exact=True).click()
+        dialog.get_by_role("button", name="Curate now", exact=True).click()
     return refreshed.value.json()["folders"][0]["summary"]
 
 

@@ -29,6 +29,8 @@ from owlbear_delivery_next.state_store.curation_runs import FolderRun
 from owlbear_delivery_next.state_store.layers import layered
 from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, update_layer
 
+pytestmark = pytest.mark.usefixtures("default_curation_source")
+
 GAP = "prefs.ci_poll_seconds"
 UNSET = f"settings unset: {GAP}; fill them in on the Settings page"
 HELD = "a-change"

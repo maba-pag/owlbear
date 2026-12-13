@@ -346,6 +346,11 @@ def test_clean_copy_refuses_a_check_that_depends_on_an_untracked_file(change_rep
     (change_repo / "local-marker").touch()
     assert git(change_repo, "status", "--porcelain") == ""
     subprocess.run(["/bin/sh", "check.sh"], cwd=change_repo, check=True)
+    commit = worktree.head(change_repo)
+    with project_checks.detached(change_repo, commit) as clean:
+        assert (clean.name, worktree.head(clean)) == ("repo", commit)
+        assert git(clean, "rev-parse", "--abbrev-ref", "HEAD").strip() == "HEAD"
+    assert not clean.exists()
     cfg = sdk_adapter.Session(
         kind=StepKind.BUILD, worktree=change_repo, session_id="clean-copy", message="", resume=False,
         policy=Policy(change_repo, write=True), observe=lambda: worktree.observe(change_repo, "main", base), checks=(),

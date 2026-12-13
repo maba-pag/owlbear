@@ -118,7 +118,7 @@ async def test_mutation_tools_translate_busy_errors_from_another_process(
             lambda: tools.save_memory(
                 ctx,
                 title="Blocked save",
-                content="Not written.",
+                content="Not written.\nSeen: storage.py, write",
                 categories=["domain-knowledge"],
                 confidence=0.9,
                 source_agent="test-agent",

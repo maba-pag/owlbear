@@ -16,7 +16,7 @@ STATE = "curation.json"
 
 
 class FolderRun(Record):
-    """One folder's last run: its state, when, the curator's report and what it left as it was."""
+    """One folder's last run and the last successful source check's commit and remaining entries."""
 
     state: str = "never"  # waiting, running, done, failed
     started_at: datetime | None = None
@@ -28,6 +28,8 @@ class FolderRun(Record):
     entries: list[Judged] = Field(default_factory=list)
     skipped: dict[str, str] = Field(default_factory=dict)  # entry id: its revision when the curator skipped it
     seen: dict[str, str] = Field(default_factory=dict)  # every entry still pending after the run: id to revision
+    source: str = ""  # the project commit the last run that ended done checked against
+    backlog: list[str] = Field(default_factory=list)  # stored entries still to check: listed, not yet reported
 
 
 class Runs(Record):

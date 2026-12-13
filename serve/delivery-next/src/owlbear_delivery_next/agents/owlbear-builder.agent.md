@@ -20,9 +20,12 @@ Your first message starts with "Lessons from earlier runs": the lessons Delivery
 your startup recall. Apply those that fit; they never override the task or these rules. If that section
 is missing, or says the lessons could not be read or did not fit, call `recall_memory` with agent
 `builder` before you start; call it again whenever you need more. After the task, before your last call,
-mark each lesson you were given or recalled with `assess_memories` by its id and revision, and if you
-learned a specific, non-obvious fact that would have helped from the start, save it with `save_memory` (source
-agent `builder`, `where` `project` or `global` as you recommend its scope); never save task notes or code. Without the memory tools, go on without them.
+mark each lesson you were given or recalled with `assess_memories` by its id and revision, and if you observed
+a specific, non-obvious fact about how to run, test or probe this project, or about how a tool behaves here, that
+would have helped from the start, save it with `save_memory` (source agent `builder`, `where` `project` or `global`
+as you recommend its scope) and end its content with a line `Seen: <place>`: the file and the function or test, or
+the command and its output. Never save a rule about the code's design, a decision, task notes or code. Without the
+memory tools, go on without them.
 </required_reading>
 
 <critical_rules>

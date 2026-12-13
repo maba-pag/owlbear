@@ -11,6 +11,7 @@ import hashlib
 import json
 from typing import TYPE_CHECKING
 
+from owlbear_delivery_next.machine_host.curation_block import SOURCE_UNAVAILABLE
 from owlbear_delivery_next.state_store.work_block import UNREADABLE
 
 if TYPE_CHECKING:
@@ -119,8 +120,8 @@ def same_snapshot(project: str, snapshot: str, seen: tuple[str, ...]) -> Callabl
 def refused(run: FolderRun) -> bool:
     """Whether a failed row, or its waiting copy, is a refusal main writes only before any session and SDK call.
 
-    A fixed refusal ends as it starts; an unset setting may also be found in the session's own check, later. Equal
-    times alone prove nothing: a generic failure gets them when the clock gives one value.
+    A fixed refusal ends as it starts. An unset setting or an unavailable source can be found after grant, later.
+    Equal times alone prove nothing: a generic failure gets them when the clock gives one value.
     """
     if run.state not in {"failed", "waiting"} or run.started_at is None or run.ended_at is None:
         return False
@@ -128,7 +129,7 @@ def refused(run: FolderRun) -> bool:
     if reason in REFUSALS or reason.startswith(UNREADABLE):  # main's block of unreadable settings, too
         return run.ended_at == run.started_at
     unset = reason == SUBAGENTS_UNSET or (reason.startswith(UNSET[0]) and reason.endswith(UNSET[1]))
-    return unset and run.ended_at >= run.started_at
+    return (unset or reason.startswith(SOURCE_UNAVAILABLE)) and run.ended_at >= run.started_at
 
 
 def _at(when: datetime | None) -> str:

@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import psutil
@@ -54,7 +55,6 @@ from owlbear_delivery_next.workflow_steps.project_checks import settle as settle
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from contextlib import AbstractContextManager
-    from pathlib import Path
 
     from owlbear_delivery_next.change_contracts.models import Change, Environment
     from owlbear_delivery_next.change_flow.loop import PrState, Seen
@@ -170,7 +170,8 @@ class Host:
         self.draining: Callable[[], bool] = lambda: False  # the owner's stop when idle: environments go too
         self.closed: Callable[[], bool] = lambda: False  # the machine or this project stops: nothing starts at all
         self.updating: Callable[[], str] = lambda: ""  # the machine's update fence: why nothing starts now
-        self.merged: Callable[[], None] = lambda: None  # a Change's pull request merged: the machine may curate memory
+        # a Change's pull request merged: the machine may curate memory; it gets the Change's worktree
+        self.merged: Callable[[Path], None] = lambda _at: None
         # the machine's curation holds a folder while it moves; it yields why that folder cannot move now, else ''
         self.curating: Callable[[str], AbstractContextManager[str]] = lambda _f: contextlib.nullcontext("")
         self.passing: set[str] = set()  # Changes whose next step runs while paused (TD-287, TD-303)
@@ -349,7 +350,8 @@ class Host:
             state, moved = (state if state in {"merged", "closed", "misdelivered"} else None), False
         c, _ = self.store.fold(lock, slug, now, state, moved=moved, leave=queue.barrier(self.store, self.repo))
         if state == "merged" and prior.step.kind != StepKind.CLEANUP and c.step.kind == StepKind.CLEANUP:
-            self.merged()  # its project's memory may hold what the Change's agents saved (item 5 slice 4)
+            # its project's memory may hold what the Change's agents saved, or name a file the Change changed
+            self.merged(Path(c.names.worktree))
         if moved:
             self.pr_seen.pop(slug, None)  # not applied again to the merge step's next offer
         c = self._woken(self._pull(lock, c, now) if not paused or self.owner_runs() else c, now)

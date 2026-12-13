@@ -7,6 +7,10 @@ CLI dependency. Suitable for embedding in MCP servers and the Delivery engine's 
 **Use this guide when:** you need to extend file-backed memory storage, entry lifecycle rules, or the
 engine API used by MCP and the Memory page.
 
+The MCP save tool records observed procedural or tool facts with a final `Seen: <place>` line (see the
+[lesson content rules](../../share/skills/h-memory-structure/SKILL.md)). The curator checks lessons against the
+project's source. The evidence line is part of the content, not a file field; the engine still reads older entries.
+
 Package map: [serve/README.md](../README.md) · Project README: [README.md](../../README.md)
 
 ---

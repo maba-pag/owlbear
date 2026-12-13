@@ -19,6 +19,7 @@ from owlbear_memory.errors import (
     TransitionError,
     ValidationError,
 )
+from owlbear_memory.evidence import has_seen_line
 from owlbear_memory.models import (
     AssessmentReceipt,
     AssessmentResult,
@@ -50,6 +51,7 @@ __all__ = [
     "check_slot_efficiency",
     "compute_score",
     "entry_score",
+    "has_seen_line",
     "repair_duplicate_ids",
     "selection",
     "validate_scope_agents",

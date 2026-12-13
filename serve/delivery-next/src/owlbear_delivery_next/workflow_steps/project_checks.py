@@ -35,14 +35,11 @@ RETRY_FAILED = (
 @contextmanager
 def detached(repo: Path, commit: str) -> Iterator[Path]:
     """Make a fresh detached copy of a commit, in a temporary folder as repo/."""
-    with TemporaryDirectory(prefix="owlbear-check-") as root:
-        at = Path(root) / "repo"
-        worktree.git(repo, "worktree", "add", "--quiet", "--detach", str(at), commit)
-        try:
-            yield at
-        finally:
-            worktree.git(repo, "worktree", "remove", "--force", str(at))
-            worktree.git(repo, "worktree", "prune")
+    with (
+        TemporaryDirectory(prefix="owlbear-check-") as root,
+        worktree.detached(repo, commit, Path(root) / "repo") as at,
+    ):
+        yield at
 
 
 def prove(

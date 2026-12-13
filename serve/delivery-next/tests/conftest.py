@@ -39,6 +39,8 @@ from owlbear_delivery_next.local_system import data_repo, git_run, local_home
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.local_system.processes import Termination
+from owlbear_delivery_next.machine_host.curation import Curation
+from owlbear_delivery_next.machine_host.curation_source import Source
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.runtimes import model_choices, sdk_adapter, spend_reconcile
@@ -644,6 +646,29 @@ def shared_repo(tmp_path: Path, _shared_template: Path) -> tuple[Path, Path]:
     """A shared repository clone whose origin names ``github.com/acme/owlbear-data``; git pushes to a local bare one."""
     _copy(_shared_template, tmp_path, "remote.git", "owlbear-data")
     return tmp_path / "owlbear-data", tmp_path / "remote.git"
+
+
+@pytest.fixture
+def curation_source(tmp_path: Path, _shared_template: Path) -> Source:
+    """A project clone with its own local origin and a default branch, separate from the lesson store."""
+    project = tmp_path / "curation-source"
+    _copy(_shared_template, project, "remote.git", "owlbear-data")
+    clone = project / "owlbear-data"
+    _git(clone, "remote", "set-url", "origin", str(project / "remote.git"))
+    return Source(clone, "main", lambda: Access.LOCAL)
+
+
+@pytest.fixture
+def default_curation_source(monkeypatch, curation_source) -> None:
+    """Supply the shared offline project to stand-alone curation tests that do not exercise project lookup."""
+    init = Curation.__init__
+
+    @functools.wraps(init)
+    def with_source(self, *args, **kwargs):
+        kwargs.setdefault("source", lambda _folder: curation_source)
+        init(self, *args, **kwargs)
+
+    monkeypatch.setattr(Curation, "__init__", with_source)
 
 
 @pytest.fixture(scope="session")

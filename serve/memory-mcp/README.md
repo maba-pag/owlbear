@@ -1,6 +1,11 @@
 # owlbear-memory-mcp — Memory MCP Server
 
-MCP server for agent institutional memory. Pipeline and ideation agents record learnings after tasks; a dedicated curator agent reviews, scopes, and promotes entries; the human operator approves. Approved, curated and contested entries surface during agent pre-flight via `recall_memory`; Delivery's step sessions get them in their first message instead, chosen by the memory package's shared policy (`owlbear_memory.selection`), and recall when that message says they could not be read or did not fit, or for more.
+MCP server for agent institutional memory. Agents save observed procedural or tool facts with a final
+`Seen: <place>` line (see [lesson content rules](../../share/skills/h-memory-structure/SKILL.md)). The curator checks
+entries against the project's source before scoping and promoting them; the human operator approves. Approved,
+curated and contested entries surface during agent pre-flight via `recall_memory`; Delivery's step sessions get them
+in their first message instead, chosen by the memory package's shared policy (`owlbear_memory.selection`), and recall
+when that message says they could not be read or did not fit, or for more.
 
 Storage is file-based: each entry is a markdown file with YAML frontmatter in the memory store that
 [Configuration](#configuration) describes. The MCPServer app name and VS Code registration key are both `owlbear-memory`.
@@ -62,7 +67,7 @@ stale     ──[resolve*]──► approved    [delete: soft → deleted]
 
 | Tool | Description |
 | --- | --- |
-| `save_memory` | Create an unscoped `pending` entry from self-reported provenance and the saver's recommended scope (`where`: `project` or `global`); recognition is not authorization |
+| `save_memory` | Create an unscoped `pending` entry from self-reported provenance and the saver's recommended scope (`where`: `project` or `global`); refuses content without a final `Seen: <place>` line |
 | `list_memories` | List metadata sorted by curation priority, including each entry's `revision`; filters: `states`, `categories`, `scope_agents` |
 | `read_memory` | Read one full entry by `entry_id`, including its `revision`; errors on deleted entries |
 | `recall_memory` | Identity-bearing markdown blocks scoped to one agent (`## title`, `Entry ID`, `Revision` immediately after the ID, then optional contested state/challenge lines and body; contested entries add one `Challenge task:` line per record); three-pool slot allocation (explore, challenge, regular) with final sort by `(state_rank, -score, id)`, where the score is worked out per request from confidence, the ratings and the owner's current points; the explore and challenge slots and the default limit come from the `memory` block of the global settings, and the tool refuses, naming them, when one is unset |

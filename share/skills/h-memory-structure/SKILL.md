@@ -62,7 +62,7 @@ MCP memory is canonical.
 | --- | --- |
 | Standard post-task reflection | Write MCP via `save_memory` |
 | MCP tool unavailable or errors | Proceed without memory write; do not use `/memories/` fallback |
-| Curation pass | Read MCP pending entries and promote durable insights into MCP |
+| Curation pass | Check pending entries and selected stored lessons against their project's source |
 | Pre-flight knowledge load | MCP only (`recall_memory(agent="{agent_name}")`); a Delivery step gets them in its first message instead |
 
 The always-loaded `owlbear-system.instructions.md` Memory Governance section triggers post-work
@@ -124,17 +124,20 @@ handling, relevance scoping, and pruning in Delivery's `owlbear-curator` role.
 
 ## Content-Quality Bar
 
-An entry **passes** if all of the following are true:
+Save only a specific, non-obvious fact about how to run, test or probe this project, or how a tool behaves
+here, that you or a reviewer working for you observed. End the content with one line `Seen: <place>`: the
+repository path and function, test or heading, or the command and its output. When no source file can show
+the tool's behaviour, quote the command and output and follow them with "(the source cannot show it)".
+Never save code design rules, decisions, plan notes, task notes or code.
 
-- Cites a specific task ID, file path, or tool name (not abstract advice)
-- Actionable: an agent can apply it in the next 30 seconds without further research
-- Non-obvious: not in the standard Python/FastAPI/MCP documentation
-- Single insight: one problem–solution pair, not a list of tips
+Write one actionable lesson, not a list of tips. A task ID or tool name on its own does not locate the
+evidence. The curator checks the place against the project's source; a new lesson that can still come true
+waits until the source supports it.
 
 An entry **fails** if any of the following are true:
 
 - Generic: "always write tests", "use type hints", "be careful with async"
-- No citation: no task ID, file, or tool mentioned
+- No place where the fact was observed
 - Unvouched named scope: an agent the memory server does not know and no other curated or approved
   entry is scoped to; `curate_memory` refuses it
 - Duplicate: substantially the same as an existing approved entry

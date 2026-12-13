@@ -127,7 +127,10 @@ def test_every_worker_role_has_its_own_agent_file_or_is_explicitly_pending() -> 
 @pytest.mark.parametrize("role", AGENTS)
 def test_each_agent_explains_exactly_its_grants_and_names_only_granted_tools(role) -> None:
     _, body = preload.agent_file(role)
-    assert audit(granted(role), body) == []
+    grants = granted(role)
+    assert audit(grants, body) == []
+    if role == tools.CURATOR:
+        assert set(grants) & SDK_TOOLS == {"view", "glob", "grep"}
 
 
 def test_only_the_producing_roles_may_save_copilot_memories() -> None:
