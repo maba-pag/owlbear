@@ -765,3 +765,29 @@ tag for the old code in surviving callers and mixed test files rather than overw
 Read the tag for Delivery's `settings/config.py`, `state_store/{layers,store,registry,machine_settings,work_block}.py`,
 `project_host/{config_routes,host}.py`, `runtimes/settings_read.py`, `workflow_steps/lookup.py`,
 `machine_host/`, `web/pages/config/`, Updates, the guides and tests.
+
+## settings-read
+
+The pass at the machine host's start and every hour, and the same pass on opening Settings or choosing
+Read again. It brought the shared checkout current, checked settings and the machine registry, listed models,
+recorded failures and raised notices for Global changes made elsewhere. Settings and Changes showed the
+notices until dismissal. The inert `~/.owlbear/settings-read.json` can still contain old values.
+
+Tag: `parked/settings-read`, the last commit on `main` containing the subsystem before it was parked.
+
+To restore the removed files from the repository root, run `git checkout parked/settings-read -- <paths>`
+with these repository-relative paths:
+
+- `serve/delivery-next/src/owlbear_delivery_next/runtimes/settings_read.py`
+- `serve/delivery-next/src/owlbear_delivery_next/runtimes/settings_seen.py`
+- `serve/delivery-next/src/owlbear_delivery_next/web/pages/config/reads.mjs`
+- `serve/delivery-next/src/owlbear_delivery_next/web/pages/changes/elsewhere.mjs`
+- `serve/delivery-next/tests/test_settings_read.py`
+
+Compare mixed files with the tag rather than replacing them. Under the Delivery package, compare
+`machine_host/{app,demo,machine,project,serve}.py`, `project_host/{api,config_routes}.py`,
+`state_store/{layers,store}.py`, `runtimes/model_choices.py`,
+`web/pages/config/{groups,layers,main,names,sections,state}.mjs` and `web/pages/changes/list.mjs`.
+Under `serve/delivery-next/tests/`, compare `test_config_api.py`, `test_data_repo.py`, `test_demo.py`,
+`test_owlbear_command.py`, `test_settings_page.py` and `test_shared_pages.py`. The model failure and
+same-file publication cases moved from `test_settings_read.py` to `test_config_api.py` and `test_data_repo.py`.
