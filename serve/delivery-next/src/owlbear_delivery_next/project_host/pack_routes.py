@@ -100,7 +100,7 @@ def overview(store: Store) -> list[dict[str, Any]]:
         {"name": "Engine update", "where": "Updates", "href": "/updates/owlbear", "built": True,
          "recorded": False, "last": None,
          "note": "OwlBear updates itself when idle, announced on open pages; Start update now on Updates, OwlBear "
-                 "updates at once. When it updates is set on Global in Settings: Machine and requires sharing."},
+                 "updates at once. When it updates is set on Global in Settings: Machine."},
         {"name": "Backlog triage", "where": "Backlog", "href": "/backlog", "built": True, "recorded": False,
          "last": None, "note": "Triage items in the Backlog tab; Delivery keeps no run record for it."},
     ]  # fmt: skip

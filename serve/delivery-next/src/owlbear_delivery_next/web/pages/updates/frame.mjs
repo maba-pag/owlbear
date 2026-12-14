@@ -51,8 +51,7 @@ function often(u) {
     + `${all.unsettled}.` : "";
   const unticked = all.unticked ? ` The last look whether a check is due failed: ${all.unticked}.` : "";
   return html`<p-text id="check-settings" size="sm">${timing}
-    How often is set on Global in ${settingsLink()}. Editing requires shared settings.
-    ${lost}${unkept}${unsettled}${unticked}</p-text>`;
+    How often is set on Global in ${settingsLink()}.${lost}${unkept}${unsettled}${unticked}</p-text>`;
 }
 
 // The state the page shows: once two failed checks are shown, the check could not answer, so it is never current

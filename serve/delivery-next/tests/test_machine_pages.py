@@ -1433,8 +1433,7 @@ def test_updates_say_update_checks_that_started_afresh_whole(monkeypatch, capsys
         shown = page.locator("#check-settings")
         expect(shown).to_be_visible()
         told = (
-            r"It looks [^\n]*\.\s+How often is set on Global in Settings: Machine\. "
-            r"Editing requires shared settings\.\s+Earlier check results were lost: "
+            r"It looks [^\n]*\.\s+How often is set on Global in Settings: Machine\. Earlier check results were lost: "
         )
         assert re.fullmatch(told + re.escape(f"{unrestored}."), shown.text_content())
         assert said == []
@@ -1516,7 +1515,7 @@ def test_updates_say_update_checks_that_could_not_be_kept_set_or_looked_at_whole
         finally:
             released.set()
     frequency = r"The check interval could not be read\." if failing == "unsettled" else r"It looks [^\n]*\."
-    lead = frequency + r"\s+How often is set on Global in Settings: Machine\. Editing requires shared settings\.\s+"
+    lead = frequency + r"\s+How often is set on Global in Settings: Machine\. "
     assert re.fullmatch(lead + re.escape(told), text)
     assert said == []
     line = r"^\d\d:\d\d:\d\dZ (update checks.*?)\n(?=\d\d:\d\d:\d\dZ |\Z)"

@@ -43,7 +43,7 @@ async function start() {
     after: "Delivery stays paused or running as it is. A failure before the switch leaves this version running. Once "
       + "switched there is no undo: OwlBear never goes back to an older version; a fix comes with a later one.",
     instead: `OwlBear keeps running ${machineState()?.updated || "this version"}; whether it updates by itself is set `
-      + "on Global in Settings: Machine. Editing requires shared settings." });
+      + "on Global in Settings: Machine." });
   if (!yes) return;
   Object.assign(own, { busy: true, error: "" });
   show();
@@ -123,7 +123,7 @@ function updatePart() {
       ${progress(r)}
     </div>
     <p-text id="owlbear-settings" size="sm">The update channel, whether OwlBear updates by itself and how often it
-      looks are on Global in ${settingsLink()}. Editing requires shared settings.</p-text>
+      looks are on Global in ${settingsLink()}.</p-text>
   </section>`;
 }
 
