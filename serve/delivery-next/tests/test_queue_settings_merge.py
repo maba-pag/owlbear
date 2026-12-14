@@ -61,7 +61,7 @@ def store(tmp_path: Path, monkeypatch) -> Store:
 def set_prefs(store: Store, **values) -> None:
     """The owner's preference edit: an owner-intent save, asserted to publish and to be the effective value."""
     notice = store.save(
-        store.config_path, Layer, lambda cur: cur.model_copy(update={"prefs": Prefs(**values)}), "owner", owner=True
+        store.config_path, Layer, lambda cur: cur.model_copy(update={"prefs": Prefs(**values)}), "owner"
     )
     assert notice == ""
     assert store.read_config().prefs == Prefs(**values)

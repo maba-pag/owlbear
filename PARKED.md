@@ -695,3 +695,35 @@ Read the tag for the old code in Memory's `engine.py`, `selection.py` and `__ini
 `tools.py` and `server.py`, and Delivery's `runtimes/lessons.py`, `settings/{config,recommendations}.py`,
 `machine_host/demo_home.py`, `web/pages/config/{layers,names,panels,state}.mjs` and `web/memory.html`, and for
 the old instructions, agent files, documentation and tests.
+
+## settings-imports
+
+The one-time imports of merge and cleanup preferences and role overrides, the automatic settings write
+guards with their publication hold and pending record, the carry of built-in settings and the move of
+machine settings into Global, the converters for older settings and profile formats, the backlog's move
+to GitHub issues, and support for old machine file names and formats. Nothing took their place.
+
+Tag: `parked/settings-imports`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/settings-imports -- <paths>` with their full repository-relative paths.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `local_system/publication_hold.py`
+- `settings/prefs_import.py`
+- `state_store/backlog_migrate.py`
+- `state_store/config_save.py`
+- `state_store/pending_intents.py`
+- `state_store/prefs_import.py`
+
+Under `serve/delivery-next/tests/`:
+
+- `test_owner_pending_authority.py`
+- `test_prefs_claim_two_clones.py`
+- `test_publication_hold.py`
+- `test_startup_prefs_import.py`
+
+Read the tag for the old code in `state_store/{profile_share,roles_move,settings_carry,registry}.py`,
+`settings/migrations.py`, `local_system/data_repo.py` and `project_host/config_routes.py`;
+`profile_repair` still writes `roles-moved`, which no runtime code reads.

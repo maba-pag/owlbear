@@ -80,9 +80,7 @@ def clone(path: Path) -> Store:
 def poll_interval(store: Store, seconds: int | None) -> None:
     """The project's own layer sets the CI poll interval, or leaves it to the layers under it (unset)."""
     prefs = Prefs(ci_poll_seconds=seconds)
-    assert (
-        store.save(store.config_path, Layer, lambda la: la.model_copy(update={"prefs": prefs}), "t", owner=True) == ""
-    )
+    assert store.save(store.config_path, Layer, lambda la: la.model_copy(update={"prefs": prefs}), "t") == ""
 
 
 @dataclass

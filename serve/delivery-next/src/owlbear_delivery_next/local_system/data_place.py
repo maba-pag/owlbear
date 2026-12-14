@@ -1,7 +1,7 @@
 """Where this machine's shared data repository lives, and how it gets there (D-01M5ZET8ZH2TY1GNPDQJ6SKCPM).
 
-A pointer file, ``data.json`` in OwlBear's folder, names the checkout; ``common.json``, its name before the
-repository's rename, moves to it once. Without a pointer, ``~/.owlbear/data`` is used when it is a checkout. A clone
+A pointer file, ``data.json`` in OwlBear's folder, names the checkout.
+Without a pointer, ``~/.owlbear/data`` is used when it is a checkout. A clone
 address is adopted from a checkout of it or cloned into ``~/.owlbear/data``; a folder the owner names overrides it.
 A move of the checkout is recorded in the pointer before it starts, so an interrupted one is finished or undone, and no
 reader uses either copy meanwhile. Updates and uninstalling never remove what the pointer names.
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import logging
 import os
 import re
 import shutil
@@ -22,20 +21,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 from owlbear_delivery_next.git import command_failure
-from owlbear_delivery_next.local_system import git_run, local_home, publication_hold
+from owlbear_delivery_next.local_system import git_run, local_home
 from owlbear_delivery_next.local_system.data_repo import VIEW, DataRepo, DataRepoError, _git, _top, remote_identity
 from owlbear_delivery_next.local_system.storage_io import atomic_write, fsync_dir, open_lock
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-POINTER, OLD_POINTER = local_home.POINTER, local_home.OLD_POINTER
+POINTER = local_home.POINTER
 CLONE_SECONDS, INVENTORY_SECONDS = 900, 20
 HELD = "refs/owlbear/curation"  # a refused memory curation run's edits, never pushed (#746)
 CLONING = ".data-clone-"  # a clone in progress beside its place; never published, so a leftover one goes
 # A clone address rather than a folder: a scheme (https://, ssh://, file://) or scp's user@host:path
 _URL = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://|^[^/\s@]+@[^/\s:]+:")
-_log = logging.getLogger(__name__)
 
 
 class BusyError(DataRepoError):
@@ -108,10 +106,8 @@ def _write(record: dict[str, str]) -> None:
 
 
 def stored() -> dict[str, str] | None:
-    """The pointer as recorded, ``data.json`` else the old ``common.json``; None without either. Never writes."""
-    path = pointer()
-    found = _parse(path)
-    return found if found is not None else _parse(path.with_name(OLD_POINTER))
+    """Read the recorded pointer, or return None if it is absent."""
+    return _parse(pointer())
 
 
 def configured_root() -> Path | None:
@@ -131,8 +127,8 @@ def configured_root() -> Path | None:
 def protected() -> list[Path]:
     """Every folder that holds or may hold the shared data: the pointer's checkout and a move's ends, and the default.
 
-    Read from the pointer files directly, the old one included, so a check before any migration still sees them; an
-    unreadable pointer is an error, never an empty answer. A checkout's Git folder counts too, wherever it lies.
+    Read from the pointer file directly; an unreadable pointer is an error, never an empty answer. A checkout's Git
+    folder counts too, wherever it lies.
     """
     record = stored() or {}
     named = [record.get(key, "") for key in ("repository", "moving_from", "moving_to")]
@@ -172,27 +168,6 @@ def misplaced(root: Path) -> str:
     return ""
 
 
-def _move_old(path: Path, *, held: bool = False) -> None:
-    """Move the pointer's old ``common.json`` to *path* once: written atomically, then the old file removed.
-
-    It takes `pointer_lock` unless the caller *held* it; while another writer holds it, it waits for a later read.
-    """
-    old = path.with_name(OLD_POINTER)
-    if path.exists() or not old.is_file():
-        return
-    if not held:
-        with contextlib.suppress(BusyError), pointer_lock():
-            _move_old(path, held=True)
-        return
-    try:
-        atomic_write(path, old.read_text())
-        old.unlink(missing_ok=True)
-    except OSError as exc:
-        msg = f"the pointer {old} could not be moved to {path}: {command_failure.failure(exc)}"
-        raise DataRepoError(msg) from exc
-    _log.warning("moved the shared repository's pointer %s to %s", old, path)
-
-
 def locate() -> DataRepo | None:
     """The shared repository: the host's view when one is passed down, else the pointer's, else ``~/.owlbear/data``.
 
@@ -207,8 +182,7 @@ def locate() -> DataRepo | None:
 def _configured() -> DataRepo | None:
     """`locate` for this machine as configured, whatever view a process was given."""
     path = pointer()
-    _move_old(path)
-    record = stored()  # the old pointer still, while another writer holds the lock
+    record = stored()
     if record is None:
         place = default()
         if not place.exists():
@@ -259,7 +233,6 @@ def point(root: Path) -> DataRepo:
         msg = f"{root} is not a git repository's top folder"
         raise DataRepoError(msg)
     with pointer_lock():
-        _move_old(pointer(), held=True)
         if (record := _parse(pointer())) and record.get("moving_to"):
             raise DataRepoError(_unready(pointer(), record))
         _write(_final(root))
@@ -374,8 +347,7 @@ def _failed(url: str, why: str) -> NoReturn:
 
 
 def settle() -> str:
-    """Move the old pointer, drop a leftover clone, finish or undo a move; the caller holds `pointer_lock`."""
-    _move_old(pointer(), held=True)
+    """Drop a leftover clone and finish or undo a move; the caller holds `pointer_lock`."""
     for leftover in local_home.root().glob(f"{CLONING}*"):
         if not holds_data(leftover):  # an older `owlbear data` accepted any checkout, even one named like this
             shutil.rmtree(leftover, ignore_errors=True)
@@ -457,8 +429,6 @@ def inventory(shared: DataRepo) -> list[str]:
         lines.append(f"{len(stashed)} stash(es)")
     if runs := curated.stdout.splitlines():
         lines.append(f"{len(runs)} refused memory curation run(s) held under {HELD}")
-    if held := publication_hold.refusal(shared, until):
-        lines.append(f"an automatic change is held: {held}")
     lines += [f"linked worktree: {p}" for p in worktrees(root)]
     return lines
 

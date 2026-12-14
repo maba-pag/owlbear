@@ -61,10 +61,10 @@ def test_each_memory_value_keeps_to_its_bounds(name, value, ok):
             MemoryValues.model_validate({name: value})
 
 
-def test_reading_old_global_then_partial_and_complete_values_never_rewrites_the_file(tmp_path, monkeypatch):
+def test_reading_global_then_partial_and_complete_values_never_rewrites_the_file(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "BASE", None)
     path = tmp_path / "config.json"
-    original = json.dumps({"format": 20, "curator_threshold": 90, "sessions": 2}).encode()
+    original = json.dumps({"format": config.CONFIG_FORMAT, "curator_threshold": 90, "sessions": 2}).encode()
     path.write_bytes(original)
     glob = read_layer(path, GlobalLayer)
     eff = resolve(glob, Layer())

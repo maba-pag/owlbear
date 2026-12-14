@@ -171,17 +171,28 @@ def test_the_scrub_drops_credential_and_repository_selectors_and_keeps_transport
     assert env == {"SSH_AUTH_SOCK": "/s", "GIT_SSH_COMMAND": "ssh -i k", "GIT_SSH": "ssh", "PATH": "/bin"}
 
 
-def test_a_format_1_registry_gets_the_default_machine_settings_and_a_save_writes_format_2(home):
-    """TD-243, TD-288, TD-300: the machine's own settings; a page's save names the revision it read."""
-    (home / registry.MACHINE).write_text('{"format": 1, "projects": [], "resumed_at": null}')
+def test_the_registry_refuses_an_old_format_and_drops_retired_fields_on_save(home):
+    path = home / registry.MACHINE
+    path.write_text('{"format": 1, "projects": [], "resumed_at": null}')
+    with pytest.raises(RegistryError) as old:
+        registry.load()
+    assert str(old.value) == f"{path} has format 1, older than 9: OwlBear v2.56 is the last version that reads it"
+    retired = {
+        "settings_moved": True,
+        "settings_moving": {"sessions": 2},
+        "settings_pending": "old notice",
+        "global_written": ["old digest"],
+    }
+    path.write_text(json.dumps({"format": 9, "settings": {"sessions": 3}} | retired))
     loaded = registry.load()
-    assert (loaded.format, loaded.settings) == (1, registry.Settings())
+    assert (loaded.format, loaded.settings) == (9, registry.Settings(sessions=3))
     rev = registry.revision(loaded.settings)
     chosen = registry.Settings(channel="major", update_while_paused=False)
     registry.configure(chosen, rev)
     with pytest.raises(RegistryError, match="changed since this page loaded them"):
         registry.configure(registry.Settings(), rev)
     assert (registry.load().format, registry.load().settings) == (registry.MACHINE_FORMAT, chosen)
+    assert retired.keys().isdisjoint(json.loads(path.read_text()))
 
 
 def test_paths_outside_owlbear_name_the_runtime_alias_so_a_later_version_serves_them(home, tmp_path):

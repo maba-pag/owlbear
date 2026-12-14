@@ -235,12 +235,7 @@ edit there with the Global layer chosen, unless it sets its own, which you set w
 machine layer chosen; with a project chosen they show read-only, as in use. Each start of OwlBear first
 brings the shared repository up to date, so a machine follows what another one saved. With one unset in both, the
 machine does not update by itself, curate automatically or start agent sessions, and no project's work starts. That
-includes the hours between checks for OwlBear updates. The first start after this change moves the values in `machine.json` into the global
-settings where those have none, then clears them, so every machine follows Global; a later machine copies nothing. Until
-that is published (the shared repository is offline, or Global has an edit you have not saved),
-**Settings → This machine** says why, the machine keeps its own values, and the next start tries
-again. If another machine changed the global settings meanwhile, nothing is undone for you: the
-page names the shared repository, where you publish or undo this machine's change by hand.
+includes the hours between checks for OwlBear updates.
 
 ## Upgrading OwlBear
 
@@ -248,7 +243,9 @@ OwlBear's versions are Git tags such as `v1.0`. OwlBear installs a new version b
 one, checks it, and switches only while nothing runs; it never moves to an older version.
 
 Version 2 does not read or convert the Changes of version 1, finished or not. Settings, profiles, decisions,
-memory and the spend history carry over.
+memory and the spend history carry over. A settings layer, a project profile or `machine.json` in an older
+format is refused: OwlBear v2.56 is the last version that reads those, and it writes the current format when
+it saves them.
 
 - By default it takes every new minor version after 15 minutes without use, announced on open
   pages 2 minutes ahead. **Settings → This machine** chooses major versions only, and whether it

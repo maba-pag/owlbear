@@ -36,7 +36,6 @@ from owlbear_delivery_next.project_host.host import ENDING, Host, HostRecord, Ru
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.state_store import (
     decision_store,
-    profile_share,
     project_home,
     registry,
 )
@@ -313,44 +312,6 @@ def test_owlbears_own_clone_is_its_own_kind_by_its_data_folder_and_nothing_about
         (unopened.id, unopened.path, "other", "consumer", "failed"),
     ]
     assert [p.model_dump().keys() for p in registry.load().projects] == [{"id", "path", "added_at"}] * 3
-
-
-@pytest.mark.parametrize(
-    "bad",
-    [
-        '{"format": 1, "roles": {"reviewer": {"model": "r-1", "effort": "bogus"}}}',
-        "{not json",
-    ],
-    ids=["invalid-role", "unreadable"],
-)
-def test_an_unreadable_role_source_in_a_shared_project_fails_visibly_and_imports_once_repaired(
-    http, machine, shared_repo, monkeypatch, bad
-):
-    """A shared project whose local role source cannot be inspected fails with its repair reason, adopts nothing, and
-    imports once the source is repaired; its Settings request is refused, never answered as fresh or green."""
-    monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))
-    shop = origin(clone(shared_repo[0].parent / "shop"), "https://github.com/acme/shop.git")
-    p = registry.register(shop)
-    root = Store.open(shop).root
-    (root / "profile.json").write_text(bad)
-    machine.load_all()
-
-    shown = {x["name"]: x for x in http.get("/api/next/projects").json()["projects"]}
-    assert shown["shop"]["state"] == "failed"
-    assert "its Delivery state cannot be opened" in shown["shop"]["reason"]
-    assert "then reopen" in shown["shop"]["reason"]
-    blocked = http.get(f"/p/{p.id}/api/next/config")
-    assert blocked.status_code == 404
-    assert blocked.json()["detail"].startswith("shop is failed: ")
-    assert not list(shared_repo[0].glob("*/config.json"))
-    root = project_home.located(shop)
-    assert not (root / profile_share.ROLES_MOVED).exists()
-
-    (root / "profile.json").write_text('{"format": 1, "roles": {"reviewer": {"model": "r-1", "effort": "max"}}}')
-    machine.retry()
-    assert http.get(f"/p/{p.id}/api/next/config").status_code == 200
-    assert Store.open(shop).read_config().agents["reviewer"].model == "r-1"
-    assert (root / profile_share.ROLES_MOVED).exists()
 
 
 def running_step(path: Path, sessions: int = 0) -> Path:
@@ -657,19 +618,18 @@ def test_a_project_that_fails_to_load_says_why_whole_in_its_reason(  # noqa: PLR
     assert (shown["state"], shown["reason"]) == ("failed", f"{said}: {whole}")
 
 
-def test_a_settings_carry_that_fails_is_kept_and_said_whole(machine, monkeypatch, whole_error, capsys) -> None:
-    """#971: a failed settings carry is kept whole for the Settings page and said whole in the log."""
+def test_failed_settings_catch_up_is_logged_whole(machine, monkeypatch, whole_error, capsys, shared_repo) -> None:
     error = RuntimeError(whole_error)
     error.add_note("a note on the failure")
 
-    def raising(_say):
+    def raising(_shared):
         raise error
 
-    monkeypatch.setattr(machine_module, "_switched", raising)
-    machine.carry()
-    why = f"the settings carry failed: RuntimeError: {whole_error}\na note on the failure"
-    assert registry.load().settings_pending == why
-    said = re.escape(f"settings: {why}; tried again at the next start\n")
+    monkeypatch.setattr(machine_module.data_repo, "locate", lambda: DataRepo(shared_repo[0]))
+    monkeypatch.setattr(machine_module.settings_carry, "sync", raising)
+    machine.catch_up_settings()
+    why = f"RuntimeError: {whole_error}\na note on the failure"
+    said = re.escape(f"settings: the shared repository could not be brought current: {why}\n")
     assert re.fullmatch(rf"\d\d:\d\d:\d\dZ {said}", capsys.readouterr().out)
 
 
@@ -714,12 +674,9 @@ def test_shared_data_notice_needs_a_usable_configured_checkout_not_absence_or_a_
     data_place.pointer().write_text(json.dumps({"repository": str(tmp_path / "missing")}))
     assert data_place.describe().kind == "problem"
     assert http.get("/api/next/projects").json()["unshared"] == noticed
-    data_place.pointer().unlink()
-    legacy = data_place.pointer().with_name(data_place.OLD_POINTER)
-    legacy.write_text(json.dumps({"repository": str(clone(tmp_path / "data"))}))
+    data_place.pointer().write_text(json.dumps({"repository": str(clone(tmp_path / "data"))}))
     assert http.get("/api/next/projects").json()["unshared"] == ""
     assert data_place.pointer().is_file()
-    assert not legacy.exists()  # describe retains its one-time migration
 
 
 def test_a_failed_pass_loading_projects_again_is_kept_whole_until_one_passes(
@@ -1129,15 +1086,6 @@ def test_a_rename_is_refused_while_memory_curation_works_in_the_folder_and_passe
     moved = http.put(f"/p/{p['id']}/api/next/config/folder", json={"name": "acme-shop"})
     assert (busy.status_code, "memory curation of shop" in busy.json()["detail"], still) == (409, True, True)
     assert (moved.status_code, (data.root / "acme-shop" / "memory").is_dir()) == (200, True)
-
-
-@pytest.mark.parametrize(("old", "both"), [(False, "on"), (True, "paused"), ("false", "on"), ("true", "paused")])
-def test_format_4s_one_curation_switch_becomes_a_setting_per_trigger(old, both) -> None:
-    raw = {"channel": "minor", "update_when_idle": True, "update_while_paused": True, "curate_while_paused": old,
-           "sessions": 4}  # fmt: skip
-    settings = registry.Settings.model_validate(raw)
-    assert (settings.curate_after_merge, settings.curate_when_idle) == (both, both)
-    assert "curate_while_paused" not in settings.model_dump()
 
 
 CHAT_USE = {chat_contract.HEADER: str(chat_contract.CHAT), "x-owlbear-use": "chat"}

@@ -115,7 +115,6 @@ def test_a_cross_layer_invalid_policy_keeps_the_detail_page_and_reports_the_faul
             config.Layer,
             lambda cur: cur.model_copy(update={"agents": {"shaper": bad}}),
             "setup",
-            owner=True,
         )
         == ""
     )

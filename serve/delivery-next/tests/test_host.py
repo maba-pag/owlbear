@@ -513,7 +513,6 @@ def declare(store) -> Preparation:
             Layer,
             lambda layer: layer.model_copy(update={"preparations": [none]}),
             "setup",
-            owner=True,
         )
         == ""
     )
@@ -641,10 +640,7 @@ def test_a_recipe_for_another_check_or_other_inputs_is_kept_as_context_and_an_ag
 def test_a_project_without_a_preparation_option_stops_and_neither_reuses_nor_prepares(store, tmp_path, reusable):
     _fake, agents = reusable
     assert (
-        store.save(
-            store.config_path, Layer, lambda layer: layer.model_copy(update={"preparations": []}), "setup", owner=True
-        )
-        == ""
+        store.save(store.config_path, Layer, lambda layer: layer.model_copy(update={"preparations": []}), "setup") == ""
     )
     step(store, tmp_path)
     after = store.read("c1")
@@ -762,7 +758,7 @@ def test_a_not_served_check_is_handed_over_with_no_launch_preparation_or_agent(s
     monkeypatch.setattr(check, "dispose", lambda _e: {})
     given(store, tmp_path)
     if given is _no_option:  # the project's last agent slot is taken: the hand-over needs none
-        one = store.save(store.config_path, Layer, lambda x: x.model_copy(update={"sessions": 1}), "", owner=True)
+        one = store.save(store.config_path, Layer, lambda x: x.model_copy(update={"sessions": 1}), "")
         assert one == ""
         assert fake.host.slots.take(session_slots.project(fake.host), "c2", 1, 1) == 1
 

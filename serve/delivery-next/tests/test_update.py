@@ -603,9 +603,9 @@ def test_a_version_goes_once_two_newer_ones_were_active_and_no_lease_holds_it(mo
     assert not (local_home.root() / local_home.VERSIONS / "v0.1").exists()
 
 
-@pytest.mark.parametrize("pointer", ["data.json", "common.json"])
-def test_a_version_holding_the_shared_data_is_never_removed_and_data_beside_the_versions_survives(pointer):
+def test_a_version_holding_the_shared_data_is_never_removed_and_data_beside_the_versions_survives():
     home = local_home.root()
+    pointer = local_home.POINTER
     for tag in ("v0.1", "v0.2", "v0.3", "v0.4"):
         (version(tag) / versions.ACTIVATED).touch()
     (home / local_home.RUNTIME).symlink_to(home / local_home.VERSIONS / "v0.4")

@@ -1,6 +1,5 @@
-"""Code ships no settings defaults (the owner, 2026-10-23): unset values, their errors and the one-time carry."""
+"""Unset settings and the work that requires them."""
 
-import json
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,7 +21,7 @@ from owlbear_delivery_next.machine_host import curation, curation_block
 from owlbear_delivery_next.settings import carried, config, profile, roles, rounds
 from owlbear_delivery_next.settings.config import GlobalLayer, Layer, Prefs, SettingsUnset, resolve
 from owlbear_delivery_next.state_store import settings_carry
-from owlbear_delivery_next.state_store.store import StoreError, read_layer
+from owlbear_delivery_next.state_store.store import read_layer
 from owlbear_delivery_next.workflow_steps import (
     cleanup,
     decisions_gate,
@@ -98,41 +97,15 @@ def _git(root, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()  # noqa: S603, S607
 
 
-def test_todays_built_in_values_are_carried_into_global_once_keeping_what_it_sets(shared_repo):
-    shared = DataRepo(shared_repo[0])
-    shared.global_path.write_text(json.dumps({"format": 2, "agents": {"builder": {"model": "gpt-6-luna"}},
-                                              "runtimes": {}, "widths": [1440]}))  # fmt: skip
-    _git(shared.root, "add", "-A")
-    _git(shared.root, "commit", "-qm", "an old global layer")
-    assert settings_carry.due(shared)
-
-    settings_carry.carry(shared)
-
-    glob = read_layer(shared.global_path, GlobalLayer)
-    assert (glob.agents["builder"].model, glob.agents["builder"].effort, glob.widths) == (
-        "gpt-6-luna",
-        "medium",
-        [1440],
-    )
-    assert (glob.sessions, glob.pr_marker, glob.curator_threshold) == (2, True, 95)
-    assert json.loads(shared.global_path.read_text())["format"] == config.CONFIG_FORMAT >= config.CARRIED_FORMAT
-    assert _git(shared.root, "log", "-1", "--format=%s") == "settings: today's built-in values carried into Global"
-    assert _git(shared.root, "status", "--porcelain") == ""
-    head = _git(shared.root, "rev-parse", "HEAD")
-    assert (settings_carry.due(shared), settings_carry.carry(shared)) == (False, "")
-    assert _git(shared.root, "rev-parse", "HEAD") == head  # once: nothing more
-
-
 @pytest.mark.usefixtures("no_base")
-def test_a_carried_global_resolves_every_setting(shared_repo):
+def test_global_values_resolve_and_absent_values_remain_unset(shared_repo):
     shared = DataRepo(shared_repo[0])
-    settings_carry.carry(shared)  # no Global file yet: today's values in full
-    prefs = {f"prefs.{key}" for key in config.Prefs.model_fields}  # owner-set, never carried (no code defaults)
+    shared.global_path.write_text(carried.layer().model_dump_json())
+    prefs = {f"prefs.{key}" for key in config.Prefs.model_fields}
     later = {f"agents.quality-judge.{f}" for f in ("model", "effort", "context", "minutes", "subagents")}
-    later |= set(roles.USER_CONFIG)  # the owner sets them; never carried (2026-10-27)
-    later |= {f"memory.{name}" for name in config.MemoryValues.model_fields}  # the owner's numbers: saved once by him
-    later.add("github_account")  # TD-402: set through "Use recommended" or by hand, never carried
-    later.add("agents.shaper.challenge_wait")  # D-01M6P1685N1R5W2PPV5SHKR2H0: added after the carry, never carried
+    later |= set(roles.USER_CONFIG)
+    later |= {f"memory.{name}" for name in config.MemoryValues.model_fields}
+    later |= {"github_account", "agents.shaper.challenge_wait"}
     assert set(resolve(read_layer(shared.global_path, GlobalLayer), Layer()).missing) == prefs | later
 
 
@@ -173,7 +146,7 @@ def test_the_decision_gate_asking_for_an_unset_setting_asks_the_owner(monkeypatc
 @pytest.mark.usefixtures("no_base")
 def test_curation_never_starts_with_its_threshold_or_role_unset(shared_repo):
     shared = DataRepo(shared_repo[0])
-    settings_carry.carry(shared)
+    shared.global_path.write_text(carried.layer().model_dump_json())
     glob = read_layer(shared.global_path, GlobalLayer)
     switches = "load_user_instructions, load_user_skills, load_user_memory"
     assert switches in curation_block.unset_block(lookup.machine(shared)).text()
@@ -214,37 +187,12 @@ def test_each_unset_user_config_switch_refuses_every_step_session_but_not_the_pa
     assert settings.page()[key] is None  # the Settings page shows it, unset
 
 
-def test_a_carry_whose_commit_failed_is_committed_at_the_next_start_never_filled_again(shared_repo, monkeypatch):
+def test_sync_leaves_corrupt_unsaved_global_untouched(shared_repo):
     shared = DataRepo(shared_repo[0])
-    with monkeypatch.context() as m:
-        m.setattr(DataRepo, "publish", lambda *_a: "the commit failed")
-        assert settings_carry.carry(shared) == "the commit failed"
-    assert _git(shared.root, "status", "--porcelain")  # filled, left uncommitted
-    cleared = read_layer(shared.global_path, GlobalLayer).model_copy(update={"sessions": None}).model_dump_json()
-
     head = _git(shared.root, "rev-parse", "HEAD")
-    shared.global_path.write_text("{ not json")  # an invalid layer is never published
-    with pytest.raises(StoreError):
-        settings_carry.carry(shared)
+    shared.global_path.write_text("{ not json")
+    assert "the global settings have an edit that is not saved" in settings_carry.sync(shared)
     assert (_git(shared.root, "rev-parse", "HEAD"), shared.global_path.read_text()) == (head, "{ not json")
-
-    shared.global_path.write_text(cleared)  # the owner cleared a carried value before the retry
-    assert settings_carry.due(shared)
-    settings_carry.carry(shared)
-    assert _git(shared.root, "status", "--porcelain") == ""
-    assert _git(shared.root, "log", "-1", "--format=%s") == "settings: today's built-in values carried into Global"
-    assert read_layer(shared.global_path, GlobalLayer).sessions is None
-
-    shared.global_path.write_text(read_layer(shared.global_path, GlobalLayer).model_copy(
-        update={"sessions": 7}).model_dump_json())  # fmt: skip
-    head = _git(shared.root, "rev-parse", "HEAD")
-    assert (settings_carry.due(shared), settings_carry.carry(shared)) == (False, "")  # a later edit: a save's to share
-    assert _git(shared.root, "rev-parse", "HEAD") == head
-    shared.global_path.unlink()  # deleted after the carry committed: never carried again
-    assert (settings_carry.due(shared), settings_carry.carry(shared), shared.global_path.exists()) == (False, "", False)
-    _git(shared.root, "add", "-A")
-    _git(shared.root, "commit", "-qm", "the owner deletes Global")  # a committed deletion too
-    assert (settings_carry.due(shared), settings_carry.carry(shared), shared.global_path.exists()) == (False, "", False)
 
 
 @pytest.mark.usefixtures("no_base")

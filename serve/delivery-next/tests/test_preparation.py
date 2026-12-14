@@ -1,6 +1,5 @@
 """TD-96, TD-107: declared test preparation, the owner's permissions, the frozen snapshot and the preparer's patch."""
 
-import json
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -28,7 +27,7 @@ from owlbear_delivery_next.change_flow.worktree import git
 from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.settings.config import CONFIG_FORMAT, Layer, resolve
+from owlbear_delivery_next.settings.config import Layer, resolve
 from owlbear_delivery_next.state_store.store import Lock, Store, StoreError
 from owlbear_delivery_next.workflow_steps import prepare, worker_questions
 
@@ -806,29 +805,6 @@ def test_cleanup_cannot_replace_an_unverified_preparer_stop(env, monkeypatch):
     stopped = store.read("c2")
     assert (stopped.outcome.exit, stopped.stop.action, stopped.spend.credits) == (Exit.STOP, "End processes 17", 1)
     assert prepare.edits(repo) == []
-
-
-def test_an_old_project_layer_with_a_seed_command_loads_without_it(tmp_path):
-    store = Store(tmp_path)
-    store.config_path.write_text(json.dumps({"format": 1, "seed": "npm run seed", "widths": [1600]}))
-    layer = store.read_config()
-    assert (layer.format, layer.widths, "seed" in layer.model_dump()) == (CONFIG_FORMAT, [1600], False)
-    assert "seed" not in store.settings().model_dump()
-    with pytest.raises(ValidationError, match="seed"):
-        Layer.model_validate({"format": 3, "seed": "npm run seed"})
-
-
-def test_an_old_layers_designer_settings_become_the_design_judges(tmp_path):
-    store = Store(tmp_path)
-    store.config_path.write_text(json.dumps({"format": 2, "agents": {"designer": {"model": "g-2", "effort": "low"}}}))
-
-    layer = store.read_config()
-
-    assert (layer.format, list(layer.agents)) == (CONFIG_FORMAT, ["design-judge"])  # TD-169
-    assert (store.settings().agents["design-judge"].model, store.settings().sources["agents.design-judge.model"]) == (
-        "g-2",
-        "project",
-    )
 
 
 def test_the_edits_of_a_preparer_whose_runner_died_are_discarded_before_any_later_step(env):

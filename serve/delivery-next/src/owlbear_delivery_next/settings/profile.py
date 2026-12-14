@@ -35,7 +35,7 @@ STRICT, RESOLUTION = "github:strict-checks", "github:conversation-resolution"
 WORKFLOWS, DECLARED = "ci:workflows", "ci:declared"
 METHOD, DELETE, HOOKS = "merge:method", "cleanup:delete-remote-branch", "git:pre-push-hook"
 POLL, WINDOW, ASK = "poll:ci-seconds", "ci:start-window-seconds", "merge:ask-before"
-SETTINGS = {METHOD: "", DELETE: "no", POLL: "20", WINDOW: "300", ASK: "no"}  # R15: legacy owner settings, import-only
+SETTINGS = {METHOD, DELETE, POLL, WINDOW, ASK}  # preferences belong on the Settings page
 LINT = "lint"
 CONFIRMED = "owner confirmed"
 OBSERVED = "; observed: "
@@ -300,7 +300,7 @@ def _ci(repo: Path) -> dict[str, ProfileEntry]:
 
 
 def detect(repo: Path, gh: Provider, previous: Profile | None) -> Profile:
-    """Detect the profile; owner settings, install and allow entries and still-valid confirmations are kept."""
+    """Detect the profile, keeping undetected entries and still-valid confirmations."""
     prev = previous or Profile()
     r = gh.read_repository()
     host = urlparse(r.url).hostname or "github.com"
@@ -318,12 +318,7 @@ def detect(repo: Path, gh: Provider, previous: Profile | None) -> Profile:
         **package_entries(repo),
         **rule_entries(rules),
     }
-    for key in SETTINGS:  # legacy owner settings stay verbatim; only the one-time import reads them (R15)
-        if key in prev.entries:
-            entries[key] = prev.entries[key]
     for key, old in prev.entries.items():
-        if key in SETTINGS:
-            continue
         new = entries.get(key)
         if new is None:
             if not _detected(key):

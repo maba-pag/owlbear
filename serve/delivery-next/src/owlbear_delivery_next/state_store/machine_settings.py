@@ -84,9 +84,7 @@ def update_check_inputs(sources: tuple[Path, ...] = ()) -> Inputs:
     if root is not None:
         paths.extend((root, root / data_repo.CONFIG))
     if view is None:
-        paths.extend(
-            (home / data_place.POINTER, home / data_place.OLD_POINTER, *_config_roots(root or Path.cwd()), *sources)
-        )
+        paths.extend((home / data_place.POINTER, *_config_roots(root or Path.cwd()), *sources))
         if root is not None:
             paths.extend((root / ".git", root / ".git/config", root / ".git/commondir"))
     return (

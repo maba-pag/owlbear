@@ -18,7 +18,6 @@ from owlbear_decisions.validate import validate_repo
 from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.commands import chat_client, mcp_server
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.local_system import publication_hold
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import api
@@ -935,7 +934,6 @@ def test_completion_can_publish_over_an_unrelated_remote_decision_change(owner, 
     assert arrived == [unrelated.id]
     assert got.status_code == 200
     assert got.json()["receipts"][0]["published"] is True
-    assert not publication_hold.recorded(shared, None)
     git(other.root, "pull", "-q", "--ff-only")
     seen = decision_store.load(other, "owlbear").snapshot
     assert seen.get(chosen.id).decision.state is State.SPENT

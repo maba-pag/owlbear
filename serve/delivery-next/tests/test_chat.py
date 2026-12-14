@@ -323,7 +323,6 @@ def test_a_brief_with_clicks_waits_for_its_capture_and_a_declared_test_preparati
             Layer,
             lambda layer: layer.model_copy(update={"preparations": [option]}),
             "setup",
-            owner=True,
         )
         == ""
     )
@@ -685,7 +684,7 @@ def settled(c, launch):
 def test_new_change_returns_at_once_and_the_page_polls_the_launch_on_the_projects_shaper(tmp_path):
     store = Store(tmp_path)
     setup = Layer(agents={"shaper": Agent(model="gpt-6-luna", effort="max")})
-    assert store.save(store.config_path, Layer, lambda _layer: setup, "setup", owner=True) == ""
+    assert store.save(store.config_path, Layer, lambda _layer: setup, "setup") == ""
     opening = Opening({"state": "open", "warning": "could not remove it"})
     c = launcher(store, opening)
     started = c.post("/api/next/new-change").json()

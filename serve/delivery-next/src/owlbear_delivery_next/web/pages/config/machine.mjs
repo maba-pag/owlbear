@@ -147,11 +147,8 @@ function machineControls() {
       its own (choose This machine above to set this machine's). Save them with the global
       defaults.</p-text>${keys.map(sharedControl)}`;
   }
-  const notice = state.machine.resolved?.notice, pending = state.machine.pending;
+  const notice = state.machine.resolved?.notice;
   return html`${notice ? html`<p-text id="machine-notice" size="xs" color="error">${notice}</p-text>` : nothing}
-    ${pending ? html`<p-text id="machine-pending" color="error">Moving this machine's settings into the global ones
-      is not done: ${pending}. OwlBear tries again at its next start (<code>owlbear restart</code>); until then
-      this machine keeps its own values.</p-text>` : nothing}
     ${keys.map((key) => (state.layer === "machine" ? ownControl : heldElsewhere)(key))}
     ${state.layer === "machine" ? html`<div class="row">${button("Save machine settings", saveMachine, {
       busy: state.machineSaving, variant: state.machineDraft ? "primary" : "secondary",

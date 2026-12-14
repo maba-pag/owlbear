@@ -251,9 +251,3 @@ def add(
         evidence: A Change, step, session, path or URL.
     """
     return Namespace(command="backlog", action="add", title=title, text=text, source=source, evidence=evidence or [])
-
-
-@backlog.command
-def migrate() -> Namespace:
-    """Once: move the file entries into GitHub issues, then delete the files."""
-    return Namespace(command="backlog", action="migrate")

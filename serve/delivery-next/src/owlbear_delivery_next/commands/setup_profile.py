@@ -84,8 +84,8 @@ def saved(store: Store, say: Callable[[str], object]) -> Saved:
 
     *source* is the digest of this clone's old profile file when its role overrides cannot be inspected, or ``absent``
     when only the shared profile is unreadable; *target* is the digest of the shared profile it is confirmed against.
-    Readability and those digests come from one observation of the same bytes, taken now, so a stale open-time error
-    never offers a replacement for a file that reads. A readable profile is never replaced for its old roles.
+    Readability and those digests come from one observation of the same bytes.
+    A readable profile is never replaced for its old roles.
     """
     reason: StoreError | None = None
     try:
@@ -96,9 +96,6 @@ def saved(store: Store, say: Callable[[str], object]) -> Saved:
     # unshared: the shared profile is this same local file, so its target is the bytes just observed
     target, target_now = roles_move.snapshot(profile_share.path(store)) if store.shared else (digest, now)
     if now is None:
-        if store.deferred_roles is not None:
-            msg = "the old profile can be read now; run setup again to review it"
-            raise StoreError(msg)
         if reason is None:
             return prev, False, "", ""
         if store.shared and digest == profile_share.ABSENT:  # the shared profile alone is unreadable

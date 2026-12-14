@@ -152,6 +152,11 @@ def _formats(what: str, layers: list[Path]) -> list[str]:
             continue
         if value > CONFIG_FORMAT:
             found.append(f"{what} in {layer} have format {value}, newer than this version's {CONFIG_FORMAT}")
+        elif 0 < value < CONFIG_FORMAT:
+            found.append(
+                f"{what} in {layer} have format {value}, older than this version's {CONFIG_FORMAT}: "
+                "OwlBear v2.56 is the last version that reads them"
+            )
     return found
 
 

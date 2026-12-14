@@ -25,7 +25,7 @@ from owlbear_delivery_next.impeccable import pack_files
 from owlbear_delivery_next.local_system import data_repo, git_files, local_home, preload, text_files
 from owlbear_delivery_next.runtimes import readiness, window_files
 from owlbear_delivery_next.settings import ci_consent, roles
-from owlbear_delivery_next.state_store import github_writer, prefs_import, profile_repair
+from owlbear_delivery_next.state_store import github_writer, profile_repair
 from owlbear_delivery_next.state_store.store import Store
 
 if TYPE_CHECKING:
@@ -284,7 +284,7 @@ def run(
     (``project_folder``).
     """
     store, python, say = (
-        Store.open(repo, repair=True),
+        Store.open(repo),
         str(local_home.stable(Path(sys.executable))),
         lambda t: sys.stdout.write(t + "\n"),
     )
@@ -347,7 +347,6 @@ def _settle(
     check_command: Callable[[Profile], bool],
     prof: Profile,
 ) -> int:
-    prefs_import.run(store)
     say(f"Profile v{prof.version} confirmed and saved in {store.root}")
     if not check_command(prof):
         return 1

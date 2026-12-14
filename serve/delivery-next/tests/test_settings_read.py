@@ -113,10 +113,8 @@ def as_saved(model_id: str) -> GlobalLayer:
     return GlobalLayer.model_validate({"format": CONFIG_FORMAT, **builder(model_id)})
 
 
-def _diverge(w: World) -> str:
+def _edit(w: World) -> str:
     (w.root / "config.json").write_text(layer(**builder("mine")))
-    git(w.root, "add", "config.json")
-    git(w.root, "commit", "-q", "-m", "this machine's unpublished Global")
     return str(w.root)
 
 
@@ -158,7 +156,7 @@ def _models(w: World) -> str:
 
 ELSEWHERE = '"elsewhere"'
 CASES = [  # what breaks, the source named, the Global value the read then finds (None: Global is as before)
-    pytest.param(_diverge, settings_read.SHARED, '"mine"', id="sync-refuses"),  # the checkout's own, not pulled
+    pytest.param(_edit, settings_read.SHARED, '"mine"', id="sync-refuses"),  # the checkout's own, not pulled
     pytest.param(_no_remote, settings_read.SHARED, None, id="fetch-fails"),
     pytest.param(_models, settings_read.MODELS, ELSEWHERE, id="models"),
     pytest.param(_settings_json, settings_read.MACHINE, ELSEWHERE, id="machine-layer"),
@@ -183,8 +181,8 @@ def test_each_source_s_failure_is_named_while_the_others_update(world, breaks, s
 
     assert [f.source for f in got.failures] == [source]
     assert place in got.failures[0].error
-    if breaks is _hand_edit:
-        assert settings_carry.EDITED in got.failures[0].error
+    if breaks in (_hand_edit, _edit):
+        assert "the global settings have an edit that is not saved" in got.failures[0].error
     assert any(line.startswith(f"settings read: {source} failed at {place}") for line in world.said)
     assert (got.succeeded_at, got.read_at > first.read_at) == (first.succeeded_at, True)
     assert ids(reader) == (["m1"] if source == settings_read.MODELS else ["m1", "m2"])
@@ -468,7 +466,7 @@ def test_each_source_s_typed_error_is_shown_whole(world, tmp_path, monkeypatch, 
     machine = local_home.root() / "settings.json"
     exc, mp, place = {
         "locate": (data_repo.DataRepoError(whole_error), (data_repo, "locate"), "the shared settings location"),
-        "sync": (registry.RegistryError(whole_error), (settings_carry, "sync"), str(world.root)),
+        "sync": (data_repo.DataRepoError(whole_error), (settings_carry, "sync"), str(world.root)),
         "global": (StoreError(whole_error), (settings_read, "read_layer_settled"), str(world.root / "config.json")),
         "machine": (registry.RegistryError(whole_error), (settings_read.machine_settings, "current"), ""),
         "layer": (StoreError(whole_error), (settings_read, "read_layer"), str(machine)),

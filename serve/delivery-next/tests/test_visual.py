@@ -636,7 +636,6 @@ def test_the_verdict_matrix_routes_a_design_fail_by_the_setting(flow, correct, s
             config.Layer,
             lambda cur: cur.model_copy(update={"design_failures": setting}),
             "setup",
-            owner=True,
         )
         == ""
     )
@@ -887,7 +886,6 @@ def test_a_changes_before_screenshots_fix_its_widths_so_every_after_shot_has_its
             config.Layer,
             lambda cur: cur.model_copy(update={"widths": [1600]}),
             "setup",
-            owner=True,
         )
         == ""
     )
@@ -923,7 +921,6 @@ def test_a_capture_is_judged_from_png_blob_attachments_and_passes(flow):
             config.Layer,
             lambda cur: cur.model_copy(update={"widths": [1600]}),
             "setup",
-            owner=True,
         )
         == ""
     )
@@ -1022,7 +1019,6 @@ def test_a_visual_accept_without_the_model_check_is_withdrawn_once_the_capture_m
             config.Layer,
             lambda cur: cur.model_copy(update={"widths": [1600]}),
             "setup",
-            owner=True,
         )
         == ""
     )
@@ -1033,7 +1029,6 @@ def test_a_visual_accept_without_the_model_check_is_withdrawn_once_the_capture_m
             config.Layer,
             lambda cur: cur.model_copy(update={"widths": asked.visual_rounds[-1].widths}),
             "setup",
-            owner=True,
         )
         == ""
     )

@@ -38,7 +38,6 @@ CONFIG_FORMAT = 23  # 3 renamed the designer to design-judge (TD-169); 4 minutes
 # 21 the memory values Global holds: the ratings' points, the stale factor, the purge age and the recall limits;
 # 22 the account a project's GitHub writes are made by (TD-402);
 # 23 the shaper's wait before Delivery starts a missing brief challenge (D-01M6P1685N1R5W2PPV5SHKR2H0)
-CARRIED_FORMAT = 10  # a Global layer below it has not had the built-in values carried in (``settings_carry.carry``)
 ROLES: tuple[Role, ...] = tuple(
     role
     for role in get_args(Role.__value__)
@@ -120,8 +119,6 @@ class Layer(Record):
 
     format: int = CONFIG_FORMAT
     prefs: Prefs | None = None  # R15: layered per field, project over machine over global; never a code default
-    prefs_imported: bool = False  # R15: the legacy import filled this project layer; a retry never fills again
-    roles_moved: bool = False  # the old profile's roles were merged in the same write; kept by every later write
     agents: dict[SettingsRole, Agent] = Field(default_factory=dict)
     widths: list[int] | None = None
     preparations: list[Preparation] | None = None  # TD-96: the project's test-copy options, owner-declared
@@ -225,7 +222,6 @@ class GlobalLayer(WideLayer):
     curator_threshold: int | None = Field(default=None, ge=50, le=100)  # percent: the curator decides alone at or above
     memory: MemoryValues | None = None
     machine: MachineValues | None = None  # every machine's settings, each machine may set its own
-    machine_moved: bool | None = None  # a machine's settings were moved in once (2026-10-23); no machine copies again
 
 
 class MachineLayer(WideLayer):

@@ -213,7 +213,7 @@ def _update_while_paused() -> bool:
 
 def _shared_notice(machine: Machine) -> str:
     if machine.unshared:
-        place = data_place.describe()  # may migrate the legacy pointer; never rebinds loaded Stores
+        place = data_place.describe()  # never rebinds loaded Stores
         if place.root is not None and place.kind in {"default", "override"} and not place.problem:
             machine.unshared = ""
     return machine.unshared
@@ -368,7 +368,6 @@ def machine_values(machine: Machine) -> dict[str, Any]:
         "paused": machine.paused, "resumed_at": saved.resumed_at, "login_item": login,
         "settings": saved.settings.model_dump(), "settings_rev": registry.revision(saved.settings),
         "resolved": machine_settings.current(saved.settings).model_dump(),  # with Global's, unset ones listed
-        "pending": saved.settings_pending,  # why moving this machine's settings into Global is not done yet
         "legacy": [str(p) for p in versions.legacy()],
     }  # fmt: skip
 

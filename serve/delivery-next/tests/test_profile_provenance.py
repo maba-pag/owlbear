@@ -271,7 +271,6 @@ def test_adoption_preserves_an_existing_own_overlay_without_publishing_it(shared
     root = tmp_path / "clone-store"
     local = Store(root)
     local.write_profile(Profile(version=1, entries={profile.PUSH: ProfileEntry(state="known", value="yes")}))
-    (root / profile_share.ROLES_MOVED).write_text("roles already migrated\n")
     adopted = Store(root, DataRepo(shared), "shop-site")
     profile_share.adopt(adopted)
     assert profile.value(adopted.read_profile(), profile.PUSH) == "yes"
@@ -280,13 +279,13 @@ def test_adoption_preserves_an_existing_own_overlay_without_publishing_it(shared
     assert (root / "profile.json.moved").exists()
 
 
-def test_invalid_legacy_adoption_is_not_published_as_an_unparsed_fallback(shared, tmp_path):
+def test_invalid_legacy_adoption_is_not_published_as_an_unparsed_fallback(shared, tmp_path, caplog):
     root = tmp_path / "bad-store"
     root.mkdir()
     (root / profile_share.PROFILE).write_text("{damaged")
-    (root / profile_share.ROLES_MOVED).write_text("roles already migrated\n")
-    with pytest.raises(StoreError):
-        profile_share.adopt(Store(root, DataRepo(shared), "shop-site"))
+    profile_share.adopt(Store(root, DataRepo(shared), "shop-site"))
+    assert str(root / profile_share.PROFILE) in caplog.text
+    assert "state of profile is unreadable: JSONDecodeError:" in caplog.text
     assert not (shared / "shop-site" / profile_share.PROFILE).exists()
     assert (root / profile_share.PROFILE).read_text() == "{damaged"
 
@@ -390,7 +389,6 @@ def _legacy_named_recheck(shared, tmp_path, monkeypatch, raw, pr):
     observed = raw.entries[profile.DECLARED]
     binding = hashlib.sha256(json.dumps([observed.state, observed.value, observed.evidence]).encode()).hexdigest()
     payload = raw.model_dump(mode="json")
-    payload["format"] = 5
     payload["entries"][profile.DECLARED] = {
         "state": "known",
         "value": "lint",
@@ -400,7 +398,7 @@ def _legacy_named_recheck(shared, tmp_path, monkeypatch, raw, pr):
     target = shared / "shop-site" / profile_share.PROFILE
     target.parent.mkdir()
     target.write_text(json.dumps(payload))
-    assert DataRepo(shared).publish(target, "fixture format-5 profile") == ""
+    assert DataRepo(shared).publish(target, "fixture profile with legacy CI evidence") == ""
     repo = clone(tmp_path, "fresh-shop")
     store = Store.open(repo)
     saved = store.read_profile()
@@ -462,7 +460,6 @@ def _legacy_exact_recheck(shared, tmp_path, monkeypatch, pr):
     raw = profile.detect(repo, gh, None)
     assert raw.entries[profile.DECLARED].ci_checks == (exact,)
     payload = raw.model_dump(mode="json")
-    payload["format"] = 5
     for key in (profile.DECLARED, profile.REQUIRED):
         observed = raw.entries[key]
         legacy = ", ".join(observed.ci_checks) or "none"
@@ -474,7 +471,7 @@ def _legacy_exact_recheck(shared, tmp_path, monkeypatch, pr):
         }
     target = shared / "shop-site" / profile_share.PROFILE
     target.write_text(json.dumps(payload))
-    assert DataRepo(shared).publish(target, "fixture matching format-5 names") == ""
+    assert DataRepo(shared).publish(target, "fixture matching legacy CI names") == ""
     fresh_repo = tmp_path / "exact-fresh"
     git(tmp_path, "clone", "-q", str(repo), str(fresh_repo))
     git(fresh_repo, "remote", "set-url", "origin", "git@github.com:acme/shop-site.git")

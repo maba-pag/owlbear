@@ -14,12 +14,12 @@ from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.commands import cli
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.local_system import codebase, data_place, data_repo, git_run, local_home, publication_hold
+from owlbear_delivery_next.local_system import codebase, data_place, data_repo, git_run, local_home
 from owlbear_delivery_next.local_system.storage_io import open_lock
 from owlbear_delivery_next.machine_host import app, project, serve
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.state_store import project_home, registry
+from owlbear_delivery_next.state_store import registry
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -170,7 +170,7 @@ def test_a_pointer_written_while_cloning_wins_and_the_clone_is_dropped(url: str,
     assert (record(), clones(), data_place.default().exists()) == ({"repository": "/elsewhere"}, [], False)
 
 
-@pytest.mark.parametrize("site", ["parse", "write", "move", "common"])
+@pytest.mark.parametrize("site", ["parse", "write", "common"])
 def test_a_pointer_or_git_folder_that_cannot_be_read_or_written_says_the_whole_error(
     tmp_path: Path, monkeypatch, whole_error: str, site: str
 ) -> None:
@@ -180,18 +180,14 @@ def test_a_pointer_or_git_folder_that_cannot_be_read_or_written_says_the_whole_e
     monkeypatch.setattr(data_place, "atomic_write", refused)
     path = data_place.pointer()
     path.parent.mkdir(parents=True, exist_ok=True)
-    old = path.with_name(data_place.OLD_POINTER)
     done = subprocess.CompletedProcess(["git", "rev-parse"], 128, "", whole_error)
     monkeypatch.setattr(data_place, "_top", lambda root: root)
     monkeypatch.setattr(data_place, "_git", lambda *_args: done)
     if site == "parse":
         path.write_text("{")
-    if site == "move":
-        old.write_text("{}\n")
     act = {
         "parse": lambda: data_place._parse(path),  # noqa: SLF001 - the pointer's own read
         "write": lambda: data_place._write({}),  # noqa: SLF001 - the pointer's own write
-        "move": lambda: data_place._move_old(path, held=True),  # noqa: SLF001 - the old pointer's move
         "common": lambda: data_place._common(tmp_path),  # noqa: SLF001 - the Git folder lookup alone
     }[site]
     with pytest.raises(data_repo.DataRepoError) as raised:
@@ -199,7 +195,6 @@ def test_a_pointer_or_git_folder_that_cannot_be_read_or_written_says_the_whole_e
     said = {
         "parse": f"{path} names no repository: JSONDecodeError: {raised.value.__cause__}",
         "write": f"the pointer {path} could not be written: OSError: {whole_error}",
-        "move": f"the pointer {old} could not be moved to {path}: OSError: {whole_error}",
         "common": (
             f"the Git folder of {tmp_path.resolve()} cannot be found: CalledProcessError: "
             f"Command '['git', 'rev-parse']' returned non-zero exit status 128.\n{whole_error}"
@@ -241,7 +236,7 @@ def test_a_disk_failure_while_cloning_is_said_kept_and_retried(url: str, monkeyp
     machine = SimpleNamespace(
         stopping=Stopping(),
         say=said.append,
-        carry=lambda: done.append("carry"),
+        catch_up_settings=lambda: done.append("catch up"),
         retry=lambda: done.append("retry"),
         unshared="",
     )
@@ -257,7 +252,7 @@ def test_a_disk_failure_while_cloning_is_said_kept_and_retried(url: str, monkeyp
         f"shared data: cloned {url} into {data_place.default()}",
     ]
     kept = {"remote": url, "failed": why} if why else {"remote": url}
-    assert (seen, done, machine.unshared) == ([(kept, [], False)], ["carry", "retry"], "")  # cleared once cloned
+    assert (seen, done, machine.unshared) == ([(kept, [], False)], ["catch up", "retry"], "")  # cleared once cloned
 
 
 def test_a_checkout_named_like_a_clone_leftover_is_kept_when_the_pointer_names_it(url: str) -> None:
@@ -370,7 +365,7 @@ def test_the_host_clones_a_remote_only_pointer_in_the_background_then_loads_the_
     machine = SimpleNamespace(
         stopping=Stopping(),
         say=said.append,
-        carry=lambda: done.append("carry"),
+        catch_up_settings=lambda: done.append("catch up"),
         retry=lambda: done.append("retry"),
         unshared="",
     )
@@ -379,7 +374,7 @@ def test_the_host_clones_a_remote_only_pointer_in_the_background_then_loads_the_
     serve._cloning(machine)  # noqa: SLF001
     assert said[1].startswith(f"shared data: DataRepoError: cloning {gone} failed")
     assert said[2:] == [f"shared data: cloned {gone} into {data_place.default()}"]
-    assert done == ["carry", "retry"]
+    assert done == ["catch up", "retry"]
     assert record() == {"repository": str(data_place.default().resolve()), "remote": gone}
 
 
@@ -558,28 +553,3 @@ def test_an_unreadable_checkout_says_git_whole_in_owlbear_data_s_inventory(
 
     assert len(ran) == 1
     assert f"{root.resolve()} cannot be read: {git_whole(ran[0], whole_error)}" in capsys.readouterr().out
-
-
-def test_a_role_move_whose_publication_hold_git_fails_says_git_whole_in_the_projects_reason(
-    tmp_path: Path, url: str, monkeypatch, failing_git, whole_error
-) -> None:
-    """P21: opening a project moves its old profile's roles into the shared config; the hold that write needs is
-    refused by Git, and the Projects page's reason carries Git's words whole."""
-    home().mkdir(parents=True, exist_ok=True)
-    git(home(), "clone", "-q", url, "data")
-    git(home() / "data", "config", "user.name", "t")
-    git(home() / "data", "config", "user.email", "t@example.com")
-    ran: list[tuple[str, ...]] = []
-    hold_probe = ("ls-tree", publication_hold.UPSTREAM)
-    failing_git(whole_error, lambda args, _until: args[:2] == hold_probe and not ran.append(args))
-
-    def old_profile(path: Path) -> None:
-        raw = {"format": 1, "version": 3, "roles": {"reviewer": {"model": "r-1", "effort": "max"}}, "runtime": "vscode"}
-        (project_home.located(path) / "profile.json").write_text(json.dumps(raw))
-
-    said = reason(tmp_path, monkeypatch, old_profile)
-    why = f"CalledProcessError: Command '{['git', *ran[-1]]}' returned non-zero exit status 128.\n{whole_error}"
-    assert said == (
-        "its Delivery state cannot be opened: StoreError: the old profile's role overrides were not moved: "
-        f"DataRepoError: the automatic change was not written: {why}"
-    )

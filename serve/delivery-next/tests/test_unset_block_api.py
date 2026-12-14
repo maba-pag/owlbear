@@ -94,15 +94,16 @@ def a_b(tmp_path, monkeypatch, shared_repo, host) -> tuple[str, str]:
         assert r.status_code == 200, r.text
         ids.append(r.json()["id"])
     a, b = (host.store(pid) for pid in ids)
-    assert a.save(a.config_path, Layer, lambda la: la.model_copy(update={"prefs": Prefs()}), "t", owner=True) == ""
-    assert b.save(b.config_path, Layer, lambda la: la.model_copy(update={"prefs": Prefs(ci_poll_seconds=20)}), "t",
-                  owner=True) == ""  # fmt: skip
+    assert a.save(a.config_path, Layer, lambda la: la.model_copy(update={"prefs": Prefs()}), "t") == ""
+    assert (
+        b.save(b.config_path, Layer, lambda la: la.model_copy(update={"prefs": Prefs(ci_poll_seconds=20)}), "t") == ""
+    )
     assert (a.settings().missing, b.settings().missing, machine_settings.current().missing) == ([GAP], [], [])
     return ids[0], ids[1]
 
 
 def _unset(store: Store) -> None:
-    said = store.save(store.config_path, Layer, lambda la: la.model_copy(update={"prefs": Prefs()}), "t", owner=True)
+    said = store.save(store.config_path, Layer, lambda la: la.model_copy(update={"prefs": Prefs()}), "t")
     assert said == ""  # the CI poll interval is unset again
 
 

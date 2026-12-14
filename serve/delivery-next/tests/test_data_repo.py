@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +24,6 @@ from owlbear_delivery_next.settings.config import Layer
 from owlbear_delivery_next.state_store import (
     profile_share,
 )
-from owlbear_delivery_next.state_store.config_save import Prepared
 from owlbear_delivery_next.state_store.database import put_record
 from owlbear_delivery_next.state_store.project_home import located
 from owlbear_delivery_next.state_store.store import Store, StoreError
@@ -133,7 +133,7 @@ def test_settings_live_in_the_shared_repository_and_each_save_is_committed_and_p
 def test_a_clones_own_settings_move_into_the_shared_repository_once(shared, repo) -> None:
     root, remote = shared
     local = located(repo) / "config.json"
-    local.write_text(json.dumps({"format": 1, "widths": [1600]}))
+    local.write_text(Layer(widths=[1600]).model_dump_json())
 
     store = Store.open(repo)
     assert store.settings().widths == [1600]
@@ -177,20 +177,6 @@ def test_an_unchanged_save_pushes_what_an_earlier_save_could_not(shared, repo, m
     assert pushed(remote, "shop-site/config.json")
 
 
-def test_old_role_overrides_reach_the_shared_layer_without_replacing_its_values(shared, repo) -> None:
-    root, _ = shared
-    store = Store.open(repo)
-    saved = client(store).put("/api/next/config/project", json={"rev": EMPTY, "layer": {"widths": [1440]}})
-    assert saved.json()["notice"] == ""
-    old = store.root / "profile.json"
-    old.write_text(json.dumps({"format": 1, "roles": {"builder": {"model": "m-old", "effort": "low"}}}))
-
-    assert Store.open(repo).settings().agents["builder"].model == "m-old"
-    shared_layer = json.loads((root / "shop-site" / "config.json").read_text())
-    assert shared_layer["widths"] == [1440]
-    assert shared_layer["agents"]["builder"]["model"] == "m-old"
-
-
 def test_the_profile_lives_in_the_shared_folder_and_a_clones_own_moves_there_once(shared, repo) -> None:
     root, remote = shared
     old = Store.open(repo).root / "profile.json"
@@ -229,18 +215,6 @@ def test_a_shared_profile_is_detected_once_in_each_clone_and_again_after_a_failu
     assert profile_share.checked(store, repo).version == 5
     assert [profile_share.checked(store, repo).version for _ in range(2)] == [6, 6]
     assert (seen, Store.open(repo).read_profile().version) == ([2, 2, 5], 6)
-
-
-def test_a_format_one_profile_moves_to_the_shared_folder_only_after_its_roles_did(shared, repo) -> None:
-    root, _ = shared
-    old = Store.open(repo).root / "profile.json"
-    old.write_text(json.dumps({"format": 1, "roles": {"builder": {"model": "m-old", "effort": "low"}}}))
-    (root / "shop-site" / "config.json").write_text("{damaged")
-    Store.open(repo)
-    assert (old.exists(), (root / "shop-site" / "profile.json").exists()) == (True, False)
-    (root / "shop-site" / "config.json").write_text(Layer().model_dump_json())
-    assert Store.open(repo).settings().agents["builder"].model == "m-old"
-    assert (old.exists(), (root / "shop-site" / "profile.json").exists()) == (False, True)
 
 
 def git_admin(root: Path) -> Path:
@@ -329,33 +303,6 @@ def test_a_pointer_to_no_repository_stops_delivery(tmp_path: Path, repo, monkeyp
         Store.open(repo)
 
 
-def test_the_old_common_pointer_moves_to_data_once_and_a_data_pointer_wins(shared, repo, caplog) -> None:
-    root, _ = shared
-    home = data_place.pointer().parent
-    (home / "data.json").rename(home / "common.json")
-    said = (home / "common.json").read_text()
-
-    with caplog.at_level("WARNING", logger=data_repo.__name__):
-        assert Store.open(repo).shared == data_repo.DataRepo(root)
-        assert Store.open(repo).shared == data_repo.DataRepo(root)
-    assert ((home / "data.json").read_text(), (home / "common.json").exists()) == (said, False)
-    assert sorted(p.name for p in home.iterdir()) == ["data.json", "data.lock", "projects"]  # no temporary file left
-    assert [r.getMessage() for r in caplog.records] == [
-        f"moved the shared repository's pointer {home / 'common.json'} to {home / 'data.json'}"
-    ]
-    (home / "common.json").write_text(json.dumps({"repository": "/elsewhere"}))  # the new pointer wins; old kept
-    assert (data_repo.locate(), (home / "common.json").exists()) == (data_repo.DataRepo(root), True)
-
-
-def test_the_old_common_pointer_is_read_while_another_writer_holds_the_lock(shared) -> None:
-    root, _ = shared
-    home = data_place.pointer().parent
-    (home / "data.json").rename(home / "common.json")
-    with data_place.pointer_lock():
-        assert data_repo.locate() == data_repo.DataRepo(root)
-    assert (home / "common.json").exists()
-
-
 def test_the_cli_records_the_shared_repository_and_refuses_a_plain_folder(tmp_path: Path, repo) -> None:
     plain, local = tmp_path / "plain", tmp_path / "local-data"
     plain.mkdir()
@@ -365,7 +312,6 @@ def test_the_cli_records_the_shared_repository_and_refuses_a_plain_folder(tmp_pa
     refused = f"Not set: DataRepoError: {plain.resolve()} is not a git repository's top folder"
     assert cli.show_data(plain) == (1, refused)
     home = data_place.pointer().parent
-    (home / "common.json").write_text(json.dumps({"repository": str(tmp_path / "gone")}))
     assert str(local) in cli.show_data(local)[1]
     assert sorted(p.name for p in home.iterdir()) == ["data.json", "data.lock"]
     assert data_repo.locate() == data_repo.DataRepo(local.resolve())
@@ -400,7 +346,7 @@ def test_a_save_waits_for_the_shared_lock_only_so_long(shared, repo, monkeypatch
     store = Store.open(repo)
     monkeypatch.setattr(data_repo, "LOCK_SECONDS", 0.2)
     with data_repo.DataRepo(root).locked(), pytest.raises(StoreError, match="another settings save"):
-        store.update_config(lambda cur: cur)
+        store.save(store.config_path, Layer, lambda cur: cur, "unchanged")
 
 
 def claimed_by_another(root: Path, name: str = "shop-site") -> None:
@@ -468,8 +414,7 @@ def test_without_an_answer_setup_names_the_folder_flag_and_stops(shared, repo, c
 def test_renaming_moves_the_whole_folder_commits_pushes_and_is_used_from_then_on(shared, repo) -> None:
     root, remote = shared
     store = Store.open(repo)
-    setup_basis = profile_share.config_digest(store.config_path)
-    assert store.update_config(Prepared(setup_basis, lambda cur: cur.model_copy(update={"widths": [1440]}))) == ""
+    assert store.save(store.config_path, Layer, lambda cur: cur.model_copy(update={"widths": [1440]}), "setup") == ""
     memory = sessions.memory(store)
     (memory / "kept.md").write_text("kept\n")
     git(root, "add", "shop-site/memory/kept.md")
@@ -695,14 +640,27 @@ def test_each_failed_pending_probe_says_git_whole_and_logs_it(repo, git_says, wh
     assert set(logged(caplog)) == {notice}
 
 
-def test_a_failed_second_push_says_git_whole_and_logs_it(shared, git_says, whole_error, caplog) -> None:
-    root = shared[0]
+def test_a_failed_second_push_says_git_whole_and_logs_it(shared, git_says, whole_error, caplog, tmp_path) -> None:
+    root, remote = shared
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(remote), str(other))
     (root / "notes.md").write_text("notes\n")
-    ran = git_says(whole_error, PICKS["second-push"])
+    advances = []
+
+    def advances_before_each_push(args, _until):
+        if args[:1] != ("push",):
+            return False
+        advance_remote(other, f"other-{len(advances)}.md")
+        advances.append(remote_head(remote))
+        return True
+
+    ran = git_says(whole_error, advances_before_each_push)
     caplog.set_level("WARNING", data_repo.__name__)
 
     said = data_repo.DataRepo(root).publish(root / "notes.md", "notes")
 
+    assert len(ran) == len(advances) == 2
+    assert remote_head(remote) == advances[-1]
     whole = git_whole(ran[-1], whole_error)
     assert said == f"saved and committed in {root}, but the push failed: {whole}"
     assert logged(caplog) == [f"publishing 'notes' in {root}: {said}"]
@@ -727,7 +685,6 @@ def test_a_failed_push_and_a_failed_rebase_on_the_remote_both_arrive_whole(
         return real(cwd, *args, until=until, **options)
 
     monkeypatch.setattr(data_repo, "_git", git)
-    monkeypatch.setattr(data_repo.publication_hold, "recorded", lambda *_a: False)  # the pull rebases plainly
     caplog.set_level("WARNING", data_repo.__name__)
 
     said = data.publish(root / "notes.md", "notes")
@@ -776,3 +733,249 @@ def test_a_timed_out_git_says_its_type_and_what_it_printed(shared, monkeypatch, 
     assert timed_out in said
     assert said.endswith(f"timed out after 10 seconds\nstderr:\n{whole_error}\nstdout:\n{OUT}")
     assert logged(caplog) == [f"publishing 'notes' in {root}: {said}"]
+
+
+FORCED = "+refs/heads/main:refs/heads/main"
+
+
+def remote_head(remote: Path) -> str:
+    return git(remote, "rev-parse", "refs/heads/main")
+
+
+def test_a_plain_push_is_refused_when_git_selects_a_different_remote(shared, tmp_path):
+    root, remote = shared
+    other = tmp_path / "other.git"
+    git(tmp_path, "clone", "-q", "--bare", str(remote), str(other))
+    git(root, "remote", "add", "authority", str(other))
+    git(root, "fetch", "-q", "authority")
+    git(root, "config", "branch.main.pushRemote", "authority")
+    git(root, "config", "push.default", "current")
+    (root / "notes.md").write_text("ordinary change\n")
+    tips = (remote_head(remote), remote_head(other))
+    notice = data_repo.DataRepo(root).publish(root / "notes.md", "notes")
+    destination = (
+        "would be pushed to authority (refs/remotes/authority/main), not to its upstream origin refs/heads/main"
+    )
+    assert destination in notice
+    assert (remote_head(remote), remote_head(other)) == tips
+
+
+def test_a_plain_push_to_a_nondefault_upstream_publishes(shared):
+    root, remote = shared
+    git(root, "remote", "rename", "origin", "authority")
+    notes = root / "notes.md"
+    notes.write_text("ordinary change\n")
+    assert data_repo.DataRepo(root).publish(notes, "notes") == ""
+    assert git(remote, "show", "main:notes.md") == "ordinary change"
+    assert remote_head(remote) == git(root, "rev-parse", "HEAD")
+
+
+def spaced_forks(shared, tmp_path) -> tuple[Path, Path, Path]:
+    root, remote = shared
+    source, dest = tmp_path / "authority repo.git", tmp_path / "authority  repo.git"
+    for bare in (source, dest):
+        git(tmp_path, "clone", "-q", "--bare", str(remote), str(bare))
+    git(root, "remote", "set-url", "origin", str(source))
+    return root, source, dest
+
+
+def test_a_push_address_that_differs_only_in_inner_spaces_is_another_repository(shared, tmp_path):
+    root, source, dest = spaced_forks(shared, tmp_path)
+    git(root, "config", "remote.origin.pushurl", str(dest))
+    before = remote_head(source), remote_head(dest)
+    notes = root / "notes.md"
+    notes.write_text("ordinary change\n")
+    data = data_repo.DataRepo(root)
+    assert "is not exactly the one address its state was read from" in data.publish(notes, "notes")
+    assert data.git("push", "-q", "origin", "HEAD:refs/heads/main").returncode == 1
+    assert (remote_head(source), remote_head(dest)) == before
+
+
+def test_a_push_address_with_spaces_that_is_exactly_the_fetched_one_publishes(shared, tmp_path):
+    root, source, dest = spaced_forks(shared, tmp_path)
+    git(root, "config", "remote.origin.pushurl", str(source))
+    before = remote_head(dest)
+    notes = root / "notes.md"
+    notes.write_text("ordinary change\n")
+    assert data_repo.DataRepo(root).publish(notes, "notes") == ""
+    assert git(source, "show", "main:notes.md") == "ordinary change"
+    assert remote_head(dest) == before
+
+
+def test_an_ordinary_publication_works_through_an_ancestor_alias(shared, tmp_path):
+    root, remote = shared
+    alias = tmp_path / "alias"
+    alias.symlink_to(root.parent, target_is_directory=True)
+    aliased = alias / root.name
+    notes = aliased / "notes.md"
+    notes.write_text("ordinary change\n")
+    assert data_repo.DataRepo(aliased).publish(notes, "notes") == ""
+    assert git(remote, "show", "main:notes.md") == "ordinary change"
+    assert remote_head(remote) == git(root, "rev-parse", "HEAD")
+
+
+def advance_remote(other: Path, name: str) -> None:
+    (other / name).write_text("another clone's change\n")
+    git(other, "add", name)
+    git(other, "commit", "-qm", name)
+    git(other, "push", "-q", "origin", "HEAD")
+
+
+def test_a_configured_forced_push_never_overwrites_a_remote_that_moved_after_the_check(shared, tmp_path, monkeypatch):
+    root, remote = shared
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(remote), str(other))
+    git(root, "config", "remote.origin.push", FORCED)
+    git(root, "commit", "--allow-empty", "-qm", "ordinary change")
+    before = owner_state(root)[-1]
+    real, sent = data_repo._git, []  # noqa: SLF001 - advance just before the checked refspec runs
+
+    def spy(cwd, *args, **kwargs):
+        if cwd == root and args[:1] == ("push",):
+            sent.append(args)
+            advance_remote(other, "other.md")
+        return real(cwd, *args, **kwargs)
+
+    monkeypatch.setattr(data_repo, "_git", spy)
+    assert data_repo.DataRepo(root).git("push", "-q").returncode == 1
+    assert sent == [("push", "-q", "origin", "HEAD:refs/heads/main")]
+    assert remote_head(remote) == git(other, "rev-parse", "HEAD")
+    assert owner_state(root)[-1] == before
+
+
+@pytest.mark.parametrize("forced", [False, True])
+def test_an_ordinary_save_retries_nonforced_and_keeps_a_healthy_remote_advance(shared, tmp_path, monkeypatch, forced):
+    root, remote = shared
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(remote), str(other))
+    if forced:
+        git(root, "config", "remote.origin.push", FORCED)
+    before = owner_state(root)[-1]
+    real, sent, deadlines = data_repo._git, [], []  # noqa: SLF001 - observe the ordinary save's Git commands
+
+    def spy(cwd, *args, until=None, **kwargs):
+        if cwd == root:
+            if args[:1] != ("rev-parse",) or args[1:] != ("--absolute-git-dir",):
+                deadlines.append(until)
+            if args[:1] == ("push",):
+                if not sent:
+                    advance_remote(other, "other.md")
+                sent.append(args)
+        return real(cwd, *args, until=until, **kwargs)
+
+    store = Store(tmp_path / "store", data_repo.DataRepo(root), "shop")
+    monkeypatch.setattr(data_repo, "_git", spy)
+    assert store.save(store.config_path, Layer, lambda _cur: Layer(widths=[1440]), "ordinary edit") == ""
+    assert sent == [("push", "-q", "origin", "HEAD:refs/heads/main")] * 2
+    assert len(set(deadlines)) == 1
+    assert None not in deadlines
+    fresh = tmp_path / "fresh"
+    git(tmp_path, "clone", "-q", str(remote), str(fresh))
+    assert (fresh / "other.md").read_text() == "another clone's change\n"
+    assert Store(tmp_path / "fresh-store", data_repo.DataRepo(fresh), "shop").read_config().widths == [1440]
+    assert owner_state(root)[-1] == before
+
+
+@pytest.mark.parametrize("transport", ["owned", "plain", "spaced"])
+def test_a_healthy_owned_decision_push_lands_on_its_target_within_one_deadline(
+    shared, tmp_path, monkeypatch, transport
+):
+    root, remote = shared
+    data = data_repo.DataRepo(root)
+    remote_name = "origin" if transport == "plain" else "authority"
+    if remote_name != "origin":
+        git(root, "remote", "rename", "origin", remote_name)
+    if transport == "spaced":
+        spaced = tmp_path / "authority  repo.git"
+        git(tmp_path, "clone", "-q", "--bare", str(remote), str(spaced))
+        git(root, "remote", "set-url", remote_name, str(spaced))
+        git(root, "fetch", "-q", remote_name)
+        remote = spaced
+    git(root, "config", f"remote.{remote_name}.push", FORCED)
+    notes = root / "unrelated" / "decision-notes.md"
+    notes.parent.mkdir(parents=True, exist_ok=True)
+    notes.write_text("an owned batch's commit\n")
+    git(root, "add", "--", "unrelated/decision-notes.md")
+    git(root, "commit", "-qm", "decisions: owned batch")
+    made = git(root, "rev-parse", "HEAD")
+    real, untils = data_repo._git, []  # noqa: SLF001
+
+    def spy(cwd, *args, until=None, **options):
+        if cwd == root:
+            untils.append(until)
+        return real(cwd, *args, until=until, **options)
+
+    until = time.monotonic() + 30
+    monkeypatch.setattr(data_repo, "_git", spy)
+
+    assert data.git("push", "-q", remote_name, f"{made}:refs/heads/main", until=until).returncode == 0
+
+    assert remote_head(remote) == made  # a fast-forward of exactly the owned commit, never forced
+    assert set(untils) == {until}
+
+
+def test_an_explicit_push_is_never_forced_or_sent_to_another_address(shared, tmp_path):
+    root, remote = shared
+    data, before = data_repo.DataRepo(root), remote_head(remote)
+    forced = data.git("push", "-q", "origin", "+HEAD:refs/heads/main")
+    assert forced.returncode == 1
+    assert "names no single remote and branch to check" in forced.stderr
+    git(root, "config", "remote.origin.pushurl", str(tmp_path / "another.git"))
+    aliased = data.git("push", "-q", "origin", "HEAD:refs/heads/main")
+    assert aliased.returncode == 1
+    assert "is not exactly the one address" in aliased.stderr
+    assert remote_head(remote) == before
+
+
+def remote_refs(remote: Path) -> str:
+    return git(remote, "for-each-ref", "--format=%(refname) %(objectname)")
+
+
+def owner_state(root: Path) -> tuple[str, ...]:
+    admin = Path(git(root, "rev-parse", "--absolute-git-dir"))
+    return (
+        git(root, "symbolic-ref", "HEAD"),
+        git(root, "rev-parse", "HEAD"),
+        git(root, "status", "--porcelain", "--untracked-files=all"),
+        git(root, "ls-files", "--stage"),
+        (admin / "config").read_text(),
+    )
+
+
+@pytest.mark.parametrize("refspec", ["refs/heads/*:refs/heads/main", "HEAD:refs/heads/*"])
+def test_an_explicit_pattern_push_never_sends_more_than_one_captured_branch(shared, monkeypatch, refspec):
+    root, remote = shared
+    data = data_repo.DataRepo(root)
+    for name in ("side", "other"):  # local branches a pattern would create on the remote along with main
+        git(root, "branch", name)
+    (root / "owner-wip.txt").write_text("the owner's untracked work\n")
+    before, owner = remote_refs(remote), owner_state(root)
+    checked = []
+    real = data_repo._pushing  # noqa: SLF001 - check the application passed the exact refspec
+
+    def seen(repo, push, until):
+        checked.append(tuple(push))
+        return real(repo, push, until)
+
+    monkeypatch.setattr(data_repo, "_pushing", seen)
+
+    said = data.git("push", "-q", "origin", refspec)  # the application's own wrapper, not raw Git
+
+    assert checked == [("push", "-q", "origin", refspec)]
+    assert remote_refs(remote) == before  # no remote ref was created or moved
+    assert said.returncode == 1
+    assert "names no single remote and branch to check" in said.stderr
+    assert owner_state(root) == owner
+
+
+def test_a_rebase_state_that_cannot_be_read_says_the_whole_error(tmp_path, monkeypatch, whole_error):
+    def unknown(*_args: object) -> None:
+        raise data_repo.DataRepoError(whole_error)
+
+    monkeypatch.setattr(data_repo.DataRepo, "rebasing", unknown)
+    done = subprocess.CompletedProcess(["git", "rebase"], 1, "", whole_error)
+    said = data_repo.DataRepo(tmp_path)._settle(done, "git rebase failed", time.monotonic() + 30)  # noqa: SLF001
+    git_error = f"CalledProcessError: Command '['git', 'rebase']' returned non-zero exit status 1.\n{whole_error}"
+    assert said == (
+        f"git rebase failed: {git_error}; DataRepoError: {whole_error}, so it was left as it is for the owner to check"
+    )

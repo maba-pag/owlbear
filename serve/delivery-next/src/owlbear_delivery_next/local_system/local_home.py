@@ -9,7 +9,7 @@ from pathlib import Path
 
 # PACKS keeps its name from before the Impeccable rename: the version an update replaces, or one rolled back to,
 # reads the same folder
-POINTER, OLD_POINTER, PACKS = "data.json", "common.json", "design-pack"
+POINTER, PACKS = "data.json", "design-pack"
 DATA, DATA_LOCK = "data", "data.lock"  # the shared data repository's own place, kept by updates and uninstalling
 RUNTIME, VERSIONS = "runtime", "versions"  # the alias to the active version, and the versions beside it
 

@@ -27,14 +27,12 @@ from owlbear_delivery_next.project_host import memory_routes
 from owlbear_delivery_next.runtimes import settings_read
 from owlbear_delivery_next.settings import recommendations
 from owlbear_delivery_next.settings.config import GlobalLayer, Layer, MachineLayer, resolve
-from owlbear_delivery_next.state_store import prefs_import, profile_share
 from owlbear_delivery_next.state_store.store import StoreError, read_layer_bytes, update_layer
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from owlbear_delivery_next.change_contracts.profile_record import Profile
     from owlbear_delivery_next.project_host.host import Host
     from owlbear_delivery_next.settings.config import Settings
     from owlbear_delivery_next.state_store.store import Store
@@ -86,14 +84,10 @@ RULE_SECONDS = 3.0  # the GitHub account row waits this long for gh, inside the 
 
 
 class Save(BaseModel):
-    """One layer as the page edited it, and the revision of the layer it started from.
-
-    ``prefs_reviewed`` is set only when the owner edited or cleared a Merge and cleanup preference on the page.
-    """
+    """One layer as the page edited it, and the revision of the layer it started from."""
 
     rev: str
     layer: dict[str, Any]
-    prefs_reviewed: bool = False
 
 
 class Folder(BaseModel):
@@ -130,13 +124,10 @@ def _state(store: Store, notice: str = "") -> dict[str, Any]:
             f"({alone[0]}); a project without its own values stops until you fix them there"
         )
     try:
-        prof = store.read_profile()
+        store.read_profile()
     except StoreError as exc:  # a profile this build cannot read is shown as its repair notice, never a 500
-        prof = None
         why = failure(exc)
         notice = notice or f"{why}; repair or replace the profile file, or update OwlBear if it is newer, then reload"
-    if not notice and prof is not None and prof.prefs_import == "pending":
-        notice = PREFS_REVIEW
     return {
         "project": project.model_dump(mode="json"),
         "project_rev": hashlib.sha256(project_raw).hexdigest(),
@@ -148,7 +139,6 @@ def _state(store: Store, notice: str = "") -> dict[str, Any]:
         "folder": store.name or None,
         "notice": notice or (store.shared.pending() if store.shared else ""),
         "write_notice": write_notice,
-        "prefs_pending": prof is not None and prof.prefs_import == "pending",
         "settings": settings.page(),
         "recommendations": recommendations.page(),
         "inherited": {  # what a blank field in each layer resolves to: the layers below it only; None where unset
@@ -251,13 +241,11 @@ def _save[T: Layer](  # noqa: PLR0913, PLR0917 - the host names this machine's p
     what: str,
     host: Host,
     *,
-    reviewed: bool = False,
     written: Callable[[T, T], None] | None = None,
 ) -> str:
     """Validate the edited layer, write it if its file is still at ``body.rev``, publish it; return the notice.
 
-    This machine's layer is written in place and never published (TD-336). A reviewed legacy import latches
-    ``prefs_imported`` in the same write, and the latch is never lowered by a page that still holds the old value.
+    This machine's layer is written in place and never published.
     *written* gets the layer before and after, right after the write and before anything is pulled.
     """
     try:
@@ -273,16 +261,15 @@ def _save[T: Layer](  # noqa: PLR0913, PLR0917 - the host names this machine's p
     def change(current: T) -> T:
         if _rev(path) != body.rev:
             raise HTTPException(409, "the settings changed since this page loaded them")
-        kept = {"prefs_imported": current.prefs_imported or reviewed, "roles_moved": current.roles_moved}
-        pair[:] = [current, new.model_copy(update=kept)]
-        return pair[1]
+        pair[:] = [current, new]
+        return new
 
     hook = (lambda: written(*pair)) if written else None
     try:
         if isinstance(new, MachineLayer):
             update_layer(path, model, change)
             return ""
-        return store.save(path, model, change, what, owner=True, on_written=hook)
+        return store.save(path, model, change, what, on_written=hook)
     except StoreError as exc:
         raise HTTPException(409, failure(exc)) from exc
     except OSError as exc:
@@ -336,55 +323,6 @@ def _rename(store: Store, host: Host, name: str) -> str:
     return notice
 
 
-PREFS_REVIEW = (
-    "the legacy preference import is pending: edit or clear the Merge and cleanup preferences below to review and "
-    "finish it"
-)
-
-
-def _retry_only(store: Store, body: Save) -> bool:
-    """A Settings save with no edit and no review while a refused completion waits, and the owner's config is absent."""
-    if store.config_path.exists() or body.prefs_reviewed or not profile_share.unpublished(store):
-        return False
-    try:
-        return Layer.model_validate(body.layer) == Layer()
-    except ValidationError:
-        return False
-
-
-def _project_notice(store: Store, host: Host, body: Save) -> str:
-    """Save the project layer from Settings; a retry with no edit only publishes the owner's removal."""
-    if not _retry_only(store, body):
-        what = f"{store.name or 'the project'}: from the settings page"
-        return _save(store, store.config_path, Layer, body, what, host, reviewed=body.prefs_reviewed)
-    if _rev(store.config_path) != body.rev:
-        raise HTTPException(409, "the settings changed since this page loaded them")
-    return ""
-
-
-def _intent_readable(store: Store) -> Profile | None:
-    """The profile a project save must read before it writes; an unreadable one refuses the save (409)."""
-    try:
-        return store.read_profile()
-    except StoreError as exc:
-        raise HTTPException(409, failure(exc)) from exc
-
-
-def _settle_prefs_import(store: Store, *, reviewed: bool) -> None:
-    """Mark a pending legacy import reviewed through Settings, then publish a completion that failed earlier."""
-    prof = _intent_readable(store)
-    if prof is None:
-        return
-    if reviewed and prof.prefs_import in ("", "pending"):  # an explicit review also closes an unclaimed import
-        _, notice, _ = store.mark_prefs_import(prof.prefs_import, "done")
-        if notice:
-            raise HTTPException(503, f"the legacy preference import was not completed: {notice}")
-    try:
-        prefs_import.republish(store)
-    except StoreError as exc:
-        raise HTTPException(503, failure(exc)) from exc
-
-
 def _reader(store: Store, host: Host) -> Callable[[], settings_read.Reader]:
     """The machine's reader; a host without a machine (tests, a lone project host) builds its own once."""
     say, machine = getattr(host, "say", lambda _text: None), getattr(host, "machine", lambda: [store])
@@ -436,11 +374,9 @@ def router(store: Store, host: Host) -> APIRouter:
 
     @routes.put("/config/project")
     def put_project(body: Save) -> dict[str, Any]:
-        _intent_readable(store)  # refused before the write: the import intent it must settle is unknown
-        notice = _project_notice(store, host, body)
-        if not notice:  # a publication notice leaves the import pending for a retry
-            _settle_prefs_import(store, reviewed=body.prefs_reviewed)
-        return state(notice) | {"unpublished": notice}  # the page keeps its review intent until this is empty
+        what = f"{store.name or 'the project'}: from the settings page"
+        notice = _save(store, store.config_path, Layer, body, what, host)
+        return state(notice) | {"unpublished": notice}
 
     @routes.put("/config/global")
     def put_global(body: Save) -> dict[str, Any]:

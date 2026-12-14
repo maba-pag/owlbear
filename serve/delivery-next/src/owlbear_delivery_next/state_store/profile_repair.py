@@ -15,12 +15,11 @@ import stat
 import uuid
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from owlbear_delivery_next.change_contracts.profile_record import PROFILE_FORMAT, Profile
 from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
-from owlbear_delivery_next.settings import migrations
 from owlbear_delivery_next.state_store import profile_share, roles_move
 from owlbear_delivery_next.state_store.database import StoreError
 from owlbear_delivery_next.state_store.layers import _parse
@@ -31,7 +30,7 @@ from owlbear_delivery_next.state_store.profile_errors import (
     SourceChangedError,
     TargetChangedError,
 )
-from owlbear_delivery_next.state_store.profile_share import PROFILE, _present
+from owlbear_delivery_next.state_store.profile_share import PROFILE
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -40,29 +39,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.store import Store
 
 RECEIPT = "profile-repair.json"
-
-
-def unreadable_guard(source: Path) -> Profile | None:
-    """The legacy import guard of a saved profile that cannot be read: kept when valid, malformed evidence raises."""
-    if not _present(source):
-        return None
-    try:
-        data = json.loads(source.read_text())
-    except (OSError, ValueError) as exc:
-        msg = f"the saved profile's legacy import guard cannot be read: {source}"
-        raise StoreError(msg) from exc
-    if not isinstance(data, dict):
-        msg = f"the saved profile's legacy import guard is malformed: {source}"
-        raise StoreError(msg)
-    try:
-        return Profile(
-            prefs_import=data.get("prefs_import", ""),
-            prefs_basis=data.get("prefs_basis", ""),
-            prefs_claim=data.get("prefs_claim"),
-        )
-    except ValidationError as exc:
-        msg = f"the saved profile's legacy import guard is malformed: {source}"
-        raise StoreError(msg) from exc
 
 
 class Receipt(BaseModel):
@@ -153,8 +129,8 @@ def _receipt(raw: bytes, receipt: Path) -> Receipt:
 
 
 def _embedded(raw: dict[str, Any]) -> Profile:
-    """The profile a receipt embeds, read as a saved profile is: migrated forward; newer or malformed is refused."""
-    return _parse(json.dumps(raw), "the embedded profile", Profile, PROFILE_FORMAT, migrations.PROFILE)
+    """The profile a receipt embeds, read as a saved profile is: an older, newer or malformed one is refused."""
+    return _parse(json.dumps(raw), "the embedded profile", Profile, PROFILE_FORMAT)
 
 
 @dataclasses.dataclass
