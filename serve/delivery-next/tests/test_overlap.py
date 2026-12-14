@@ -412,8 +412,11 @@ def test_pause_then_resume_does_not_authorize_collision_resolution(choice):
 
 def test_a_failed_git_collision_probe_stops_instead_of_passing(tmp_path, monkeypatch):
     store = Store(tmp_path / "store")
+    run = subprocess.run
 
-    def failed(argv, **_kwargs):
+    def failed(argv, **kwargs):  # only the Git probe fails: the store's own commands run
+        if argv[0] != overlap.GIT:
+            return run(argv, **kwargs)
         return subprocess.CompletedProcess(argv, 128, "", "object database unreadable")
 
     monkeypatch.setattr(overlap.subprocess, "run", failed)
