@@ -686,7 +686,7 @@ BROKEN = m.Stop(kind=m.ErrorKind.STATE, reason="GitHub refused the push", action
 AFTER = "Recovery accepted: Delivery reruns the step when it can run. Existing pauses are kept."
 WHEN = {
     "stopped": "Delivery runs the build step again on its next pass. While",
-    "unset": "Delivery runs the build step again on its next pass. While",
+    "rerun-only": "Delivery runs the build step again on its next pass. While",
     "sign-in": "Delivery runs the build step again on its next pass. While",
     "account": "Delivery runs the build step again on its next pass. While",
     "paused": "once you resume this Change",
@@ -706,7 +706,7 @@ ROUND = m.Stop(  # the stop plan_round._last records once the last allowed plan 
 RERUN = "Pressing \u201cDone: run the step again\u201d clears this stop, and Delivery runs"
 SAYS = {  # what pressing the stop's action does, or that it offers no rerun
     "stopped": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
-    "unset": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
+    "rerun-only": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
     "sign-in": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
     "account": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
     "paused": f"{RERUN} the build step again on its next pass, once you resume this Change; while Delivery is paused, "
@@ -728,7 +728,7 @@ DIAGNOSED = "the watcher lost a report: disk full"
 
 
 def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
-    """The approved Change stopped in its build, its cleanup or its plan challenge, for unset settings or by a CI
+    """The approved Change stopped in its build, its cleanup or its plan challenge, without a prior action or by a CI
     inventory gate; paused by the owner, or held, also paused, by a liveness check that still sees the last step's
     process beside its older stop; or by GitHub refusing Delivery's sign-in, or gh holding no account for the project,
     as the engine stops it.
@@ -739,12 +739,11 @@ def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
     if case == "liveness":
         stop = m.Stop(kind=m.ErrorKind.LIVENESS, reason="processes still present: 7", action="End processes 7",
                       resume="The host sees none of them", at=NOW)  # fmt: skip
-    if case == "unset":
+    if case == "rerun-only":
         stop = m.Stop(
             kind=m.ErrorKind.STATE,
-            reason="This step needs settings that are not set. Fill them in on the Settings page, "
-            "then run the step again",
-            explanation="The step stopped because settings it needs were not set.",
+            reason="This step could not connect to GitHub.",
+            explanation="The connection to GitHub failed.",
             action="Run the step again",
             resume="The owner confirms the step can run again",
             at=NOW,
@@ -810,7 +809,7 @@ def flat(said: str) -> str:
         "paused",
         "cleanup-paused",
         "liveness",
-        "unset",
+        "rerun-only",
         "inventory",
         "plan-round",
     ],
@@ -923,7 +922,7 @@ def _confirmed(store: Store, c: m.Change, case: str, again: Any, expect: Any) ->
         else f"The stop clears: you confirm you did what it asked first ({FIRST[case]})."
         if case in FIRST  # what the stop asks before its rerun, which he has not run yet
         else "The stop clears, and its step is queued to run again."
-        if case == "unset"
+        if case == "rerun-only"
         else f"The stop clears: you confirm you did what it asked ({c.stop.action})."
     )
     for said in [

@@ -719,7 +719,6 @@ def test_an_entry_changed_after_a_stop_before_its_move_stays_where_it_was(repo, 
     ("refusal", "delay"),
     [
         ("this automatic trigger is off in the machine settings; it waits until it is turned on", 0),
-        (f"{curation_snapshots.UNSET[0]}agents.curator.model{curation_snapshots.UNSET[1]}", 0),
         (f"{curation_block.SOURCE_UNAVAILABLE}the project remote failed\nwith its full output", 1),
     ],
 )

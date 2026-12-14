@@ -8,11 +8,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Criterion, Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
 from owlbear_delivery_next.change_contracts.round_records import RoundLoop
-from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.github.provider import Check
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.settings import carried, config, profile, roles, rounds
@@ -63,25 +61,6 @@ def change(kind: StepKind) -> Change:
         plan=Plan(tasks=[Task(id="t1", title="one", scope=["a"])]),
         step=Step(kind=kind, task="t1" if kind in {StepKind.BUILD, StepKind.REVIEW} else None),
     )
-
-
-@pytest.mark.parametrize(("kind", "mode"), [(StepKind.REVIEW, None), (StepKind.SHAPE, "challenge")])
-def test_a_saved_settings_stop_can_still_recover_the_same_step(kind, mode):
-    c = change(kind)
-    c.step.mode = mode
-    now = datetime.now(UTC)
-    old = engine.blocked(
-        f"state:{kind}:settings-unset",
-        "This step needs settings that are not set. Fill them in on the Settings page, then run the step again",
-        "",
-        now,
-        "The step stopped because settings it needs were not set.",
-    )
-    stopped = Change.model_validate_json(loop.apply(c, old, now).model_dump_json())
-    again = Recovery(at=now, action=stopped.stop.action, stop_at=stopped.stop.at)
-    done, step = loop.schedule(stopped, [again], now)
-    assert done.stop is None
-    assert (step.kind, step.task, step.mode) == (kind, c.step.task, mode)
 
 
 def _git(root, *args: str) -> str:

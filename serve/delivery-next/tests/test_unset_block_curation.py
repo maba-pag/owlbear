@@ -15,12 +15,7 @@ from owlbear_delivery_next.change_contracts.memory_curation_tools import MemoryC
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.local_system.slots import Slots
-from owlbear_delivery_next.machine_host import (
-    curation,
-    curation_resume,
-    curation_snapshots,
-    curation_tree,
-)
+from owlbear_delivery_next.machine_host import curation, curation_snapshots
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings.config import Layer, Prefs
 from owlbear_delivery_next.state_store import work_block
@@ -29,8 +24,6 @@ from owlbear_delivery_next.state_store.store import update_layer
 
 pytestmark = pytest.mark.usefixtures("default_curation_source")
 
-GAP = "prefs.ci_poll_seconds"
-UNSET = f"settings unset: {GAP}; fill them in on the Settings page"
 UNREAD = "settings can't be read: state of config is unreadable: JSONDecodeError:"
 HELD = "a-change"
 
@@ -108,7 +101,6 @@ def test_only_the_unblocked_folder_curates_until_the_other_s_settings_can_be_rea
     listed = {f["folder"]: f for f in job.read()["folders"]}
     assert (listed["a"]["blocked"], listed["b"]["blocked"]) == (a.reason, "")
     assert all(f["unset"] == [] for f in listed.values())  # the open v2.57 page still polls this field
-    assert (a.reason_unset, _row(job, "b").reason_unset) == (0, 0)
     assert (curation_snapshots.refused(a), curation.legacy_uncertain(a)) == (True, False)
     after_restart = Curator()
     restarted = curation.Curation(Slots(lambda: 1), shared=lambda: shared, run=after_restart)
@@ -135,27 +127,6 @@ def test_only_the_unblocked_folder_curates_until_the_other_s_settings_can_be_rea
     assert (curator.folders[-1], _row(job, "a").state) == ("a", "done")
 
 
-def test_a_later_reason_leaves_none_of_an_earlier_unset_refusal_s_count(shared, monkeypatch) -> None:
-    """The count belongs to the reason it was recorded with: a restart's, an automatic trigger's and a resumed apply's
-    note each replace or extend that reason whole."""
-    job = curation.Curation(Slots(lambda: 1), shared=lambda: shared, run=Curator())
-    waiting = FolderRun(state="waiting", reason=UNSET, reason_unset=1)
-    job._save("a", waiting)  # noqa: SLF001
-    restarted = curation.Curation(Slots(lambda: 1), shared=lambda: shared, run=Curator())
-    assert [(_row(restarted, "a").reason, _row(restarted, "a").reason_unset)] == [(curation.INTERRUPTED, 0)]
-
-    job._save("a", FolderRun(state="failed", reason=UNSET, reason_unset=1))  # noqa: SLF001
-    monkeypatch.setattr(job, "allowed", lambda _trigger: False)
-    job.start("a", "idle")
-    _drained(job)
-    assert (_row(job, "a").reason, _row(job, "a").reason_unset) == (curation.OFF, 0)
-
-    job._save("a", FolderRun(state="failed", reason=UNSET, reason_unset=1))  # noqa: SLF001
-    curation_resume._noted(job, curation_tree.Resumed("a", done=False, said="git push failed"))  # noqa: SLF001
-    noted = _row(job, "a")
-    assert (noted.reason_unset, UNSET in noted.reason, "git push failed" in noted.reason) == (0, True, True)
-
-
 def test_a_layer_becoming_unreadable_while_waiting_refuses_curation_at_the_grant(shared, monkeypatch) -> None:
     slots, curator = Slots(lambda: 1), Curator()
     assert slots.take(HELD, "a-step", 1, 1) == 1  # a project's step holds the only slot
@@ -175,7 +146,7 @@ def test_a_layer_becoming_unreadable_while_waiting_refuses_curation_at_the_grant
     slots.give(HELD, "a-step")
     _drained(job)
     b = _row(job, "b")
-    assert (curator.folders, b.state, b.reason_unset) == ([], "failed", 0)
+    assert (curator.folders, b.state) == ([], "failed")
     assert b.reason.startswith(UNREAD)
     assert slots.take(HELD, "after", 1, 1) == 1  # the refusal gave the slot back
 
@@ -195,7 +166,6 @@ def test_an_unreadable_global_refuses_every_folder_and_keeps_what_the_last_run_s
     b = _row(job, "b")
     assert curator.folders == ["b"]
     assert (b.state, b.reason.startswith(work_block.UNREADABLE), b.seen) == ("failed", True, seen)
-    assert b.reason_unset == 0  # unreadable settings are no count of unset ones: the reason stands whole
     assert (curation_snapshots.refused(b), b.ended_at == b.started_at) == (True, True)
     restarted = curation.Curation(Slots(lambda: 1), shared=lambda: shared, run=curator)
     assert (_row(restarted, "b").reason, restarted.lingering()) == (b.reason, False)

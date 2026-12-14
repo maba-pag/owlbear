@@ -154,7 +154,7 @@ class Curation:
         for name, r in runs.folders.items():
             if r.state not in {"waiting", "running"}:
                 continue
-            update: dict[str, object] = {"state": "failed", "reason": INTERRUPTED, "reason_unset": 0}
+            update: dict[str, object] = {"state": "failed", "reason": INTERRUPTED}
             if r.state == "waiting" and not r.key:  # judged: no uncertain session, so its copied times go with it
                 update |= {"started_at": None, "ended_at": None}
             runs.folders[name] = r.model_copy(update=update)
@@ -414,7 +414,6 @@ class Curation:
                 prior = self.load().folders.get(folder, FolderRun())  # keeps what the last finished run left pending
                 why = self._refusal(asked)
                 update = {"state": "failed", "started_at": started, "ended_at": started, "reason": why}
-                update["reason_unset"] = 0  # the earlier refusal's count belongs to its own reason
                 self._save(folder, prior.model_copy(update=update))
                 return True
             prior = self.load().folders.get(folder, FolderRun())

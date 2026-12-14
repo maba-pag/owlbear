@@ -335,7 +335,7 @@ def no_host_left(monkeypatch, tmp_path):
     """A test that starts real hosts stops what it left running, even when it fails partway.
 
     The hosts are child processes, which this process's stubs never reach: their start read finds no Copilot CLI and
-    no way to GitHub, and fails at once.
+    no way to GitHub, and fails at once; the initial update check also fails at once on the closed proxy.
     """
     with socket.socket() as closed:
         closed.bind(("127.0.0.1", 0))

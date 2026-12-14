@@ -40,7 +40,6 @@ import { html, nothing, render } from "/assets/lit-html/3.3.3/lit-html.js";
 import { call, defined, here, project, shown } from "/assets/ui.mjs";
 import { lastSaid, maintained } from "/assets/page/maintenance/overview.mjs";
 import { loading } from "/assets/page/loading/loading.mjs";
-import { curationReason } from "/assets/page/config/unset.mjs";
 
 // Under the machine host with no project chosen, each project shows as a summary that opens it, beside the machine's
 // own parts.
@@ -112,7 +111,6 @@ function folderRun(f) {
   const said = f.state === "never" ? "Never curated." : `Last run: ${f.state}${when}`;
   const skipped = f.entries.filter((e) => e.action === "skipped");
   const blocked = f.blocked;
-  const reason = curationReason(f.reason ?? "");
   return html`<li class="action">
     <div class="title"><p-heading size="md"><h3>${f.folder}</h3></p-heading>
       <p-button type="button" compact="true" variant="secondary" .loading=${state.curating === f.folder}
@@ -125,7 +123,7 @@ function folderRun(f) {
       "Some memory files could not be read; automatic curation considers only readable entries:\n"}${
       Object.entries(f.read_errors).map(([path, error]) => `${path}: ${error}`).join("\n")}</p-text>` : nothing}
     ${f.summary ? html`<p-text size="sm">${f.summary}</p-text>` : nothing}
-    ${reason ? html`<p-text class="curation-reason" size="xs" color="contrast-medium">${reason}</p-text>` : nothing}
+    ${f.reason ? html`<p-text class="curation-reason" size="xs" color="contrast-medium">${f.reason}</p-text>` : nothing}
     ${skipped.length ? html`<p-text size="xs">Left for you: ${skipped.map((e) => `${e.entry_id.slice(0, 8)} (${
       e.confidence}%${e.reason ? `: ${e.reason}` : ""})`).join("; ")}</p-text>` : nothing}
   </li>`;

@@ -185,8 +185,8 @@ function edited(layer) {
   return next;
 }
 
-// *layer*'s own value at a settings *path* ("agents.builder.model"), its unsaved edits applied; null where unset. A
-// render asks per cell, so the edited layer is built once per draft state.
+// *layer*'s own value at a settings *path*, with unsaved edits; null where this layer sets none.
+// A render asks per cell, so the edited layer is built once per draft state.
 const built = {};
 export function layerValue(layer, path) {
   const key = JSON.stringify(drafts[layer]), memo = built[layer];

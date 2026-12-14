@@ -742,6 +742,7 @@ Removed paths are listed below. To restore files from the repository root, run
 Under `serve/delivery-next/src/owlbear_delivery_next/`:
 
 - `settings/recommendations.py`
+- `web/pages/config/unset.mjs`
 - `workflow_steps/unset_settings.py`
 
 Read the tag for the old code in `settings/config.py`, `state_store/{work_block,machine_settings}.py`,

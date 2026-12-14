@@ -41,7 +41,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
-GAP = "prefs.ci_poll_seconds"
 NONE_OPEN = "No project's settings can be read"
 NO_FOLDER = "No folder's settings can be read"
 WAIT = 15_000  # ms: the machine's poll comes every 5 s, the Changes list's every 3 s
@@ -282,17 +281,15 @@ def test_maintenance_holds_curation_only_where_work_may_not_start(host) -> None:
 
     # a past run refused while no folder waits now: its reason, not a current block, shows at the next poll
     unreadable = "settings can't be read: state of config is unreadable"
-    refused = {"state": "failed", "entries": [], "blocked": "", "unset": []}
+    folder = {"entries": [], "blocked": "", "unset": []}
     stub = {"available": True, "queue": [], "folders": [
-        {"folder": "alpha", "reason": f"settings unset: {GAP}; fill them in on the Settings page", "reason_unset": 1,
-         **refused},
-        {"folder": "beta", "reason": unreadable, "reason_unset": 0, **refused},
+        {"folder": "alpha", "state": "never", **folder},
+        {"folder": "beta", "state": "failed", "reason": unreadable, **folder},
     ]}  # fmt: skip
     page.route("**/api/next/curation", lambda route: route.fulfill(json=stub))
-    expect(rows.nth(1)).to_contain_text(unreadable, timeout=WAIT)  # beta's stays whole; only the stub says it
-    expect(rows.nth(0)).to_contain_text("settings were unset: CI poll interval (seconds)")
-    expect(rows.nth(0)).not_to_contain_text(GAP)
+    expect(rows.nth(1).locator(".curation-reason")).to_have_text(unreadable, timeout=WAIT)
     expect(rows.nth(0).get_by_role("button", name="Curate alpha now")).to_be_enabled()
+    expect(rows.nth(1).get_by_role("button", name="Curate beta now")).to_be_enabled()
 
 
 @pytest.mark.browser

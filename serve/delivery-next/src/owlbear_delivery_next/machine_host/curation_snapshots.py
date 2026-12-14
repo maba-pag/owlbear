@@ -32,8 +32,6 @@ REFUSALS = frozenset({  # the fixed reasons main's ``_one`` writes when it refus
     "OwlBear is updating; try again in a minute",
     "its folder is being renamed or is gone; curate it again under its new name",
 })  # fmt: skip
-SUBAGENTS_UNSET = "agents.curator.subagents is unset"  # main's ``_unset`` reasons, before any session and SDK call
-UNSET = ("settings unset: ", "; fill them in on the Settings page")
 RESUMED = "its accepted edits "  # how `curation_resume` adds to a row what it did; never part of the row's own reason
 
 
@@ -120,7 +118,7 @@ def same_snapshot(project: str, snapshot: str, seen: tuple[str, ...]) -> Callabl
 def refused(run: FolderRun) -> bool:
     """Whether a failed row, or its waiting copy, is a refusal main writes only before any session and SDK call.
 
-    A fixed refusal ends as it starts. An unavailable source or a historical unset refusal can end later.
+    A fixed refusal ends as it starts. An unavailable source can end later.
     Equal times alone prove nothing: a generic failure gets them when the clock gives one value.
     """
     if run.state not in {"failed", "waiting"} or run.started_at is None or run.ended_at is None:
@@ -128,8 +126,7 @@ def refused(run: FolderRun) -> bool:
     reason = written(run.reason)
     if reason in REFUSALS or reason.startswith(UNREADABLE):  # main's block of unreadable settings, too
         return run.ended_at == run.started_at
-    unset = reason == SUBAGENTS_UNSET or (reason.startswith(UNSET[0]) and reason.endswith(UNSET[1]))
-    return (unset or reason.startswith(SOURCE_UNAVAILABLE)) and run.ended_at >= run.started_at
+    return reason.startswith(SOURCE_UNAVAILABLE) and run.ended_at >= run.started_at
 
 
 def _at(when: datetime | None) -> str:

@@ -1,5 +1,4 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
-import { questionText } from "/assets/page/config/unset.mjs";
 import { DIALOG, REVERT, state, show, draft, notify, send, starts } from "./state.mjs";
 import {
   button, external, field, choice, effected, tick, toggle, hd, text, list, row, panel, info, refusal,
@@ -93,7 +92,7 @@ export function questionForm(q, d, evidence = nothing) {
     const options = q.options.length ? choice(key, "option", "Choose an option", picks(q)) : nothing;
     return panel(`Question ${q.id}`, key, ...ordered(q, key, { evidence, options, controls, cls }));
   }
-  return panel(`Question ${q.id}`, key, text(questionText(q), { weight: "semibold", cls }), droppedLine(q),
+  return panel(`Question ${q.id}`, key, text(q.text, { weight: "semibold", cls }), droppedLine(q),
     repairPatch(q.diff, q.diff_label),
     q.options.length ? choice(key, "option", "Choose an option", q.options) : nothing,
     ...controls);

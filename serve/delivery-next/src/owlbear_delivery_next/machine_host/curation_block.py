@@ -43,6 +43,5 @@ def refused(prior: FolderRun, why: str, started: datetime, ended: datetime | Non
             "started_at": started,
             "ended_at": ended or started,
             "reason": why,
-            "reason_unset": 0,
         }
     )

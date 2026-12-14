@@ -1585,18 +1585,12 @@ def ledger_sessions() -> list[dict]:
     return json.loads(path.read_text())["sessions"] if path.exists() else []
 
 
-UNSET_MODEL = "settings unset: agents.curator.model; fill them in on the Settings page"
-
-
 @pytest.mark.parametrize(
     ("reason", "after", "state"),
     [
         (curation.LEFT, 0, "failed"),  # each fixed refusal is one of curation_snapshots.REFUSALS
         (curation.NO_SHARED, 0, "failed"),  # REFUSALS copies its text: a reworded constant must break this
         ("stopping", 0, "waiting"),
-        (UNSET_MODEL, 0, "failed"),
-        (UNSET_MODEL, 2, "failed"),  # found again by the session's own check, before the SDK
-        ("agents.curator.subagents is unset", 0, "failed"),
     ],
 )
 def test_a_known_refusal_main_writes_before_any_session_holds_nothing(root, reason, after, state) -> None:
@@ -1614,7 +1608,6 @@ def test_a_known_refusal_main_writes_before_any_session_holds_nothing(root, reas
         (curation.INTERRUPTED, 0, None, "failed"),  # a running row a restart ended
         (curation.INTERRUPTED, 0, 30, "failed"),  # a waiting copy a restart ended: its end proves nothing
         ("RuntimeError: synthetic SDK failure", 0, 30, "waiting"),  # main's queued copy of a generic failure
-        (UNSET_MODEL, 10, 0, "failed"),  # ends before it starts: no shape main writes
         (curation.LEFT, 0, 5, "failed"),  # a fixed refusal that took time: no shape main writes
         ("", 0, 30, "failed"),  # no reason is no refusal
         ("", 0, 0, "paused"),
