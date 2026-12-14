@@ -165,6 +165,6 @@ def _labels() -> tuple[list[str], str]:
     try:
         shared = data_repo.locate()
         glob = shared.global_path if shared else None
-        return list(layered(glob, None, local_home.root() / MACHINE_SETTINGS).pr_labels or []), ""
+        return list(layered(glob, None, local_home.root() / MACHINE_SETTINGS).pr_labels), ""
     except (StoreError, data_repo.DataRepoError) as exc:
         return [], f"Global's labels could not be read: {failure(exc)}"

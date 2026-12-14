@@ -30,9 +30,7 @@ def passed(store: Store, lock: Lock, c: Change, now: datetime, *, paused: bool) 
     if not brief_starts.waiting(c) or o is None:
         return c
     if o.wake_at is None:
-        wait = store.settings().roles["shaper"]["challenge_wait"]
-        if wait is None:  # unset: Settings lists it, and the project's work waits for it
-            return c
+        wait = store.settings().agent("shaper").challenge_wait
         o.wake_at = o.at + timedelta(minutes=wait)
     if paused or c.intent.paused_at or o.wake_at > now:
         return c

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from owlbear_delivery_next.commands import setup
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.github import branch_rules, repo_target
-from owlbear_delivery_next.github.account import REPOSITORY_OWNER, AccountMissing, Origin, Writer
+from owlbear_delivery_next.github.account import AccountMissing, Origin, Writer
 from owlbear_delivery_next.github.gh_client import GhClient
 from owlbear_delivery_next.github.provider import ProviderError
 from owlbear_delivery_next.local_system import data_repo, local_home, onboarding_git
@@ -88,15 +88,15 @@ def resolved(repository: str) -> Settings:
     return layered(glob, config, local_home.root() / MACHINE_SETTINGS)
 
 
-def account(repository: str) -> str | None:
+def account(repository: str) -> str:
     """The GitHub account setting for *repository*."""
     return resolved(repository).github_account
 
 
-def client(repository: str, setting: str | None, cwd: Path) -> GhClient:
-    """A ``gh`` client acting as the account *setting* names on *repository* (TD-402's rule while it is unset)."""
+def client(repository: str, setting: str, cwd: Path) -> GhClient:
+    """A ``gh`` client acting as the account *setting* names on *repository*."""
     owner, name = split(repository)
-    return GhClient(cwd, writer=Writer(setting or REPOSITORY_OWNER, Origin(HOST, owner, name)), host=HOST)
+    return GhClient(cwd, writer=Writer(setting, Origin(HOST, owner, name)), host=HOST)
 
 
 def registered_id(folder: Path) -> str:
@@ -323,9 +323,7 @@ def preflight(plan: dict[str, Any]) -> list[str]:
         return out
     if own and "/".join(_named(own)).casefold() != repository.casefold():
         out.append(f"origin: {folder}'s origin is {own}, not {repository}; keep its name, or change origin first")
-    if not (setting := account(repository)):
-        return [*out, f"the {ACCOUNT} setting is unset; set it on the Settings page, then try again"]
-    gh = client(repository, setting, where)
+    gh = client(repository, account(repository), where)
     try:
         gh.writer.access()  # type: ignore[union-attr]
         if "repository" in plan["stages"] and not repo_target.name_free(gh, *split(repository)):

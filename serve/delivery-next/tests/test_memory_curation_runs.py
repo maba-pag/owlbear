@@ -1284,16 +1284,17 @@ def test_the_curator_session_starts_subagents_only_as_its_role_setting_allows(re
     assert [(cfg.subagents, cfg.user) for cfg in seen] == [(may, user_on)]
 
 
-def test_a_curator_whose_subagent_setting_is_unset_never_starts(repo, monkeypatch) -> None:
+def test_the_curator_allows_subagents_at_the_recommended_setting(repo, monkeypatch) -> None:
     DataRepo(repo).global_path.write_text(carried.layer().model_dump_json())
-    monkeypatch.setattr(config, "BASE", None)  # no built-in value may fill the unset setting
+    monkeypatch.setattr(config, "BASE", None)
     curator(repo, subagents=None)
-    job = curation.Curation(Slots(lambda: 1), shared=lambda: DataRepo(repo),
-                            run=lambda _cfg: pytest.fail("it ran"))  # fmt: skip
+    seen = []
+    job = curation.Curation(Slots(lambda: 1), shared=lambda: DataRepo(repo), run=recording(seen))
     job.start("shop")
     finished(job)
     shop = folder_run(job, "shop")
-    assert (shop["state"], "agents.curator.subagents" in shop["reason"]) == ("failed", True)
+    assert shop["state"] == "done"
+    assert [cfg.subagents for cfg in seen] == [True]
 
 
 def test_a_keyless_snapshot_reusing_a_recovered_runs_pid_and_unknown_birth_is_held_anew(root, monkeypatch) -> None:

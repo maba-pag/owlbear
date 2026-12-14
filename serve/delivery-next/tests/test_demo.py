@@ -234,9 +234,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
     assert (marker.exists(), offline.stdout.startswith(demo_home.OFFLINE), ran.exists()) == (False, True, False)
     assert not scheduled.exists()
     assert spent == []
-    assert [(p["name"], p["unset"], p["blocked"]) for p in projects] == [
-        (name, [], "") for name, _ in demo_home.PROJECTS
-    ]
+    assert [(p["name"], p["blocked"]) for p in projects] == [(name, "") for name, _ in demo_home.PROJECTS]
     assert [json.loads(c)["notice"] for c in configs] == ["", ""]
     assert (refused.status_code, refused.json()["detail"]) == (403, demo.REFUSED)
     assert answers[0].index("sessionStorage.setItem") < answers[0].index('type="module"')

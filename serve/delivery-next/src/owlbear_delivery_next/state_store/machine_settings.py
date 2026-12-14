@@ -1,9 +1,4 @@
-"""The machine settings in force (D-01M5MZKEPPVMFC9HK795MMG91B): this machine's own value, else Global's, else unset.
-
-Code ships no defaults (the owner, 2026-10-23): an unset setting is an error on the Settings page, and while one is
-unset or can't be read no project's work starts (#808). What needs it does not run either: no update by itself without
-its switches and channel, no automatic curation without its trigger, no agent session without the machine's total.
-"""
+"""Machine settings: local overrides, then Global, then the code's recommendations when readable."""
 
 from __future__ import annotations
 
@@ -19,7 +14,7 @@ from pydantic import Field
 from owlbear_delivery_next.git.command_failure import failed, failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import data_place, data_repo, local_home
-from owlbear_delivery_next.settings.config import GlobalLayer, MachineValues
+from owlbear_delivery_next.settings.config import RECOMMENDED, GlobalLayer, MachineValues
 from owlbear_delivery_next.state_store import registry
 from owlbear_delivery_next.state_store.store import StoreError, read_layer
 
@@ -28,7 +23,7 @@ if TYPE_CHECKING:
 
 FIELDS: tuple[str, ...] = tuple(MachineValues.model_fields)
 NO_SHARED = "no shared repository is set up, so there are no global machine settings"
-BASE: MachineValues | None = None  # a layer under Global; empty in production (no code defaults), tests set one
+BASE: MachineValues | None = None  # a test layer between Global and the recommendations
 type Inputs = tuple[bytes | str | None, ...]
 
 
@@ -237,19 +232,24 @@ def update_check_sources() -> tuple[tuple[Path, ...], str]:
 
 
 class Resolved(MachineValues):
-    """Each machine setting in force, ``None`` where unset; where it came from; what is unset; Global's own."""
+    """Effective machine settings, their sources, and the lower layers for previewing a clear."""
 
     sources: dict[str, Literal["machine", "global", "default"]] = Field(default_factory=dict)
-    missing: list[str] = Field(default_factory=list)
-    shared: dict[str, Any] = Field(default_factory=dict)  # Global's values, for the page's "inherit (…)"
+    shared: dict[str, Any] = Field(default_factory=dict)
+    recommended: MachineValues | None = None
     notice: str = ""  # why Global's could not be read
 
 
 def resolve(local: MachineValues, glob: MachineValues | None, notice: str = "") -> Resolved:
-    """Each field on its own: this machine's, else Global's, else unset."""
-    layers = [("machine", local), ("global", glob or MachineValues())]
-    if BASE is not None:
-        layers.append(("default", BASE))
+    """Resolve local, Global and recommended values; only local values survive a read failure."""
+    layers = [("machine", local)]
+    recommended = None
+    if not notice or notice == NO_SHARED:
+        layers.append(("global", glob or MachineValues()))
+        if BASE is not None:
+            layers.append(("default", BASE))
+        recommended = RECOMMENDED.machine
+        layers.append(("default", recommended))
     values: dict[str, Any] = {}
     sources: dict[str, Any] = {}
     for name in FIELDS:
@@ -257,9 +257,8 @@ def resolve(local: MachineValues, glob: MachineValues | None, notice: str = "") 
         values[name] = value
         if source:
             sources[name] = source
-    missing = [n for n in FIELDS if values[n] is None]
     shared = (glob or MachineValues()).model_dump()
-    return Resolved(**values, sources=sources, missing=missing, shared=shared, notice=notice)
+    return Resolved(**values, sources=sources, shared=shared, recommended=recommended, notice=notice)
 
 
 def shared_values(shared: DataRepo | None) -> tuple[MachineValues | None, str]:

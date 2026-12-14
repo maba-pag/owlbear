@@ -2,39 +2,22 @@ import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { live } from "/assets/lit-html/3.3.3/directives/live.js";
 import { repeat } from "/assets/lit-html/3.3.3/directives/repeat.js";
 import { EFFORTS, INHERIT, SOURCES, state, shown } from "./state.mjs";
-import { own, inherited, edit, layerValue, preview, drafted } from "./layers.mjs";
+import { own, inherited, edit, preview, drafted } from "./layers.mjs";
 import { levels, arrows } from "./cost.mjs";
 import { at } from "./sections.mjs";
 import { PLAIN_NAMES, PREF_NAMES, USER_NAMES } from "./names.mjs";
 
-// Code ships no defaults (2026-10-23): a value no layer sets is unset; its row's name says so in red (GW8RT6). While
-// the edited layer has an unsaved edit of it, the line says what the save would give (#809).
+// The effective value and its source, including any preview of a draft.
 function source(key, inUse, format = (v) => v) {
-  const next = preview(key), from = SOURCES[next ? next.from : state.loaded.settings.sources[key]];
-  const said = (text) => html`<p-text size="xs" color="contrast-medium">${text}</p-text>`;
-  const line = next ? said(from ? `in use: ${shown(format(next.value))}, from ${from}` : "in use: unset")
-    : !from ? nothing : said(inUse === undefined ? `from ${from}` : `in use: ${shown(format(inUse))}, from ${from}`);
-  return html`${line}${unsetWarning(key)}`;
+  const next = preview(key) ?? { value: inUse, from: state.loaded.settings.sources[key] };
+  const from = next.from === "default" ? " (recommended)" : `, from ${SOURCES[next.from]}`;
+  if (!SOURCES[next.from]) return nothing;
+  return html`<p-text size="xs" color="contrast-medium">in use: ${shown(format(next.value))}${from}</p-text>`;
 }
 
-// D-01M61SEXPFT9MXZGQHYVYFQ77C: what an unset Global value leaves to the layers below, while Global's own is unset.
-function unsetWarning(key) {
-  if (state.layer !== "global" || layerValue("global", key) !== null) return nothing;
-  const text = key === "curator_threshold" || key.startsWith("memory.")
-    ? "Unset: no machine or project can set it, so it stays unset"
-    : key.startsWith("final_review.") ? "Unset: it then takes the builder's value"
-      : "Unset: every machine or project must then set its own";
-  return html`<p-text size="sm" color="warning">${text}</p-text>`;
-}
-
-// What a blank field inherits, in words; "unset" where no layer below sets it.
-function said(value) {
-  return value === null || value === undefined ? "unset" : value;
-}
-
-// The option or placeholder that clears the edited layer's value: on Global it leaves the value unset (SEXPFT).
-function clear(below) {
-  return state.layer === "global" ? "Unset" : `inherit (${said(below)})`;
+// The value a blank control takes from below its edited layer.
+function clear(below, global = "recommended") {
+  return `${state.layer === "global" ? global : "inherit"} (${below})`;
 }
 
 function onOff(value) {
@@ -45,7 +28,7 @@ export function cell(...parts) {
   return html`<p-table-cell multiline="true">${parts}</p-table-cell>`;
 }
 
-// A cell an unset-list link can name by its *id* and focus its control.
+// A cell a direct link can name by its *id* and focus its control.
 export function cellWith(id, ...parts) {
   return html`<p-table-cell id=${id} tabindex="-1" multiline="true">${parts}</p-table-cell>`;
 }
@@ -54,13 +37,11 @@ export function row(...cells) {
   return html`<p-table-row>${cells}</p-table-row>`;
 }
 
-// GW8RT6: a setting's row, which the unset list links to by its *id*; its name is red while a key it sets is unset.
+// A setting row and its visibility in the selected Show filter.
 export function setting(id, name, keys, ...cells) {
-  const missing = state.loaded.settings.missing ?? [], unset = keys.some((k) => missing.includes(k));
   // The Show filter: set on the edited layer as saved, or with an unsaved edit.
   const matches = {
     all: () => true,
-    unset: () => unset,
     set: () => keys.some((k) => at(state.loaded[state.layer], k) != null),
     unsaved: () => {
       const edited = keys.some((k) => drafted(k) || preview(k)), pin = `${state.layer}:${id}`;  // or follows an edit
@@ -68,9 +49,8 @@ export function setting(id, name, keys, ...cells) {
       return state.kept.has(pin);
     },
   }[state.filter]();
-  // Always a colour: removing the attribute sets p-text's to null, which PDS rejects once a set name stops being red.
   return html`<p-table-row id=${id} tabindex="-1" data-setting ?hidden=${!matches}>${cell(html`<p-text
-    color=${unset ? "error" : "primary"}>${name}</p-text>`)}${cells}</p-table-row>`;
+    color="primary">${name}</p-text>`)}${cells}</p-table-row>`;
 }
 
 export function table(caption, heads, body, rows, { id, hidden = false } = {}) {
@@ -95,7 +75,7 @@ function choose(label, options, value, chosen, { key, disabled = false, filter =
   const items = options.map(([v, said]) => html`<p-select-option value=${v}>${said}</p-select-option>`);
   const checked = wrong === undefined ? nothing : wrong ? "error" : "none";
   return renewed(options, () => html`<p-select label=${label} hide-label="true" data-key=${key ?? nothing}
-      filter=${filter ? "true" : nothing} state=${checked} message=${wrong || nothing} ?disabled=${disabled}
+      filter=${filter ? "true" : nothing} state=${checked} .message=${wrong ?? ""} ?disabled=${disabled}
       .value=${live(value)} @change=${changed}>${items}</p-select>`);
 }
 
@@ -142,7 +122,8 @@ export function numberCell(owner, field, label, id) {
   const below = final ? finalBelow(field) : inherited().agents[owner][field];
   const inUse = final ? state.loaded.settings.final_review?.[field] : state.loaded.settings.agents[owner][field];
   return (id ? (...parts) => cellWith(id, ...parts) : cell)(typed(`${label}, ${owner.replace("_", " ")}`, own(key),
-    (v) => edit(key, v), { key, placeholder: clear(below), inputmode: "numeric", disabled: state.saving }),
+    (v) => edit(key, v), { key, placeholder: clear(below, final ? "builder" : "recommended"), inputmode: "numeric",
+      disabled: state.saving }),
   source(final ? key : `agents.${key}`, inUse));
 }
 
@@ -162,21 +143,20 @@ export function designFailures() {
   (v) => edit(key, v), { key, disabled: state.saving }), source(key, state.loaded.settings.design_failures));
 }
 
-// R15: five preferences, each set per layer and never defaulted in code; the project's value wins, then this
-// machine's, then Global's. A blank or "inherit" choice clears the layer's own value.
+// A blank or "inherit" choice clears the layer's own preference.
 const PREF_CHOICES = { merge_method: [["merge", "merge commit"], ["squash", "squash"], ["rebase", "rebase"]],
   delete_remote_branch: [["on", "on"], ["off", "off"]], ask_before_merge: [["on", "on"], ["off", "off"]] };
 
 function prefCell(field) {
   const key = `prefs.${field}`, below = inherited().prefs?.[field];
-  const shownBelow = typeof below === "boolean" ? (below ? "on" : "off") : (below ?? "unset");
+  const shownBelow = typeof below === "boolean" ? onOff(below) : below;
   const choices = PREF_CHOICES[field];
   const control = choices
     ? choose(PREF_NAMES[field], [[INHERIT, clear(shownBelow)], ...choices], own(key) || INHERIT,
       (v) => edit(key, v), { key, disabled: state.saving })
     : typed(PREF_NAMES[field], own(key), (v) => edit(key, v),
       { key, placeholder: clear(shownBelow), inputmode: "numeric", disabled: state.saving });
-  return cell(control, source(key, state.loaded.settings.prefs[field]));
+  return cell(control, source(key, state.loaded.settings.prefs[field], (v) => typeof v === "boolean" ? onOff(v) : v));
 }
 
 export function prefRows() {
@@ -204,8 +184,8 @@ export function sessionsAtOnce() {
 // (#809). *key* is the draft's and the resolved settings' path alike.
 function globalOnly(key, label, inUse, inputmode) {
   if (state.layer !== "global") {
-    return cell(typed(label, String(inUse ?? ""), () => undefined, { placeholder: "unset", inputmode, disabled: true }),
-      source(key, inUse), html`<p-text size="sm" color="contrast-medium">set on Global</p-text>`);
+    return cell(typed(label, String(inUse), () => undefined, { inputmode, disabled: true }),
+      source(key, inUse), html`<p-text size="sm" color="contrast-medium">Edit on Global</p-text>`);
   }
   return cell(typed(label, own(key), (v) => edit(key, v),
     { key, placeholder: clear(at(inherited(), key)), inputmode, disabled: state.saving }), source(key, inUse));
@@ -217,8 +197,7 @@ export function curatorThreshold() {
   return globalOnly(key, label, state.loaded.settings[key], "numeric");
 }
 
-// The memory values: what a rating is worth, when an entry goes stale, how much recall returns, when deleted files go.
-// Each is Global's alone, with no code default: unset, it holds the projects' work and the memory tools refuse.
+// The Global memory values for ranking, reading, list size and removal.
 export function memoryValue(field, label, inputmode = "numeric") {
   return globalOnly(`memory.${field}`, label, state.loaded.settings.memory?.[field], inputmode);
 }
@@ -249,8 +228,7 @@ export function githubAccount() {
   source(key, state.loaded.settings[key], named));
 }
 
-// D-01M5YE4P5317N1HWD0QN6N05E0: whether a Delivery step loads the owner's own instruction files or is offered his own
-// skills, from his Copilot folder; layered, with no default: steps refuse while either is unset.
+// Whether a Delivery step loads personal instructions, skills or Copilot Memory.
 const USER_CONFIG = {
   load_user_instructions: ["on: your instruction files load too", "off: only the repository's instructions"],
   load_user_skills: ["on: your skills are offered too", "off: only Delivery's skills"],
@@ -295,7 +273,7 @@ function offeredModel(role) {
 export function mismatch(role) {
   const model = offeredModel(role), mine = own(`${role}.effort`);
   const effort = mine || below(role, "effort");
-  if (!effort || !model || !model.efforts.length || model.efforts.includes(effort)) return "";  // unset: listed
+  if (!model || !model.efforts.length || model.efforts.includes(effort)) return "";
   return `${model.id} does not offer effort ${effort}${mine ? "" : " (inherited)"}; choose one it offers`;
 }
 
@@ -323,17 +301,17 @@ export function contextCell(role) {
       ${items.map(([v, said, aria]) => html`<p-segmented-control-item value=${v}
         aria=${`{ 'aria-label': '${aria}' }`}>${said}</p-segmented-control-item>`)}</p-segmented-control>`;
   } else if (model) {
-    const wrong = tierMismatch(role) || (tierOf(role) ? "" : "no layer sets a context tier");
+    const wrong = tierMismatch(role);
     const fill = (e) => { edit(key, "default"); handOff(e, label); };
     control = html`<p-text size="sm">${tokens(model.context)} \u00b7 only tier</p-text>${wrong ? html`
       <p-text size="xs" color="error">${wrong}</p-text>${pure("Use the default tier", fill)}`
-      : nothing}`;  // the default tier fills an unset one and overrides an inherited long one
+      : nothing}`;
   } else {
     control = choose(label, [[INHERIT, clear(below(role, "context"))], ["default", "default"], ["long", "long"]],
       mine || INHERIT, (v) => edit(key, v), { key, disabled: state.saving });
   }
   const reset = model && mine
-    ? pure(state.layer === "global" ? "Unset" : "Use inherited", () => edit(key, "")) : nothing;
+    ? pure(state.layer === "global" ? "Clear override" : "Use inherited", () => edit(key, "")) : nothing;
   return cell(control, reset, source(`agents.${key}`, state.loaded.settings.agents[role].context));
 }
 
@@ -352,7 +330,7 @@ function ratesNote(role) {
   const line = `${flow} \u00b7 cache\u00a0${rates.cache == null ? "not known" : amount(rates.cache)}${write}`;
   const effort = own(`${role}.effort`) || below(role, "effort");
   return html`<p-text size="xs">AI credits per 1M tokens: ${line}</p-text><p-text size="xs"
-    color="contrast-medium">effort\u00a0${said(effort)}: same rates at every effort</p-text>`;
+    color="contrast-medium">effort\u00a0${effort}: same rates at every effort</p-text>`;
 }
 
 export function editable(role, field) {

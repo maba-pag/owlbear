@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from owlbear_delivery_next.change_contracts.models import Effort, Role, StepKind
 from owlbear_delivery_next.change_contracts.profile_record import RoleModel
 from owlbear_delivery_next.change_contracts.user_config import UserConfig
-from owlbear_delivery_next.settings.config import ROLES, SettingsUnset
+from owlbear_delivery_next.settings.config import ROLES
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.settings.config import Settings
@@ -37,50 +37,29 @@ SESSIONS: dict[str, Role] = {
 }
 
 
-USER_CONFIG = (  # D-01M5YE4P5317N1HWD0QN6N05E0, D-01M69EBRBBW97001KZ43C0BJM1
-    "load_user_instructions",
-    "load_user_skills",
-    "load_user_memory",
-)
-
-
 def chosen(settings: Settings, session: str) -> RoleModel:
-    """The model, effort and context tier a session kind or reviewer label runs with, from the resolved settings.
-
-    A step's session also needs all three user-config settings set (D-01M5YE4P5317N1HWD0QN6N05E0): unset refuses here,
-    before any session opens. The shaper's chat reads ``Settings.agent`` and does not need them.
-    """
-    settings.need(*USER_CONFIG)
+    """The effective model, effort and context tier for a session kind or reviewer label."""
     agent = settings.agent(SESSIONS[session])
     return RoleModel(model=agent.model, effort=agent.effort, context=agent.context)
 
 
 def user_config(settings: Settings) -> UserConfig:
-    """The user-config switches a step's session runs with; ``SettingsUnset`` while any is unset."""
-    settings.need(*USER_CONFIG)
+    """The user-config switches a step's session runs with."""
     return UserConfig(
-        instructions=bool(settings.load_user_instructions),
-        skills=bool(settings.load_user_skills),
-        memory=bool(settings.load_user_memory),
+        instructions=settings.load_user_instructions,
+        skills=settings.load_user_skills,
+        memory=settings.load_user_memory,
     )
 
 
 def limit(settings: Settings, session: str) -> float:
     """Seconds one session of this kind or reviewer label may run in total, from the resolved settings (TD-286)."""
-    role = SESSIONS[session]
-    minutes = settings.agent(role).minutes
-    if minutes is None:  # an untimed chat role's hosted session (the shaper's amendment candidate) needs it set
-        raise SettingsUnset([f"agents.{role}.minutes"])
-    return minutes * 60.0
+    return settings.agent(SESSIONS[session]).minutes * 60.0
 
 
 def subagents(settings: Settings, session: str) -> bool:
     """Whether a session of this kind or reviewer label may start built-in subagents (TD-374, TD-376)."""
-    role = SESSIONS[session]
-    allowed = settings.agent(role).subagents
-    if allowed is None:  # as for its minutes
-        raise SettingsUnset([f"agents.{role}.subagents"])
-    return allowed
+    return settings.agent(SESSIONS[session]).subagents
 
 
 def parse(text: str) -> tuple[Role, RoleModel]:
@@ -104,10 +83,7 @@ def parse(text: str) -> tuple[Role, RoleModel]:
 def table(settings: Settings) -> str:
     """The effective role table, marking values set in the global or project settings."""
     lines = ["Models"]
-    for role, agent in settings.roles.items():
-        if agent["model"] is None or agent["effort"] is None:
-            lines.append(f"  {role}: unset; fill it in on the Settings page")
-            continue
+    for role, agent in settings.agents.items():
         set_in = sorted({settings.sources[f"agents.{role}.{f}"] for f in ("model", "effort")} - {"default"})
-        lines.append(f"  {role}: {agent['model']} effort {agent['effort']}{f' ({"/".join(set_in)})' if set_in else ''}")
+        lines.append(f"  {role}: {agent.model} effort {agent.effort}{f' ({"/".join(set_in)})' if set_in else ''}")
     return "\n".join(lines)

@@ -48,12 +48,9 @@ def project(host: Host) -> str:
 
 
 def limit(host: Host) -> int:
-    """The project's sessions at once; 1 while its settings do not read, which stops its runners anyway.
-
-    While no layer sets it, none: code ships no defaults, and the Settings page shows it unset (2026-10-23).
-    """
+    """The project's limit; a failed settings read is handled by the launch gate."""
     try:
-        return host.store.settings().sessions or 0
+        return host.store.settings().sessions
     except StoreError:
         return 1
 
@@ -89,9 +86,4 @@ def waiting(host: Host, slug: str) -> str:
     if slug not in host.waiting:
         return ""
     used, total, mine = host.slots.counts(project(host))
-    try:
-        unset = host.store.settings().sessions is None
-    except StoreError:
-        unset = False
-    said = " (sessions at once is unset: set it on the Settings page)" if unset else ""
-    return f"this machine {used} of {total}, this project {mine} of {limit(host)}{said}"
+    return f"this machine {used} of {total}, this project {mine} of {limit(host)}"

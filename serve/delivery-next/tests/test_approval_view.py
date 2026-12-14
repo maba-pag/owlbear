@@ -31,10 +31,9 @@ from owlbear_delivery_next.github.provider import FailureCode, ProviderError
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api, runner_end
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.settings import config
-from owlbear_delivery_next.state_store import machine_settings, spend_ledger, work_block
+from owlbear_delivery_next.state_store import spend_ledger
 from owlbear_delivery_next.state_store.store import Lock, Store
-from owlbear_delivery_next.workflow_steps import check, decisions_gate, engine, unset_settings
+from owlbear_delivery_next.workflow_steps import check, decisions_gate, engine
 
 from .test_delivery_target_page import in_dom_order
 from .test_host import inventory_stopped
@@ -687,6 +686,7 @@ BROKEN = m.Stop(kind=m.ErrorKind.STATE, reason="GitHub refused the push", action
 AFTER = "Recovery accepted: Delivery reruns the step when it can run. Existing pauses are kept."
 WHEN = {
     "stopped": "Delivery runs the build step again on its next pass. While",
+    "unset": "Delivery runs the build step again on its next pass. While",
     "sign-in": "Delivery runs the build step again on its next pass. While",
     "account": "Delivery runs the build step again on its next pass. While",
     "paused": "once you resume this Change",
@@ -706,6 +706,7 @@ ROUND = m.Stop(  # the stop plan_round._last records once the last allowed plan 
 RERUN = "Pressing \u201cDone: run the step again\u201d clears this stop, and Delivery runs"
 SAYS = {  # what pressing the stop's action does, or that it offers no rerun
     "stopped": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
+    "unset": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
     "sign-in": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
     "account": f"{RERUN} the build step again on its next pass; while Delivery is paused, it waits for Resume.",
     "paused": f"{RERUN} the build step again on its next pass, once you resume this Change; while Delivery is paused, "
@@ -738,8 +739,16 @@ def stopped(case: str, stop: m.Stop = BROKEN) -> m.Change:
     if case == "liveness":
         stop = m.Stop(kind=m.ErrorKind.LIVENESS, reason="processes still present: 7", action="End processes 7",
                       resume="The host sees none of them", at=NOW)  # fmt: skip
-    if case == "unset":  # as the runner records it
-        stop = unset_settings.stop("state:build:settings-unset", NOW).stop
+    if case == "unset":
+        stop = m.Stop(
+            kind=m.ErrorKind.STATE,
+            reason="This step needs settings that are not set. Fill them in on the Settings page, "
+            "then run the step again",
+            explanation="The step stopped because settings it needs were not set.",
+            action="Run the step again",
+            resume="The owner confirms the step can run again",
+            at=NOW,
+        )
     stop = ROUND if case == "plan-round" else stop
     c = change()
     if case == "sign-in":
@@ -806,41 +815,35 @@ def flat(said: str) -> str:
         "plan-round",
     ],
 )
-def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url, pds, case, monkeypatch) -> None:
+def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url, pds, case) -> None:
     """#754: the card and the Stopped notice read what to do, why, what pressing the stop's action does, then its
     evidence, folded once per source; "Done: run the step again" shows unless a liveness check holds the stop, a
-    setting is unset (D-01M61SBWK4VE4MNTD35TR0VPS8) or an unchanged rerun cannot help."""
+    setting cannot be read or an unchanged rerun cannot help."""
     store, base = page_url
-    if case == "unset":
-        monkeypatch.setattr(machine_settings, "BASE", None)
-        monkeypatch.setattr(config, "BASE", None)
     c = stopped(case)
     store.write(Lock("flip"), c)
     shown = c.blocked or c.stop  # the record the page shows: a blocker that still holds before an older stop
     why = shown.explanation or shown.reason  # one recorded before its explanation was held apart reads whole
     paused = bool(c.intent.paused_at)  # Resume, beside the stop's action, lifts only the pause
-    unset = len(work_block.of_store(store).keys)
-    says = SAYS | {"unset": "No rerun is offered until then."}  # after the settings to set first
     evidenced(store, c)
     with launched(base, pds, details=True) as page:  # Recent activity shows with the details
         detail, note = page.locator("#detail"), page.locator("p-inline-notification[heading='Stopped']")
         lifts = " Resume lifts only your pause, not this stop." if paused else ""
-        first = f"Set the {unset} unset settings on the Settings page, then run the step again"
-        action = first if case == "unset" else shown.action  # the settings first, then the stop's own action
+        action = shown.action
         if case in FIRST:  # the sign-in or account the failure names, before its rerun
             action = f"{FIRST[case]}, then run the step again"
-        told = [f"What to do: {action}.{lifts}", why if why.endswith(".") else f"{why}.", says[case]]
+        told = [f"What to do: {action}.{lifts}", why if why.endswith(".") else f"{why}.", SAYS[case]]
         expect(note).to_contain_text(told[0])
         said = flat(note.text_content())
         assert -1 < said.find(flat(told[1])) < said.find(told[2]), said  # what to do first, then why, then the choice
         assert said.startswith(told[0]), said
-        expect(note).not_to_contain_text("agents.")  # how many settings are unset, never which keys
-        assert said.count("Settings page") == (case == "unset"), said  # the settings to set, said once
+        expect(note).not_to_contain_text("agents.")
+        assert said.count("Settings page") == 0, said
         card = page.locator("#changes li.card")
         happened, todo, said_why = (card.locator(f"[data-part={p}]") for p in ("happened", "do", "why"))
         expect(happened).to_have_count(1 if paused else 0)  # beyond its tag, only a pause happened
         lifts = " \u00b7 Resume lifts only your pause" if paused else ""
-        expect(todo).to_have_text(f"Next: {action}{lifts}")  # its action (unset settings first), Resume apart
+        expect(todo).to_have_text(f"Next: {action}{lifts}")
         assert in_dom_order(*([happened] if paused else []), todo, said_why, detail.locator(".row.status"), note)
         assert flat(said_why.text_content()) == flat(why)
         expect(card.locator("[data-part=evidence]")).to_have_count(1 if shown.evidence else 0)
@@ -854,7 +857,7 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
             assert "processes still present" not in flat(detail.inner_text())  # the older stop is not the one shown
         named = plan_rounds.ANOTHER if case == "plan-round" else "Done: run the step again"
         again = note.get_by_role("button", name=named)
-        if case in {"liveness", "unset", "inventory"}:
+        if case in {"liveness", "inventory"}:
             expect(again).to_have_count(0)
             if case == "inventory":
                 expect(note.get_by_role("button")).to_have_count(0)
@@ -919,6 +922,8 @@ def _confirmed(store: Store, c: m.Change, case: str, again: Any, expect: Any) ->
         if another
         else f"The stop clears: you confirm you did what it asked first ({FIRST[case]})."
         if case in FIRST  # what the stop asks before its rerun, which he has not run yet
+        else "The stop clears, and its step is queued to run again."
+        if case == "unset"
         else f"The stop clears: you confirm you did what it asked ({c.stop.action})."
     )
     for said in [

@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from owlbear_delivery_next.change_contracts.failures import SETTINGS_UNSET
 from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import Exit, Record
 from owlbear_delivery_next.change_flow import asking, delivery_target, loop, plan_rounds
@@ -45,55 +44,30 @@ def clearable(c: Change) -> str | None:
     return None
 
 
-def _wait(block: work_block.Block) -> str | None:
-    """Why no work may start for want of settings, this machine's included (D-01M61SBWK4VE4MNTD35TR0VPS8), or None."""
-    if block.reason:
-        return f"The settings can't be read ({block.reason}); fix them on the Settings page to run the step again"
-    if missing := block.keys:
-        more = " and others" if missing[1:] else ""
-        return f"Settings unset: {missing[0]}{more}; fill them in on the Settings page to run the step again"
-    return None
-
-
-def unset(store: Store) -> str | None:
-    """The words for the settings in force now, or None."""
-    return _wait(work_block.of_store(store))
+def recovery_wait(reason: str) -> str:
+    """How to repair a read failure to run the step again."""
+    return f"The settings can't be read ({reason}); fix them on the Settings page to run the step again"
 
 
 def shown(c: Change, store: Store) -> dict[str, Any] | None:
-    """The stop the owner may clear and why its rerun waits on the settings, or None.
-
-    ``unset`` is the words; ``settings`` holds the count of unset settings and the reason they can't be read, from the
-    same read, so the page can say how many are unset without their keys. ``first``: what the stop asks before its
-    action, absent where it names nothing apart. ``passes``: the step the rerun leads to runs while Delivery is paused,
-    as the host decides it (`status.passes`), the Change's own pause aside.
-    """
+    """An owner-clearable stop, its current settings fault and whether the rerun can pass a Delivery pause."""
     if clearable(c):
         return None
-    block = work_block.of_store(store)
+    reason = work_block.of_store(store)
     now = datetime.now(UTC)
     rerun = loop.fold(c, [Recovery(at=now, action=c.stop.action, stop_at=c.stop.at)], now)
     rerun.intent.paused_at = None
     return c.stop.model_dump(mode="json", include={"reason", "action", "at", "first"}) | {
-        "unset": _wait(block),
-        "settings": {"count": len(block.keys), "reason": block.reason},
+        "settings": {"reason": reason},
         "passes": passes(rerun, now),
     }
 
 
-def settings_first(c: Change, store: Store, record: str) -> dict[str, Any] | None:
-    """The settings that withhold the shown stop's rerun, which the page names first; None when none do.
-
-    ``count`` and ``reason`` as in `shown`; ``said``: the stop, saved with one reason before its explanation was held
-    apart, is the settings stop whose reason already says to set them.
-    """
+def settings_first(c: Change, store: Store, record: str) -> dict[str, str] | None:
+    """The current settings fault that withholds the shown stop's rerun, if any."""
     if record != "stop" or clearable(c):
         return None
-    block = work_block.of_store(store)
-    if _wait(block) is None:
-        return None
-    said = not c.stop.explanation and (c.outcome.cause or "").endswith(f":{SETTINGS_UNSET}")
-    return {"count": len(block.keys), "reason": block.reason, "said": said}
+    return {"reason": reason} if (reason := work_block.of_store(store)) else None
 
 
 def offered(c: Change, recovery: dict[str, Any] | None, record: str) -> str | None:
@@ -105,7 +79,7 @@ def offered(c: Change, recovery: dict[str, Any] | None, record: str) -> str | No
     if record != "stop":
         return {"gate": "usage-gate", "blocked": "liveness"}.get(record)
     if recovery is not None:
-        if recovery["unset"]:
+        if recovery["settings"]["reason"]:
             return "settings"
         return "another-round" if recovery["action"] == plan_rounds.ANOTHER else "rerun"
     if runner_end.unverified(c):
@@ -128,8 +102,10 @@ def router(store: Store, read: Callable[[str], Change], wake: Callable[[], None]
         try:  # under the lock no pass can stop the Change again between the check and the queueing
             with store.lock(slug):
                 c = store.read(slug)
-                if why := clearable(c) or unset(store):
+                if why := clearable(c):
                     raise HTTPException(409, why)
+                if reason := work_block.of_store(store):
+                    raise HTTPException(409, recovery_wait(reason))
                 if (c.stop.action, c.stop.at) != (body.action, body.at):
                     raise HTTPException(409, "The stop changed since the page showed it; reload")
                 store.put_inbox(slug, Recovery(at=datetime.now(UTC), action=body.action, stop_at=body.at))

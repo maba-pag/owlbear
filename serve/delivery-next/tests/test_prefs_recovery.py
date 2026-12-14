@@ -1,4 +1,4 @@
-"""Profile repair and publication, and consent when settings are unset."""
+"""Profile repair and publication, and consent without saved overrides."""
 
 import contextlib
 import json
@@ -38,7 +38,7 @@ def confirmed(value: str) -> ProfileEntry:
 
 @pytest.fixture
 def local(tmp_path: Path, monkeypatch) -> Store:
-    monkeypatch.setattr(config, "BASE", None)  # the test-only base layer would supply the unset values
+    monkeypatch.setattr(config, "BASE", None)
     return Store(tmp_path / "store")
 
 

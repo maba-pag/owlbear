@@ -11,7 +11,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.local_system import codebase, local_home
+from owlbear_delivery_next.local_system import codebase, data_repo, local_home
+from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.machine_host import app, update_checks, versions
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.update_checks import CHECKS, Checks, Failed
@@ -144,14 +145,17 @@ def test_owlbear_is_checked_at_start_and_then_only_at_its_configured_interval(mo
     monkeypatch.setattr(machine.stopping, "wait", lambda _seconds: True)  # the loop's start only
     checks.loop()
     assert ran == ["owlbear"]
-    clock.passes(24 * 30)
+    assert shown(checks, "owlbear")["next_at"] == (clock.at + timedelta(hours=3)).isoformat()
+    clock.passes(2)
     checks.tick()
-    assert ran == ["owlbear"]  # unset: no timed check
-    assert [(u["hours"], u["next_at"]) for u in checks.read()["updates"]] == [(None, None)]
+    assert ran == ["owlbear"]
+    clock.passes(1)
+    checks.tick()
+    assert ran == ["owlbear"] * 2
 
     hours(owlbear=6)
     checks.tick()
-    assert ran == ["owlbear"] * 2  # last checked a month ago
+    assert ran == ["owlbear"] * 2
     clock.passes(5)
     checks.tick()
     assert ran == ["owlbear"] * 2
@@ -181,7 +185,7 @@ def channel(name: str) -> None:
 
 
 def test_an_owlbear_version_found_on_another_channel_is_unknown_until_checked_again(monkeypatch):
-    """A channel change can withdraw the version found; with its interval unset it would otherwise stay offered."""
+    """A channel change withdraws a result before the next timed check."""
     channel("minor")
     minor = {"newer": True, "current": "v1", "latest": "v1.1", "detail": "", "channel": "minor"}
     outcomes(monkeypatch, "owlbear", minor, minor | {"newer": False, "latest": "v1", "channel": "major"})
@@ -197,13 +201,18 @@ def test_an_owlbear_version_found_on_another_channel_is_unknown_until_checked_ag
     assert (shown(checks, "owlbear")["state"], checks.read()["available"]) == ("current", 0)
 
 
-def test_with_its_versions_unset_the_owlbear_check_fails_with_why(monkeypatch):
+def test_the_owlbear_check_reports_an_unreadable_channel_before_fetch(monkeypatch, shared_repo):
     monkeypatch.setattr(machine_settings, "BASE", None)
+    shared = DataRepo(shared_repo[0])
+    shared.global_path.write_text("{bad json")
+    monkeypatch.setattr(data_repo, "locate", lambda: shared)
+    monkeypatch.setattr(versions, "fetch", lambda *_: pytest.fail("the channel must be read before fetching"))
     checks = Checks(stub(), Clock(), lambda work: work())
     for _ in range(2):
         checks.start("owlbear")
     said = shown(checks, "owlbear")
-    assert (said["state"], "versions this machine takes are unset" in said["reason"]) == ("failed", True)
+    assert (said["state"], "the global settings are unreadable: StoreError:" in said["reason"]) == ("failed", True)
+    assert "JSONDecodeError" in said["reason"]
 
 
 def homes(tmp_path, monkeypatch) -> tuple[Path, Path]:
@@ -332,14 +341,14 @@ def http():
 
 
 @pytest.mark.usefixtures("intervals_unset")
-def test_search_for_updates_runs_by_hand_while_its_interval_is_unset(http, monkeypatch):
+def test_search_for_updates_runs_by_hand_with_the_recommended_interval(http, monkeypatch):
     def offline(_channel=None):
         message = "offline"
         raise versions.VersionError(message)
 
     monkeypatch.setattr(versions, "target", offline)
     assert [(u["name"], u["state"], u["hours"]) for u in http.get("/api/next/updates").json()["updates"]] == [
-        ("owlbear", "unknown", None),
+        ("owlbear", "unknown", 3),
     ]
     for _ in range(2):
         said = http.post("/api/next/updates/owlbear/check").json()

@@ -166,7 +166,7 @@ def show_profile(
 ) -> str:
     """Detect the profile, apply the owner's confirmations and role overrides to the project settings."""
     previous = store.read_profile() or Profile()
-    gh = profile.provider(previous, repo, github_writer.of(store, repo, detecting=True))
+    gh = profile.provider(previous, repo, github_writer.of(store, repo))
     prof = profile.detect(repo, gh, previous)
     for key, value in confirms:
         prof = ci_consent.confirm_explicit(prof, key, value, datetime.now(UTC))

@@ -25,7 +25,6 @@ from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.project_host import api, pack_routes
 from owlbear_delivery_next.runtimes import session_result
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.settings import carried, config
 from owlbear_delivery_next.state_store.store import Lock, Store, StoreError
 from owlbear_delivery_next.workflow_steps import held, held_writes, sessions
 
@@ -133,18 +132,18 @@ def test_accepting_a_held_build_reuses_its_result(gated, clone, monkeypatch):
     assert not path.exists()
 
 
-def test_an_accepted_hold_waits_untaken_while_its_role_s_settings_are_unset(gated, clone, monkeypatch):
+def test_an_accepted_hold_waits_untaken_while_its_settings_cannot_be_read(gated, clone, monkeypatch):
     store, c = gated
     c = answer(store, c, "accept")
     spans = list(c.plan.tasks[0].spans)
-    base = carried.layer()  # the owner cleared the builder's model since
-    builder = base.agents["builder"].model_copy(update={"model": None})
-    monkeypatch.setattr(config, "BASE", base.model_copy(update={"agents": base.agents | {"builder": builder}}))
-    monkeypatch.setattr(runner.sdk_adapter, "run", lambda _cfg: pytest.fail("no session while a setting is unset"))
+    store.config_path.write_text("{not json")
+    monkeypatch.setattr(runner.sdk_adapter, "run", lambda _cfg: pytest.fail("no session during a settings read fault"))
     runner._step(store, Lock("c1"), c, c.step, clone)  # noqa: SLF001
     asked = store.read("c1")
-    assert (loop.open_question(asked), asked.outcome.cause) == (None, "state:build:settings-unset")  # a stop
-    assert (store.root / "changes" / "c1" / "held.json").exists()  # the result is kept for after the owner fills it
+    assert loop.open_question(asked) is None
+    assert asked.stop.kind.value == "state"
+    assert "state of config is unreadable" in asked.stop.reason
+    assert (store.root / "changes" / "c1" / "held.json").exists()
     assert asked.plan.tasks[0].spans == spans  # no build span was opened
 
 

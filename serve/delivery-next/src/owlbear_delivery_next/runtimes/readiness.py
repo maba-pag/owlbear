@@ -81,8 +81,7 @@ def _github(host: str, probe: Probe, writer: Writer) -> list[Check]:
     except StoreError as exc:  # the settings that name the account can't be read
         fix = "Repair the settings file the error names, then run setup again"
         return [*out, Check("github sign-in", ok=False, detail=str(exc), fix=fix)]
-    rule = "; the GitHub account setting is unset, so TD-402's rule picked it" if writer.unset else ""
-    out.append(Check("github sign-in", ok=True, detail=f"writes as {access.login or '-'} ({access.why}){rule}"))
+    out.append(Check("github sign-in", ok=True, detail=f"writes as {access.login or '-'} ({access.why})"))
     code, text = probe(["gh", "repo", "view", "--json", REPO_FIELDS], access.environment())
     try:
         repo = json.loads(text) if code == 0 else {}
@@ -236,7 +235,7 @@ def ready(store: Store, repo: Path) -> list[Check]:
         fix = "Resolve the profile detection or publication error reported above, then restart Delivery"
         failed = Check("profile detection", ok=False, detail=failure(exc), fix=fix)
         return [failed, *_host_checks(store, repo)]
-    return check(repo, prof, github_writer.of(store, repo, detecting=True))
+    return check(repo, prof, github_writer.of(store, repo))
 
 
 def _host_checks(store: Store, repo: Path) -> list[Check]:
@@ -249,7 +248,7 @@ def _host_checks(store: Store, repo: Path) -> list[Check]:
         prof = store.read_profile()
     except StoreError:
         return []
-    return check(repo, prof, github_writer.of(store, repo, detecting=True))
+    return check(repo, prof, github_writer.of(store, repo))
 
 
 def check(repo: Path, prof: Profile | None, writer: Writer) -> list[Check]:

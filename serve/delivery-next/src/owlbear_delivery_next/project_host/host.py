@@ -186,7 +186,7 @@ class Host:
         self.held: dict[int, subprocess.Popen[bytes]] = {}  # runners spawned, waiting for their record (#752)
         self.reported: dict[str, tuple[str, int | None]] = {}
         self.refused: str | None = None  # why runners do not start: the code differs or cannot be read
-        self.unset_said: str | None = None  # the settings' block the log last named
+        self.settings_fault: str | None = None  # the settings read failure the log last named
         self.offline: set[str] = set()  # Changes last seen waiting on the network
         self.back: dict[str, datetime] = {}  # those to wake, with when the probe saw the network return
         self.down, self.probe_at, self.clock = False, 0.0, time.monotonic
@@ -460,7 +460,7 @@ class Host:
             if self.updating():
                 return False  # an update's fence: nothing starts until it hands over or lifts it
             if (self.paused() and not (slug in self.passing and self.owner_runs())) or launch_gate.blocked(self):
-                return False  # a setting unset: nothing starts, the owner's own requests included
+                return False
             if (granted := session_slots.reserve(self, slug)) is None:
                 return False  # waits for a session slot (TD-336); no launch is counted
             self.launches[slug], self.grants[slug] = [*recent, time.monotonic()], granted

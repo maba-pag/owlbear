@@ -1,5 +1,4 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
-import { settingsWait } from "/assets/ui.mjs";
 import { questionText } from "/assets/page/config/unset.mjs";
 import { DIALOG, REVERT, state, show, draft, notify, send, starts } from "./state.mjs";
 import {
@@ -249,11 +248,9 @@ function consequence(o, d, q) {
   return null;
 }
 
-// The project's merge setting is three-way: true asks before merging, false merges by itself, and null is not set
-// yet. The Settings page shows the same choice as on/off in pages/config/cells.mjs and layers.mjs; this page keeps
-// the unset case apart rather than reading it as false.
+// Only an explicitly resolved false permits automatic merging.
 export function mergeSetting(d) {
-  return d.asks_merge === true ? "ask" : d.asks_merge === false ? "auto" : "unset";
+  return d.asks_merge === true ? "ask" : d.asks_merge === false ? "auto" : "fault";
 }
 
 // How the Change ends once every gate passed: the project's merge setting decides.
@@ -261,7 +258,7 @@ export function merging(d) {
   const mode = mergeSetting(d);
   if (mode === "ask") return "Delivery asks you before merging";
   if (mode === "auto") return "Delivery merges by itself once every check passes";
-  return "Delivery does not merge until the merge setting is chosen on the Settings page";
+  return "The merge settings could not be read";
 }
 
 // What an automatic merge sets off, told at the owner's last gate before it. Only for mergeSetting "auto".
@@ -405,10 +402,8 @@ export const LIFTS = "Resume lifts only your pause";
 // them first, then the stop's own items (what it names first, then its action) as one sentence; nothing beyond a stop
 // whose one saved reason says so already.
 export function todoOf(r) {
-  const s = r.settings, todo = r.do ?? [];
-  if (s?.said) return [];
-  const first = !s ? [] : [s.reason ? "Fix the settings on the Settings page"
-    : `Set the ${s.count} unset setting${s.count === 1 ? "" : "s"} on the Settings page`];
+  const todo = r.do ?? [];
+  const first = r.settings?.reason ? ["Fix the settings on the Settings page"] : [];
   return [...first, ...todo].map((t, i) => (i && /^[A-Z][a-z]/.test(t) ? `${t[0].toLowerCase()}${t.slice(1)}` : t));
 }
 
@@ -437,7 +432,7 @@ function pauses(d) {
 // (d.settings_fault): the diagnostic shows once in the detail. The machine's read of the same Global layer wraps the
 // banner's error (machine_settings.shared_values): said there only; a distinct machine error stays.
 function unreadable(d) {
-  const reason = d.recovery?.settings.reason ?? "", fault = d.settings_fault;
+  const reason = d.recovery?.settings?.reason ?? "", fault = d.settings_fault;
   if (!reason || !fault) return reason;
   const rest = reason === fault ? "" : reason.startsWith(`${fault}; `) ? reason.slice(fault.length + 2) : null;
   if (rest === null) return reason;
@@ -459,8 +454,7 @@ function offers(d, offered, earlier) {
     rerun: `Pressing \u201c${RERUN}\u201d clears this stop, and Delivery runs ${step} again on its next pass${later}.`,
     "another-round": `Pressing \u201c${ANOTHER}\u201d clears this stop, and Delivery challenges the revised plan once `
       + "more on its next pass; while this Change or Delivery is paused, the round waits for Resume.",
-    settings: `No rerun is offered until then${d.recovery?.settings.reason
-      ? `: the settings can't be read (${unreadable(d)})` : ""}.`,
+    settings: `No rerun is offered until then: the settings can't be read (${unreadable(d)}).`,
     inventory: `No rerun is offered: an unchanged rerun cannot resolve this stop${d.paused
       ? "; you can leave the Change paused or abandon it" : ""}.`,
     liveness: earlier ? "This blocker offers no rerun: it clears by itself once the host sees none of the processes."
@@ -483,16 +477,14 @@ function beside(d, action, wait) {
 
 // The shown stop (#754), in the page's one order: what the owner must do, why, what pressing each offered action
 // does, with its control, then its evidence, folded closed. *d.reading* is the stop shown, *d.recovery* the stop he
-// may clear, as a paused Change's line describes its pause; beside a blocker, that rerun is the earlier stop's. Unset
-// settings withhold the action (D-01M61SBWK4VE4MNTD35TR0VPS8). *asked*: a usage gate's question panel, as it is,
+// may clear, as a paused Change's line describes its pause; beside a blocker, that rerun is the earlier stop's.
+// Unreadable settings withhold the action. *asked*: a usage gate's question panel, as it is,
 // grouped after the notice and before the gate's evidence.
 export function stopNotice(d, asked = nothing) {
   const r = d.reading ?? {}, rec = d.recovery, shown = Boolean(r.record);
   const action = rec?.action, another = action === ANOTHER;
-  // what keeps the rerun from starting: the unreadable settings in full, else how many are unset (never their keys)
-  const wait = !rec?.unset ? "" : !rec.settings.reason ? `${settingsWait(rec.settings.count)} to run the step again`
-    : rec.settings.reason === unreadable(d) ? rec.unset
-    : `the settings can't be read (${unreadable(d)}); fix them on the Settings page to run the step again`;
+  const wait = rec?.settings?.reason
+    ? `the settings can't be read (${unreadable(d)}); fix them on the Settings page to run the step again` : "";
   const held = !rec || wait;  // no stop he may clear, or its rerun waits on the settings: no action
   // a gate that asks: its question, right below, reads why and holds the choice
   const todo = asking(d) ? [`Answer question ${d.question.id} below`] : shown ? todoOf(r) : [action];

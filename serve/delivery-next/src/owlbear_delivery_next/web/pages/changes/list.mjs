@@ -121,8 +121,8 @@ function blockedBanner() {
   const all = loaded() ?? [], blocked = all.filter((p) => blockedOf(p.id));
   if (!blocked.length) return nothing;
   const every = blocked.length === all.length, names = blocked.map(displayName).join(", ");
-  const heading = every ? "No work can be done until the unset settings are set."
-    : `${names} can't start work until ${blocked.length === 1 ? "its" : "their"} settings are set.`;
+  const heading = every ? "No project's settings can be read."
+    : `${names} cannot start work because ${blocked.length === 1 ? "its" : "their"} settings cannot be read.`;
   return html`<p-inline-notification id="blocked" state=${every ? "error" : "warning"} heading=${heading}
     heading-tag="h2" dismiss-button="false"><ul>${blocked.map((p) => html`<li><a href=${here({ project: p.id,
       change: "" }, "/config")}>${displayName(p)}</a>: ${blockedOf(p.id)}</li>`)}</ul></p-inline-notification>`;

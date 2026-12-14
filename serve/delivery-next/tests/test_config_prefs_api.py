@@ -18,8 +18,8 @@ def store(tmp_path: Path) -> Store:
     return Store(tmp_path / "store")
 
 
-def test_the_five_preferences_save_resolve_and_clear_to_unset_through_the_api(store, tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "BASE", None)  # the test-only base layer would supply the unset values
+def test_preferences_save_and_clear_an_override_back_to_the_recommendation(store, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "BASE", None)
     c = client(store, tmp_path / "global" / "config.json", headers=AUTH)
     first = c.get("/api/next/config").json()
     layer = first["project"] | {"prefs": {"ci_poll_seconds": 45, "merge_method": "squash"}}
@@ -29,16 +29,17 @@ def test_the_five_preferences_save_resolve_and_clear_to_unset_through_the_api(st
     assert store.read_config().prefs.ci_poll_seconds == 45
     assert saved["settings"]["prefs"]["ci_poll_seconds"] == 45
     assert saved["settings"]["sources"]["prefs.ci_poll_seconds"] == "project"
-    assert saved["settings"]["prefs"]["ask_before_merge"] is None
-    assert "prefs.ask_before_merge" in saved["settings"]["missing"]
+    assert saved["settings"]["prefs"]["ask_before_merge"] is False
+    assert saved["settings"]["sources"]["prefs.ask_before_merge"] == "default"
 
     cleared = {"prefs": {"ci_poll_seconds": None, "merge_method": "squash"}}
     response = c.put("/api/next/config/project", json={"rev": saved["project_rev"], "layer": layer | cleared})
     assert response.status_code == 200
     again = response.json()
-    assert again["settings"]["prefs"]["ci_poll_seconds"] is None
+    assert again["settings"]["prefs"]["ci_poll_seconds"] == 20
     assert again["settings"]["prefs"]["merge_method"] == "squash"
-    assert "prefs.ci_poll_seconds" in again["settings"]["missing"]
+    assert again["settings"]["sources"]["prefs.ci_poll_seconds"] == "default"
+    assert again["settings"]["sources"]["prefs.merge_method"] == "project"
     assert store.read_config().prefs.ci_poll_seconds is None
 
 

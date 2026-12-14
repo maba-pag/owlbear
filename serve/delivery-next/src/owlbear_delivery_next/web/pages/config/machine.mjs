@@ -17,9 +17,8 @@ const CHOICES = { channel: CHANNELS, update_when_idle: SWITCH, update_while_paus
 // Typed, not chosen.
 const TYPED = ["sessions", "update_check_hours_owlbear"];
 
-// A machine setting's value in words; "unset" where none is set.
 function said(key, v) {
-  if (v === null || v === undefined || v === "") return "unset";
+  if (v == null || v === "") return "not available";
   return (CHOICES[key] ?? []).find(([c]) => c === String(v))?.[1] ?? String(v);
 }
 
@@ -50,36 +49,35 @@ function moved(key) {
     ?? null);
 }
 
-// What this machine would use once the edited layer is saved: its own value, else Global's, else unset. On Global
-// its own is the saved one: a draft of This machine is no edit of Global's.
+// Preview the edited layer, keeping the other layer's saved values.
 function machineInUse(key) {
   const global = state.layer === "global", mine = global ? state.machine.settings[key] : machineValue(key);
   if (mine !== null && mine !== undefined) return { value: sent(key, mine), from: "machine" };
-  const shared = global ? layerValue("global", `machine.${key}`) : state.machine.resolved?.shared?.[key];
-  return { value: shared ?? null, from: shared === null || shared === undefined ? undefined : "global" };
+  const resolved = state.machine.resolved;
+  if (!resolved?.recommended) return {};
+  const shared = global ? layerValue("global", `machine.${key}`) : resolved.shared?.[key];
+  return shared == null ? { value: resolved.recommended[key], from: "default" }
+    : { value: shared, from: "global" };
 }
 
-// Where a setting in force comes from; an unset one says nothing here, its name is red (GW8RT6). While the edited
-// layer has an unsaved edit of it, what the save would give (#809).
 function machineSource(key) {
   const r = state.machine.resolved ?? {}, edited = moved(key);
   const { value, from } = edited ? machineInUse(key) : { value: r[key], from: r.sources?.[key] };
-  const line = SOURCES[from] ? `in use: ${said(key, value)}, from ${SOURCES[from]}` : edited ? "in use: unset" : "";
+  const source = from === "default" ? " (recommended)" : `, from ${SOURCES[from]}`;
+  const line = SOURCES[from] ? `in use: ${said(key, value)}${source}` : "";
   return line ? html`<p-text size="xs" color="contrast-medium">${line}</p-text>` : nothing;
 }
 
-// One machine setting with its name shown, red while no layer sets it (GW8RT6): a PDS label cannot be coloured, so
-// the control keeps it for assistive technology only. The unset list links to it by its id.
 function machineRow(key, label, control, note = nothing) {
-  const unset = (state.machine.resolved?.missing ?? []).includes(key);
-  return html`<div class="field" id=${`set-machine-${key}`} tabindex="-1"><p-text size="sm" aria-hidden="true"
-    color=${unset ? "error" : nothing}>${label}</p-text>${control}${note}</div>`;
+  return html`<div class="field" id=${`set-machine-${key}`} tabindex="-1"><p-text size="sm"
+    aria-hidden="true">${label}</p-text>${control}${note}</div>`;
 }
 
 // This machine's own value of one setting: inherit Global's, or its own. A project holds none: it shows the value in
 // use read-only, with where it is set (#809).
 function ownControl(key) {
-  const below = `inherit (${said(key, state.machine.resolved?.shared?.[key])})`, value = machineValue(key);
+  const r = state.machine.resolved, inherited = r?.shared?.[key] ?? r?.recommended?.[key];
+  const below = inherited == null ? "no override" : `inherit (${said(key, inherited)})`, value = machineValue(key);
   const common = { disabled: state.machineSaving };
   let control;
   if (TYPED.includes(key)) {
@@ -113,42 +111,42 @@ function ownControl(key) {
 }
 
 function heldElsewhere(key) {
-  const value = state.machine.resolved?.[key], unset = value === null || value === undefined;
+  const value = state.machine.resolved?.[key], unavailable = value == null;
   const control = TYPED.includes(key)
-    ? html`<p-input-text id=${`machine-${key}`} label=${MACHINE_LABELS[key]} hide-label="true" placeholder="unset"
-      .value=${live(unset ? "" : said(key, value))} disabled></p-input-text>`
+    ? html`<p-input-text id=${`machine-${key}`} label=${MACHINE_LABELS[key]} hide-label="true"
+      placeholder="not available" .value=${live(unavailable ? "" : said(key, value))} disabled></p-input-text>`
     : html`<p-select id=${`machine-${key}`} label=${MACHINE_LABELS[key]} hide-label="true"
-      .value=${live(unset ? INHERIT : String(value))} disabled>${[[INHERIT, "unset"], ...CHOICES[key]]
+      .value=${live(unavailable ? INHERIT : String(value))} disabled>${[[INHERIT, "not available"], ...CHOICES[key]]
         .map(([v, text]) => html`<p-select-option value=${v}>${text}</p-select-option>`)}</p-select>`;
   return machineRow(key, MACHINE_LABELS[key], control, html`${machineSource(key)}<p-text size="sm"
     color="contrast-medium">set on This machine or Global</p-text>`);
 }
 
-// Global's value of one setting, edited in the global layer and saved with it; clearing it leaves it unset (SEXPFT).
+// Global's override of a machine setting, saved with the Global layer.
 function sharedControl(key) {
   const draftKey = `machine.${key}`, value = own(draftKey), label = `Every machine: ${MACHINE_LABELS[key]}`;
-  const warning = value.trim() ? nothing
-    : html`<p-text size="sm" color="warning">Unset: every machine must then set its own</p-text>`;
+  const recommended = state.machine.resolved?.recommended?.[key];
+  const below = recommended == null ? "no override" : `recommended (${said(key, recommended)})`;
   if (TYPED.includes(key)) {
     return machineRow(key, label, html`<p-input-text id=${`global-machine-${key}`} label=${label} hide-label="true"
-      data-key=${draftKey} inputmode="numeric" placeholder="Unset" .value=${live(value)} ?disabled=${state.saving}
-      @input=${(e) => edit(draftKey, e.target.value ?? "")}></p-input-text>`, html`${machineSource(key)}${warning}`);
+      data-key=${draftKey} inputmode="numeric" placeholder=${below} .value=${live(value)} ?disabled=${state.saving}
+      @input=${(e) => edit(draftKey, e.target.value ?? "")}></p-input-text>`, machineSource(key));
   }
   return machineRow(key, label, html`<p-select id=${`global-machine-${key}`} label=${label} hide-label="true"
     data-key=${draftKey} .value=${live(value || INHERIT)} ?disabled=${state.saving}
-    @change=${(e) => edit(draftKey, e.target.value)}>${[[INHERIT, "Unset"], ...CHOICES[key]].map(([v, text]) =>
-      html`<p-select-option value=${v}>${text}</p-select-option>`)}</p-select>`, html`${machineSource(key)}${warning}`);
+    @change=${(e) => edit(draftKey, e.target.value)}>${[[INHERIT, below], ...CHOICES[key]].map(([v, text]) =>
+      html`<p-select-option value=${v}>${text}</p-select-option>`)}</p-select>`, machineSource(key));
 }
 
 function machineControls() {
   const keys = Object.keys(MACHINE_LABELS);
-  if (state.layer === "global") {
-    return html`<p-text id="machine-global">Every machine's settings: each machine follows these unless it sets
-      its own (choose This machine above to set this machine's). Save them with the global
-      defaults.</p-text>${keys.map(sharedControl)}`;
-  }
   const notice = state.machine.resolved?.notice;
-  return html`${notice ? html`<p-text id="machine-notice" size="xs" color="error">${notice}</p-text>` : nothing}
+  const error = notice ? html`<p-text id="machine-notice" size="xs" color="error">${notice}</p-text>` : nothing;
+  if (state.layer === "global") {
+    return html`${error}<p-text id="machine-global">Every machine uses these choices unless it sets its own.
+      Blank values use the recommendations in the code.</p-text>${keys.map(sharedControl)}`;
+  }
+  return html`${error}
     ${keys.map((key) => (state.layer === "machine" ? ownControl : heldElsewhere)(key))}
     ${state.layer === "machine" ? html`<div class="row">${button("Save machine settings", saveMachine, {
       busy: state.machineSaving, variant: state.machineDraft ? "primary" : "secondary",
@@ -159,7 +157,7 @@ const machineReads = turns(), acrossReads = turns();  // reads overlap: two refr
 
 async function saveMachine() {
   if (!state.machineDraft || state.machineSaving) return;
-  const shown = (key, v) => (v === null || v === undefined ? "inherited" : said(key, v));
+  const shown = (key, v) => v == null ? "no override" : said(key, v);
   if (!(await ask({
     title: "Change this machine's settings?", yes: "Save machine settings", no: "Keep editing",
     now: "These apply to this machine only:", items: Object.entries(state.machineDraft).map(([key, v]) =>
@@ -213,7 +211,8 @@ function machineBody(m) {
     ${m.legacy?.length ? html`<p-text id="machine-legacy">The runtime from before the first update is kept in
       ${m.legacy.join(", ")}; nothing runs it any more.</p-text>
       ${button("Remove the old runtime", removeLegacy, { variant: "secondary" })}` : nothing}
-    <p-text id="machine-note" size="xs" color="contrast-medium">OwlBear updates itself after 15 minutes without
+    <p-text id="machine-note" color="contrast-medium">When automatic updates are enabled, OwlBear updates itself
+      after 15 minutes without
       use while nothing runs, announced on open pages 2 minutes ahead; Run updates now on a paused page or
       <code>owlbear update</code> updates at once.</p-text>
     <p-text id="machine-owlbear" size="sm">Find the update steps and Search for updates under

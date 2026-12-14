@@ -202,14 +202,15 @@ def test_the_owners_points_decide_the_order_and_the_stored_score_ranks_nothing(m
     assert [q["title"] for q in shown(told("builder", memory)[0])] == ["confident", "rated"]
 
 
-def test_an_unset_value_is_told_to_the_agent_and_never_stops_the_step(memory: Path, monkeypatch) -> None:
-    monkeypatch.setattr(config, "BASE", None)  # production: no layer under the owner's own
+def test_a_partial_global_uses_the_recommended_lesson_cap_and_budget(memory: Path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "BASE", None)
     keep(memory, entry(1))
     owner_holds(memory, outstanding_boost=0.1)
     text, log = told("builder", memory)
-    assert text.startswith(f"{lessons.HEADING}\nDelivery could not read them all (SettingsUnset: settings unset: ")
-    assert "memory.preflight_cap, memory.preflight_budget" in text
-    assert (log[0]["status"], "memory.preflight_cap" in log[0]["failed"], log[0]["lessons"]) == ("unread", True, [])
+    assert text.startswith(lessons.HEADING)
+    assert "at most 5: call `recall_memory` with agent `builder` and their ids." in text
+    assert [row["title"] for row in shown(text)] == [entry(1).title]
+    assert log[0]["status"] == "shown"
 
 
 def test_challenge_rounds_that_do_not_combine_are_told_to_the_agent_and_never_stop_the_step(memory: Path) -> None:

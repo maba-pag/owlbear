@@ -53,7 +53,6 @@ from owlbear_delivery_next.project_host.launches import Launches, Refused
 from owlbear_delivery_next.runtimes import chat_contact, readiness, spend_logs
 from owlbear_delivery_next.runtimes.vscode_adapter import open_chat
 from owlbear_delivery_next.runtimes.window_files import HARNESS
-from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.state_store import spend_ledger, work_block
 from owlbear_delivery_next.state_store.briefs import save_brief, save_visual
 from owlbear_delivery_next.state_store.database import DIAGNOSTIC_EVENTS
@@ -174,7 +173,7 @@ def offer(c: Change, events: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 def display_prefs(store: Store) -> tuple[dict[str, bool | None], str | None]:
-    """The merge and branch preferences the page shows, None where unset; an unreadable layer is a reported fault."""
+    """The merge and branch preferences the page shows, unknown if settings cannot be read."""
     try:
         prefs = store.settings().prefs
     except StoreError as exc:
@@ -275,12 +274,12 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
 
     def start_chat(prompt: str, done: Ended | None = None) -> dict[str, Any]:
         """Open the shaping chat for ``prompt`` in the background, else say why and, unless work waits, the command."""
-        if why := work_block.of_store(store).text():
-            return {"started": False, "reason": why}
+        if why := work_block.of_store(store):
+            return {"started": False, "reason": work_block.text(why)}
         try:
             shaper = store.settings().agent("shaper")
-        except (SettingsUnset, StoreError) as exc:  # unset or broken just after the check
-            return {"started": False, "reason": str(exc)}
+        except StoreError as exc:
+            return {"started": False, "reason": work_block.text(str(exc))}
         prompt += PICKER_NOTE.format(model=shaper.model, effort=shaper.effort)
         command = by_hand(prompt)
         if not which("code"):
@@ -292,8 +291,8 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
 
         try:
             with admitted(host):
-                if why := work_block.of_store(store).text():  # again under the lock: unset while it waited for it
-                    return {"started": False, "reason": why}
+                if why := work_block.of_store(store):
+                    return {"started": False, "reason": work_block.text(why)}
                 started = launches.start(open_in_project, command, done)
                 return {"started": True, "launch": started}
         except Refused as exc:
@@ -391,7 +390,7 @@ def create_app(  # noqa: C901, PLR0915 - one closure per route; seams the tests 
                 "checks": checks,
                 "pr": c.names.pr,
                 "target": c.names.target,
-                "asks_merge": prefs["asks_merge"],  # None while unset: the page asks the owner
+                "asks_merge": prefs["asks_merge"],
                 "deletes_branch": prefs["deletes_branch"],
                 "settings_fault": fault,  # set while a layer is unreadable: the page says so, nothing is assumed
                 "paused": c.intent.paused_at is not None,

@@ -3,8 +3,8 @@
 Delivery reads the project's memory folder and the shared repository's Global memory itself, never through the
 memory server, and selects with the memory package's policy (``owlbear_memory.selection``). Each SDK conversation it
 creates gets them once, ahead of its first message: a fresh session or its replacement, a repair's fallback included;
-a resumed session gets nothing. The agent chooses what to read from the list of titles. When the read fails, an
-owner's value is unset or nothing fits, the message says so and the agent recalls with its own tool. The read cap,
+a resumed session gets nothing. The agent chooses what to read from the list of titles. When the read fails
+or nothing fits, the message says so and the agent recalls with its own tool. The read cap,
 list budget and outstanding boost come from the global settings. A role without the recall tool,
 or a step without memory,
 gets nothing. The step's activity logs the selection when it is made, with every eligible lesson left out and why,
@@ -44,17 +44,12 @@ OPEN, CLOSE = "```json", "```"
 
 
 def preflight(memory: Path) -> tuple[float, int, int]:
-    """What the owner set for the pre-flight recall, read now from the global settings beside *memory*.
-
-    The outstanding boost, the cap on lessons to read and the list's character budget. ``SettingsUnset`` while one is
-    unset; ``StoreError`` when the settings can't be read or do not combine.
-    """
+    """The boost, read cap and list budget, resolved from the Global settings beside *memory*."""
     try:
         settings = config.resolve(read_layer(memory.parent.parent / CONFIG, config.GlobalLayer), config.Layer())
     except ValidationError as exc:  # each layer is valid, their combination is not (the challenge rounds)
         msg = f"the settings do not combine: {failure(exc)}"
         raise StoreError(msg) from exc
-    settings.need("memory.outstanding_boost", "memory.preflight_cap", "memory.preflight_budget")
     held = settings.memory
     return cast("float", held.outstanding_boost), cast("int", held.preflight_cap), cast("int", held.preflight_budget)
 
@@ -122,10 +117,7 @@ def block(role: str, memory: Path) -> tuple[str, Exposure]:
     """The role's lessons from the project's *memory* folder and Global memory, within the owner's pre-flight budget."""
     try:
         boost, cap, budget = preflight(memory)
-    except (
-        config.SettingsUnset,
-        StoreError,
-    ) as exc:  # never stops a step: the agent recalls itself, or is told why not
+    except StoreError as exc:  # never stops a step: the agent recalls itself, or is told why not
         why = failure(exc)
         return f"{HEADING}\n{UNREAD.format(why=why, role=role)}", Exposure(role, "unread", failed=why)
     try:

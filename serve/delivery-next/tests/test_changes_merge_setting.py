@@ -86,11 +86,12 @@ async (status) => {
 )
 def test_the_changes_page_words_each_merge_and_branch_setting_as_it_is_set(page_url, pds, ask, delete) -> None:
     _store, base = page_url
+    ask, delete = bool(ask), bool(delete)
     with opened(base, "flip", pds) as page:
         status = page.evaluate(
             "async () => (await fetch('/api/next/changes/flip', { headers: { Authorization: 'Bearer tok' } })).json()"
         )
-        assert status["asks_merge"] is ask  # the API sends the stored value, null while unset
+        assert status["asks_merge"] is ask  # a blank preference takes the recommendation
         assert status["deletes_branch"] is delete
         shown = page.evaluate(RENDER, status)
         if ask is False:  # the last gate of an automatic merge opens the dialog that says it merges
@@ -110,11 +111,7 @@ def test_the_changes_page_words_each_merge_and_branch_setting_as_it_is_set(page_
         assert buttons["Passed"] is True  # the last gate opens the "Pass and merge" dialog
         assert ("deletes the branch" in shown["finale"]) is (delete is True)
     else:
-        assert "by itself" not in shown["text"]  # no automatic merge promised for ask or unset
-        assert buttons["Passed"] is False  # no merge dialog: Delivery asks you, or the setting is not set yet
+        assert "by itself" not in shown["text"]
+        assert buttons["Passed"] is False  # Delivery asks before merging
         assert "deletes the branch" not in shown["text"]  # the branch-deletion claim is only in the automatic finale
-    if ask is True:
         assert shown["merging"] == "Delivery asks you before merging"
-    if ask is None:
-        assert shown["merging"] == "Delivery does not merge until the merge setting is chosen on the Settings page"
-        assert "asks you" not in shown["text"]

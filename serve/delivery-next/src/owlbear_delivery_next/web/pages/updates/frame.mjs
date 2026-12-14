@@ -43,15 +43,15 @@ export function settingsLink(label = "Settings → This machine") {
 }
 
 function often(u) {
-  const by = u.hours ? `every ${u.hours} hour${u.hours === 1 ? "" : "s"}` : "only when OwlBear starts and when you "
-    + "search";
+  const timing = u.hours ? `It looks every ${u.hours} hour${u.hours === 1 ? "" : "s"}`
+    + `${u.next_at ? `; next ${when(u.next_at)}` : ""}.` : "The check interval could not be read.";
   const all = checks.all ?? {};
   const lost = all.unrestored ? ` Earlier check results were lost: ${all.unrestored}.` : "";
   const unkept = all.unkept ? ` The check results are not kept: ${all.unkept}.` : "";
   const unsettled = all.unsettled ? " The machine settings could not be fully read: "
     + `${all.unsettled}.` : "";
   const unticked = all.unticked ? ` The last look whether a check is due failed: ${all.unticked}.` : "";
-  return html`<p-text id="check-settings" size="sm">It looks ${by}${u.next_at ? `; next ${when(u.next_at)}` : ""}.
+  return html`<p-text id="check-settings" size="sm">${timing}
     How often is set in ${settingsLink()}.${lost}${unkept}${unsettled}${unticked}</p-text>`;
 }
 

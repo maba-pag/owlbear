@@ -75,7 +75,7 @@ class Machine:
         self.lock = threading.RLock()
         self.stopping = threading.Event()
         self.on_stop: Callable[[], None] = lambda: None
-        self.total = 0  # until the machine's total is read; unset, no session starts (2026-10-23)
+        self.total = 0  # until the machine's total is read
         self.slots = Slots(self._sessions, closed=True)  # opened once every project's live steps are counted
         self.maintenance = maintenance.Maintenance(self.slots)
         self.reads = settings_read.Reader(self.say, lambda: [o.store for o in list(self.projects.values()) if o.store])

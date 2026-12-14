@@ -32,7 +32,7 @@ function open() {
 export function unshapeable() {
   const all = shown();
   if (!all?.length || open().length) return "";
-  return all.length === 1 ? blockedOf(all[0].id) : "every project's settings are unset or can't be read";
+  return all.length === 1 ? blockedOf(all[0].id) : "No project's settings can be read";
 }
 
 // New Change asks which project first when the page shows several (TD-241).

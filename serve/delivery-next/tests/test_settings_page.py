@@ -175,27 +175,21 @@ def opened(page, pds, group: str = "agents") -> None:
         pds.group(page, group)
 
 
-def _unset_count(page, group: str) -> int:
-    """How many settings the overview's unset list counts in *group* ("Agents, 70 unset: …")."""
-    page.locator(f"#unset-{group}").wait_for()
-    return int(page.locator(f"#unset-{group}").inner_text().split(", ", 1)[1].split(" ", 1)[0])
-
-
 def the_global_layer_kept_its_edit_and_takes_one_more(page, pds) -> None:
     """Global's draft stays through a project save; the curator's threshold is Global's alone (TD-400)."""
     pds.pick(page, "Layer", "global")
     pds.group(page, "agents")
     expect(page.get_by_label("Minutes per session, builder")).to_have_value("60")
     pds.group(page, "checks")
-    expect(page.locator("#pr")).to_contain_text("Unset")  # D-01M61SEXPFT9MXZGQHYVYFQ77C: nothing under Global
+    expect(page.locator("#pr")).to_contain_text("recommended (on)")
     pds.group(page, "memory")  # the curation threshold moved here from Guardrails
     threshold = page.get_by_label("Curator's confidence threshold in percent (50 to 100)")
-    expect(threshold).to_have_attribute("placeholder", "Unset")
+    expect(threshold).to_have_attribute("placeholder", "recommended (95)")
     threshold.fill("90")
-    expect(page.locator("#pending")).to_contain_text("Curator's confidence threshold (%): unset → 90")
+    expect(page.locator("#pending")).to_contain_text("Curator's confidence threshold (%): no override → 90")
     pds.pick(page, "Layer", "project")
     held = page.locator("#set-curator_threshold")  # #809: one value everywhere, shown read-only as saved
-    expect(held).to_contain_text("set on Global")
+    expect(held).to_contain_text("Edit on Global")
     expect(threshold).to_be_disabled()
     expect(threshold).to_have_value("95")
 
@@ -250,7 +244,7 @@ def test_each_layer_keeps_its_own_drafts_and_a_save_sends_only_the_shown_layer(s
         pds.pick(page, "Layer", "project")
         expect(rounds).to_have_value("4")
         expect(page.locator("#pending")).to_have_text(
-            "Unsaved: Task reviews (builder) · Rounds at most: inherited → 4. All projects: 1 more unsaved."
+            "Unsaved: Task reviews (builder) · Rounds at most: no override → 4. All projects: 1 more unsaved."
         )
         expect(page.locator("#save")).to_have_attribute("variant", "primary")
         pds.group(page, "checks")
@@ -303,8 +297,8 @@ def merge_preferences_are_edited(page, pds) -> None:
     page.get_by_label("CI start window (seconds)").fill("320")
     pds.group(page, "agents")
     page.get_by_label("Rounds at most, final review").fill("5")
-    expect(page.locator("#pending")).to_contain_text("Final review · Rounds at most: inherited → 5")
-    expect(page.locator("#pending")).to_contain_text("CI poll interval (seconds): inherited → 45")
+    expect(page.locator("#pending")).to_contain_text("Final review · Rounds at most: no override → 5")
+    expect(page.locator("#pending")).to_contain_text("CI poll interval (seconds): no override → 45")
     pds.group(page, "checks")
 
 
@@ -412,27 +406,23 @@ def test_no_way_leads_from_settings_to_metrics_whatever_back_the_address_names(l
 
 
 @pytest.mark.browser
-def test_an_address_opens_its_group_and_an_unset_setting_s_link_its_row(local_store, pds, monkeypatch) -> None:
-    """Each group has an address, back and forward follow them; an old address of a section or row, or of the former
-    Runs group, opens its group there, and the overview's unset list links each setting's row (GW8RT6); a group with
-    three or fewer unset names them all (D-01M66B6GS0HKACV9C4R4QKFX7T)."""
-    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"sessions": None}))
+def test_an_address_opens_its_group_and_focuses_a_linked_row(local_store, pds) -> None:
+    """Direct addresses reveal groups and rows; Back and Forward retain group navigation."""
     with settings_page(local_store, pds, before_goto=hold_linked_judge_control) as page:
         linked_judge_survives_model_arrival(page)
         url = page.url.split("#")[0]
         pds.group(page, "overview")
-        expect(page.locator("#unset-agents")).to_have_text(f"Agents and runs, 1 unset: {SESSIONS}")
-        expect(page.locator("#set-sessions p-text[color='error']")).to_have_count(0)  # not shown: another group
+        expect(page.locator("#set-sessions")).to_have_count(0)
         # Slow frames keep the linked control's focus recovery pending while the owner moves away.
         page.evaluate("""() => {
             window.settingsFrame = window.requestAnimationFrame;
             window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 100);
         }""")
-        page.locator("#unset").get_by_role("link", name=SESSIONS, exact=True).click()
+        page.goto(f"{url}#set-sessions")
         expect(page).to_have_url(f"{url}#agents")
         at_once = page.get_by_label("Agent sessions at once in one project")
         expect(at_once).to_be_focused()
-        named = page.locator("#set-sessions p-text[color='error']")
+        named = page.locator("#set-sessions p-text[color='primary']")
         expect(named).to_have_text("Agent sessions at once in one project")
         page.keyboard.press("Tab")
         page.wait_for_timeout(1500)  # past every frame the page could still put the focus back in
@@ -440,7 +430,7 @@ def test_an_address_opens_its_group_and_an_unset_setting_s_link_its_row(local_st
         page.evaluate("() => { window.requestAnimationFrame = window.settingsFrame; }")
         page.go_back()
         expect(page).to_have_url(f"{url}#overview")
-        expect(page.locator("#unset")).to_be_visible()
+        expect(page.locator("#groups a[href='#overview']")).to_have_attribute("aria-current", "page")
         expect(at_once).to_have_count(0)
         page.go_forward()
         expect(page).to_have_url(f"{url}#agents")
@@ -476,22 +466,21 @@ def test_an_address_opens_its_group_and_an_unset_setting_s_link_its_row(local_st
             page.goto(f"{url}#agents")
             page.goto(f"{url}#{bad}")
             expect(page).to_have_url(f"{url}#overview")
-            expect(page.locator("#unset")).to_be_visible()
+            expect(page.locator("#groups a[href='#overview']")).to_have_attribute("aria-current", "page")
             page.goto(f"{url}#{bad}")
             page.reload()
             expect(page).to_have_url(f"{url}#overview")
             expect(page.locator("#groups a[href='#overview']")).to_have_attribute("aria-current", "page")
-            expect(page.locator("#unset")).to_be_visible()
 
 
 WAIT = "Challenge starts by itself after (minutes), shaper"  # the shaper's wait's cell (#986)
 
 
-def unset_link_reveals_a_row_and_undo_keeps_its_focus(page, pds, rows):
+def row_address_reveals_a_row_and_undo_keeps_its_focus(page, pds, rows):
     pds.pick(page, "Show", "set")
     expect(rows).to_have_count(0)
     pds.group(page, "overview")
-    page.locator("#unset").get_by_role("link", name=SESSIONS, exact=True).click()
+    page.goto(f"{page.url.split('#')[0]}#set-sessions")
     expect(page.locator("#set-sessions")).to_be_visible()
     expect(pds.select(page, "Show")).to_have_js_property("value", "all")
     sessions, row = page.get_by_label(SESSIONS), page.locator("#set-sessions")
@@ -504,7 +493,7 @@ def unset_link_reveals_a_row_and_undo_keeps_its_focus(page, pds, rows):
     expect(row).to_be_visible()
     expect(sessions).to_be_focused()
     sessions.press_sequentially("5")
-    expect(page.locator("#pending")).to_contain_text(f"{SESSIONS}: inherited \u2192 5")
+    expect(page.locator("#pending")).to_contain_text(f"{SESSIONS}: no override \u2192 5")
     sessions.press("Backspace")
     pds.pick(page, "Show", "all")
     pds.pick(page, "Show", "unsaved")
@@ -523,17 +512,14 @@ def a_saved_number_keeps_raw_spelling_as_a_draft(page, pds, sessions, row) -> No
 
 
 @pytest.mark.browser
-def test_the_filter_shows_only_the_unset_set_or_unsaved_rows_and_a_link_to_a_row_shows_every_row(
-    store, pds, monkeypatch
-) -> None:
-    """A group's rows can be narrowed to the unset ones, those the layer sets and its unsaved edits; a panel left
-    without a row goes too, and a link to a row names it whatever the filter hid."""
-    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"sessions": None}))
+def test_the_filter_shows_saved_overrides_or_drafts_and_a_row_link_shows_every_row(store, pds) -> None:
+    """Filters hide empty panels; a row address reveals the target and resets the filter."""
     with settings_page(store, pds) as page:
         rows, none = page.locator("p-table-row[data-setting]:visible"), page.locator("#filter-none")
         panels = page.locator("main section.panel:visible h2")
         expect(panels).to_have_text(["Where you edit", "Agents", "Challenge rounds", "Sessions at once"])
-        pds.pick(page, "Show", "unset")
+        page.get_by_label(SESSIONS).fill("3")
+        pds.pick(page, "Show", "unsaved")
         expect(rows).to_have_count(1)
         expect(page.locator("#set-sessions")).to_be_visible()
         expect(panels).to_have_text(["Where you edit", "Sessions at once"])
@@ -545,12 +531,13 @@ def test_the_filter_shows_only_the_unset_set_or_unsaved_rows_and_a_link_to_a_row
         expect(pds.select(page, "Show").get_by_role("combobox")).to_be_focused()
         pds.group(page, "guardrails")  # the filter stays across the groups
         expect(rows).to_have_count(0)
-        expect(none).to_have_text("No setting in this group is unset.")
+        expect(none).to_have_text("No unsaved edits in this group.")
         pds.pick(page, "Show", "all")
         expect(none).to_be_hidden()
         expect(panels).to_have_text(["Where you edit", "Your instructions, skills and memory"])
         pds.group(page, "agents")
-        sessions, row = unset_link_reveals_a_row_and_undo_keeps_its_focus(page, pds, rows)
+        page.get_by_label(SESSIONS).fill("")
+        sessions, row = row_address_reveals_a_row_and_undo_keeps_its_focus(page, pds, rows)
         page.get_by_label("Rounds at most, builder").fill("4")
         page.get_by_label(WAIT).fill("20")  # the shaper's row alone has the cell; the others say n/a
         big_enough(page.get_by_label(WAIT))
@@ -616,8 +603,9 @@ def test_running_text_stops_at_about_75_characters_a_line_and_a_table_keeps_its_
             assert table.bounding_box()["width"] > 2 * text.bounding_box()["width"], width
         page.set_viewport_size({"width": 390, "height": 800})
         pds.pick(page, "Layer", "global")
-        page.get_by_role("button", name="Use recommended", exact=True).click()
-        expect(page.locator("#status")).to_contain_text("nothing has been saved")
+        for field in ("planner", "builder", "reviewer", "challenger", "preparer", "shaper", "quality-judge"):
+            page.get_by_label(f"Minutes per session, {field}").fill("99")
+        expect(page.locator("#pending")).to_contain_text("quality judge")
         assert page.evaluate("document.documentElement.scrollWidth") <= 390
         assert page.locator(".bar").evaluate("e => e.getBoundingClientRect().height") < 400
         pending = page.locator("#pending")
@@ -648,10 +636,10 @@ def test_models_arriving_while_a_model_name_is_typed_wait_until_the_field_is_lef
         pds.group(page, "agents")
         planner = page.locator('p-input-text[label="Model for planner"]').get_by_label("Model for planner")
         pds.pick(page, "Layer", "global")
-        expect(planner).to_have_attribute("placeholder", "Unset")
-        expect(_option(page, pds, "Context for planner")).to_have_text("Unset")
+        expect(planner).to_have_attribute("placeholder", "recommended (claude-opus-5.5)")
+        expect(_option(page, pds, "Context for planner")).to_have_text("recommended (default)")
         pds.pick(page, "Layer", "project")
-        expect(planner).to_have_attribute("placeholder", "inherit (unset)")
+        expect(planner).to_have_attribute("placeholder", "inherit (claude-opus-5.5)")
         expect(_option(page, pds, "Context for builder")).to_have_text("inherit (long)")
         typed = page.locator('p-input-text[label="Model for builder"]').get_by_label("Model for builder")
         typed.click()
@@ -832,44 +820,39 @@ def test_an_older_read_s_failed_layers_never_speak_over_a_newer_read_s(local_sto
 
 
 @pytest.mark.browser
-def test_with_no_layer_setting_anything_the_page_names_every_unset_value_and_a_save_fills_one(
-    store, pds, monkeypatch
-) -> None:
-    """Code ships no defaults (2026-10-23): unset values are errors on the page, never filled from code."""
+def test_recommended_values_show_without_drafts_and_only_explicit_edits_are_saved(store, pds, monkeypatch) -> None:
     monkeypatch.setattr(config, "BASE", None)
     with settings_page(store, pds) as page:
         errors: list[str] = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         pds.group(page, "overview")
-        expect(page.locator("#unset")).to_contain_text("settings are unset")
-        agents, guardrails = _unset_count(page, "agents"), _unset_count(page, "guardrails")
+        expect(page.get_by_role("button", name="Use recommended")).to_have_count(0)
         pds.group(page, "agents")
         at_once = page.get_by_label("Agent sessions at once in one project")
-        expect(at_once).to_have_attribute("placeholder", "inherit (unset)")
+        expect(at_once).to_have_attribute("placeholder", "inherit (2)")
+        expect(page.locator("#set-sessions")).to_contain_text("in use: 2 (recommended)")
+        expect(page.locator("#pending")).not_to_contain_text("Unsaved:")
         at_once.fill("3")
-        pds.pick(page, "Model for builder", "tiny")  # one tier and no efforts: both still fillable
-        expect(page.locator("#agents-rows")).to_contain_text("no layer sets a context tier")
+        page.locator('#set-agents-builder p-segmented-control-item[value="long"]').click()
+        pds.pick(page, "Model for builder", "tiny")
+        expect(page.locator("#agents-rows")).to_contain_text("tiny has no long context")
         page.locator("#agents-rows").get_by_role("button", name="Use the default tier").click()
         pds.pick(page, "Effort for builder", "medium")
-        pds.pick(page, "Model for reviewer", "claude-opus-5.5")  # its effort unset: listed, never blocking the save
+        pds.pick(page, "Model for reviewer", "claude-opus-5.5")
+        pds.pick(page, "Effort for reviewer", "high")
         page.get_by_role("button", name="Save project settings").click()
         pds.answer(page, "Save project settings")
         expect(page.locator("#status")).to_have_text("Saved this-project's settings. They apply to the next session.")
-        pds.group(page, "overview")
-        expect(page.locator("#unset-agents")).to_contain_text(
-            f"Agents and runs, {agents - 5} unset:"
-        )  # sessions, builder's three, reviewer's model
-        expect(page.locator("#unset-guardrails")).to_contain_text(f"Guardrails, {guardrails} unset:")
-        pds.group(page, "agents")
         expect(page.locator("#set-sessions p-text[color='error']")).to_have_count(0)
-        assert errors == []  # a name that stops being red keeps a valid colour
+        assert errors == []
     assert store.read_config().sessions == 3
     builder = store.read_config().agents["builder"]
     assert (builder.model, builder.effort, builder.context) == ("tiny", "medium", "default")
+    assert set(store.read_config().agents) == {"builder", "reviewer"}
 
 
 def _layered(store: Store, monkeypatch, glob: dict, machine: dict, project: dict) -> None:
-    """Only these three layers set anything: no built-in layer under Global."""
+    """Supply saved overrides on each layer without the test base."""
     monkeypatch.setattr(config, "BASE", None)
     monkeypatch.setattr(machine_settings, "BASE", None)
     for path, model, values in ((store.global_path, config.GlobalLayer, glob),
@@ -887,9 +870,7 @@ GLOBAL = {
 
 
 @pytest.mark.browser
-def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_existing_drafts(
-    store, pds, monkeypatch
-) -> None:
+def test_global_saves_only_explicit_drafts_and_keeps_saved_values_and_other_layers(store, pds, monkeypatch) -> None:
     saved = {
         "sessions": 3, "pr_marker": False, "pr_labels": [], "load_user_memory": False,
         "agents": {"builder": {"minutes": 55}},
@@ -901,18 +882,12 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
         pds.pick(page, "Layer", "global")
         page.get_by_label("Minutes per session, builder").fill("66")
         page.get_by_label("Agent sessions at once in one project").fill("")  # deliberate unsaved clear
-        recommended = page.get_by_role("button", name="Use recommended", exact=True)
-        expect(recommended).to_have_count(1)
-        recommended.click()
-        expect(recommended).to_be_focused()
-        big_enough(recommended)
-        expect(page.locator("#status")).to_contain_text("nothing has been saved")
         expect(page.get_by_label("Agent sessions at once in one project")).to_have_value("")
         expect(page.get_by_label("Minutes per session, builder")).to_have_value("66")
-        expect(page.get_by_label("Minutes per session, quality-judge")).to_have_value("15")
+        expect(page.get_by_label("Minutes per session, quality-judge")).to_have_attribute(
+            "placeholder", "recommended (15)"
+        )
         pending = page.locator("#pending").inner_text()
-        recommended.click()
-        expect(page.locator("#pending")).to_have_text(pending)
         assert {name: path.read_bytes() for name, path in paths.items()} == before
         pds.group(page, "guardrails")
         expect(pds.select(page, MEMORY)).to_have_js_property("value", "off")
@@ -920,24 +895,25 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
         expect(page.get_by_label(LABELS)).to_have_value("none")
         expect(pds.select(page, "The line Opened by OwlBear Delivery")).to_have_js_property("value", "off")
         pds.group(page, "memory")
-        expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_have_value("0.1")
+        expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_have_attribute(
+            "placeholder", "recommended (0.1)"
+        )
         for layer in ("project", "machine"):
             pds.pick(page, "Layer", layer)
-            expect(recommended).to_be_disabled()
-            expect(page.locator("#recommend-note")).to_contain_text("available on Global only")
+            expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_have_value("0.1")
         pds.pick(page, "Layer", "global")
+        expect(page.locator("#pending")).to_have_text(pending)
         page.locator("#save").click()
         pds.answer(page, "Keep editing")
         assert {name: path.read_bytes() for name, path in paths.items()} == before
         pds.group(page, "agents")
-        page.get_by_label("Minutes per session, quality-judge").fill("")
-        recommended.click()
         expect(page.get_by_label("Minutes per session, quality-judge")).to_have_value("")
         assert {name: path.read_bytes() for name, path in paths.items()} == before
         _saved(page, pds, "Save global defaults", "the global")
     written = json.loads(paths["global"].read_text())
-    assert written["memory"]["outstanding_boost"] == 0.1
-    assert (written["agents"]["builder"]["minutes"], written["agents"]["quality-judge"]["minutes"]) == (66, None)
+    assert written["memory"] is None
+    assert written["agents"]["builder"]["minutes"] == 66
+    assert "quality-judge" not in written["agents"]
     assert (written["sessions"], written["load_user_memory"]) == (None, False)
     assert (written["pr_marker"], written["pr_labels"]) == (False, [])
     assert all(paths[name].read_bytes() == before[name] for name in ("project", "machine"))
@@ -964,16 +940,13 @@ def _option(page, pds, label: str) -> Any:
     return pds.select(page, label).locator('p-select-option[value="inherit"]')
 
 
-WARNED = "Unset: every machine or project must then set its own"
-
-
 def _in_use(page, row: str) -> Any:
     """The in-use line of the setting row *row*."""
     return page.locator(f"#{row} p-text[size='xs']").filter(has_text="in use")
 
 
 @pytest.mark.browser
-def test_preview_and_unset_lines_follow_the_shown_layer(store, pds, monkeypatch) -> None:
+def test_preview_and_clear_controls_follow_the_shown_layer(store, pds, monkeypatch) -> None:
     """#809: the line under a setting says what saving the shown layer would give, from the layers as they are saved
     and that layer's own edits; another layer's edits never show there."""
     builder = {"max_rounds": 3, "last_round_at": 1, "ask_owner_at": 4}
@@ -1011,22 +984,22 @@ def test_preview_and_unset_lines_follow_the_shown_layer(store, pds, monkeypatch)
         assert results == [
             {"value": 4, "from": "project"},
             {"value": 4, "from": "project"},
-            {"value": None},
+            {"value": [], "from": "default"},
             {"value": 5, "from": "builder"},
             {"value": True, "from": "global"},
         ]
         sessions.fill("")
-        expect(page.locator("#set-sessions")).to_contain_text(WARNED)
+        expect(sessions).to_have_attribute("placeholder", "recommended (2)")
         sessions.fill("2")
         expect(page.locator("#set-sessions p-text[color='warning']")).to_have_count(0)
-        expect(_option(page, pds, "Model for builder")).to_have_text("Unset")
-        expect(_option(page, pds, "Effort for builder")).to_have_text("Unset")
-        expect(page.locator("#set-agents-builder").get_by_role("button", name="Unset")).to_be_visible()
-        expect(page.locator("#set-rounds-final_review")).to_contain_text("Unset: it then takes the builder's value")
+        expect(_option(page, pds, "Model for builder")).to_have_text("recommended (claude-opus-5.5)")
+        expect(_option(page, pds, "Effort for builder")).to_have_text("recommended (medium)")
+        expect(page.locator("#set-agents-builder").get_by_role("button", name="Clear override")).to_be_visible()
+        expect(page.get_by_label("Rounds at most, final review")).to_have_attribute("placeholder", "builder (3)")
         pds.group(page, "checks")
-        expect(_option(page, pds, "Merge method")).to_have_text("Unset")
-        expect(page.locator("#set-pr_labels")).to_contain_text(WARNED)
-        for layer, placeholder in (("machine", "inherit (unset)"), ("project", "inherit (m)")):
+        expect(_option(page, pds, "Merge method")).to_have_text("recommended (squash)")
+        expect(page.get_by_label(LABELS)).to_have_attribute("placeholder", "recommended (none)")
+        for layer, placeholder in (("machine", "inherit (none)"), ("project", "inherit (m)")):
             pds.pick(page, "Layer", layer)
             expect(page.locator("main p-text[color='warning']")).to_have_count(0)
             expect(page.get_by_label(LABELS)).to_have_attribute("placeholder", placeholder)
@@ -1038,16 +1011,13 @@ def memory_restrictions_keep_saved_values_while_global_is_drafted(page, pds) -> 
         pds.pick(page, "Layer", layer)
         expect(purge).to_be_disabled()
         expect(purge).to_have_value("7")
-        expect(page.locator("#set-memory-purge_days")).to_contain_text("set on Global")
+        expect(page.locator("#set-memory-purge_days")).to_contain_text("Edit on Global")
     pds.pick(page, "Layer", "global")
     purge.fill("8")
     pds.pick(page, "Layer", "project")
     expect(purge).to_have_value("7")
     pds.pick(page, "Layer", "global")
     rows = page.locator("main p-table-row[data-setting]:visible")
-    pds.pick(page, "Show", "unset")
-    expect(rows).to_have_count(4)
-    expect(page.locator("#set-memory-purge_days")).to_be_hidden()
     pds.pick(page, "Show", "set")
     expect(rows).to_have_count(1)
     expect(page.locator("#set-memory-purge_days")).to_be_visible()
@@ -1057,28 +1027,27 @@ def memory_restrictions_keep_saved_values_while_global_is_drafted(page, pds) -> 
 @pytest.mark.browser
 def test_the_curator_threshold_shows_read_only_with_its_value_off_global(store, pds, monkeypatch) -> None:
     """#809: every layer shows the curator's threshold; one that can't hold it shows the saved value read-only, with
-    its in-use line and where it is set; its unset link focuses the row; Global's unsaved edit stays Global's."""
+    its in-use line and source. A direct address focuses the row; Global's unsaved edit stays Global's."""
     _layered(store, monkeypatch, GLOBAL | {"memory": {"purge_days": 7}}, {}, {})
     with settings_page(store, pds) as page:
         threshold = page.get_by_label("Curator's confidence threshold in percent (50 to 100)")
         row, line = page.locator("#set-curator_threshold"), _in_use(page, "set-curator_threshold")
         url = page.url.split("#")[0]
         pds.group(page, "overview")
-        expect(page.locator("#unset-memory")).to_contain_text("unset")
-        assert _unset_count(page, "memory") == 4
-        page.locator("#unset-memory").get_by_role("link", name="Outstanding rating boost", exact=True).click()
+        page.goto(f"{url}#set-memory-outstanding_boost")
         expect(page).to_have_url(f"{url}#memory")
-        expect(page.locator("#set-memory-outstanding_boost p-text[color='error']")).to_have_count(1)
+        expect(_in_use(page, "set-memory-outstanding_boost")).to_have_text("in use: 0.1 (recommended)")
         expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_be_disabled()
         expect(page.locator("#set-memory-outstanding_boost")).to_be_focused()
-        page.goto(f"{url}#set-curator_threshold")  # an unset link's address; Memory lists only its first three
+        page.goto(f"{url}#set-curator_threshold")
         expect(row).to_be_focused()  # the disabled field can't take the focus
         expect(threshold).to_be_disabled()
-        expect(threshold).to_have_attribute("placeholder", "unset")
-        expect(row).to_contain_text("set on Global")
+        expect(threshold).to_have_value("95")
+        expect(line).to_have_text("in use: 95 (recommended)")
+        expect(row).to_contain_text("Edit on Global")
         memory_restrictions_keep_saved_values_while_global_is_drafted(page, pds)
         expect(threshold).to_be_enabled()
-        expect(row).not_to_contain_text("set on Global")
+        expect(row).not_to_contain_text("Edit on Global")
         threshold.fill("90")
         _saved(page, pds, "Save global defaults", "the global")
         for layer in ("project", "machine"):
@@ -1086,7 +1055,7 @@ def test_the_curator_threshold_shows_read_only_with_its_value_off_global(store, 
             expect(threshold).to_be_disabled()
             expect(threshold).to_have_value("90")
             expect(line).to_have_text("in use: 90, from global")
-            expect(row).to_contain_text("set on Global")
+            expect(row).to_contain_text("Edit on Global")
         pds.pick(page, "Layer", "global")
         threshold.fill("95")
         expect(line).to_have_text("in use: 95, from global")
@@ -1126,12 +1095,9 @@ def _saved_by_keyboard(page, pds, button: str, whose: str) -> None:
 def test_guardrail_controls_serialize(local_store, pds, monkeypatch) -> None:
     monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update=dict.fromkeys(USER_KEYS)))
     with settings_page(local_store, pds) as page:
-        pds.group(page, "overview")
-        expect(page.locator("#unset")).to_contain_text(f"{INSTRUCTIONS}, {SKILLS}, {MEMORY}")
-        expect(page.locator("#unset-guardrails")).to_contain_text("3 unset")
         pds.group(page, "guardrails")
         for key in USER_KEYS:
-            expect(page.locator(f"#set-{key} p-text[color='error']")).to_have_count(1)
+            expect(_in_use(page, f"set-{key}")).to_have_text("in use: off (recommended)")
         for label, value in ((INSTRUCTIONS, "on"), (SKILLS, "off"), (MEMORY, "on")):
             pds.pick(page, label, value)
             big_enough(pds.select(page, label).get_by_role("combobox"))
@@ -1148,21 +1114,21 @@ FALLBACK = "maba-pag (gh has no account for the owner acme)"
 @pytest.mark.browser
 @pytest.mark.timeout(90)  # one walk through both layers, a reload and the error state takes about 40 s
 def test_the_github_account_shows_the_account_it_resolves_to_in_each_layer(store, pds, monkeypatch, fake_gh) -> None:
-    """TD-402: unset until a layer sets it; repository-owner shows the account TD-402's rule gives on the origin."""
+    """A recommended or explicit repository-owner resolves to the account for the origin."""
     monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"github_account": None}))
     with settings_page(store, pds) as page:
         url, row = page.url.split("#")[0], page.locator("#set-github_account")
         pds.group(page, "overview")
-        page.locator("#unset").get_by_role("link", name="GitHub account", exact=True).click()
+        page.goto(f"{url}#set-github_account")
         expect(page).to_have_url(f"{url}#checks")
         field = page.get_by_label(ACCOUNT)
         expect(field).to_be_focused()
-        expect(row.locator("p-text[color='error']")).to_have_text("GitHub account")
+        expect(row).to_contain_text(f"in use: {FALLBACK} (recommended)")
         pds.pick(page, "Layer", "global")
         big_enough(field)
         field.fill("repository-owner")
         expect(_in_use(page, "set-github_account")).to_have_text(f"in use: {FALLBACK}, from global")
-        expect(page.locator("#pending")).to_have_text("Unsaved: GitHub account: unset → repository-owner.")
+        expect(page.locator("#pending")).to_have_text("Unsaved: GitHub account: no override → repository-owner.")
         _saved_by_keyboard(page, pds, "Save global defaults", "the global")
         pds.pick(page, "Layer", "project")
         expect(field).to_have_attribute("placeholder", "inherit (repository-owner)")
@@ -1212,7 +1178,7 @@ def test_settings_save_waits_for_publication(store, tmp_path, monkeypatch, share
             held[0][0].fallback()
         assert written.value.json()["write_notice"], written.value.json()
         expect(page.locator("#error")).to_be_visible()
-        expect(page.locator("#pending")).to_contain_text("Rounds at most: inherited → 4")
+        expect(page.locator("#pending")).to_contain_text("Rounds at most: no override → 4")
         expect(page.locator("#status")).to_have_text("")
         assert page.evaluate("() => document.querySelector('#save').loading") is False
         page.locator("#save").click()  # the offered retry carries no new edit and is taken
@@ -1315,21 +1281,24 @@ MEMORY_VALUES = {
 
 @pytest.mark.browser
 def test_every_memory_value_is_saved_to_global_exactly_and_shown_again_after_a_reload(store, pds, monkeypatch) -> None:
-    """The four Memory values are unset until saved on Global; decimals and zero reach the file as typed."""
+    """Global overrides preserve the owner's decimals and zero, and blank clears the saved value."""
     _layered(store, monkeypatch, GLOBAL, {}, {})
     with settings_page(store, pds) as page:
         url = page.url.split("#")[0]
-        pds.group(page, "overview")
-        assert _unset_count(page, "memory") == 5
         pds.pick(page, "Layer", "global")
         pds.group(page, "memory")
-        for label in MEMORY_LABELS.values():
-            expect(page.get_by_label(label)).to_have_attribute("placeholder", "Unset")
+        for field, value in {
+            "outstanding_boost": 0.1,
+            "purge_days": 30,
+            "preflight_cap": 5,
+            "preflight_budget": 8000,
+        }.items():
+            expect(page.get_by_label(MEMORY_LABELS[field])).to_have_attribute("placeholder", f"recommended ({value})")
         for field, label in MEMORY_LABELS.items():
             page.get_by_label(label).fill(str(MEMORY_VALUES[field]))
         expect(page.locator("#groups a[href='#memory'] p-tag")).to_have_text("4 unsaved")
         expect(page.locator("#groups a[href='#guardrails'] p-tag")).to_have_count(0)
-        expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['preflight_cap']}: unset → 3")
+        expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['preflight_cap']}: no override → 3")
         _saved(page, pds, "Save global defaults", "the global")
         assert json.loads(store.global_path.read_text())["memory"] == MEMORY_VALUES
 
@@ -1340,7 +1309,7 @@ def test_every_memory_value_is_saved_to_global_exactly_and_shown_again_after_a_r
         page.get_by_label(MEMORY_LABELS["purge_days"]).fill("0")  # zero is a value, not an unset one
         page.get_by_label(MEMORY_LABELS["preflight_cap"]).fill("")  # blank clears it again
         expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['purge_days']}: 14 → 0")
-        expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['preflight_cap']}: 3 → unset")
+        expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['preflight_cap']}: 3 → no override")
         _saved(page, pds, "Save global defaults", "the global")
     assert json.loads(store.global_path.read_text())["memory"] == MEMORY_VALUES | {
         "purge_days": 0,
@@ -1745,7 +1714,7 @@ def test_an_open_page_follows_reads_and_dismissals_made_elsewhere(tmp_path: Path
             Outside.read(base, a.id)
         changed = page.locator("#reads-changed li")
         expect(changed).to_have_count(1, timeout=READS_TIME * 1000)
-        expect(changed).to_contain_text("builder · Minutes per session: unset → 45")
+        expect(changed).to_contain_text("builder · Minutes per session: not set on Global → 45")
         expect(changed.get_by_role("button", name="Dismiss the change of builder · Minutes per session")).to_have_count(
             1
         )
@@ -1967,7 +1936,7 @@ def test_settings_say_this_machine_s_settings_could_not_be_read_and_read_them_ag
         page.route("**/assets/page/config/main.mjs", observe)
         page.route("**/api/next/machine", busy)
         page.goto(f"{base}/config?project={a.id}#token=t")
-        expect(page.locator("#unset-machine, #unset-none")).to_contain_text("could not be read")
+        expect(page.locator("#across-unread")).to_contain_text("could not be read")
         pds.group(page, "this-machine")
         unread = page.locator("#machine-unread")
         expect(unread).to_contain_text("Could not read this machine's settings")

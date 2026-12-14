@@ -7,7 +7,7 @@ export const GROUPS = [["overview", "Overview"], ["agents", "Agents and runs"], 
 // Each group's sections and rows by the names their ids start with: a heading's (agents-title), a table's, a row's
 // (set-load_user_memory) or a control's (global-machine-channel). An old address names one of them; "runs" was a group.
 const PARTS = {
-  overview: ["scope", "unset", "across", "reads"],
+  overview: ["scope", "across", "reads"],
   agents: ["agents", "models", "shaper", "subagents", "limits", "runs", "rounds", "at-once", "sessions"],
   guardrails: ["user-config", "load_user"],
   memory: ["memory", "curation", "curator_threshold"],  // the curation section and its threshold moved here
@@ -32,7 +32,7 @@ export function renamed(id) {
   return ["runs", "limits", "limits-title", "subagents", "subagents-title"].includes(id) ? "agents-title" : id;
 }
 
-// The row that sets an unset key, as the server and This machine name it (agents.builder.model, machine.channel).
+// The row for a setting key, such as agents.builder.model or machine.channel.
 export function rowOf(key) {
   const [head, role, field] = key.split(".");
   if (head === "final_review") return "set-rounds-final_review";

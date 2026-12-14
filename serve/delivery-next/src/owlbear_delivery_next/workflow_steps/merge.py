@@ -30,12 +30,11 @@ M = StepKind.MERGE
 _ASSISTED = {Block.RULES_UNKNOWN, Block.NO_PERMISSION, Block.METHOD_NOT_ALLOWED, Block.WRONG_BASE, Block.PROTECTION}
 
 
-def settle_method(c: Change, method: MergeMethod | None) -> None:
+def settle_method(c: Change, method: MergeMethod) -> None:
     """Release a refused method's owner wait after its preference changes; the full merge gate runs again."""
     o = c.outcome
     if (
-        method is None
-        or c.step.kind != M
+        c.step.kind != M
         or c.finished_at
         or c.stop
         or c.blocked

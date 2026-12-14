@@ -4,7 +4,7 @@ import { ROUNDS } from "./names.mjs";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const INHERIT = "inherit";  // the option that clears the layer's own value
-export const SOURCES = { default: "built-in default", global: "global", machine: "this machine",
+export const SOURCES = { default: "recommended", global: "global", machine: "this machine",
   project: "this project", builder: "the builder's value" };
 export const LAYERS = { project: "This project", machine: "This machine", global: "All projects" };
 export const NUMBERS = [...ROUNDS.map(([f]) => f), "challenge_wait", "minutes", "sessions", "curator_threshold",
@@ -49,7 +49,7 @@ export const state = {
   folder: null,
   machine: null, others: [], unread: [],  // the machine's values and the other projects' settings (TD-243)
   everything: false,  // the overview shows every setting, not only those a project sets apart (TD-295)
-  filter: "all",  // the layered groups' rows shown: all, unset, set (on the edited layer) or unsaved
+  filter: "all",  // all rows, saved overrides on this layer, or unsaved edits
   kept: new Set(),  // the Unsaved filter's rows once edited ("layer:id"), kept while the edit is undone
   machineDraft: null, machineSaving: false,  // the machine's settings as edited, before they are saved
   machineText: null,  // a number setting's text as typed, until a save

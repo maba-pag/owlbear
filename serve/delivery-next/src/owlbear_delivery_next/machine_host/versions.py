@@ -187,12 +187,17 @@ def mark(tag: str) -> Number | None:
     return max(known) if known else None
 
 
+def update_channel() -> Literal["minor", "major"]:
+    """The machine's update channel, or the read failure that leaves it unknown."""
+    settings = machine_settings.current()
+    if settings.channel is None:
+        raise VersionError(settings.notice)
+    return settings.channel
+
+
 def target(channel: Literal["minor", "major"] | None = None) -> Choice | None:
     """Fetch, then the version this machine would take now on *channel*, its own unless given; None when up to date."""
-    channel = channel or machine_settings.current().channel
-    if channel is None:
-        msg = "the versions this machine takes are unset; choose them on the Settings page"
-        raise VersionError(msg)
+    channel = update_channel() if channel is None else channel
     path = repo()
     tags = fetch(path)
     tag, commit = active()

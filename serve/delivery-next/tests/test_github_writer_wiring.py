@@ -145,19 +145,19 @@ def test_each_construction_site_launches_gh_as_its_account(case, fake_gh, tmp_pa
     assert {c["GH_TOKEN"] for c in launches} == {f"tok-{login}"}
 
 
-def test_an_unset_setting_observes_nothing_and_stops_the_step(fake_gh, tmp_path, monkeypatch):
+def test_a_blank_account_observes_as_the_signed_in_repository_owner(fake_gh, tmp_path, monkeypatch):
     monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"github_account": None}))
+    fake_gh.set({"github.com": {"acme": "success", **ACCOUNTS["github.com"]}}, {"github.com": "maba-pag"})
     store, repo = _project(tmp_path)
     c = _following(store)
-    assert engine.observe(store, repo, "c1") == (None, False)
+    engine.observe(store, repo, "c1")
     before = Change(slug="c1", step=Step(kind=StepKind.MERGE), names=Names(pr=7))
     assert queue.barrier(store, repo)(before, before.model_copy(update={"step": Step(kind=StepKind.FOLLOW)})) is None
     with store.lock("c1") as lock:
         runner._run(store, lock, c, c.step, repo)  # noqa: SLF001 - the manual runner's handler
-    stopped = store.read("c1")
-    assert (stopped.questions, "Settings page" in stopped.stop.reason) == ([], True)  # a stop, never a question
-    assert [e["reason"] for e in store.events("c1") if e.get("event") == "settings-unset"] == ["github_account"]
-    assert fake_gh.calls() == []
+    launched = [call for call in fake_gh.calls() if call["argv"][0] != "auth"]
+    assert launched
+    assert {call["GH_TOKEN"] for call in launched} == {"tok-acme"}
 
 
 NOW = datetime(2026, 11, 1, tzinfo=UTC)
@@ -312,7 +312,7 @@ def test_readiness_asks_whether_the_projects_account_can_push_not_the_active_one
 
 
 @pytest.mark.parametrize(("host", "token"), [("github.com", "GH_TOKEN"), ("ghe.acme.test", "GH_ENTERPRISE_TOKEN")])
-def test_setups_readiness_checks_the_origins_host_as_td_402s_rule_while_the_setting_is_unset(
+def test_setups_readiness_checks_the_origins_host_as_the_recommended_repository_owner(
     host, token, fake_gh, tmp_path, monkeypatch
 ):
     both = {"maba-pag": "success", "boecht": "success"}
@@ -323,11 +323,9 @@ def test_setups_readiness_checks_the_origins_host_as_td_402s_rule_while_the_sett
     repo = _clone(tmp_path / "tools", f"https://{host}/boecht/tools.git")
     reached: list[str] = []
     monkeypatch.setattr(readiness, "reach", reached.append)
-    checks = readiness.check(repo, None, github_writer.of(store, repo, detecting=True))
+    checks = readiness.check(repo, None, github_writer.of(store, repo))
     sign_in = next(c for c in checks if c.name == "github sign-in")
-    assert sign_in.detail == (
-        "writes as boecht (the repository owner); the GitHub account setting is unset, so TD-402's rule picked it"
-    )
+    assert sign_in.detail == "writes as boecht (the repository owner)"
     assert reached == [host]
     (view,) = [c for c in fake_gh.calls() if c["argv"][:2] == ["repo", "view"]]
     assert view[token] == "tok-boecht"

@@ -271,7 +271,7 @@ def ready(job: Job) -> dict[str, Any]:
     """Readiness, as setup checks it; each failure with its fix."""
     store, path, said = _store(job), _folder(job), []
     found = setup_profile.saved(store, said.append)
-    writer = github_writer.of(store, path, detecting=True)
+    writer = github_writer.of(store, path)
     job.context.update(saved=found, writer=writer)
     if failed := [c for c in readiness.check(path, found[0], writer) if not c.ok]:
         raise StageError("\n".join(f"{c.name}: {c.detail} · fix: {c.fix}" for c in failed))

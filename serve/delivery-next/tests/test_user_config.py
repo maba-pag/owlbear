@@ -1,7 +1,4 @@
-"""The user-config settings: layered like any setting, no code default, unset missing.
-
-D-01M5YE4P5317N1HWD0QN6N05E0, D-01M69EBRBBW97001KZ43C0BJM1, D-01M6DX04FRP680Z4GGHK5B9VRC.
-"""
+"""The layered user-config switches and GitHub account."""
 
 import json
 
@@ -20,12 +17,10 @@ def no_base(monkeypatch):
 
 
 @pytest.mark.usefixtures("no_base")
-def test_unset_switches_are_missing_and_none_on_the_page():
+def test_switches_without_an_override_are_off():
     got = resolve(None, Layer())
-    assert set(KEYS) <= set(got.missing)
-    page = got.page()
-    assert [page[key] for key in KEYS] == [None, None, None]
-    assert not set(KEYS) & set(got.sources)
+    assert [getattr(got, key) for key in KEYS] == [False, False, False]
+    assert {got.sources[key] for key in KEYS} == {"default"}
 
 
 @pytest.mark.usefixtures("no_base")
@@ -46,8 +41,8 @@ def test_unset_switches_are_missing_and_none_on_the_page():
 def test_each_layer_sets_or_inherits_and_the_project_wins(key, layers, value, source):
     glob, machine, project = layers
     got = resolve(GlobalLayer(**{key: glob}), Layer(**{key: project}), MachineLayer(**{key: machine}))
-    assert (getattr(got, key), got.sources[key], key in got.missing) == (value, source, False)
-    assert got.page()[key] is value
+    assert (getattr(got, key), got.sources[key]) == (value, source)
+    assert got.model_dump()[key] is value
 
 
 def test_a_layer_keeps_its_boolean_switches_and_leaves_memory_unset(tmp_path):
@@ -65,13 +60,13 @@ def test_a_layer_keeps_its_boolean_switches_and_leaves_memory_unset(tmp_path):
 
 
 @pytest.mark.usefixtures("no_base")
-def test_the_github_account_is_unset_until_a_layer_sets_it_and_the_project_wins():
+def test_the_github_account_falls_back_to_repository_owner_and_the_project_wins():
     got = resolve(None, Layer())
-    assert ("github_account" in got.missing, got.page()["github_account"]) == (True, None)
+    assert (got.github_account, got.sources["github_account"]) == ("repository-owner", "default")
     got = resolve(GlobalLayer(github_account="repository-owner"), Layer(), MachineLayer(github_account="maba-pag"))
     assert (got.github_account, got.sources["github_account"]) == ("maba-pag", "machine")
     got = resolve(GlobalLayer(github_account="repository-owner"), Layer(github_account="boecht"), MachineLayer())
-    assert (got.github_account, got.sources["github_account"], got.page()["github_account"]) == (
+    assert (got.github_account, got.sources["github_account"], got.model_dump()["github_account"]) == (
         "boecht", "project", "boecht"
     )  # fmt: skip
 

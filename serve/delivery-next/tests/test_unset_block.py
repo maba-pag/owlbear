@@ -1,4 +1,4 @@
-"""No work starts for a project while a setting it reads is unset or unreadable (#808), on a two-project machine.
+"""A settings read failure prevents work in the affected project on a two-project machine.
 
 Only the process boundary is faked: runner spawns and check-environment starts are recorded per project.
 """
@@ -31,9 +31,7 @@ from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.change_flow.loop import StepResult, apply
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import Host, RunnerRecord
-from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import Layer, Prefs
-from owlbear_delivery_next.state_store import machine_settings
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import check, prepare
 
@@ -41,8 +39,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
-GAP = "prefs.ci_poll_seconds"
-UNSET = f"no work starts: settings unset: {GAP}; fill them in on the Settings page"
+UNREAD = "no work starts: settings can't be read: state of config is unreadable"
 
 
 class Project:
@@ -117,22 +114,19 @@ def started(monkeypatch) -> list[str]:
 
 
 @pytest.fixture
-def a_b(tmp_path, monkeypatch) -> tuple[Project, Project]:
-    """A leaves the CI poll interval unset; B sets it in its own layer. Both have work due."""
-    prefs = config.BASE.prefs.model_copy(update={"ci_poll_seconds": None})
-    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"prefs": prefs}))
+def a_b(tmp_path) -> tuple[Project, Project]:
+    """Two projects with work due; only B overrides the CI poll interval."""
     a, b = Project(tmp_path / "a"), Project(tmp_path / "b")
     b.layer(prefs=Prefs(ci_poll_seconds=20))
     a.due()
     b.due()
-    assert (a.store.settings().missing, b.store.settings().missing, machine_settings.current().missing) == (
-        [GAP], [], [],
-    )  # fmt: skip
     return a, b
 
 
-def test_the_scheduler_starts_nothing_for_a_project_with_an_unset_setting_until_it_is_set(a_b, started, capsys):
+def test_the_scheduler_starts_nothing_for_a_project_until_its_settings_can_be_read(a_b, started, capsys):
     a, b = a_b
+    before = a.store.config_path.read_bytes()
+    a.store.config_path.write_text("{not json")
     a.host.tick(NOW)
     b.host.tick(NOW)
     assert (a.spawned, started.count(str(a.worktree))) == ([], 0), "A did not start"
@@ -145,16 +139,17 @@ def test_the_scheduler_starts_nothing_for_a_project_with_an_unset_setting_until_
     a.host.tick(NOW)
     a.host.tick(NOW)
     assert (a.store.read("asked").questions[0].answer.text, a.spawned) == ("German", [])  # recorded, nothing started
-    assert capsys.readouterr().out.count(UNSET) == 1
+    assert capsys.readouterr().out.count(UNREAD) == 1
 
-    a.layer(prefs=Prefs(ci_poll_seconds=20))
+    a.store.config_path.write_bytes(before)
     a.host.tick(NOW)
     assert (sorted(a.spawned), started.count(str(a.worktree))) == (["asked", "build"], 1)
-    assert "the settings are set; work starts again" in capsys.readouterr().out
+    assert "the settings can be read; work starts again" in capsys.readouterr().out
 
 
 def test_an_ended_runner_of_a_blocked_project_is_confirmed_gone_and_none_follows(a_b, started):
     a, _ = a_b
+    a.store.config_path.write_text("{not json")
     a.live.add(500)
     record = RunnerRecord(pid=500, created=1.0, started_at=NOW)
     (a.store.root / "changes" / "build" / "runner.json").write_text(record.model_dump_json())
@@ -165,21 +160,10 @@ def test_an_ended_runner_of_a_blocked_project_is_confirmed_gone_and_none_follows
     assert (a.host.runner("build"), a.spawned, started) == (None, [], [])
 
 
-def test_an_unset_update_check_interval_holds_both_projects(a_b, started, monkeypatch, capsys):
-    a, b = a_b
-    a.layer(prefs=Prefs(ci_poll_seconds=20))
-    update = {"update_check_hours_owlbear": None}
-    monkeypatch.setattr(machine_settings, "BASE", machine_settings.BASE.model_copy(update=update))
-    a.host.tick(NOW)
-    b.host.tick(NOW)
-    assert (a.spawned, b.spawned, started) == ([], [], [])
-    assert capsys.readouterr().out.count("no work starts: settings unset: machine.update_check_hours_owlbear;") == 2
-
-
 def test_an_unreadable_project_layer_holds_that_project_alone_and_names_why(a_b, started, capsys):
     a, b = a_b
     a.store.config_path.write_text("{not json")
     a.host.tick(NOW)
     b.host.tick(NOW)
     assert (a.spawned, b.spawned, started) == ([], ["build"], [str(b.worktree)])
-    assert "no work starts: settings can't be read: state of config is unreadable" in capsys.readouterr().out
+    assert UNREAD in capsys.readouterr().out

@@ -1,17 +1,13 @@
-"""Delivery's settings (§3.13, R3, TD-52): global with per-project overrides, resolved field by field.
+"""Delivery settings resolve field by field: project, this machine, Global, then recommendations.
 
-A layer leaves a field at ``None`` to inherit it: project, else this machine, else global. Code ships no defaults
-(the owner, 2026-10-23): a field no layer sets is unset, listed in ``Settings.missing`` and shown as an error on the
-Settings page. While one is unset, or a layer can't be read, nothing starts for the project (``work_block``, #808); a
-step already running that needs it refuses (``SettingsUnset``). Any other value overrides, including ``[]`` and
-``False``. Only model, effort and context are applied today (TD-27); the other
-fields are stored for the config page and stay inactive until their features use them (TD-50).
+Only ``None`` inherits. False, zero and empty lists are explicit overrides.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, get_args, overload
+from typing import Annotated, Literal, get_args, overload
 
+from owlbear_memory.recommended import CURATOR_THRESHOLD, OUTSTANDING_BOOST, PREFLIGHT_CAP
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from owlbear_delivery_next.change_contracts.models import Context, Effort, Record, Role
@@ -22,7 +18,7 @@ from owlbear_delivery_next.change_contracts.visual_records import (
     DesignFailures,  # noqa: TC001 - pydantic resolves it at runtime
 )
 from owlbear_delivery_next.github import account
-from owlbear_delivery_next.github.provider import MergeMethod  # noqa: TC001 - pydantic resolves it at runtime
+from owlbear_delivery_next.github.provider import MergeMethod
 
 CONFIG_FORMAT = 23  # 3 renamed the designer to design-judge (TD-169); 4 minutes; 5 PR labels; 6 subagents; 7 sessions;
 # 8 the test reviewer and curator roles; 9 the watcher's role and switch; 10 no code defaults; 11 Global's machine part;
@@ -184,10 +180,7 @@ class WideLayer(Layer):
 
 
 class MachineValues(Record):
-    """The machine settings (TD-243): Global's for every machine, or one machine's own in ``machine.json``.
-
-    ``None`` inherits: this machine's value, else Global's, else unset (D-01M5MZKEPPVMFC9HK795MMG91B).
-    """
+    """Machine overrides stored in Global or in this machine's ``machine.json``."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -197,15 +190,13 @@ class MachineValues(Record):
     curate_after_merge: Curate | None = None  # automatic memory curation per trigger (the owner, 2026-10-23)
     curate_when_idle: Curate | None = None
     sessions: int | None = Field(default=None, ge=1)  # TD-336: agent sessions at once on the machine, all projects
-    # Hours between timed update checks. Unset: only launch and hand checks, and no project's work starts (#808).
     update_check_hours_owlbear: int | None = Field(default=None, ge=1, le=HOURS)
 
 
 class MemoryValues(Record):
     """Global-only settings for ranking, listing, reading and purging lessons.
 
-    ``None`` is unset: code ships no value for any of them, and while one is unset no project's work starts.
-    Recall reads its values from the global file at each request.
+    ``None`` inherits the recommendation. Recall reads the global file at each request.
     """
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -229,17 +220,17 @@ class MachineLayer(WideLayer):
 
 
 class Effective(Record):
-    """One agent's resolved settings; a field its role does not use (``used``) may be unset."""
+    """One agent's resolved settings, including any overrides for unused fields."""
 
-    model: str | None
-    effort: Effort | None
-    context: Context | None
+    model: str
+    effort: Effort
+    context: Context
     max_rounds: int | None
     max_findings: int | None
     last_round_at: int | None
     ask_owner_at: int | None
-    minutes: int | None
-    subagents: bool | None
+    minutes: int
+    subagents: bool
     challenge_wait: int | None
 
     @model_validator(mode="after")
@@ -250,83 +241,95 @@ class Effective(Record):
         return self
 
 
-LOOPED: tuple[Role, ...] = ("shaper", "planner", "builder")  # whose work runs a challenge loop (TD-209)
-UNTIMED: tuple[Role, ...] = ("shaper",)  # the shaping chat has no session limit
-TIMED = ("minutes", "subagents")
-
-
-def used(role: Role) -> tuple[str, ...]:
-    """The fields *role*'s work reads and needs set."""
-    timed = () if role in UNTIMED else TIMED
-    rounds = tuple(RoundPolicy.model_fields) if role in LOOPED else ()
-    return ("model", "effort", "context", *timed, *rounds, *(("challenge_wait",) if role == "shaper" else ()))
-
-
-def settable(role: Role) -> tuple[str, ...]:
-    """The fields the owner sets for *role*: the used ones, and the shaper's for its hosted amendment sessions.
-
-    The shaping chat runs without them; an amendment session refuses while they are unset (TD-185).
-    """
-    return (*used(role), *TIMED) if role == "shaper" else used(role)
-
-
-class SettingsUnset(Exception):  # noqa: N818 - says what happened
-    """A step needs settings no layer sets; the owner fills them in on the Settings page."""
-
-    def __init__(self, keys: list[str]) -> None:
-        self.keys = keys
-        super().__init__(f"settings unset: {', '.join(keys)}; fill them in on the Settings page")
+LOOPED: tuple[Role, ...] = ("shaper", "planner", "builder")
+_AGENTS: dict[Role, tuple[str, Effort, int]] = {
+    "planner": ("claude-opus-5.5", "high", 30),
+    "builder": ("claude-opus-5.5", "medium", 40),
+    "reviewer": ("gpt-6.1-sol", "xhigh", 20),
+    "challenger": ("gpt-6.1-sol", "high", 20),
+    "design-judge": ("claude-opus-5.5", "high", 20),
+    "preparer": ("claude-haiku-5.5", "low", 30),
+    "shaper": ("claude-opus-5.5", "medium", 40),
+    "picker": ("gpt-6.1-sol", "medium", 10),
+    "curator": ("gpt-6.1-sol", "high", 20),
+    "quality-judge": ("gpt-6.1-sol", "high", 15),
+}
+_ROUNDS = RoundPolicy(max_rounds=3, max_findings=10, last_round_at=4, ask_owner_at=7)
+RECOMMENDED = GlobalLayer(
+    agents={
+        role: Agent(
+            model=model,
+            effort=effort,
+            context="long" if role in ("design-judge", "shaper") else "default",
+            minutes=minutes,
+            subagents=True,
+            challenge_wait=15 if role == "shaper" else None,
+            **(_ROUNDS.model_dump() if role in LOOPED else {}),
+        )
+        for role, (model, effort, minutes) in _AGENTS.items()
+    },
+    widths=[1280, 1920, 2400],
+    design_failures="ask",
+    pr_labels=[],
+    pr_marker=True,
+    load_user_instructions=False,
+    load_user_skills=False,
+    load_user_memory=False,
+    github_account=account.REPOSITORY_OWNER,
+    sessions=2,
+    curator_threshold=CURATOR_THRESHOLD,
+    memory=MemoryValues(
+        outstanding_boost=OUTSTANDING_BOOST,
+        purge_days=30,
+        preflight_cap=PREFLIGHT_CAP,
+        preflight_budget=8000,
+    ),
+    prefs=Prefs(
+        merge_method=MergeMethod.SQUASH,
+        delete_remote_branch=False,
+        ci_poll_seconds=20,
+        ci_start_window_seconds=300,
+        ask_before_merge=False,
+    ),
+    machine=MachineValues(
+        channel="minor",
+        update_when_idle=True,
+        update_while_paused=True,
+        curate_after_merge="on",
+        curate_when_idle="on",
+        sessions=4,
+        update_check_hours_owlbear=3,
+    ),
+)
 
 
 class Settings(Record):
-    """Every setting resolved, with the layer each value came from, keyed ``agents.<role>.<field>``.
-
-    ``agents`` holds the roles whose every used field (``used``) is set; ``roles`` holds every role's values, ``None``
-    where unset, for the Settings page. A general field no layer sets is ``None``. ``missing`` lists every unset key a
-    step reads.
-    """
+    """Effective settings with the source of each value."""
 
     agents: dict[Role, Effective]
-    roles: dict[Role, dict[str, Any]]
-    widths: list[int] | None
+    widths: list[int]
     preparations: list[Preparation] = Field(default_factory=list)
     data: DataPermissions = Field(default_factory=DataPermissions)
-    design_failures: DesignFailures | None = None
-    final_review: RoundPolicy | None = None
-    pr_labels: list[str] | None = None
-    pr_marker: bool | None = None
-    load_user_instructions: bool | None = None  # D-01M5YE4P5317N1HWD0QN6N05E0: unset refuses a step's session
-    load_user_skills: bool | None = None
-    load_user_memory: bool | None = None
-    github_account: str | None = None
-    sessions: int | None = None
-    prefs: Prefs = Field(default_factory=Prefs)  # R15: each field None where no layer sets it
-    curator_threshold: int | None = None
-    memory: MemoryValues = Field(default_factory=MemoryValues)
+    design_failures: DesignFailures
+    final_review: RoundPolicy
+    pr_labels: list[str]
+    pr_marker: bool
+    load_user_instructions: bool
+    load_user_skills: bool
+    load_user_memory: bool
+    github_account: str
+    sessions: int
+    prefs: Prefs
+    curator_threshold: int
+    memory: MemoryValues
     sources: dict[str, Source]
-    missing: list[str] = Field(default_factory=list)
-    final_values: dict[str, int | None] = Field(default_factory=dict, exclude=True)  # the page's, set or not
-
-    def need(self, *keys: str) -> None:
-        """Raise ``SettingsUnset`` when any of *keys*, or a key under it (``agents.builder``), is unset."""
-        found = [m for m in self.missing if any(m == k or m.startswith(f"{k}.") for k in keys)]
-        if found:
-            raise SettingsUnset(found)
 
     def agent(self, role: Role) -> Effective:
-        """The role's resolved settings; ``SettingsUnset`` when any of them is unset."""
-        self.need(f"agents.{role}")
+        """The role's resolved settings."""
         return self.agents[role]
 
-    def page(self) -> dict[str, Any]:
-        """The settings as the page reads them: every role, ``None`` where unset."""
-        return self.model_dump(mode="json", exclude={"roles"}) | {
-            "agents": self.roles,
-            "final_review": self.final_values,
-        }
 
-
-BASE: GlobalLayer | None = None  # a layer under Global; empty in production (no code defaults), tests set one
+BASE: GlobalLayer | None = None  # a test layer between Global and the recommendations
 
 
 @overload
@@ -342,13 +345,12 @@ def pref(settings: Settings, key: Literal["ci_poll_seconds", "ci_start_window_se
 
 
 def pref(settings: Settings, key: str) -> MergeMethod | bool | int:
-    """One preference's value; ``SettingsUnset`` while no layer sets it (R15: no code default fills it in)."""
-    settings.need(f"prefs.{key}")
+    """One effective preference."""
     return getattr(settings.prefs, key)
 
 
 def _pick(key: str, sources: dict[str, Source], *values: tuple[Source, object]) -> object:
-    """The first value that is not ``None``, from the project down to Global; records its source, else ``None``."""
+    """The first non-null value, recording its source."""
     for source, value in values:
         if value is not None:
             sources[key] = source
@@ -357,13 +359,15 @@ def _pick(key: str, sources: dict[str, Source], *values: tuple[Source, object]) 
 
 
 def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | None = None) -> Settings:
-    """Resolve each field on its own: project, else this machine's, else global (TD-336); unset where none sets it."""
+    """Resolve each field from explicit overrides before taking the recommendation."""
     glob, sources = glob or GlobalLayer(), dict[str, Source]()
     here = machine or MachineLayer()
     layers: list[tuple[Source, Layer]] = [("project", project), ("machine", here), ("global", glob)]
+    global_layers: list[tuple[Source, GlobalLayer]] = [("global", glob)]
     if BASE is not None:
-        layers.append(("default", BASE))
-    wide = [(s, layer) for s, layer in layers if s != "project"]
+        global_layers.append(("default", BASE))
+    global_layers.append(("default", RECOMMENDED))
+    layers.extend(global_layers[1:])
     roles = {
         role: {
             name: _pick(f"agents.{role}.{name}", sources, *((s, getattr(layer.agents.get(role) or Agent(), name))
@@ -372,8 +376,6 @@ def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | No
         }
         for role in ROLES
     }  # fmt: skip
-    every = {r: Effective.model_validate(v) for r, v in roles.items()}  # set round values hold together, used or not
-    agents = {r: e for r, e in every.items() if all(roles[r][n] is not None for n in used(r))}
     general = {
         key: _pick(key, sources, *((s, getattr(layer, key)) for s, layer in layers))
         for key in (
@@ -388,10 +390,10 @@ def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | No
             "sessions",
         )
     }
-    general["curator_threshold"] = _pick(  # global only (TD-400)
-        "curator_threshold", sources, *((s, layer.curator_threshold) for s, layer in wide if s != "machine")
+    general["curator_threshold"] = _pick(
+        "curator_threshold", sources, *((s, layer.curator_threshold) for s, layer in global_layers)
     )
-    held = [(s, getattr(layer, "memory", None) or MemoryValues()) for s, layer in wide if s != "machine"]
+    held = [(s, layer.memory or MemoryValues()) for s, layer in global_layers]
     memory = {
         name: _pick(f"memory.{name}", sources, *((s, getattr(values, name)) for s, values in held))
         for name in MemoryValues.model_fields
@@ -411,21 +413,13 @@ def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | No
         key: _pick(f"prefs.{key}", sources, *((s, getattr(layer.prefs or Prefs(), key)) for s, layer in layers))
         for key in PREF_KEYS
     }
-    missing = [f"agents.{r}.{n}" for r, v in roles.items() for n in used(r) if v[n] is None]
-    missing += [k for k, v in general.items() if v is None]
-    missing += [f"prefs.{k}" for k, v in prefs.items() if v is None]
-    missing += [f"memory.{n}" for n, v in memory.items() if v is None]
-    missing += [f"final_review.{n}" for n, v in final.items() if v is None]
     return Settings(
         **general,
         memory=MemoryValues.model_validate(memory),
         prefs=Prefs.model_validate(prefs),
-        agents=agents,
-        roles=roles,
+        agents={r: Effective.model_validate(v) for r, v in roles.items()},
         preparations=prep,
         data=data,
-        final_review=RoundPolicy.model_validate(final) if None not in final.values() else None,
-        final_values=final,
+        final_review=RoundPolicy.model_validate(final),
         sources=sources,
-        missing=missing,
     )

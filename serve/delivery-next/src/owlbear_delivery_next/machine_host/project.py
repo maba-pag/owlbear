@@ -232,20 +232,12 @@ class Project:
             self.state = "stopped"
         return []
 
-    def info(self, here: work_block.Block | None = None) -> dict[str, Any]:
-        """The project as the machine's project list shows it; ``setup`` is the command a clone still needs.
-
-        A loaded project's ``reason`` names the MCP files its setup check could not read. A loaded project names what
-        keeps its work from starting: ``unset`` keys, or ``unset_reason`` when its settings can't be read, and
-        ``blocked`` as the owner reads it. ``kind`` is ``owlbear`` for OwlBear's own repository, known by its
-        shared-data folder, else ``consumer``, also while a store that never opened hides its folder. *here* is this
-        machine's block, read now unless given.
-        """
+    def info(self, here: str | None = None) -> dict[str, Any]:
+        """A project row with its setup or load status and any settings read failure."""
         out: dict[str, Any] = {"id": self.entry.id, "name": self.name, "path": self.entry.path, "state": self.state}
         out["kind"] = "owlbear" if self.store and self.store.name == OWLBEAR else "consumer"
         if self.state == "loaded" and self.store is not None:
-            block = work_block.of_store(self.store, here)
-            out |= {"unset": list(block.keys), "unset_reason": block.reason, "blocked": block.text()}
+            out["blocked"] = work_block.text(work_block.of_store(self.store, here))
         if self.reason:
             out["reason"] = self.reason
         if self.host:

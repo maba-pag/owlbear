@@ -120,7 +120,7 @@ def same_snapshot(project: str, snapshot: str, seen: tuple[str, ...]) -> Callabl
 def refused(run: FolderRun) -> bool:
     """Whether a failed row, or its waiting copy, is a refusal main writes only before any session and SDK call.
 
-    A fixed refusal ends as it starts. An unset setting or an unavailable source can be found after grant, later.
+    A fixed refusal ends as it starts. An unavailable source or a historical unset refusal can end later.
     Equal times alone prove nothing: a generic failure gets them when the clock gives one value.
     """
     if run.state not in {"failed", "waiting"} or run.started_at is None or run.ended_at is None:

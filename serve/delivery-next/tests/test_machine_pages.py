@@ -265,8 +265,8 @@ def replaced(path: Path) -> registry.Project:
 def listed(path: Path, pid: str, **more: object) -> dict[str, Any]:
     """The loaded consumer clone at *path*, not set up for chats yet, as ``GET /projects`` lists it (Project.info)."""
     setup = f"owlbear setup --repo {shlex.quote(str(path))}"
-    return {"id": pid, "name": path.name, "path": str(path), "state": "loaded", "kind": "consumer", "unset": [],
-            "unset_reason": "", "blocked": "", "setup": setup} | more  # fmt: skip
+    return {"id": pid, "name": path.name, "path": str(path), "state": "loaded", "kind": "consumer",
+            "blocked": "", "setup": setup} | more  # fmt: skip
 
 
 def serving(records: list[dict[str, Any]]) -> Callable[[Any], None]:
@@ -542,13 +542,12 @@ def test_the_brief_offers_a_new_shaping_chat_and_says_how_it_went(tmp_path: Path
         )
         expect(page.locator("#started code")).to_contain_text("code chat -m")
 
-        unset = {k: v for k, v in config.BASE.agents.items() if k != "shaper"}
-        monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"agents": unset}))
+        Store.open(Path(alpha.path)).config_path.write_text("{")
         # the project's work now waits for its settings (#808): the button is held and says why
         expect(again).to_be_disabled(timeout=15000)
         expect(page.locator("#detail section.info p-button", has_text=REVISE)).to_have_attribute(
             "title",
-            "8 settings are unset; set them on the Settings page",  # the shaper's model, effort, context, loop, wait
+            re.compile(r"settings can't be read: state of config is unreadable: .*JSONDecodeError", re.DOTALL),
         )
         assert len(launched.calls) == 2
 
@@ -1513,7 +1512,8 @@ def test_updates_say_update_checks_that_could_not_be_kept_set_or_looked_at_whole
                 text = shown.text_content()
         finally:
             released.set()
-    lead = r"It looks [^\n]*\.\s+How often is set in Settings → This machine\. "
+    frequency = r"The check interval could not be read\." if failing == "unsettled" else r"It looks [^\n]*\."
+    lead = frequency + r"\s+How often is set in Settings → This machine\. "
     assert re.fullmatch(lead + re.escape(told), text)
     assert said == []
     line = r"^\d\d:\d\d:\d\dZ (update checks.*?)\n(?=\d\d:\d\d:\d\dZ |\Z)"

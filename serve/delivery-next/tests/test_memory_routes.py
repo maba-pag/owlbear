@@ -176,19 +176,20 @@ def test_purge_applies_the_owners_age_unless_one_is_sent_and_the_page_is_told_it
     assert (second["purged"], second["skipped"]) == (1, 0)
 
 
-def test_purge_without_an_age_and_without_the_setting_is_refused_and_the_page_is_told_why(shared, monkeypatch):
-    monkeypatch.setattr(config, "BASE", None)  # production: no layer under the owner's own
+def test_purge_uses_the_recommended_age_without_an_override(shared, monkeypatch):
+    monkeypatch.setattr(config, "BASE", None)
     root, _, repo = shared
     store = Store.open(repo)
     folder = root / store.name / "memory"
     deleted_days_ago(folder, "Old lesson", 400)
+    recent = deleted_days_ago(folder, "Recent lesson", 5)
     c = client(store)
 
     listed = c.get("/api/next/memory").json()
-    assert (listed["purge_days"], "purge age is unset" in listed["purge_why"]) == (None, True)
-    refused = c.post("/api/next/memory/purge", json={})
-    assert (refused.status_code, "purge age is unset" in refused.json()["detail"]) == (409, True)
-    assert len(list(folder.glob("*.md"))) == 1  # nothing was removed
+    assert (listed["purge_days"], listed["purge_why"]) == (30, "")
+    removed = c.post("/api/next/memory/purge", json={}).json()
+    assert (removed["purged"], removed["skipped"]) == (1, 1)
+    assert [p.stem for p in folder.glob("*.md")] == [recent]
     assert c.post("/api/next/memory/purge", json={"min_age_days": 0}).json()["purged"] == 1  # an age sent still works
 
 
@@ -682,24 +683,6 @@ def test_the_deleted_section_removes_entries_deleted_before_the_owners_purge_age
         expect(page.locator("#status")).to_contain_text(f"Removed 2 deleted entries from {store.name}.")
         expect(deleted.locator(".entry")).to_have_count(1)
     assert [e.title for e in MemoryEngine(folder).get_entries()] == ["Recent lesson"]
-
-
-@pytest.mark.browser
-def test_an_unset_purge_age_disables_the_removal_and_says_why_with_a_link_to_the_setting(shared, pds, monkeypatch):
-    monkeypatch.setattr(config, "BASE", None)  # production: no layer under the owner's own
-    root, _, repo = shared
-    store = Store.open(repo)
-    deleted_days_ago(root / store.name / "memory", "Old lesson", 400)
-    with memory_page(store, pds) as page:
-        pds.pick(page, "State", "any")
-        deleted = page.locator("section", has_text="Deleted (history kept)")
-        expect(deleted.locator(".entry")).to_have_count(1)
-        button = deleted.get_by_role("button", name=f"Remove old deleted entries from {store.name}")
-        expect(button).to_be_disabled()
-        expect(deleted).to_contain_text("purge age is unset")
-        expect(deleted.get_by_role("link", name="Set the purge age")).to_have_attribute(
-            "href", "/config?layer=global#memory"
-        )
 
 
 @pytest.mark.browser

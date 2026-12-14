@@ -283,7 +283,7 @@ def checked(store: Store, repo: Path) -> Profile | None:
     if shared is None and not profile.unbound(prof):
         return prof
     try:
-        fresh = profile.detect(repo, profile.provider(prof, repo, github_writer.of(store, repo, detecting=True)), prof)
+        fresh = profile.detect(repo, profile.provider(prof, repo, github_writer.of(store, repo)), prof)
     except (DetectorError, ProviderError) as exc:
         msg = f"the project profile could not be detected: {failure(exc)}"
         raise StoreError(msg) from exc

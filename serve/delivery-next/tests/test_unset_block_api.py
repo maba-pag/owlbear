@@ -27,15 +27,21 @@ from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import Host, HostRecord
 from owlbear_delivery_next.runtimes import chat_contact, session_register, spend_reconcile
 from owlbear_delivery_next.runtimes.vscode_contract import Outcome
-from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import Layer, Prefs
-from owlbear_delivery_next.state_store import machine_settings, registry, spend_ledger, spend_shares
+from owlbear_delivery_next.state_store import registry, spend_ledger, spend_shares
 from owlbear_delivery_next.state_store.backlog import Backlog
 from owlbear_delivery_next.state_store.store import Store
 
 AUTH = {"authorization": "Bearer t"}
-GAP = "prefs.ci_poll_seconds"
-UNSET = f"settings unset: {GAP}; fill them in on the Settings page"
+BROKEN = "{"
+
+
+def _broken_reason() -> str:
+    try:
+        json.loads(BROKEN)
+    except ValueError as exc:
+        return f"settings can't be read: state of config is unreadable: {failure(exc)}"
+    raise AssertionError(BROKEN)
 
 
 def _clone(path: Path) -> Path:
@@ -84,9 +90,7 @@ def host(monkeypatch):
 
 @pytest.fixture
 def a_b(tmp_path, monkeypatch, shared_repo, host) -> tuple[str, str]:
-    """Projects A and B registered on one machine; A's own layer leaves the CI poll interval unset, B's sets it."""
-    prefs = config.BASE.prefs.model_copy(update={"ci_poll_seconds": None})
-    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"prefs": prefs}))
+    """Projects A and B registered on one machine; only B overrides the CI poll interval."""
     monkeypatch.setenv("OWLBEAR_DATA", str(shared_repo[0]))
     ids = []
     for name in ("a", "b"):
@@ -98,13 +102,7 @@ def a_b(tmp_path, monkeypatch, shared_repo, host) -> tuple[str, str]:
     assert (
         b.save(b.config_path, Layer, lambda la: la.model_copy(update={"prefs": Prefs(ci_poll_seconds=20)}), "t") == ""
     )
-    assert (a.settings().missing, b.settings().missing, machine_settings.current().missing) == ([GAP], [], [])
     return ids[0], ids[1]
-
-
-def _unset(store: Store) -> None:
-    said = store.save(store.config_path, Layer, lambda la: la.model_copy(update={"prefs": Prefs()}), "t")
-    assert said == ""  # the CI poll interval is unset again
 
 
 def _listed(client: TestClient) -> dict[str, dict]:
@@ -116,42 +114,37 @@ def _listed(client: TestClient) -> dict[str, dict]:
 def test_the_project_list_names_each_block_also_with_a_broken_layer_or_registry(host, a_b) -> None:
     a, b = a_b
     listed = _listed(host.client)
-    assert [(listed[p]["unset"], listed[p]["unset_reason"]) for p in (a, b)] == [([GAP], ""), ([], "")]
-    assert [listed[p]["blocked"] for p in (a, b)] == [f"settings unset: {GAP}; fill them in on the Settings page", ""]
+    assert [listed[p]["blocked"] for p in (a, b)] == ["", ""]
 
-    host.store(a).config_path.write_text("{")
+    host.store(a).config_path.write_text(BROKEN)
     listed = _listed(host.client)
-    try:
-        json.loads("{")
-    except ValueError as exc:
-        unreadable = f"state of config is unreadable: {failure(exc)}"
-    assert (listed[a]["unset"], listed[a]["unset_reason"]) == ([], unreadable)
-    assert listed[a]["blocked"] == f"settings can't be read: {unreadable}"
-    assert (listed[b]["unset"], listed[b]["unset_reason"]) == ([], "")
+    assert (listed[a]["blocked"], listed[b]["blocked"]) == (_broken_reason(), "")
 
     (local_home.root() / registry.MACHINE).write_text("{")
     listed = _listed(host.client)
-    assert all(listed[p]["unset_reason"] for p in (a, b))  # this machine's settings can't be read: both wait
+    assert all(f"{local_home.root() / registry.MACHINE} is unreadable" in listed[p]["blocked"] for p in (a, b))
 
 
 def test_the_curation_list_names_each_folders_block(host, shared_repo, a_b) -> None:
+    host.store(a_b[0]).config_path.write_text(BROKEN)
     names = [host.store(p).name for p in a_b]
     for name in names:
         (shared_repo[0] / name / "memory").mkdir(parents=True, exist_ok=True)
     rows = {f["folder"]: f["blocked"] for f in host.client.get("/api/next/curation").json()["folders"]}
-    assert (rows[names[0]], rows[names[1]]) == (UNSET, "")
+    assert (rows[names[0]], rows[names[1]]) == (_broken_reason(), "")
 
 
 @pytest.mark.usefixtures("github")
 def test_new_change_and_a_backlog_change_start_no_chat_for_a_blocked_project(host, a_b) -> None:
     client, (a, b) = host.client, a_b
     entry = Backlog.of(host.store(a)).add("Wider status line")[0]
+    host.store(a).config_path.write_text(BROKEN)
 
     refused = [
         client.post(f"/p/{a}/api/next/new-change").json(),
         client.post(f"/p/{a}/api/next/backlog/change", json={"ids": [entry.id]}).json(),
     ]
-    assert [(r["started"], r["reason"], "command" in r) for r in refused] == [(False, UNSET, False)] * 2
+    assert [(r["started"], r["reason"], "command" in r) for r in refused] == [(False, _broken_reason(), False)] * 2
     assert host.launched == []
 
     started = client.post(f"/p/{b}/api/next/new-change").json()
@@ -212,16 +205,16 @@ def test_new_change_records_its_bound_shapers_spend_under_the_launching_project(
 
 
 @pytest.mark.usefixtures("github")
-def test_a_setting_unset_while_new_change_waits_for_the_launch_lock_opens_no_chat(host, a_b, monkeypatch) -> None:
+def test_a_read_fault_while_new_change_waits_for_the_launch_lock_opens_no_chat(host, a_b, monkeypatch) -> None:
     b, admitted = a_b[1], api.admitted
 
     @contextlib.contextmanager
-    def late(h):  # the owner unsets it after the first check, while the request waits for the lock
-        _unset(host.store(b))
+    def late(h):  # the layer becomes unreadable after the first check
+        host.store(b).config_path.write_text(BROKEN)
         with admitted(h):
             yield
 
     monkeypatch.setattr(api, "admitted", late)
-    assert host.client.post(f"/p/{b}/api/next/new-change").json() == {"started": False, "reason": UNSET}
+    assert host.client.post(f"/p/{b}/api/next/new-change").json() == {"started": False, "reason": _broken_reason()}
     time.sleep(0.2)
     assert host.launched == []

@@ -14,10 +14,8 @@ if TYPE_CHECKING:
 def policy(settings: Settings, subject: str, role: Role = "builder") -> RoundPolicy:
     """The values a loop of *role*'s work runs with: the final review's own (TD-211), else the role's."""
     if subject == FINAL:
-        settings.need("final_review")
         return settings.final_review.model_copy()
-    settings.need(*(f"agents.{role}.{name}" for name in RoundPolicy.model_fields))  # only its round values
-    return RoundPolicy.model_validate({name: settings.roles[role][name] for name in RoundPolicy.model_fields})
+    return RoundPolicy.model_validate(settings.agent(role).model_dump(include=set(RoundPolicy.model_fields)))
 
 
 def pinned(c: Change, subject: str, settings: Settings, role: Role = "builder") -> RoundPolicy:
