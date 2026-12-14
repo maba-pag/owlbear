@@ -36,11 +36,11 @@ AUTH = {"authorization": "Bearer t"}
 BROKEN = "{"
 
 
-def _broken_reason() -> str:
+def _broken_reason(path: Path) -> str:
     try:
         json.loads(BROKEN)
     except ValueError as exc:
-        return f"settings can't be read: state of config is unreadable: {failure(exc)}"
+        return f"settings can't be read: state of {path} is unreadable: {failure(exc)}"
     raise AssertionError(BROKEN)
 
 
@@ -118,7 +118,7 @@ def test_the_project_list_names_each_block_also_with_a_broken_layer_or_registry(
 
     host.store(a).config_path.write_text(BROKEN)
     listed = _listed(host.client)
-    assert (listed[a]["blocked"], listed[b]["blocked"]) == (_broken_reason(), "")
+    assert (listed[a]["blocked"], listed[b]["blocked"]) == (_broken_reason(host.store(a).config_path), "")
 
     (local_home.root() / registry.MACHINE).write_text("{")
     listed = _listed(host.client)
@@ -131,7 +131,7 @@ def test_the_curation_list_names_each_folders_block(host, shared_repo, a_b) -> N
     for name in names:
         (shared_repo[0] / name / "memory").mkdir(parents=True, exist_ok=True)
     rows = {f["folder"]: f["blocked"] for f in host.client.get("/api/next/curation").json()["folders"]}
-    assert (rows[names[0]], rows[names[1]]) == (_broken_reason(), "")
+    assert (rows[names[0]], rows[names[1]]) == (_broken_reason(host.store(a_b[0]).config_path), "")
 
 
 @pytest.mark.usefixtures("github")
@@ -144,7 +144,8 @@ def test_new_change_and_a_backlog_change_start_no_chat_for_a_blocked_project(hos
         client.post(f"/p/{a}/api/next/new-change").json(),
         client.post(f"/p/{a}/api/next/backlog/change", json={"ids": [entry.id]}).json(),
     ]
-    assert [(r["started"], r["reason"], "command" in r) for r in refused] == [(False, _broken_reason(), False)] * 2
+    reason = _broken_reason(host.store(a).config_path)
+    assert [(r["started"], r["reason"], "command" in r) for r in refused] == [(False, reason, False)] * 2
     assert host.launched == []
 
     started = client.post(f"/p/{b}/api/next/new-change").json()
@@ -215,6 +216,9 @@ def test_a_read_fault_while_new_change_waits_for_the_launch_lock_opens_no_chat(h
             yield
 
     monkeypatch.setattr(api, "admitted", late)
-    assert host.client.post(f"/p/{b}/api/next/new-change").json() == {"started": False, "reason": _broken_reason()}
+    assert host.client.post(f"/p/{b}/api/next/new-change").json() == {
+        "started": False,
+        "reason": _broken_reason(host.store(b).config_path),
+    }
     time.sleep(0.2)
     assert host.launched == []

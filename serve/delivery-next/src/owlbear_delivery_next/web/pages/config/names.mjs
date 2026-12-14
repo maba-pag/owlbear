@@ -93,11 +93,6 @@ function known(key) {
   return found;
 }
 
-// Whether the page knows the setting at all: a change notice kept from an older version can name one since retired.
-export function isKnown(key) {
-  return parts(key) !== undefined;
-}
-
 // Whether the page shows a row, or a cell of one, that sets *key*.
 export function hasRow(key) {
   return known(key) !== null;

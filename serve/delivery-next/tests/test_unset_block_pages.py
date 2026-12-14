@@ -46,11 +46,11 @@ NO_FOLDER = "No folder's settings can be read"
 WAIT = 15_000  # ms: the machine's poll comes every 5 s, the Changes list's every 3 s
 
 
-def bad_settings(raw: str) -> str:
+def bad_settings(raw: str, path: Path) -> str:
     try:
         json.loads(raw)
     except ValueError as exc:
-        return f"settings can't be read: state of config is unreadable: {failure(exc)}"
+        return f"settings can't be read: state of {path} is unreadable: {failure(exc)}"
     raise AssertionError(raw)
 
 
@@ -184,7 +184,7 @@ def test_the_changes_page_names_the_blocked_project_and_holds_only_its_starting_
     page.goto(f"{base}/#token=t")
     banner = page.locator("#blocked")
     expect(banner).to_have_attribute("state", "warning", timeout=WAIT)
-    unreadable = bad_settings("{")
+    unreadable = bad_settings("{", host.stores["alpha"].config_path)
     expect(banner).to_have_attribute("heading", "alpha cannot start work because its settings cannot be read.")
     expect(banner.locator("li")).to_have_text([f"alpha: {unreadable}"])
     expect(banner.get_by_role("link", name="alpha")).to_have_attribute("href", f"/config?project={a}")
@@ -242,7 +242,7 @@ def test_new_change_offers_only_projects_whose_work_may_start_and_follows_the_po
 @pytest.mark.browser
 def test_two_unreadable_layers_are_named_with_their_independent_reasons(host) -> None:
     page, base = host.page, host.base
-    unreadable = f"alpha: {bad_settings('{')}"
+    unreadable = f"alpha: {bad_settings('{', host.stores['alpha'].config_path)}"
     page.goto(f"{base}/#token=t")
     banner = page.locator("#blocked")
     expect(banner.locator("li")).to_have_text([unreadable], timeout=WAIT)
@@ -252,7 +252,9 @@ def test_two_unreadable_layers_are_named_with_their_independent_reasons(host) ->
     expect(banner).to_have_attribute("heading", f"{NONE_OPEN}.")
     expect(banner.locator("li")).to_have_count(2)
     expect(banner.locator("li").nth(0)).to_have_text(unreadable)
-    expect(banner.locator("li").nth(1)).to_have_text(f"beta: {bad_settings('{ not json')}")
+    expect(banner.locator("li").nth(1)).to_have_text(
+        f"beta: {bad_settings('{ not json', host.stores['beta'].config_path)}"
+    )
     expect(page.get_by_role("button", name="New Change")).to_be_disabled()
 
 
@@ -265,7 +267,7 @@ def test_maintenance_holds_curation_only_where_work_may_not_start(host) -> None:
     page.goto(f"{base}/maintenance?project={a}")
     rows, body = page.locator("#curation li"), page.locator("body")
     expect(rows.locator("h3")).to_have_text(["alpha", "beta"], timeout=WAIT)
-    error = bad_settings("{")
+    error = bad_settings("{", host.stores["alpha"].config_path)
     held_with(rows.nth(0), "Curate alpha now", error)
     expect(rows.nth(0).locator("p-text.blocked")).to_have_text(f"{error[0].upper()}{error[1:]}.")
     expect(rows.nth(1).get_by_role("button", name="Curate beta now")).to_be_enabled()
@@ -273,7 +275,7 @@ def test_maintenance_holds_curation_only_where_work_may_not_start(host) -> None:
 
     host.damage("beta")
     held_with(body, "Curate all now", NO_FOLDER)
-    held_with(rows.nth(1), "Curate beta now", error)
+    held_with(rows.nth(1), "Curate beta now", bad_settings("{", host.stores["beta"].config_path))
     host.restore("beta")
     expect(page.get_by_role("button", name="Curate all now")).to_be_enabled(timeout=WAIT)
     host.restore("alpha")
@@ -305,7 +307,7 @@ def test_the_backlog_holds_create_change_where_work_may_not_start_and_follows_th
     selection, create = page.locator("#selection"), "Create Change from 1"
     expect(page.locator("li.entry")).to_have_count(2, timeout=WAIT)
     page.get_by_label("Select Alpha only").check()
-    held_with(selection, create, bad_settings("{"))
+    held_with(selection, create, bad_settings("{", host.stores["alpha"].config_path))
     page.get_by_label("Select Alpha only").uncheck()
     page.get_by_label("Select Every project").check()
     expect(page.get_by_role("button", name=create)).to_be_enabled()

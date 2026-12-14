@@ -39,7 +39,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
-UNREAD = "no work starts: settings can't be read: state of config is unreadable"
+
+
+def unread(path: Path) -> str:
+    return f"no work starts: settings can't be read: state of {path} is unreadable"
 
 
 class Project:
@@ -139,7 +142,7 @@ def test_the_scheduler_starts_nothing_for_a_project_until_its_settings_can_be_re
     a.host.tick(NOW)
     a.host.tick(NOW)
     assert (a.store.read("asked").questions[0].answer.text, a.spawned) == ("German", [])  # recorded, nothing started
-    assert capsys.readouterr().out.count(UNREAD) == 1
+    assert capsys.readouterr().out.count(unread(a.store.config_path)) == 1
 
     a.store.config_path.write_bytes(before)
     a.host.tick(NOW)
@@ -166,4 +169,4 @@ def test_an_unreadable_project_layer_holds_that_project_alone_and_names_why(a_b,
     a.host.tick(NOW)
     b.host.tick(NOW)
     assert (a.spawned, b.spawned, started) == ([], ["build"], [str(b.worktree)])
-    assert UNREAD in capsys.readouterr().out
+    assert unread(a.store.config_path) in capsys.readouterr().out

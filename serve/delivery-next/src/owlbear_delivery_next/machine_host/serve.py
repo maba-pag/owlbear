@@ -183,7 +183,6 @@ def serve(*, run: bool = False, handing: bool = False) -> int:
     threading.Thread(target=idle_loops.stop, args=(machine, IDLE), daemon=True, name="idle-stop").start()
     threading.Thread(target=machine.auto.loop, daemon=True, name="idle-update").start()
     threading.Thread(target=machine.checks.loop, daemon=True, name="update-checks").start()
-    threading.Thread(target=machine.reads.loop, args=(machine.stopping,), daemon=True, name="settings-read").start()
     threading.Thread(target=idle_loops.curate, args=(machine, CURATE_EVERY), daemon=True, name="idle-curation").start()
 
     def ended() -> None:  # the discovery file goes while this process still holds the lock; a handover keeps it

@@ -163,8 +163,8 @@ Pull still work, and a draft answer stays. The page names each project that wait
 its settings. It shows an error if no project can start work. Maintenance shows a current read failure separately
 from the last refusal. A folder still needs readable settings and a source.
 
-Across projects, the changed-elsewhere notices and the pending line and
-save dialogs of Settings name a setting by the words its row on the Settings page shows, such as
+Across projects, the pending line and the save dialogs
+in Settings name a setting by the words its row on the Settings page shows, such as
 "planner · Model", so you can find it there; a setting the page has no row for is named by its key, and the
 technical keys stay in the CLI, logs and agent errors. A new machine takes Global where available and uses the
 recommendations without it.

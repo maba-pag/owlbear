@@ -84,7 +84,7 @@ def test_an_older_settings_file_names_the_last_reader(tmp_path):
     with pytest.raises(StoreError) as refused:
         read_layer(path, Layer)
     assert str(refused.value) == (
-        "state of config cannot be migrated to format 23: unsupported format 22; "
+        f"state of {path} cannot be migrated to format 23: unsupported format 22; "
         "OwlBear v2.56 is the last version that reads it"
     )
     assert path.read_text() == old

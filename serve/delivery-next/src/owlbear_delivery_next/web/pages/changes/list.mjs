@@ -11,7 +11,6 @@ import { short, split } from "./activity.mjs";
 import { badge, detailView, named, nowLine, releaseLook, untagged } from "./detail.mjs";
 import { LIFTS, todoOf } from "./forms.mjs";
 import { startedView } from "./shaping.mjs";
-import { elsewhereBanner } from "./elsewhere.mjs";
 import { forget } from "./beside.mjs";
 
 const GROUPS = { you: "Needs you", working: "Delivery is working", paused: "Paused", done: "Done" };
@@ -148,7 +147,6 @@ export function view() {
     <p-inline-notification id="error" state="error" dismiss-button="false" ?hidden=${!state.error}>${state.error
       ?? ""}</p-inline-notification>
     ${blockedBanner()}
-    ${elsewhereBanner()}
     <p-text id="seen" color="contrast-medium" size="xs">${state.seen}</p-text>
     <section id="notes" class="panel" aria-label="Repository settings" ?hidden=${!state.notes.length}>
       ${state.notes.map((n) => text(n))}</section>

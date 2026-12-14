@@ -385,7 +385,7 @@ def test_an_unreadable_layer_stops_the_challenger_without_advancing_the_amendmen
     assert (run.roles(told), c.amending.phase, amending.current(c).verdict) == ([], "challenge", "")
     assert loop.open_question(c) is None
     assert c.stop.kind.value == "state"
-    assert "state of config is unreadable" in c.stop.reason
+    assert f"state of {picking.store.config_path} is unreadable" in c.stop.reason
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,7 @@
 """Stored preferences, parked Spotter settings and the settings format gate."""
 
 import json
+import re
 
 import pytest
 
@@ -31,6 +32,6 @@ def test_current_preferences_remain_when_parked_spotter_settings_are_ignored(tmp
 def test_a_config_layer_whose_format_is_not_an_integer_is_unreadable_and_kept(tmp_path, fmt):
     path = _written(tmp_path, {"spotter": {"mode": "off"}}, fmt)
     before = path.read_bytes()
-    with pytest.raises(StoreError, match="state of config is unreadable"):
+    with pytest.raises(StoreError, match=re.escape(f"state of {path} is unreadable")):
         read_layer(path, Layer)
     assert path.read_bytes() == before

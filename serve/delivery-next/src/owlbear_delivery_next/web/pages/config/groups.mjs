@@ -7,7 +7,7 @@ export const GROUPS = [["overview", "Overview"], ["agents", "Agents and runs"], 
 // Each group's sections and rows by the names their ids start with: a heading's (agents-title), a table's, a row's
 // (set-load_user_memory) or a control's (global-machine-channel). An old address names one of them; "runs" was a group.
 const PARTS = {
-  overview: ["scope", "across", "reads"],
+  overview: ["scope", "across"],
   agents: ["agents", "models", "shaper", "subagents", "limits", "runs", "rounds", "at-once", "sessions"],
   guardrails: ["user-config", "load_user"],
   memory: ["memory", "curation", "curator_threshold"],  // the curation section and its threshold moved here

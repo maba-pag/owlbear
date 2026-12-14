@@ -7,6 +7,7 @@ The shared repository, its settings layers, this machine's settings and the slot
 from __future__ import annotations
 
 import threading
+from typing import TYPE_CHECKING
 
 import pytest
 from owlbear_memory import MemoryCategory, MemoryEngine
@@ -22,10 +23,15 @@ from owlbear_delivery_next.state_store import work_block
 from owlbear_delivery_next.state_store.curation_runs import FolderRun
 from owlbear_delivery_next.state_store.store import update_layer
 
-pytestmark = pytest.mark.usefixtures("default_curation_source")
+if TYPE_CHECKING:
+    from pathlib import Path
 
-UNREAD = "settings can't be read: state of config is unreadable: JSONDecodeError:"
+pytestmark = pytest.mark.usefixtures("default_curation_source")
 HELD = "a-change"
+
+
+def unread(path: Path) -> str:
+    return f"settings can't be read: state of {path} is unreadable: JSONDecodeError:"
 
 
 def _pending(shared: DataRepo, folder: str, title: str) -> None:
@@ -96,7 +102,7 @@ def test_only_the_unblocked_folder_curates_until_the_other_s_settings_can_be_rea
     a = _row(job, "a")
     assert curator.folders == ["a", "b", "b", "b"]
     assert (a.state, a.seen, a.ended_at) == ("failed", seen, a.started_at)
-    assert a.reason.startswith(UNREAD)
+    assert a.reason.startswith(unread(path))
     assert job.due("a")
     listed = {f["folder"]: f for f in job.read()["folders"]}
     assert (listed["a"]["blocked"], listed["b"]["blocked"]) == (a.reason, "")
@@ -147,7 +153,7 @@ def test_a_layer_becoming_unreadable_while_waiting_refuses_curation_at_the_grant
     _drained(job)
     b = _row(job, "b")
     assert (curator.folders, b.state) == ([], "failed")
-    assert b.reason.startswith(UNREAD)
+    assert b.reason.startswith(unread(shared.project_path("b")))
     assert slots.take(HELD, "after", 1, 1) == 1  # the refusal gave the slot back
 
 
