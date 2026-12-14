@@ -1,6 +1,5 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { repeat } from "/assets/lit-html/3.3.3/directives/repeat.js";
-import { questionText } from "/assets/page/config/unset.mjs";
 import {
   OWN_TAG, blockedOf, displayName, here, HostDown, isOwn, loaded, project, Restarted, Slow, shown,
 } from "/assets/ui.mjs";
@@ -17,12 +16,6 @@ import { forget } from "./beside.mjs";
 
 const GROUPS = { you: "Needs you", working: "Delivery is working", paused: "Paused", done: "Done" };
 
-// Why the card's status holds, and whether it is its open question's own words: a settings question names its keys.
-function reason(c, r) {
-  const q = c.question, asked = Boolean(q && r.why && (r.why === q.headline || r.why === q.text));
-  return [asked && r.why === q.text ? questionText(q) : r.why ?? "", asked];
-}
-
 function groupOf(label) {
   if (["Stopped", "Your turn", "Admin"].includes(label)) return "you";
   if (label === "Paused") return "paused";
@@ -32,7 +25,8 @@ function groupOf(label) {
 // A card reads in one order: what happened and what the owner must do, why, what the card offers, then the shown
 // stop's evidence, folded closed. A part with nothing to say renders no element.
 function card([c, label, variant]) {
-  const r = c.reading ?? { happened: c.line }, todo = todoOf(r), [why, asked] = reason(c, r);
+  const r = c.reading ?? { happened: c.line }, todo = todoOf(r), why = r.why ?? "", q = c.question;
+  const asked = q && why && (why === q.headline || why === q.text);
   // an error, a stop and a question's headline show whole, unclamped
   const whole = c.error || asked || Boolean(r.record);
   // a clamped card starts each paragraph on a new line: a blank line would cost one of its three (#1220)
@@ -121,8 +115,8 @@ function blockedBanner() {
   const all = loaded() ?? [], blocked = all.filter((p) => blockedOf(p.id));
   if (!blocked.length) return nothing;
   const every = blocked.length === all.length, names = blocked.map(displayName).join(", ");
-  const heading = every ? "No work can be done until the unset settings are set."
-    : `${names} can't start work until ${blocked.length === 1 ? "its" : "their"} settings are set.`;
+  const heading = every ? "No project's settings can be read."
+    : `${names} cannot start work because ${blocked.length === 1 ? "its" : "their"} settings cannot be read.`;
   return html`<p-inline-notification id="blocked" state=${every ? "error" : "warning"} heading=${heading}
     heading-tag="h2" dismiss-button="false"><ul>${blocked.map((p) => html`<li><a href=${here({ project: p.id,
       change: "" }, "/config")}>${displayName(p)}</a>: ${blockedOf(p.id)}</li>`)}</ul></p-inline-notification>`;

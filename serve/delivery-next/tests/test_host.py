@@ -60,14 +60,14 @@ from owlbear_delivery_next.change_flow.status import Activity, status
 from owlbear_delivery_next.commands import cli, runner
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.local_system import codebase, processes
+from owlbear_delivery_next.local_system import codebase, local_home, processes
 from owlbear_delivery_next.local_system.storage_io import open_lock
 from owlbear_delivery_next.project_host import api, brief_routes, host, runner_end, session_slots
 from owlbear_delivery_next.project_host.host import Host, RunnerRecord
 from owlbear_delivery_next.runtimes import command_marks
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import Layer
-from owlbear_delivery_next.state_store import briefs, machine_settings, step_pids, work_block
+from owlbear_delivery_next.state_store import briefs, registry, step_pids, work_block
 from owlbear_delivery_next.state_store import prepared as prepared_records
 from owlbear_delivery_next.state_store.database import put_record
 from owlbear_delivery_next.state_store.store import ACTIVITY_LIMIT, Store, StoreError
@@ -1628,7 +1628,7 @@ def test_resume_leaves_a_stop_and_the_owners_recovery_reruns_its_step(store, tmp
     assert store.read("c1").outcome.exit == Exit.STOP
     assert (
         api_.get("/api/next/changes/c1").json()["recovery"]
-        == {"reason": "GitHub refused", "unset": None, "settings": {"count": 0, "reason": ""}, "passes": False} | SHOWN
+        == {"reason": "GitHub refused", "settings": {"reason": ""}, "passes": False} | SHOWN
     )
     answer = api_.post("/api/next/changes/c1/recovery", json=SHOWN)
     assert (answer.status_code, answer.json()) == (200, {"accepted": "recovery"})
@@ -1710,35 +1710,40 @@ def test_a_stop_the_owner_cannot_clear_is_refused_and_nothing_is_queued(store, t
         assert store.fold(lock, "c1", NOW)[0].stop == c.stop
 
 
-@pytest.mark.parametrize(("unset", "unreadable"), [(True, False), (False, True), (True, True)])
-def test_the_recovery_read_counts_the_unset_settings_and_keeps_why_they_cannot_be_read(
-    store, tmp_path, monkeypatch, unset, unreadable
-):
-    """The page says how many are unset, never their keys, and never hides an unreadable file behind that count."""
-    if unset:
-        monkeypatch.setattr(machine_settings, "BASE", None)
-    if unreadable:
+@pytest.mark.parametrize(("machine_fault", "project_fault"), [(True, False), (False, True), (True, True)])
+def test_the_recovery_read_keeps_why_settings_cannot_be_read(store, tmp_path, machine_fault, project_fault):
+    if machine_fault:
+        (local_home.root() / registry.MACHINE).write_text("{not json")
+    if project_fault:
         store.config_path.write_text("{not json")
     fake = Fake(store, tmp_path)
     save(store, stopped(fake))
     recovery = client(store, fake).get("/api/next/changes/c1").json()["recovery"]
     block = work_block.of_store(store)
-    assert (bool(block.keys), bool(block.reason)) == (unset, unreadable)
-    assert recovery["settings"] == {"count": len(block.keys), "reason": block.reason}  # one read: parts and words agree
-    assert recovery["unset"].startswith("The settings can't be read" if unreadable else "Settings unset: ")
+    assert (f"{registry.MACHINE} is unreadable" in block, "state of config is unreadable" in block) == (
+        machine_fault,
+        project_fault,
+    )
+    assert recovery["settings"] == {"reason": block}
 
 
-@pytest.mark.parametrize("layer", [machine_settings, config])
-def test_no_recovery_while_a_setting_is_unset(store, tmp_path, monkeypatch, layer):
-    """D-01M61SBWK4VE4MNTD35TR0VPS8: no work starts while a setting is unset, this machine's included."""
-    monkeypatch.setattr(layer, "BASE", None)
+@pytest.mark.parametrize("damaged", ["machine", "project"])
+def test_no_recovery_while_settings_cannot_be_read(store, tmp_path, damaged):
+    if damaged == "machine":
+        (local_home.root() / registry.MACHINE).write_text("{not json")
+    else:
+        store.config_path.write_text("{not json")
     fake = Fake(store, tmp_path)
     save(store, stopped(fake))
     api_ = client(store, fake)
-    why = api_.get("/api/next/changes/c1").json()["recovery"]["unset"]
-    assert why.startswith("Settings unset: ")
+    why = api_.get("/api/next/changes/c1").json()["recovery"]["settings"]["reason"]
+    assert why == work_block.of_store(store)
     answer = api_.post("/api/next/changes/c1/recovery", json=SHOWN)
-    assert (answer.status_code, answer.json()["detail"], queued(store)) == (409, why, [])
+    assert (answer.status_code, answer.json()["detail"], queued(store)) == (
+        409,
+        f"The settings can't be read ({why}); fix them on the Settings page to run the step again",
+        [],
+    )
 
 
 def test_a_recovery_is_checked_and_queued_under_the_changes_lock(store, tmp_path):
@@ -1884,12 +1889,12 @@ def test_no_brief_challenge_starts_by_itself_while_delivery_or_the_change_is_pau
     assert store.read("c1").step.mode == "challenge"
 
 
-def test_no_start_time_is_set_while_the_shapers_wait_is_unset(store, tmp_path, monkeypatch):
+def test_the_shaper_without_a_wait_override_gets_the_recommended_wake_time(store, tmp_path, monkeypatch):
     monkeypatch.setattr(config.BASE.agents["shaper"], "challenge_wait", None)
     fake = Fake(store, tmp_path)
     save(store, briefed(fake))
-    assert fake.host.tick(NOW + timedelta(days=1)) == []
-    assert store.read("c1").outcome.wake_at is None
+    assert fake.host.tick(NOW) == []
+    assert store.read("c1").outcome.wake_at == NOW + timedelta(minutes=15)
 
 
 def test_a_refused_approval_the_owner_asked_for_waits_for_him_with_its_whole_reason(store, tmp_path, monkeypatch):

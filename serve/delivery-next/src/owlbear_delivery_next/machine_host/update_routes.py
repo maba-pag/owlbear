@@ -23,7 +23,7 @@ def router(machine: Machine) -> APIRouter:
 
     @routes.post("/updates/{name}/check")
     def check(name: str) -> dict[str, Any]:
-        """Search for updates now, also while its interval is unset; it runs in the background, pages read GET."""
+        """Search for updates now in the background; pages read the result with GET."""
         if name not in CHECKS:
             raise HTTPException(404, f"no update named {name}")
         machine.checks.start(name)

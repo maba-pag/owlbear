@@ -1,4 +1,4 @@
-"""The memory values: Global-only settings the memory tools and Delivery read, each unset until the owner saves it."""
+"""The memory values: Global overrides over the recommendations used by Delivery and Memory."""
 
 import json
 
@@ -11,7 +11,6 @@ from owlbear_delivery_next.settings.config import (
     Layer,
     MachineLayer,
     MemoryValues,
-    SettingsUnset,
     resolve,
 )
 from owlbear_delivery_next.state_store.store import read_layer
@@ -70,23 +69,19 @@ def test_reading_global_then_partial_and_complete_values_never_rewrites_the_file
     eff = resolve(glob, Layer())
     assert (glob.format, glob.memory, glob.curator_threshold, glob.sessions) == (23, None, 90, 2)
     assert (eff.curator_threshold, eff.sessions) == (90, 2)
-    assert [k for k in eff.missing if k.startswith("memory.")] == [f"memory.{n}" for n in NAMES]
+    assert eff.memory.model_dump() == (TODAYS | {"preflight_budget": 8000})
+    assert {eff.sources[f"memory.{n}"] for n in NAMES} == {"default"}
     assert path.read_bytes() == original
 
     empty = resolve(None, Layer())
-    assert [k for k in empty.missing if k.startswith("memory.")] == [f"memory.{n}" for n in NAMES]
-    assert empty.memory == MemoryValues()
-    with pytest.raises(SettingsUnset, match=r"memory\.outstanding_boost"):
-        empty.need("memory.outstanding_boost")
+    assert empty.memory == eff.memory
 
     some = resolve(GlobalLayer(memory=MemoryValues(purge_days=0)), Layer())
-    assert [k for k in some.missing if k.startswith("memory.")] == [
-        f"memory.{n}" for n in NAMES if n != "purge_days"
-    ]  # zero is a value, not an unset one
-    assert some.page()["memory"]["purge_days"] == 0
-    assert some.page()["memory"]["preflight_cap"] is None
+    assert some.sources["memory.purge_days"] == "global"
+    assert some.sources["memory.preflight_cap"] == "default"
+    assert some.model_dump()["memory"]["purge_days"] == 0
+    assert some.model_dump()["memory"]["preflight_cap"] == 5
     eff = resolve(GlobalLayer(memory=MemoryValues.model_validate(TODAYS)), Layer())
     assert eff.memory.model_dump() == TODAYS
-    assert not [k for k in eff.missing if k.startswith("memory.")]
     assert {eff.sources[f"memory.{n}"] for n in NAMES} == {"global"}
     assert path.read_bytes() == original

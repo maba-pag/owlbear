@@ -16,18 +16,16 @@ from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github.provider import (
     EnqueueResult,
     EnqueueStatus,
-    FailureCode,
     MergeMethod,
     MergeRequest,
     MergeResult,
     MergeStatus,
-    ProviderError,
     PullRequest,
     QueueEntry,
     QueueState,
 )
 from owlbear_delivery_next.settings import config, profile
-from owlbear_delivery_next.settings.config import Layer, Prefs, SettingsUnset, pref
+from owlbear_delivery_next.settings.config import Layer, Prefs, pref
 from owlbear_delivery_next.state_store.store import Store
 from owlbear_delivery_next.workflow_steps import merge, queue
 from owlbear_delivery_next.workflow_steps.engine import Ctx
@@ -83,15 +81,13 @@ def pr(*, merged: bool = False) -> PullRequest:
 
 
 class FakeGitHub:
-    """Synthetic GitHub: a queue entry, a dequeue that may fail or leave the entry in place, a merge boundary."""
+    """Synthetic GitHub: a queue entry and a merge boundary."""
 
     def __init__(self, *, queued: bool = False) -> None:
         self.current = pr()
         self.entry = QueueEntry(state="QUEUED", position=1, enqueued_at=NOW) if queued else None
         self.enqueued: list[str] = []
         self.dequeues = 0
-        self.dequeue_error: ProviderError | None = None
-        self.dequeue_keeps_entry = False
         self.requests: list[MergeRequest] = []
         self.on_request = None
 
@@ -108,10 +104,7 @@ class FakeGitHub:
 
     def dequeue(self, _pr: PullRequest) -> None:
         self.dequeues += 1
-        if self.dequeue_error is not None:
-            raise self.dequeue_error
-        if not self.dequeue_keeps_entry:
-            self.entry = None
+        self.entry = None
 
     def request_merge(self, req: MergeRequest) -> MergeResult:
         self.requests.append(req)
@@ -150,50 +143,14 @@ def run_queue(store: Store, gh: FakeGitHub, tmp: Path):
         return queue.run(ctx, store.read("c1"), gh.current, None, gate)
 
 
-def test_a_valid_method_with_an_unset_poll_interval_asks_before_anything_is_queued(store, tmp_path):
+def test_a_valid_method_with_no_poll_override_enqueues_once(store, tmp_path):
     set_prefs(store, merge_method="squash")
     change(store, tmp_path)
     gh = FakeGitHub()
-    with pytest.raises(SettingsUnset, match="ci_poll_seconds"):
-        run_queue(store, gh, tmp_path)
-    assert gh.enqueued == []
-    assert store.read("c1").queue is None  # no remote entry and no claim
-
-
-@pytest.mark.parametrize(
-    "failure",
-    ["dequeue-error", "still-queued"],
-)
-def test_an_uncertain_withdrawal_with_the_poll_interval_unset_keeps_the_barrier_and_asks_nothing(
-    store, tmp_path, failure
-):
-    set_prefs(store, merge_method="squash")
-    change(store, tmp_path)
-    gh = FakeGitHub(queued=True)
-    if failure == "dequeue-error":
-        gh.dequeue_error = ProviderError(FailureCode.UNAVAILABLE, "dequeue", "connection reset", retry_safe=False)
-    else:
-        gh.dequeue_keeps_entry = True
-
-    c, result = run_queue(store, gh, tmp_path)
-
-    assert result.question is None
-    assert result.exit != Exit.ASK
-    assert gh.entry is not None  # GitHub still queues the PR: nothing was unqueued optimistically
-    assert c.queue is not None  # the local claim is retained for the loop to persist; GitHub still has the entry
-    assert gh.enqueued == []  # no second send
-
-
-def test_a_confirmed_withdrawal_then_asks_the_poll_interval_on_a_fresh_store(store, tmp_path):
-    set_prefs(store, merge_method="squash")
-    change(store, tmp_path)
-    gh = FakeGitHub(queued=True)
-    with pytest.raises(SettingsUnset, match="ci_poll_seconds"):
-        run_queue(store, gh, tmp_path)
-    assert gh.dequeues == 1
-    assert gh.entry is None
-    fresh = Store.open(tmp_path)
-    assert fresh.read("c1").queue is None  # the cleared claim is durable; no stale queue resurrection
+    result = run_and_keep(store, gh, tmp_path)
+    assert (result.exit, result.question) == (Exit.PENDING, None)
+    assert gh.enqueued == [HEAD]
+    assert store.read("c1").queue.head == HEAD
 
 
 def test_a_valid_poll_interval_keeps_the_queued_pr_pending_as_before(store, tmp_path):
@@ -233,7 +190,7 @@ def run_and_keep(store: Store, gh: FakeGitHub, tmp: Path):
         return result
 
 
-def test_an_owned_untraced_attempt_with_the_poll_unset_waits_then_withdraws_before_asking(store, tmp_path):
+def test_an_owned_untraced_attempt_keeps_waiting_on_the_recommended_poll_after_clear(store, tmp_path):
     set_prefs(store, merge_method="squash", ci_poll_seconds=45)
     change(store, tmp_path)
     gh = FakeGitHub()
@@ -241,7 +198,7 @@ def test_an_owned_untraced_attempt_with_the_poll_unset_waits_then_withdraws_befo
     assert gh.enqueued == [HEAD]
 
     gh.entry = None  # GitHub shows no trace of the attempt yet
-    set_prefs(store, merge_method="squash")  # the poll interval is now unset
+    set_prefs(store, merge_method="squash")
     waiting = run_and_keep(store, gh, tmp_path)
     assert waiting.question is None
     assert waiting.exit == Exit.PENDING
@@ -249,7 +206,7 @@ def test_an_owned_untraced_attempt_with_the_poll_unset_waits_then_withdraws_befo
     assert gh.enqueued == [HEAD]  # no question, no second send, nothing withdrawn
 
     gh.entry = QueueEntry(state="QUEUED", position=1, enqueued_at=NOW)  # the attempt appears later
-    with pytest.raises(SettingsUnset, match="ci_poll_seconds"):
-        run_queue(store, gh, tmp_path)
-    assert gh.dequeues == 1
-    assert gh.entry is None  # confirmed withdrawal came before the settings question
+    waiting = run_and_keep(store, gh, tmp_path)
+    assert (waiting.exit, waiting.question) == (Exit.PENDING, None)
+    assert (gh.dequeues, gh.enqueued) == (0, [HEAD])
+    assert store.read("c1").queue.head == HEAD

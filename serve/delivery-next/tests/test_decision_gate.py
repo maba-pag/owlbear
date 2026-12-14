@@ -396,7 +396,7 @@ def test_the_host_launches_a_check_and_stops_when_it_cannot_read_decisions(tmp_p
         env_action=lambda _c: "launch",
         clear=lambda _c, _e: {},
         say=print,
-        unset_said=None,
+        settings_fault=None,
         launching=nullcontext(),
         paused=lambda: False,
         updating=lambda: False,

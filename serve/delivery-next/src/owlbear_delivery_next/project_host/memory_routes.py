@@ -81,16 +81,13 @@ def _shown(entry: MemoryEntry) -> dict[str, Any]:
     return entry.model_dump(mode="json", exclude={"assessment_receipts", "score"})  # the stored score ranks nothing
 
 
-UNSET_PURGE = "the purge age is unset; set it in the Memory group of the Settings page"
-
-
 def _purge_age(store: Store) -> tuple[int | None, str]:
-    """The owner's purge age in days from the global settings, and why not when there is none."""
+    """The effective purge age, or the full settings read failure."""
     try:
         days = store.settings().memory.purge_days
     except StoreError as exc:
         return None, f"the settings can't be read: {failure(exc)}"
-    return days, "" if days is not None else UNSET_PURGE
+    return days, ""
 
 
 REFUSED: tuple[tuple[type[Exception], int, str], ...] = (  # the first match answers; "" says the error's own text

@@ -32,7 +32,7 @@ export function held(picked) {
   if (!picked.length) return "";
   const target = clear(picked);
   if (target) return blockedOf(target.id);
-  return startable(picked[0]).length ? "" : "every project's settings are unset or can't be read";
+  return startable(picked[0]).length ? "" : "No project's settings can be read";
 }
 
 // Global, untriaged or several projects' entries, or a project with several clones here: the owner picks the clone.

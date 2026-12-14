@@ -42,7 +42,7 @@ from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.runtimes import amendments, sdk_adapter
 from owlbear_delivery_next.runtimes.results import ACCEPTED, Gate
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.settings import config, profile
+from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.state_store.store import Lock
 from owlbear_delivery_next.workflow_steps import amendment
 
@@ -372,21 +372,20 @@ def test_a_submitted_merge_is_observed_before_the_amendment_goes_on(picking, mon
     assert "merged before its amendment A1 ended" in new.intent.words
 
 
-def test_an_unset_challenger_stops_for_its_settings_and_keeps_the_amendment_where_it_was(picking, monkeypatch):
+def test_an_unreadable_layer_stops_the_challenger_without_advancing_the_amendment(picking, monkeypatch):
     run = Amending(picking, monkeypatch)
     run.premised(AC1)
     picking.verdicts.append(candidate())
     run.step()
-    base = config.BASE
-    monkeypatch.setattr(config, "BASE", base.model_copy(
-        update={"agents": {r: a for r, a in base.agents.items() if r != "challenger"}}))  # fmt: skip
+    picking.store.config_path.write_text("{not json")
     told = len(picking.told)
 
     c = run.step()
 
     assert (run.roles(told), c.amending.phase, amending.current(c).verdict) == ([], "challenge", "")
-    assert (loop.open_question(c), c.outcome.cause.endswith(":settings-unset")) == (None, True)  # a stop
-    assert "Settings page" in c.stop.reason
+    assert loop.open_question(c) is None
+    assert c.stop.kind.value == "state"
+    assert "state of config is unreadable" in c.stop.reason
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,4 @@
-"""Whether the host may start a runner or a check environment now: its code as loaded and every setting set."""
+"""Runner and check environment launch restrictions for stale code or unreadable settings."""
 
 from __future__ import annotations
 
@@ -27,12 +27,9 @@ def stale(h: Host) -> bool:
 
 
 def blocked(h: Host) -> bool:
-    """Whether a setting the project reads is unset or unreadable (D-01M61SBWK4VE4MNTD35TR0VPS8), read fresh.
-
-    The log says so once, and once more when the owner's settings lift it.
-    """
-    why = work_block.of_store(h.store).text() or None
-    if why != h.unset_said:
-        h.say(f"no work starts: {why}" if why else "the settings are set; work starts again")
-        h.unset_said = why
+    """Read settings now and log any change in whether they can be read."""
+    why = work_block.of_store(h.store) or None
+    if why != h.settings_fault:
+        h.say(f"no work starts: {work_block.text(why)}" if why else "the settings can be read; work starts again")
+        h.settings_fault = why
     return why is not None

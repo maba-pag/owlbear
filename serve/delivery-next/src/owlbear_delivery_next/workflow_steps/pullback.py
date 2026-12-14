@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING
 from owlbear_delivery_next.change_contracts.models import Pullback
 from owlbear_delivery_next.git.remote_git import RemoteGitError, run_remote_git
 from owlbear_delivery_next.github.provider import ProviderError
-from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.workflow_steps import engine, pullback_replay
 from owlbear_delivery_next.workflow_steps.pullback_replay import (
     SHOWN,
@@ -41,7 +40,7 @@ if TYPE_CHECKING:
 
 _IN_PROGRESS = ("MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG")
 _HELD = ("rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START")
-_FAILURES = (subprocess.TimeoutExpired, RemoteGitError, ProviderError, SettingsUnset, BehindError, OSError)
+_FAILURES = (subprocess.TimeoutExpired, RemoteGitError, ProviderError, BehindError, OSError)
 
 
 def _held(path: str) -> str | None:

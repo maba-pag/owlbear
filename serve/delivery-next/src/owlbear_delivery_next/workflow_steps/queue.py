@@ -27,7 +27,6 @@ from owlbear_delivery_next.change_flow import delivery_target
 from owlbear_delivery_next.change_flow.loop import StepResult
 from owlbear_delivery_next.github.provider import SUCCESS, EnqueueStatus, ProviderError
 from owlbear_delivery_next.settings import profile
-from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.state_store import github_writer
 from owlbear_delivery_next.workflow_steps import engine
 
@@ -150,25 +149,17 @@ def _removed(ctx: Ctx, c: Change, pr: PullRequest, r: QueueEvent) -> StepResult:
     return result
 
 
-def _wake(ctx: Ctx) -> datetime | None:
-    """When an uncertain withdrawal is looked at again: the poll interval when it is set, else the next pass."""
-    try:
-        return ctx.poll()
-    except SettingsUnset:  # no interval is invented; the removal is still uncertain, so the barrier holds
-        return None
-
-
 def _withdraw(ctx: Ctx, c: Change, pr: PullRequest) -> StepResult | None:
     """Take the PR out of the queue and read it back; None once GitHub shows it out, else the answer to return."""
     try:
         ctx.gh.dequeue(pr)
         q = ctx.gh.read_queue(ctx.repository, pr.number)
     except ProviderError as exc:
-        return engine.pending(Waiting.GITHUB, f"taking PR #{pr.number} out of the merge queue ({exc})", _wake(ctx))
+        return engine.pending(Waiting.GITHUB, f"taking PR #{pr.number} out of the merge queue ({exc})", ctx.poll())
     if q.merged:
         return _merged(ctx, c, pr)
     if q.entry is not None:
-        return engine.pending(Waiting.GITHUB, f"taking PR #{pr.number} out of the merge queue", _wake(ctx))
+        return engine.pending(Waiting.GITHUB, f"taking PR #{pr.number} out of the merge queue", ctx.poll())
     c.queue = None
     _seen(c, q)
     return None
@@ -182,15 +173,6 @@ def _leave(ctx: Ctx, c: Change, pr: PullRequest, held: StepResult) -> tuple[Chan
     return c, held
 
 
-def _unset_left(ctx: Ctx, c: Change, pr: PullRequest, reason: str) -> tuple[Change, StepResult] | None:
-    """A missing setting for a queued PR: its removal is confirmed first; None once out and the question may escape."""
-    if (result := _withdraw(ctx, c, pr)) is not None:
-        return c, result
-    ctx.log(c.slug, "queue-left", pr=pr.number, reason=reason)
-    ctx.store.write(ctx.lock, c)  # the runner re-reads the Change to ask, so the cleared claim must land first
-    return None
-
-
 def hold(ctx: Ctx, c: Change, held: StepResult) -> tuple[Change, StepResult]:
     """A question the merge step asks before reading the queue (a rules change): a queued PR is taken out first."""
     pr = ctx.gh.read_pull_request(ctx.repository, c.names.pr or 0)
@@ -202,7 +184,7 @@ def hold(ctx: Ctx, c: Change, held: StepResult) -> tuple[Change, StepResult]:
 
 def _enqueue(ctx: Ctx, c: Change, pr: PullRequest, q: QueueState) -> StepResult:
     """Write the claim, then send once; only a definite answer settles it (``expectedHeadOid`` guards the head)."""
-    wake = ctx.poll()  # a missing interval is asked before any claim or send, so nothing is queued meanwhile
+    wake = ctx.poll()
     c.queue = QueueClaim(head=pr.head_sha, at=ctx.now)
     _seen(c, q)
     ctx.store.write(ctx.lock, c)  # the claim outlives a crash between the send and the step's own write
@@ -247,22 +229,11 @@ def _queued(  # noqa: PLR0913, PLR0917 - the merge step's own inputs and this pa
                 c.slug, "queue-rebound", pr=pr.number, old=c.queue.queued_at.isoformat(), new=e.enqueued_at.isoformat()
             )
         c.queue.queued_at = e.enqueued_at
-    try:
-        c, held = gate(ctx, c, pr, rules)
-    except SettingsUnset:  # the owner is asked next, so GitHub must not merge the PR meanwhile
-        if (done := _unset_left(ctx, c, pr, "merge method unset")) is not None:
-            return done
-        raise
+    c, held = gate(ctx, c, pr, rules)
     if held is not None:
         return _leave(ctx, c, pr, held)
     where = f"position {e.position}, {e.state.lower().replace('_', ' ')}" if e else "queued"
-    try:
-        wake = ctx.poll()
-    except SettingsUnset:  # the same rule for the poll interval: the PR is withdrawn before the owner is asked
-        if (done := _unset_left(ctx, c, pr, "ci poll interval unset")) is not None:
-            return done
-        raise
-    return c, engine.pending(Waiting.GITHUB, f"PR #{pr.number} in the merge queue: {where}", wake)
+    return c, engine.pending(Waiting.GITHUB, f"PR #{pr.number} in the merge queue: {where}", ctx.poll())
 
 
 def _untraced(ctx: Ctx, c: Change, pr: PullRequest) -> StepResult:
@@ -294,7 +265,7 @@ def _untraced(ctx: Ctx, c: Change, pr: PullRequest) -> StepResult:
             return engine.ask(
                 M, engine.Wording(text, headline, parts, ""), UNSEEN, [ASK_AGAIN, PAUSE_UNSEEN], subject="reserved"
             )
-    return engine.pending(Waiting.GITHUB, f"waiting for GitHub to show PR #{pr.number} queued", _wake(ctx))
+    return engine.pending(Waiting.GITHUB, f"waiting for GitHub to show PR #{pr.number} queued", ctx.poll())
 
 
 def _locked(ctx: Ctx, c: Change, pr: PullRequest, rules: Rules, gate: Gate) -> tuple[Change, StepResult]:
@@ -324,7 +295,7 @@ def run(ctx: Ctx, c: Change, pr: PullRequest, rules: Rules, gate: Gate) -> tuple
         return c, _merged(ctx, c, pr)
     if (r := _relevant(c, q)) is not None:  # before the owner's "again": a removal's repair comes first
         if q.entry is not None:  # removed after this attempt, yet queued: GitHub's reads disagree for now
-            return c, engine.pending(Waiting.GITHUB, f"reading PR #{pr.number}'s merge queue again", _wake(ctx))
+            return c, engine.pending(Waiting.GITHUB, f"reading PR #{pr.number}'s merge queue again", ctx.poll())
         return c, _removed(ctx, c, pr, r)
     _owner_cleared(c, ctx.now)
     if q.entry is not None:
@@ -397,7 +368,7 @@ def barrier(store: Store, repo: Path) -> Leave:
                 return after
             gh.dequeue(gh.read_pull_request(repository, before.names.pr))
             q = gh.read_queue(repository, before.names.pr)
-        except ProviderError, SettingsUnset:  # an unset account holds the items, as unreachable GitHub does
+        except ProviderError:
             return None
         if q.entry is not None or q.merged:
             return None

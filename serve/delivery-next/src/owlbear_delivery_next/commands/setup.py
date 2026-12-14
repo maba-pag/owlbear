@@ -301,7 +301,7 @@ def run(
         return finish(receipt.profile)
     found = saved(store, say)
     prev = found[0]
-    writer = github_writer.of(store, repo, detecting=True)
+    writer = github_writer.of(store, repo)
     checks = readiness.check(repo, prev, writer)
     say("Readiness")
     say("\n".join(f"  {'ok ' if c.ok else 'FIX'} {c.name}: {c.detail}" for c in checks))

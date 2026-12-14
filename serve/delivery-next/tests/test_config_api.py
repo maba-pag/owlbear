@@ -110,31 +110,38 @@ def test_a_project_save_needs_the_revision_it_was_based_on(store):
     assert saved.json()["inherited"]["project"]["agents"]["builder"]["effort"] == "medium"
 
 
-def test_recommendations_cover_current_required_settings_without_filling_any_layer(store, monkeypatch):
+def test_effective_recommendations_do_not_fill_any_saved_layer(store, monkeypatch):
     monkeypatch.setattr(config, "BASE", None)
     monkeypatch.setattr(machine_settings, "BASE", None)
     got = client(store, headers=AUTH).get("/api/next/config").json()
-    suggested = config.GlobalLayer.model_validate(got["recommendations"])
+    effective = got["settings"]
 
-    assert set(suggested.agents) == set(config.ROLES)
-    assert config.resolve(suggested, config.Layer()).missing == []
-    assert suggested.memory.model_dump() == {
+    assert set(effective["agents"]) == set(config.ROLES)
+    assert effective["memory"] == {
         "outstanding_boost": 0.1,
         "purge_days": 30,
         "preflight_cap": 5,
         "preflight_budget": 8000,
     }
-    assert machine_settings.resolve(config.MachineValues(), suggested.machine).missing == []
-    assert {name for name, agent in suggested.agents.items() if agent.context == "long"} == {"design-judge", "shaper"}
-    shaper = suggested.agents["shaper"]
-    assert (shaper.minutes, shaper.subagents) == (40, True)
-    assert suggested.github_account == "repository-owner"  # TD-402's rule, D-01M6G9XSXY0G5N65PBJ3RKKPK7
-    assert suggested.preparations is None
-    assert suggested.data is None  # no project-specific permissions invented
-    assert {"format", "prefs_imported", "roles_moved", "machine_moved"}.isdisjoint(got["recommendations"])
-    assert got["settings"]["missing"]
-    assert got["settings"]["agents"]["builder"]["model"] is None
-    assert got["settings"]["sources"].get("agents.builder.model") is None
+    machine = machine_settings.resolve(config.MachineValues(), None)
+    assert (machine.sessions, machine.update_check_hours_owlbear) == (4, 3)
+    assert len(machine.sources) == 7
+    assert set(machine.sources.values()) == {"default"}
+    assert {name for name, agent in effective["agents"].items() if agent["context"] == "long"} == {
+        "design-judge",
+        "shaper",
+    }
+    shaper = effective["agents"]["shaper"]
+    assert (shaper["minutes"], shaper["subagents"]) == (40, True)
+    assert effective["github_account"] == "repository-owner"
+    assert not effective["preparations"]
+    assert not effective["data"]["data_classes"]
+    assert not effective["data"]["keys"]
+    assert {"format", "prefs_imported", "roles_moved", "machine_moved", "missing"}.isdisjoint(effective)
+    assert "recommendations" not in got
+    assert effective["agents"]["builder"]["model"] == "claude-opus-5.5"
+    assert effective["sources"]["agents.builder.model"] == "default"
+    assert got["inherited"] == dict.fromkeys(("global", "machine", "project"), effective)
     assert not store.config_path.exists()
     assert not store.machine_path.exists()
 

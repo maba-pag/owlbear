@@ -754,7 +754,7 @@ def test_the_owner_decides_a_round_with_pass_or_fail_bound_to_its_capture(flow):
     passed, step = loop.schedule(asked, [AnswerItem(at=NOW, question=q.id, option="pass", round=kept.number)], NOW)
     assert (passed.visual_rounds[-1].decision.outcome, step) == ("pass", passed.step)
     flow.store.write(Lock("c1"), passed)
-    base = carried.layer()  # the owner cleared the judges' settings and the widths since: a decided round needs none
+    base = carried.layer()  # the owner cleared the judges' overrides and widths after judging
     agents = {r: a for r, a in base.agents.items() if r not in {"reviewer", "design-judge"}}
     flow.mp.setattr(config, "BASE", base.model_copy(update={"agents": agents, "widths": None}))
     runner._visual(flow.store, Lock("c1"), passed, flow.clone)  # noqa: SLF001

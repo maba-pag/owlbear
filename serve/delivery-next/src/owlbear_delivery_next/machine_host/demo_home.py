@@ -94,7 +94,7 @@ def _offline(setting: str, origin: account.Origin, *, until: float | None = None
 
 
 def _global() -> GlobalLayer:
-    """A complete Global layer: the carried values and every setting that came later, so nothing is unset."""
+    """Build the demo's explicit Global layer from carried values and later settings."""
     base = carried.layer()
     agents = base.agents | {
         "quality-judge": base.agents["curator"].model_copy(update={"model": "gpt-6.1-sol", "effort": "medium"}),

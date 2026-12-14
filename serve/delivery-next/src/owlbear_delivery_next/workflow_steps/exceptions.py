@@ -16,7 +16,6 @@ from owlbear_delivery_next.change_contracts.permissions import Policy
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.runtimes import loop_owner, sdk_adapter, session_result
 from owlbear_delivery_next.settings import roles
-from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.state_store import decision_store, spend_ledger
 from owlbear_delivery_next.state_store.store import StoreError
 from owlbear_delivery_next.workflow_steps import lookup, sessions
@@ -149,7 +148,7 @@ class Judge:
             ]
             if not context.get("advice"):
                 ledger.add(store.root, rows)
-        except (OSError, ValueError, RuntimeError, StoreError, SettingsUnset, sessions.SessionGrantError) as exc:
+        except (OSError, ValueError, RuntimeError, StoreError, sessions.SessionGrantError) as exc:
             return {"failed": failure(exc)}, done
         finally:
             if temporary:

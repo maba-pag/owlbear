@@ -16,7 +16,6 @@ from owlbear_delivery_next.commands import setup_profile
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.runtimes import loop_owner, sdk_adapter
 from owlbear_delivery_next.settings import profile, roles
-from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.state_store import spend_ledger
 from owlbear_delivery_next.workflow_steps import exceptions, project_checks, sessions
 
@@ -127,7 +126,7 @@ def discover(
                 f"of {commit}."
             )
             found = _find(store, repo, commit, packages, settings)
-        except (RuntimeError, SettingsUnset, sessions.SessionGrantError) as exc:
+        except (RuntimeError, sessions.SessionGrantError) as exc:
             return failure(exc)
         if not found.check:
             return found.reason

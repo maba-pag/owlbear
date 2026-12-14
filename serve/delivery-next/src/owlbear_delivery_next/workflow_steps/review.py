@@ -38,8 +38,7 @@ if TYPE_CHECKING:
 def started(c: Change, task: Task | None, path: Path, settings: Settings) -> None:
     """Before a session: a build opens its span, a task's first build records its base, a plan task's starts its loop.
 
-    A span a session left open stays open: its end is unknown, so no undo takes that task's work. It raises
-    ``SettingsUnset`` before it changes anything, so nothing is lost.
+    A span a session left open stays open: its end is unknown, so no undo takes that task's work.
     """
     if c.step.kind == StepKind.REVIEW and task is None:
         _final(c, settings)

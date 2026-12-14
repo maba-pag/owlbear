@@ -33,7 +33,7 @@ from owlbear_delivery_next.github.account import AccountMissing
 from owlbear_delivery_next.github.provider import FailureCode, ProviderError
 from owlbear_delivery_next.runtimes import sdk_adapter
 from owlbear_delivery_next.settings import profile
-from owlbear_delivery_next.settings.config import SettingsUnset, pref
+from owlbear_delivery_next.settings.config import pref
 from owlbear_delivery_next.state_store import github_writer
 from owlbear_delivery_next.state_store.profile_errors import SharedSyncError, TargetChangedError
 from owlbear_delivery_next.workflow_steps import check, ci_basis, conversation, project_ci
@@ -500,7 +500,7 @@ def pr_state(gh: Provider, repository: str, c: Change, offered: str | None = Non
             return state, False
         items = gh.read_conversation(repository, pr.number)
         opened = [s.item.id for s in conversation.open_items(c, items, gh.viewer)]
-    except ProviderError, SettingsUnset:  # an unset account observes nothing, as unreachable GitHub does
+    except ProviderError:
         return None, False
     return state, loop.consent_moved(c, offered, pr.head_sha, opened)
 

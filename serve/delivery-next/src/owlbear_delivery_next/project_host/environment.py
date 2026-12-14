@@ -38,7 +38,7 @@ def launch(h: Host, lock: Lock, c: Change, now: datetime) -> Change:  # noqa: PL
     if left := h.clear(c, e):
         h.mark(c, left, now)  # never a second group beside one that may still run
         return c
-    # after disposal: a stop or question holds only the launch; a setting unset holds it before the gate's fetch
+    # After disposal, unreadable settings hold the launch before the decision gate's fetch.
     c, going = (c, False) if launch_gate.blocked(h) else decisions_gate.launch(h.store, c, now, lock=lock)
     if not going:
         return c

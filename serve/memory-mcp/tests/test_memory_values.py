@@ -1,4 +1,4 @@
-"""The memory tools take the owner's memory values from the global settings at each request, never from code."""
+"""Recall resolves current Global overrides over the recommended values at each request."""
 
 from __future__ import annotations
 
@@ -86,23 +86,27 @@ def snapshot(folder: Path) -> dict[str, bytes]:
 
 
 @pytest.mark.asyncio
-async def test_recall_refuses_naming_the_values_the_settings_do_not_hold(
+async def test_recall_uses_recommendations_until_global_sets_an_override(
     root: Path,
     store: Path,
     ctx: SimpleNamespace,
 ) -> None:
     seed(store, 1, "one")
 
-    with pytest.raises(ToolError, match="outstanding_boost, preflight_cap"):
-        await tools.recall_memory(ctx, agent="builder", limit=5)
+    reply = await tools.recall_memory(ctx, agent="builder", limit=5)
+    assert titles(reply) == ["one"]
+    assert "at most 5:" in reply
+    assert not (root / "config.json").exists()
 
-    hold(root, **_VALUES)
-    assert titles(await tools.recall_memory(ctx, agent="builder", limit=5)) == ["one"]
+    hold(root, preflight_cap=2)
+    reply = await tools.recall_memory(ctx, agent="builder", limit=5)
+    assert titles(reply) == ["one"]
+    assert "at most 2:" in reply
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("text", ["<<<<<<< ours\n{}\n=======\n{}\n>>>>>>> theirs", ""], ids=["conflict", "empty"])
-async def test_settings_that_cannot_be_read_are_refused_with_the_file_and_the_reason_not_as_unset(
+async def test_settings_that_cannot_be_read_are_refused_with_the_file_and_the_reason(
     root: Path,
     store: Path,
     text: str,
@@ -119,7 +123,7 @@ async def test_settings_that_cannot_be_read_are_refused_with_the_file_and_the_re
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("raw", ["1e309", "Infinity", "NaN", "-1"])
-async def test_a_boost_that_is_not_a_finite_amount_is_unset(
+async def test_a_boost_that_is_not_a_finite_nonnegative_amount_is_refused(
     root: Path,
     store: Path,
     raw: str,
@@ -149,16 +153,16 @@ async def test_a_server_keeping_its_own_store_reads_the_machines_shared_reposito
     monkeypatch: pytest.MonkeyPatch,
     memory_context: Callable[..., SimpleNamespace],
 ) -> None:
-    """An unclaimed workspace has no folder in the shared repository; saved settings must still unblock it."""
+    """An unclaimed workspace has no folder in the shared repository but reads its Global overrides."""
     local = tmp_path / "local"
     entry = seed(local, 1, "one")
     ctx = memory_context(local)
     name_shared_repository(monkeypatch, root)
 
-    with pytest.raises(ToolError, match="outstanding_boost"):  # the repository holds no settings yet
-        await tools.recall_memory(ctx, agent="builder", limit=5)
-    hold(root, **_VALUES)
+    assert "at most 5:" in await tools.recall_memory(ctx, agent="builder", limit=5)
+    hold(root, preflight_cap=2)
     reply = await tools.recall_memory(ctx, agent="builder", limit=5)
+    assert "at most 2:" in reply
     assert [json.loads(line) for line in reply.splitlines() if line.startswith("{")] == [
         {"id": entry.id[:8], "title": "one"}
     ]

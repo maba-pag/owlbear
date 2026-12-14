@@ -37,10 +37,9 @@
 <!-- ask -->
 <script type="module">
 import { html, nothing, render } from "/assets/lit-html/3.3.3/lit-html.js";
-import { call, defined, here, project, settingsWait, shown } from "/assets/ui.mjs";
+import { call, defined, here, project, shown } from "/assets/ui.mjs";
 import { lastSaid, maintained } from "/assets/page/maintenance/overview.mjs";
 import { loading } from "/assets/page/loading/loading.mjs";
-import { curationReason } from "/assets/page/config/unset.mjs";
 
 // Under the machine host with no project chosen, each project shows as a summary that opens it, beside the machine's
 // own parts.
@@ -111,8 +110,7 @@ function folderRun(f) {
   const at = f.ended_at || f.started_at, when = at ? `, ${new Date(at).toLocaleString()}` : "";
   const said = f.state === "never" ? "Never curated." : `Last run: ${f.state}${when}`;
   const skipped = f.entries.filter((e) => e.action === "skipped");
-  const blocked = settingsWait(f.unset.length, f.unset_reason, f.blocked);
-  const reason = f.reason_unset ? settingsWait(f.reason_unset, "", f.reason) : curationReason(f.reason ?? "");
+  const blocked = f.blocked;
   return html`<li class="action">
     <div class="title"><p-heading size="md"><h3>${f.folder}</h3></p-heading>
       <p-button type="button" compact="true" variant="secondary" .loading=${state.curating === f.folder}
@@ -125,7 +123,7 @@ function folderRun(f) {
       "Some memory files could not be read; automatic curation considers only readable entries:\n"}${
       Object.entries(f.read_errors).map(([path, error]) => `${path}: ${error}`).join("\n")}</p-text>` : nothing}
     ${f.summary ? html`<p-text size="sm">${f.summary}</p-text>` : nothing}
-    ${reason ? html`<p-text class="curation-reason" size="xs" color="contrast-medium">${reason}</p-text>` : nothing}
+    ${f.reason ? html`<p-text class="curation-reason" size="xs" color="contrast-medium">${f.reason}</p-text>` : nothing}
     ${skipped.length ? html`<p-text size="xs">Left for you: ${skipped.map((e) => `${e.entry_id.slice(0, 8)} (${
       e.confidence}%${e.reason ? `: ${e.reason}` : ""})`).join("; ")}</p-text>` : nothing}
   </li>`;
@@ -149,7 +147,7 @@ function curationSection() {
     ${c?.available ? html`<ul id="curation" class="actions">${c.folders.map(folderRun)}</ul>
       <div><p-button id="curate-all" type="button" compact="true" variant="primary"
         .loading=${state.curating === "all"} ?disabled=${held}
-        title=${held ? "every folder's settings are unset or can't be read" : nothing}
+        title=${held ? "No folder's settings can be read" : nothing}
         @click=${() => curate("all")}>Curate all now</p-button></div>`
       : c ? html`<p-text id="curation-none" size="sm">${sentence(c.reason)}.</p-text>` : nothing}
   </section>`;

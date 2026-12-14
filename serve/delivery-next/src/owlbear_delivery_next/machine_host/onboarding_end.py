@@ -57,9 +57,10 @@ def _rules(job: Job, store: Store) -> list[str]:
     out = []
     if not allowed:
         out.append("merge method: this repository and its rules allow none; change them on GitHub")
-    elif method is None or method.value not in allowed:
-        shown = method.value if method else "unset"
-        out.append(f"merge method: {shown} is not allowed here ({', '.join(sorted(allowed))} are); set it on Settings")
+    elif method.value not in allowed:
+        out.append(
+            f"merge method: {method.value} is not allowed here ({', '.join(sorted(allowed))} are); set it on Settings"
+        )
     if job.plan.get("protect") and job.result("protection").get("listed"):  # OwlBear could only list the changes
         unmet = [i for i in branch_rules.compare(rules).needs if not i.holds]
         out += [f"rules: {i.sentence}; change it on GitHub: {branch_rules.settings_url(repository, i.source)}"

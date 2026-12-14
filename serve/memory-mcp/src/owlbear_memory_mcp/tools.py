@@ -33,6 +33,7 @@ from owlbear_memory import (
     ValidationError as MemoryValidationError,
 )
 from owlbear_memory.errors import diagnostic, read_warning
+from owlbear_memory.recommended import CURATOR_THRESHOLD, OUTSTANDING_BOOST, PREFLIGHT_CAP
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError, field_validator
 
 from owlbear_memory_mcp import receipts
@@ -60,10 +61,6 @@ __all__ = [
 GLOBAL = "memory"  # Global memory: the shared repository's own memory folder (TD-241)
 FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")  # a project folder's name in the shared repository
 CONFIG = "config.json"  # the global settings, which hold the curator's threshold (TD-400) and the memory values
-UNSET_THRESHOLD = "the curator's confidence threshold is unset; the owner sets it on the Settings page"
-UNSET_VALUES = "these memory values are unset in the global settings; the owner sets them on the Settings page: "
-_INTEGER_VALUES = frozenset({"preflight_cap"})
-_LEAST = {"preflight_cap": 1}  # the boost may be 0
 _WITNESSES = frozenset({MemoryState.CURATED, MemoryState.APPROVED})  # entries whose scope vouches for a named agent
 AssessmentTaskId = Annotated[StrictStr, Field(pattern=r"^[\x21-\x7e]{1,128}$")]
 
@@ -152,38 +149,46 @@ def _shared_root(ctx: Context) -> Path | None:
     return root if Path(common) == root / GLOBAL else None
 
 
-def _memory_values(ctx: Context, *names: str) -> dict[str, float]:
-    """The owner's memory values among *names*, read from the global settings now, not when the server started.
+def _global_values(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        msg = f"the global settings {path} can't be read, so no memory value is known: {type(exc).__name__}: {exc}"
+        raise ToolError(msg) from exc
+    if not isinstance(data, dict):
+        msg = f"the global settings {path} must be a JSON object"
+        raise ToolError(msg)
+    return data
 
-    Code ships no value for them: a tool that needs one the settings do not hold refuses, naming it. Settings that
-    cannot be read refuse too, with the file and the reason. A server bound to the shared repository reads its global
-    settings; one that keeps its own local store looks for the machine's shared repository itself.
-    """
+
+def _memory_values(ctx: Context, *names: str) -> dict[str, float]:
+    """Resolve the current boost and read cap from Global or the recommendations."""
     try:
         root = _shared_root(ctx) or machine_shared_root()
     except StoreError as exc:
         raise ToolError(str(exc)) from exc
-    data: object = {}
-    if root is not None:
-        path = root / CONFIG
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            pass  # no global settings yet: every value is unset
-        except (OSError, ValueError) as exc:
-            msg = f"the global settings {path} can't be read, so no memory value is known: {type(exc).__name__}: {exc}"
-            raise ToolError(msg) from exc
-    block = data.get("memory") if isinstance(data, dict) else None
-    block = block if isinstance(block, dict) else {}
-    found: dict[str, float] = {}
-    for name in names:
-        value, whole = block.get(name), name in _INTEGER_VALUES
-        number = isinstance(value, int) if whole else isinstance(value, (int, float))
-        if number and not isinstance(value, bool) and math.isfinite(value) and value >= _LEAST.get(name, 0):
-            found[name] = value
-    if unset := [name for name in names if name not in found]:
-        raise ToolError(UNSET_VALUES + ", ".join(unset))
-    return found
+    path = root / CONFIG if root is not None else None
+    block = _global_values(path).get("memory") if path is not None else None
+    if block is not None and not isinstance(block, dict):
+        msg = f"memory in {path} must be an object or null"
+        raise ToolError(msg)
+    values = {} if block is None else block
+    boost, cap = values.get("outstanding_boost"), values.get("preflight_cap")
+    if boost is not None and (
+        isinstance(boost, bool) or not isinstance(boost, (int, float)) or not math.isfinite(boost) or boost < 0
+    ):
+        msg = f"memory.outstanding_boost in {path} must be a finite nonnegative number, got {boost!r}"
+        raise ToolError(msg)
+    if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
+        msg = f"memory.preflight_cap in {path} must be a positive integer, got {cap!r}"
+        raise ToolError(msg)
+    effective = {
+        "outstanding_boost": OUTSTANDING_BOOST if boost is None else boost,
+        "preflight_cap": PREFLIGHT_CAP if cap is None else cap,
+    }
+    return {name: effective[name] for name in names}
 
 
 def _in_folder(ctx: Context, folder: str | None) -> Context:
@@ -971,15 +976,21 @@ async def make_global(ctx: Context, *, entry_id: str, revision: str, folder: str
 
 
 async def curation_threshold(ctx: Context) -> dict[str, Any]:
-    """The curator's confidence threshold in percent from the global settings (TD-400); unset when they hold none.
-
-    Code ships no default (the owner, 2026-10-23): unset, the curator acts on nothing alone.
-    """
+    """The curator's confidence threshold in percent from Global or the recommendation."""
     root = _shared_root(ctx)
+    if root is None:
+        return {"threshold": CURATOR_THRESHOLD, "source": "recommended"}
+    path = root / CONFIG
     try:
-        value = json.loads((root / CONFIG).read_text(encoding="utf-8")).get("curator_threshold") if root else None
-    except OSError, ValueError, AttributeError:
-        value = None
+        value = _global_values(path).get("curator_threshold")
+    except ToolError as exc:
+        return {"threshold": None, "source": "error", "error": str(exc)}
+    if value is None:
+        return {"threshold": CURATOR_THRESHOLD, "source": "recommended"}
     if isinstance(value, int) and not isinstance(value, bool) and 50 <= value <= 100:  # noqa: PLR2004
         return {"threshold": value, "source": "global"}
-    return {"threshold": None, "source": "unset", "error": UNSET_THRESHOLD}
+    return {
+        "threshold": None,
+        "source": "error",
+        "error": f"curator_threshold in {path} must be an integer from 50 to 100, got {value!r}",
+    }

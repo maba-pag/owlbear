@@ -32,9 +32,8 @@ from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.machine_host import app, project
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.project_host.host import Host, HostRecord
-from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import Layer, Prefs
-from owlbear_delivery_next.state_store import machine_settings, registry
+from owlbear_delivery_next.state_store import registry
 from owlbear_delivery_next.state_store.backlog import Backlog
 from owlbear_delivery_next.state_store.store import Store
 
@@ -42,12 +41,17 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
-GAP = "prefs.ci_poll_seconds"
-UNSET = "1 setting is unset; set it on the Settings page"  # the pages' words: a count, never the keys
-EVERY = "No work can be done until the unset settings are set."
-NONE_OPEN = "every project's settings are unset or can't be read"
-NO_FOLDER = "every folder's settings are unset or can't be read"
+NONE_OPEN = "No project's settings can be read"
+NO_FOLDER = "No folder's settings can be read"
 WAIT = 15_000  # ms: the machine's poll comes every 5 s, the Changes list's every 3 s
+
+
+def bad_settings(raw: str) -> str:
+    try:
+        json.loads(raw)
+    except ValueError as exc:
+        return f"settings can't be read: state of config is unreadable: {failure(exc)}"
+    raise AssertionError(raw)
 
 
 def asking() -> m.Change:
@@ -78,7 +82,7 @@ def clone(path: Path) -> Store:
 
 
 def poll_interval(store: Store, seconds: int | None) -> None:
-    """The project's own layer sets the CI poll interval, or leaves it to the layers under it (unset)."""
+    """Write the project's own CI poll override."""
     prefs = Prefs(ci_poll_seconds=seconds)
     assert store.save(store.config_path, Layer, lambda la: la.model_copy(update={"prefs": prefs}), "t") == ""
 
@@ -91,7 +95,14 @@ class Host2:
     base: str
     ids: dict[str, str]
     stores: dict[str, Store]
+    saved: dict[str, bytes]
     errors: list[str] = field(default_factory=list)
+
+    def damage(self, name: str, raw: str = "{") -> None:
+        self.stores[name].config_path.write_text(raw)
+
+    def restore(self, name: str) -> None:
+        self.stores[name].config_path.write_bytes(self.saved[name])
 
 
 @contextmanager
@@ -128,16 +139,14 @@ def host(tmp_path: Path, monkeypatch, pds, request) -> Iterator[Host2]:
     if "data" in request.fixturenames:
         request.getfixturevalue("data")
 
-    prefs = config.BASE.prefs.model_copy(update={"ci_poll_seconds": None})
-    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={"prefs": prefs}))
     monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
     monkeypatch.setattr(Host, "_launch", lambda _self, _slug: False)  # the scheduler runs; no runner starts
     stores = {name: clone(tmp_path / name) for name in ("alpha", "beta")}
     ids = {name: registry.register((tmp_path / name).resolve()).id for name in stores}
-    poll_interval(stores["alpha"], None)  # alpha has its own layer, with the gap
+    poll_interval(stores["alpha"], None)
     poll_interval(stores["beta"], 20)
-    missing = (stores["alpha"].settings().missing, stores["beta"].settings().missing)
-    assert (missing, machine_settings.current().missing) == (([GAP], []), [])
+    saved = {name: store.config_path.read_bytes() for name, store in stores.items()}
+    stores["alpha"].config_path.write_text("{")
     record = HostRecord(url="http://127.0.0.1:9/", token="t", pid=1, started_at=NOW, code=codebase.CURRENT)  # noqa: S106
     machine = Machine(record)
     machine.load_all()
@@ -149,7 +158,7 @@ def host(tmp_path: Path, monkeypatch, pds, request) -> Iterator[Host2]:
                 pytest.skip(f"no Playwright Chromium: {exc}")
             page = browser.new_page(viewport={"width": 1280, "height": 900})
             pds.only(page, base)
-            h = Host2(page, base, ids, stores)
+            h = Host2(page, base, ids, stores, saved)
             page.on("pageerror", lambda e: h.errors.append(str(e)))
             page.on("console", lambda msg: h.errors.append(msg.text) if msg.type == "error" else None)
             yield h
@@ -175,28 +184,29 @@ def test_the_changes_page_names_the_blocked_project_and_holds_only_its_starting_
     page.goto(f"{base}/#token=t")
     banner = page.locator("#blocked")
     expect(banner).to_have_attribute("state", "warning", timeout=WAIT)
-    expect(banner).to_have_attribute("heading", "alpha can't start work until its settings are set.")
-    expect(banner.locator("li")).to_have_text([f"alpha: {UNSET}"])
+    unreadable = bad_settings("{")
+    expect(banner).to_have_attribute("heading", "alpha cannot start work because its settings cannot be read.")
+    expect(banner.locator("li")).to_have_text([f"alpha: {unreadable}"])
     expect(banner.get_by_role("link", name="alpha")).to_have_attribute("href", f"/config?project={a}")
     for shown in (a, b):  # the banner is machine-wide, whichever project the page shows
         page.goto(f"{base}/?project={shown}")
-        expect(page.locator("#blocked li")).to_have_text([f"alpha: {UNSET}"], timeout=WAIT)
+        expect(page.locator("#blocked li")).to_have_text([f"alpha: {unreadable}"], timeout=WAIT)
 
     page.goto(f"{base}/?change={a}%2Fheld")
     detail = page.locator("#detail")
-    held_with(detail, "Resume", UNSET)
+    held_with(detail, "Resume", unreadable)
     page.goto(f"{base}/?change={a}%2Fgreet")
     form = detail.locator("section.act", has_text="Question q1")
-    held_with(form, "Answer", UNSET)
+    held_with(form, "Answer", unreadable)
     for usable in ("Pause", "Withdraw", "Pull"):  # what starts no work stays usable
         expect(detail.get_by_role("button", name=usable)).to_be_enabled()
     words = form.get_by_label("Your answer in words")
     words.fill("the site is read in Canada")
-    poll_interval(host.stores["alpha"], 30)  # the owner sets the gap: alpha's work may start
+    host.restore("alpha")
     expect(form.get_by_role("button", name="Answer")).to_be_enabled(timeout=WAIT)
     expect(banner).to_have_count(0)
     expect(words).to_have_value("the site is read in Canada")
-    poll_interval(host.stores["alpha"], None)
+    host.damage("alpha")
     expect(form.get_by_role("button", name="Answer")).to_be_disabled(timeout=WAIT)
     expect(words).to_have_value("the site is read in Canada")
 
@@ -218,35 +228,31 @@ def test_new_change_offers_only_projects_whose_work_may_start_and_follows_the_po
     go = chooser.get_by_role("button", name="Continue")
     expect(go).to_be_enabled()
 
-    poll_interval(host.stores["beta"], None)  # beta is blocked as well: no project may start work
+    host.damage("beta")
     expect(page.locator("#blocked")).to_have_attribute("state", "error", timeout=WAIT)
-    expect(page.locator("#blocked")).to_have_attribute("heading", EVERY)
+    expect(page.locator("#blocked")).to_have_attribute("heading", f"{NONE_OPEN}.")
     held_with(chooser, "Continue", NONE_OPEN)
     held_with(page.locator("#header-actions"), "New Change", NONE_OPEN)
-    poll_interval(host.stores["beta"], 20)
+    host.restore("beta")
     expect(go).to_be_enabled(timeout=WAIT)
     expect(select).to_have_js_property("value", b)
     expect(page.locator("#blocked")).to_have_attribute("state", "warning")
 
 
 @pytest.mark.browser
-def test_an_unreadable_layer_is_named_with_its_reason_and_an_unset_interval_blocks_every_project(host, request) -> None:
+def test_two_unreadable_layers_are_named_with_their_independent_reasons(host) -> None:
     page, base = host.page, host.base
-    host.stores["alpha"].config_path.write_text("{")
-    try:
-        json.loads("{")
-    except ValueError as exc:
-        unreadable = f"alpha: settings can't be read: state of config is unreadable: {failure(exc)}"
+    unreadable = f"alpha: {bad_settings('{')}"
     page.goto(f"{base}/#token=t")
     banner = page.locator("#blocked")
     expect(banner.locator("li")).to_have_text([unreadable], timeout=WAIT)
 
-    request.getfixturevalue("intervals_unset")  # this machine's update checks: every project waits
+    host.damage("beta", "{ not json")
     expect(banner).to_have_attribute("state", "error", timeout=WAIT)
-    expect(banner).to_have_attribute("heading", EVERY)
+    expect(banner).to_have_attribute("heading", f"{NONE_OPEN}.")
     expect(banner.locator("li")).to_have_count(2)
     expect(banner.locator("li").nth(0)).to_have_text(unreadable)
-    expect(banner.locator("li").nth(1)).to_have_text(f"beta: {UNSET}")
+    expect(banner.locator("li").nth(1)).to_have_text(f"beta: {bad_settings('{ not json')}")
     expect(page.get_by_role("button", name="New Change")).to_be_disabled()
 
 
@@ -259,31 +265,31 @@ def test_maintenance_holds_curation_only_where_work_may_not_start(host) -> None:
     page.goto(f"{base}/maintenance?project={a}")
     rows, body = page.locator("#curation li"), page.locator("body")
     expect(rows.locator("h3")).to_have_text(["alpha", "beta"], timeout=WAIT)
-    held_with(rows.nth(0), "Curate alpha now", UNSET)
-    expect(rows.nth(0).locator("p-text.blocked")).to_have_text(f"{UNSET}.")
+    error = bad_settings("{")
+    held_with(rows.nth(0), "Curate alpha now", error)
+    expect(rows.nth(0).locator("p-text.blocked")).to_have_text(f"{error[0].upper()}{error[1:]}.")
     expect(rows.nth(1).get_by_role("button", name="Curate beta now")).to_be_enabled()
     expect(page.get_by_role("button", name="Curate all now")).to_be_enabled()
 
-    poll_interval(host.stores["beta"], None)  # every folder waits now: the open page follows the machine's poll
+    host.damage("beta")
     held_with(body, "Curate all now", NO_FOLDER)
-    held_with(rows.nth(1), "Curate beta now", UNSET)
-    poll_interval(host.stores["beta"], 20)
+    held_with(rows.nth(1), "Curate beta now", error)
+    host.restore("beta")
     expect(page.get_by_role("button", name="Curate all now")).to_be_enabled(timeout=WAIT)
-    poll_interval(host.stores["alpha"], 30)
+    host.restore("alpha")
     expect(rows.nth(0).get_by_role("button", name="Curate alpha now")).to_be_enabled(timeout=WAIT)
 
     # a past run refused while no folder waits now: its reason, not a current block, shows at the next poll
     unreadable = "settings can't be read: state of config is unreadable"
-    refused = {"state": "failed", "entries": [], "blocked": "", "unset": [], "unset_reason": ""}
+    folder = {"entries": [], "blocked": "", "unset": []}
     stub = {"available": True, "queue": [], "folders": [
-        {"folder": "alpha", "reason": f"settings unset: {GAP}; fill them in on the Settings page", "reason_unset": 1,
-         **refused},
-        {"folder": "beta", "reason": unreadable, "reason_unset": 0, **refused},
+        {"folder": "alpha", "state": "never", **folder},
+        {"folder": "beta", "state": "failed", "reason": unreadable, **folder},
     ]}  # fmt: skip
     page.route("**/api/next/curation", lambda route: route.fulfill(json=stub))
-    expect(rows.nth(1)).to_contain_text(unreadable, timeout=WAIT)  # beta's stays whole; only the stub says it
-    expect(rows.nth(0)).to_contain_text(UNSET)  # alpha's refusal, in the pages' words
-    expect(rows.nth(0)).not_to_contain_text(GAP)
+    expect(rows.nth(1).locator(".curation-reason")).to_have_text(unreadable, timeout=WAIT)
+    expect(rows.nth(0).get_by_role("button", name="Curate alpha now")).to_be_enabled()
+    expect(rows.nth(1).get_by_role("button", name="Curate beta now")).to_be_enabled()
 
 
 @pytest.mark.browser
@@ -299,14 +305,14 @@ def test_the_backlog_holds_create_change_where_work_may_not_start_and_follows_th
     selection, create = page.locator("#selection"), "Create Change from 1"
     expect(page.locator("li.entry")).to_have_count(2, timeout=WAIT)
     page.get_by_label("Select Alpha only").check()
-    held_with(selection, create, UNSET)  # alpha's own entry: its clone may not start work
+    held_with(selection, create, bad_settings("{"))
     page.get_by_label("Select Alpha only").uncheck()
     page.get_by_label("Select Every project").check()
     expect(page.get_by_role("button", name=create)).to_be_enabled()
-    poll_interval(host.stores["beta"], None)  # no clone may start work now: no reload, the machine's poll shows it
+    host.damage("beta")
     held_with(selection, create, NONE_OPEN)
     expect(page.get_by_label("Select Every project")).to_be_checked()
-    poll_interval(host.stores["beta"], 20)
+    host.restore("beta")
     expect(page.get_by_role("button", name=create)).to_be_enabled(timeout=WAIT)
 
     page.get_by_role("button", name=create).click()
@@ -314,9 +320,9 @@ def test_the_backlog_holds_create_change_where_work_may_not_start_and_follows_th
     select = pds.select(chooser, "Shape the Change in")
     expect(select.locator("p-select-option")).to_have_text(["beta"])  # alpha's clone is not offered
     expect(select).to_have_js_property("value", b)
-    poll_interval(host.stores["beta"], None)
+    host.damage("beta")
     held_with(chooser, "Continue", NONE_OPEN)
-    poll_interval(host.stores["beta"], 20)
+    host.restore("beta")
     expect(chooser.get_by_role("button", name="Continue")).to_be_enabled(timeout=WAIT)
     expect(select).to_have_js_property("value", b)
     expect(page.get_by_label("Select Every project")).to_be_checked()

@@ -1,4 +1,4 @@
-// The words each setting's Settings row shows, in one place: the rows read them and so do the unset list, Across
+// The words each setting's Settings row shows, in one place: the rows read them and so do Across
 // projects and the change notices, so a name there is the name on the page. No imports (groups.mjs does the same).
 
 // TD-209: a loop's round values, as the challenge rounds table names its rows and columns.

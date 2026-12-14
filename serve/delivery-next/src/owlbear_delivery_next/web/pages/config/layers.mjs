@@ -46,13 +46,9 @@ export function inherited() {
   return state.loaded.inherited[state.layer];
 }
 
-// Global settings the owner edited himself: Use recommended leaves them alone, even once the edit is undone.
-const touched = new Set();
-
 // One edit of the edited layer; a value equal to the saved one is no edit, an inherit choice clears the value.
 // A *literal* value is typed text, where "inherit" is just a word (a label may be named so).
 export function edit(key, raw, literal = false) {
-  if (state.layer === "global") touched.add(key);
   keepEdit(key, raw, literal);
   show();
 }
@@ -64,34 +60,6 @@ function keepEdit(key, raw, literal = false) {
   if (!unpublished[state.layer].has(key) && value.trim() === saved(state.layer, key)) {
     delete drafts[state.layer][key];
   } else drafts[state.layer][key] = value;
-}
-
-// Fill Global's blank fields; even a deliberate unsaved clear stays the owner's edit.
-export function useRecommended() {
-  if (state.saving) return;
-  const values = {};
-  for (const [key, value] of Object.entries(state.loaded.recommendations)) {
-    if (key === "agents") {
-      for (const [role, fields] of Object.entries(value)) {
-        for (const [field, v] of Object.entries(fields)) values[`${role}.${field}`] = v;
-      }
-    } else if (["prefs", "machine", "memory"].includes(key)) {
-      for (const [field, v] of Object.entries(value)) values[`${key}.${field}`] = v;
-    } else values[key] = value;
-  }
-  let count = 0;
-  for (const [key, value] of Object.entries(values)) {
-    if (touched.has(key) || own(key).trim() !== "") continue;
-    const switchWord = key.startsWith("prefs.") || key === "pr_marker" || USER_KEYS.includes(key);
-    const text = Array.isArray(value) ? value.join(", ") || "none"
-      : typeof value === "boolean" && switchWord ? value ? "on" : "off" : String(value);
-    keepEdit(key, text, true);
-    count++;
-  }
-  state.status = count ? `Filled ${count} unset settings with recommended values as unsaved drafts. Review them `
-    + "and use Save; nothing has been saved."
-    : "No unset settings in Global to fill; your saved values and drafts are unchanged.";
-  show();
 }
 
 // The value a preference's text sends: blank clears it; the server checks the rest (no bounds are guessed here).
@@ -124,11 +92,9 @@ function settingOf(draft) {
   return own ? draft : `agents.${draft}`;
 }
 
-// Each unsaved edit of *layer* as "name: saved → new", by the words its row shows; a blank value inherits, on Global
-// it is unset.
+// Each unsaved edit as "name: saved → new", with a blank shown as no override.
 function changes(layer) {
-  const blank = layer === "global" ? "unset" : "inherited";
-  const said = (v) => (v === "" || v === null || v === undefined ? blank : v);
+  const said = (v) => v == null || v === "" ? "no override" : v;
   return dirty(layer).map(([key, value]) => {
     const before = unpublished[layer].get(key) ?? saved(layer, key);
     return `${nameOf(settingOf(key))}: ${said(before)} → ${said(value.trim())}`;
@@ -219,8 +185,8 @@ function edited(layer) {
   return next;
 }
 
-// *layer*'s own value at a settings *path* ("agents.builder.model"), its unsaved edits applied; null where unset. A
-// render asks per cell, so the edited layer is built once per draft state.
+// *layer*'s own value at a settings *path*, with unsaved edits; null where this layer sets none.
+// A render asks per cell, so the edited layer is built once per draft state.
 const built = {};
 export function layerValue(layer, path) {
   const key = JSON.stringify(drafts[layer]), memo = built[layer];
@@ -238,7 +204,7 @@ export function preview(path) {
   const builder = path.startsWith("final_review.") ? `agents.builder.${path.slice("final_review.".length)}` : null;
   const own = walk(path);
   if (!moved(path) && !(builder && moved(builder) && own === null)) return null;
-  return own ?? (builder && walk(builder, "builder")) ?? { value: null };
+  return own ?? (builder ? walk(builder, "builder") : null);
 }
 
 function walk(path, as) {
@@ -246,7 +212,7 @@ function walk(path, as) {
     const value = layer === state.layer ? layerValue(layer, path) : at(state.loaded[layer], path) ?? null;
     if (value !== null) return { value, from: as ?? layer };
   }
-  // A built-in layer, in tests only; a value it resolved from the builder's is no value of its own.
+  // The bottom layer supplies recommendations, not an explicit final-review limit.
   const base = state.loaded.inherited.global, value = at(base, path) ?? null;
   return value === null || base.sources[path] === "builder" ? null : { value, from: as ?? base.sources[path] };
 }

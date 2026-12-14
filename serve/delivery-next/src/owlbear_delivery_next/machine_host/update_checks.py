@@ -1,8 +1,7 @@
 """Update checks (D-01M63CCVRK8ZKFENY9F4A2K11A): whether OwlBear has a newer version.
 
-OwlBear is checked when the host starts, then at the configured interval. While that setting is unset,
-only the start's check and the owner's "Search for updates" run (D-01M63CD5PR0D5Q5BJS9KTZHVY9). A check only looks:
-it never installs, and runs whether updating by itself is on and whether the machine is busy.
+OwlBear is checked when the host starts, on request, and at the effective interval. An unreadable interval
+has no due time. A check only looks: it never installs, and runs regardless of automatic updates or activity.
 
 ``update-checks.json`` keeps, per update, its last success, last attempt, failures in a row and the last reason. A
 failure shows only once two come in a row; until then the last success stands, except that offline is unknown, never
@@ -16,7 +15,7 @@ Successful lookups replace this knowledge under the same lock in completion orde
 arbitrate freshness. A failed look retains the offer and supplies the pack's unknown-state diagnostic.
 
 State polls reuse unchanged settings inputs; edits are seen on the next read. Each scheduler tick resolves again,
-so a transient settings-read failure can recover without an edit, even when all intervals are unset.
+so a transient settings-read failure can recover without an edit.
 """
 
 from __future__ import annotations
@@ -73,9 +72,9 @@ def owlbear() -> dict[str, Any]:
     Its selected commit and pack travel together into the shared release record.
 
     Raises:
-        versions.VersionError: The versions could not be read, or their channel is unset.
+        versions.VersionError: The versions or their channel could not be read.
     """
-    channel = machine_settings.current().channel
+    channel = versions.update_channel()
     choice = versions.target(channel)
     found, running = impeccable.found(choice, channel), versions.running()
     tag = str(found.get("version", ""))
@@ -278,7 +277,7 @@ class Checks:
             return hours, channel
 
     def _next(self, name: str, hours: int | None) -> datetime | None:
-        """When the timed check of *name* is due; None while its interval is unset."""
+        """When the timed check of *name* is due; None when its interval cannot be read."""
         if hours is None:
             return None
         kept = self.kept.get(name, {})
@@ -289,7 +288,7 @@ class Checks:
         return last + (min(wait, RETRY) if kept.get("failures") else wait)
 
     def tick(self) -> None:
-        """Start each check whose interval has passed; one whose interval is unset waits."""
+        """Start each check whose interval has passed."""
         hours, now = self._settings(refresh=True)[0], self.now()
         for name in CHECKS:
             due = self._next(name, hours[name])

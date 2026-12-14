@@ -55,7 +55,6 @@ def _finish(store: Store, lock: Lock, change: Change, repo: Path, notes: list[st
 def at_merge_base(store: Store, lock: Lock, change: Change, repo: Path) -> str:
     """TD-24: render the brief's states at the merge-base once, before the visual check's own preview starts."""
     settings, log = store.settings(), lambda e: store.log(lock, change.slug, e)
-    settings.need("widths")
     change.before = shots = before.capture(
         change,
         repo,
@@ -73,7 +72,6 @@ def at_merge_base(store: Store, lock: Lock, change: Change, repo: Path) -> str:
 def at_target(store: Store, lock: Lock, change: Change, repo: Path) -> str:
     """Capture the draft's pages and record them. The runner's lock holds the draft unchanged meanwhile."""
     settings, log, key = store.settings(), lambda e: store.log(lock, change.slug, e), shaping_capture.key(change.brief)
-    settings.need("widths")
     writer = github_writer.of(store, repo)
 
     out = store.root / "changes" / change.slug / "shaped" / f".capturing-{key[:16]}"

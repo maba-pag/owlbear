@@ -154,7 +154,7 @@ class Curation:
         for name, r in runs.folders.items():
             if r.state not in {"waiting", "running"}:
                 continue
-            update: dict[str, object] = {"state": "failed", "reason": INTERRUPTED, "reason_unset": 0}
+            update: dict[str, object] = {"state": "failed", "reason": INTERRUPTED}
             if r.state == "waiting" and not r.key:  # judged: no uncertain session, so its copied times go with it
                 update |= {"started_at": None, "ended_at": None}
             runs.folders[name] = r.model_copy(update=update)
@@ -209,13 +209,14 @@ class Curation:
         runs, here = self.load().folders, work_block.machine()
         listed = []
         for f in folders(shared.root, include_invalid=True):
-            block = curation_block.block(shared, f, here)
+            why = curation_block.block(shared, f, here)
             row = {"folder": f, **runs.get(f, FolderRun()).model_dump(mode="json")}
             unread: dict[str, str] = {}
             _pending(shared.root / f / "memory", read_errors=unread)
             if unread:
                 row["read_errors"] = unread
-            listed.append(row | {"blocked": block.text(), "unset": list(block.keys), "unset_reason": block.reason})
+            # Maintenance from v2.57 reads unset.length on every poll.
+            listed.append(row | {"blocked": work_block.text(why), "unset": []})
         return {"available": True, "folders": listed, "queue": list(self.queue)}
 
     def _pids(self, event: dict[str, Any]) -> None:
@@ -279,7 +280,7 @@ class Curation:
             settings = machine_settings.current()
         except registry.RegistryError:
             return False
-        said = settings.curate_after_merge if trigger == "merge" else settings.curate_when_idle  # unset: no run
+        said = settings.curate_after_merge if trigger == "merge" else settings.curate_when_idle
         return said == "paused" or (said == "on" and not self.paused())
 
     def _refusal(self, trigger: Trigger) -> str:
@@ -396,14 +397,14 @@ class Curation:
         try:  # from the grant on, the slot goes back however this ends, unless the ledger holds it
             with self.admission():  # the stop barrier: a stop when idle sees this run admitted, or it is refused here
                 why = self.fenced()
-                refused = None if why else self._blocked(shared, folder, started)  # a setting cleared while it waited
+                refused = None if why else self._blocked(shared, folder, started)
                 with self.lock:  # the automatic switches are read at the grant, not when the request was made
                     asked = self.asked.get(folder, "manual")
                     # a rename holds it, or moved it after it was queued: the run would curate a folder that is gone
                     why = why or (MOVED if folder in self.renaming or folder not in folders(shared.root) else "")
                     admitted = not why and not refused and (asked == "manual" or self.allowed(asked))
                     self.running = folder if admitted else ""
-            if why or refused:  # a refused folder stays due: the next trigger after the setting is set runs it
+            if why or refused:  # a refused folder stays due
                 self.slots.give(SLOT, key)
                 fixed = FolderRun(state="failed", started_at=started, ended_at=started, reason=why)
                 self._save(folder, refused if refused and not why else fixed)
@@ -413,7 +414,6 @@ class Curation:
                 prior = self.load().folders.get(folder, FolderRun())  # keeps what the last finished run left pending
                 why = self._refusal(asked)
                 update = {"state": "failed", "started_at": started, "ended_at": started, "reason": why}
-                update["reason_unset"] = 0  # the earlier refusal's count belongs to its own reason
                 self._save(folder, prior.model_copy(update=update))
                 return True
             prior = self.load().folders.get(folder, FolderRun())
@@ -436,9 +436,6 @@ class Curation:
     ) -> FolderRun:
         """Fetch and stage the source, then run and record what the curator checked."""
         settings = lookup.machine(shared)
-        # cleared just after the grant's check: the run never starts, its entries unseen
-        if why := curation_block.unset_block(settings):
-            return curation_block.refused(FolderRun(), why, started, datetime.now(UTC))
         if (source := self.source(folder)) is None:
             return _source_refusal(prior, curation_block.NO_PROJECT, started)
         try:

@@ -43,7 +43,6 @@ from owlbear_delivery_next.runtimes import (
     step_input,
 )
 from owlbear_delivery_next.settings import profile, roles
-from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.settings.profile import lint_commands
 from owlbear_delivery_next.state_store import github_writer, project_home, spend_ledger
 from owlbear_delivery_next.state_store.store import LockHeldError, Store, StoreError
@@ -78,7 +77,6 @@ from owlbear_delivery_next.workflow_steps import (
     review,
     session_choice,
     sessions,
-    unset_settings,
     visual,
     worker_questions,
 )
@@ -130,7 +128,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
         store.write(lock, loop.apply(change, stopped, now))
         return
     review.started(change, task, path, settings)  # one snapshot, checked before anything is taken (TD-208)
-    answer, accepted, repair, resume = session_choice.opening(store, lock, change, task)  # unset settings take nothing
+    answer, accepted, repair, resume = session_choice.opening(store, lock, change, task)
     s.started_at = now
     since = task.base if task and s.kind in {StepKind.BUILD, StepKind.REVIEW} else None
     store.write(lock, change)  # The session id and task base are durable before the runtime starts.
@@ -302,13 +300,10 @@ def _visual(store: Store, lock: Lock, change: Change, repo: Path) -> None:
         head = worktree.head(path)
         tree, out = visual.tree(path, head), store.visual_dir(change.slug, head)
         widths = (change.before.widths if change.before else None) or settings.widths  # pairs with before
-        if visual_settled.settled(store, lock, change, (head, tree, widths or [])):
+        if visual_settled.settled(store, lock, change, (head, tree, widths)):
             return  # the owner's decision on a captured round needs no judge
-        settings.need(*(() if widths else ("widths",)), "design_failures", "agents.reviewer", "agents.design-judge")
         prepare.stepped(change, prepared=prepare.read(store, change.slug, VISUAL) is not None)  # TD-96
         shots, scans = _captured(change, path, head, out, widths)
-    except SettingsUnset:  # the runner's handler asks the owner: never a capture error
-        raise
     except prepare.PrepareError as exc:
         result = exc.result
     except visual.BrowserMissingError as exc:
@@ -462,24 +457,17 @@ def _step(store: Store, lock: Lock, change: Change, step: Step | None, repo: Pat
             store.write(lock, loop.apply(change, stop, now))
             return
         if step.kind in AGENT:
-            try:
-                if (checked := clarification.checked(store, lock, change)) is None:
-                    return  # TD-461: the clarification's check asked the owner, or waits to run again
-            except SettingsUnset as exc:
-                unset_settings.asked(store, lock, exc)
-                return
+            if (checked := clarification.checked(store, lock, change)) is None:
+                return  # the clarification's check asked the owner, or waits to run again
             change = checked
-    try:
-        with decisions_gate.gated(store, lock, change, step) as passed:
-            if passed is None:  # a gone check's end runs whatever the decisions say
-                prepare.ran(store, lock, store.read(lock.slug), repo, runnable=False)
-            else:
-                _run(store, lock, passed, step, repo)
-    except SettingsUnset as exc:
-        unset_settings.asked(store, lock, exc)
+    with decisions_gate.gated(store, lock, change, step) as passed:
+        if passed is None:  # a gone check's end runs whatever the decisions say
+            prepare.ran(store, lock, store.read(lock.slug), repo, runnable=False)
+        else:
+            _run(store, lock, passed, step, repo)
 
 
-def _run(store: Store, lock: Lock, change: Change, step: Step | None, repo: Path) -> None:  # noqa: C901, PLR0912
+def _run(store: Store, lock: Lock, change: Change, step: Step | None, repo: Path) -> None:  # noqa: C901
     """The step's phase: a test copy's end, a capture, an agent, a brief challenge or an engine step."""
     try:
         if prepare.ran(store, lock, change, repo, runnable=step is not None):  # a gone check's end; a test copy
@@ -513,5 +501,3 @@ def _run(store: Store, lock: Lock, change: Change, step: Step | None, repo: Path
         reason = failure(exc)
         store.log(lock, lock.slug, {"event": "not-shelved", "at": now.isoformat(timespec="seconds"), "reason": reason})
         store.write(lock, loop.apply(store.read(lock.slug), plan_round.unshelved(reason), now))
-    except SettingsUnset as exc:
-        unset_settings.asked(store, lock, exc)

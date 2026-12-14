@@ -3492,45 +3492,9 @@ def test_the_queue_read_takes_the_group_commit_and_the_latest_events():
     assert gh_queue._state(building).entry.group_sha is None  # noqa: SLF001 - no group is built yet
 
 
-# Owner-control RED (item 2): an unset merge method withdraws the queued PR before the owner is asked.
-
-
-def merge_method_unset(_cx, _c, _pull, _rules):
-    raise config.SettingsUnset(["merge_method"])
-
-
-def queued_unset_case(tmp_path):
-    gh = QueueGh(pr(head=A))
-    gh.state = QueueState(merged=False, open=True, head_sha=A, entry=entry(), added=ADDED)
-    c = change(worktree=str(tmp_path))
-    c.queue = QueueClaim(head=A, at=NOW, queued_at=NOW, settled=True)
-    cx = ctx(tmp_path, gh, qprof())
-    cx.store.root.mkdir(exist_ok=True)
-    return gh, c, cx
-
-
-def test_an_unset_merge_method_withdraws_the_queued_pr_before_the_owner_is_asked(tmp_path):
-    gh, c, cx = queued_unset_case(tmp_path)
-    with pytest.raises(config.SettingsUnset):
-        queue.run(cx, c, pr(head=A), QUEUED, merge_method_unset)
-    assert (gh.dequeued, gh.state.entry) == ([7], None)
-
-
-def test_an_unknown_withdrawal_keeps_the_barrier_and_asks_nothing(tmp_path):
-    gh, c, cx = queued_unset_case(tmp_path)
-    gh.dequeue_fails = True
-    c, result = queue.run(cx, c, pr(head=A), QUEUED, merge_method_unset)
-    assert (result.exit, result.waiting, c.queue is not None, gh.state.entry is not None) == (
-        Exit.PENDING,
-        Waiting.GITHUB,
-        True,
-        True,
-    )
-
-
 @pytest.fixture
-def both_prefs_unset(tmp_path, monkeypatch):
-    """A real Store with a queued merge, no settings layer but the GitHub account, and the synthetic queue provider."""
+def queued_without_review(tmp_path, monkeypatch):
+    """A queued merge whose head has no final review, with a persistent Store."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(config, "BASE", config.GlobalLayer(github_account=account.REPOSITORY_OWNER))
     for args in (
@@ -3562,7 +3526,6 @@ def both_prefs_unset(tmp_path, monkeypatch):
         plan=Plan(tasks=[Task(id="t1", title="one", scope=["src"], checks=["npm test"])]),
         step=Step(kind=StepKind.MERGE),
         names=Names(target="main", worktree=str(tmp_path), pr=7),
-        reviews=[Review(commit=head, tree=worktree.tree(tmp_path, head), inputs=Inputs(), verdict="pass", brief=1)],
         queue=QueueClaim(head=head, at=NOW, queued_at=NOW, settled=True),
     )
     with store.lock("c1") as lock:
@@ -3577,12 +3540,19 @@ def run_merge_step(store, capsys):
 
 
 @pytest.mark.parametrize("uncertainty", ["provider_error", "still_queued"])
-def test_an_uncertain_withdrawal_with_both_prefs_unset_waits_and_a_later_confirmed_removal_stops(
-    both_prefs_unset, capsys, uncertainty
+def test_an_uncertain_withdrawal_waits_then_routes_to_publish_after_confirmed_removal(
+    queued_without_review, capsys, uncertainty
 ):
-    store, gh = both_prefs_unset
+    store, gh = queued_without_review
     if uncertainty == "provider_error":
         gh.dequeue_fails = True
+        dequeue = gh.dequeue
+
+        def fails(pull):
+            gh.dequeued.append(pull.number)
+            dequeue(pull)
+
+        gh.dequeue = fails
     else:
         gh.dequeue = lambda pull: gh.dequeued.append(pull.number)  # the call returns, GitHub still shows the entry
     event = run_merge_step(store, capsys)
@@ -3591,27 +3561,15 @@ def test_an_uncertain_withdrawal_with_both_prefs_unset_waits_and_a_later_confirm
         "reason"
     ]
     assert (first.stop, first.questions) == (None, [])
+    assert (gh.dequeued, gh.enqueued) == ([7], [])
     gh.__dict__.pop("dequeue", None)  # the next pass reaches GitHub normally and reads back the removal
     gh.dequeue_fails = False
     with store.lock("c1") as lock:
         runner._step(store, lock, c := store.read("c1"), Step(kind=StepKind.MERGE), Path(c.names.worktree))  # noqa: SLF001
-    after = store.read("c1")
+    after = Store.open(Path(first.names.worktree)).read("c1")
     assert (after.queue, gh.state.entry) == (None, None)
-    assert after.questions == []  # the unset setting stops the step: never a question (#1168)
-    assert "Settings page" in after.stop.reason
-    assert [e["reason"] for e in store.events("c1") if e.get("event") == "settings-unset"] == ["prefs.merge_method"]
-
-
-def test_a_dequeue_not_read_back_as_removed_keeps_the_barrier_and_asks_nothing(tmp_path):
-    gh, c, cx = queued_unset_case(tmp_path)
-    gh.dequeue = lambda pull: gh.dequeued.append(pull.number)  # the call returns, GitHub still shows the entry
-    c, result = queue.run(cx, c, pr(head=A), QUEUED, merge_method_unset)
-    assert (result.exit, result.waiting, c.queue is not None, gh.state.entry is not None) == (
-        Exit.PENDING,
-        Waiting.GITHUB,
-        True,
-        True,
-    )
+    assert (after.step.kind, after.stop, after.questions) == (StepKind.PUBLISH, None, [])
+    assert (gh.dequeued, gh.enqueued) == ([7, 7], [])
 
 
 def test_a_failed_fetch_keeps_gits_whole_output(clone, whole_error, monkeypatch):

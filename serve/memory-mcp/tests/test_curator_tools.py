@@ -118,18 +118,22 @@ async def test_make_global_records_the_project_and_commits_both_paths(
 
 
 @pytest.mark.asyncio
-async def test_the_threshold_is_the_global_settings_value_else_unset(
+async def test_the_threshold_uses_the_recommendation_only_when_global_has_no_value(
     root: Path,
     ctx: SimpleNamespace,
     memory_context: Callable[..., SimpleNamespace],
 ) -> None:
-    unset = {"threshold": None, "source": "unset", "error": tools.UNSET_THRESHOLD}
-    assert await tools.curation_threshold(ctx) == unset
+    recommended = {"threshold": 95, "source": "recommended"}
+    assert await tools.curation_threshold(ctx) == recommended
     (root / "config.json").write_text(json.dumps({"format": 2, "curator_threshold": 90}))
     assert await tools.curation_threshold(ctx) == {"threshold": 90, "source": "global"}
     (root / "config.json").write_text(json.dumps({"format": 2, "curator_threshold": 30}))
-    assert await tools.curation_threshold(ctx) == unset
-    assert await tools.curation_threshold(memory_context(root / "shop" / "memory")) == unset
+    result = await tools.curation_threshold(ctx)
+    assert (result["threshold"], result["source"]) == (None, "error")
+    assert str(root / "config.json") in result["error"]
+    assert "curator_threshold" in result["error"]
+    assert "30" in result["error"]
+    assert await tools.curation_threshold(memory_context(root / "shop" / "memory")) == recommended
 
 
 @pytest.mark.asyncio

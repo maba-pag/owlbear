@@ -4,7 +4,6 @@ the clone a Change starts in; each shared folder's memory once, beside Global me
 from __future__ import annotations
 
 import json
-import re
 import socket
 import threading
 import time
@@ -458,6 +457,10 @@ def test_memory_shows_unreadable_settings_and_a_failed_move_whole(
         assert line.text_content() == (
             f"The settings can't be read: StoreError: {whole_error}\na note added on the way up."
         )
+        expect(page.get_by_role("button", name="Remove old deleted entries from docs-site")).to_be_disabled()
+        expect(page.get_by_role("link", name="Open Settings")).to_have_attribute(
+            "href", f"/config?project={docs.id}&layer=global#memory"
+        )
         monkeypatch.setattr(storage, "write_entry", refusing)
         pinned = page.locator("li.entry").filter(has_text="Pin the runtime")
         pinned.get_by_role("button", name="Make global").click()
@@ -502,7 +505,7 @@ def machine_settings_are_saved_and_a_stale_save_is_refused(page, pds, shared: Da
     other = registry.load().settings  # another page saves first
     registry.configure(other.model_copy(update={"update_when_idle": False}), registry.revision(other))
     save.click()
-    expect(pds.modal(page)).to_contain_text("Versions this machine takes: inherited → Major versions only")  # TD-396
+    expect(pds.modal(page)).to_contain_text("Versions this machine takes: no override → Major versions only")
     pds.answer(page, "Save machine settings")
     expect(page.locator("#error")).to_contain_text("changed since this page loaded them")
     expect(pds.select(page, "Versions this machine takes")).to_have_js_property("value", "major")
@@ -525,10 +528,8 @@ def machine_settings_are_saved_and_a_stale_save_is_refused(page, pds, shared: Da
 
 def the_update_interval_is_typed_and_saved(page, pds) -> None:
     owlbear_hours = "Hours between checks for a newer OwlBear (it also checks at launch)"
-    named = page.locator(
-        "#set-machine-update_check_hours_owlbear > p-text"
-    ).first  # GW8RT6: an unset setting's name is red
-    expect(named).to_have_attribute("color", "error")
+    named = page.locator("#set-machine-update_check_hours_owlbear > p-text").first
+    expect(named).not_to_have_attribute("color", "error")
     page.get_by_label(owlbear_hours, exact=True).fill("3")
     page.get_by_role("region", name="This machine").get_by_role("button", name="Save machine settings").click()
     with page.expect_response(lambda r: r.request.method == "PUT"):  # the status says Saved from before already
@@ -577,14 +578,14 @@ def every_machine_s_settings_are_saved_with_the_global_layer(page, pds, shared: 
     pds.pick(page, "Versions this machine takes", "inherit")  # this machine follows Global's again
     machine.get_by_role("button", name="Save machine settings").click()
     pds.answer(page, "Save machine settings")
-    expect(machine).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from built-in default")
+    expect(machine).to_contain_text("in use: Every minor version (v0.1, v0.2 …) (recommended)")
     pds.pick(page, "Layer", "global")
     expect(page.locator("#machine-global")).to_be_visible()
     pds.pick(page, "Every machine: Versions this machine takes", "major")
     page.get_by_label("Every machine: Agent sessions at once on this machine, across its projects").fill("5")
     page.get_by_label("Every machine: Hours between checks for a newer OwlBear (it also checks at launch)").fill("12")
     page.locator(".bar").get_by_role("button", name="Save global defaults").click()
-    expect(pds.modal(page)).to_contain_text("Versions this machine takes: unset → major")
+    expect(pds.modal(page)).to_contain_text("Versions this machine takes: no override → major")
     pds.answer(page, "Save global defaults")
     expect(page.locator("#status")).to_have_text("Saved the global settings. They apply to the next session.")
     glob = read_layer(shared.global_path, GlobalLayer).machine
@@ -655,7 +656,7 @@ def a_role_s_subagents_are_switched_off_and_saved(page, store: Store, pds) -> No
     """TD-376: the per-role choice is saved as a switch, not as its text."""
     pds.group(page, "agents")
     pds.pick(page, "Built-in subagents, reviewer", "false")
-    expect(page.locator("#pending")).to_contain_text("reviewer · Subagents: inherited → false")
+    expect(page.locator("#pending")).to_contain_text("reviewer · Subagents: no override → false")
     page.locator(".bar").get_by_role("button", name="Save project settings").click()
     pds.answer(page, "Save project settings")
     expect(page.locator("#pending")).to_have_text("No unsaved edits.")
@@ -671,7 +672,7 @@ def a_role_s_subagents_are_switched_off_and_saved(page, store: Store, pds) -> No
     pds.group(page, "overview")
     across = page.locator("#across-table p-table-row")
     minutes = across.filter(has_text="Agents and runs · builder · Minutes per session")  # both baselines, apart
-    cells = ["Agents and runs · builder · Minutes per session", "40 (built-in default)", "55", "none"]
+    cells = ["Agents and runs · builder · Minutes per session", "40 (recommended)", "55", "none"]
     expect(minutes.locator("p-table-cell")).to_have_text(cells)
     rounds = across.filter(has_text="Agents and runs · Final review · Rounds at most")  # derived from the builder's
     expect(rounds.locator("p-table-cell").nth(2)).to_have_text("same")
@@ -682,7 +683,7 @@ def the_overview_shows_what_projects_set_apart(page) -> Any:
     """TD-243, TD-295: the overview's table of what each project sets apart; returns it."""
     across = page.locator("#across-table")
     expect(across).to_contain_text("Checks and merge · Screenshot widths")
-    expect(across).to_contain_text("(built-in default)")
+    expect(across).to_contain_text("(recommended)")
     expect(across).to_contain_text("shop-site: 1600")  # once, though two clones of it are registered
     expect(across).not_to_contain_text("docs-site")
     expect(across).not_to_contain_text("planner · Subagents")
@@ -754,7 +755,7 @@ def a_machine_s_draft_never_shows_on_global(page, pds, region) -> None:
     pds.pick(page, "Update itself when idle", "true")
     expect(line).to_have_text("in use: On, from this machine")
     pds.pick(page, "Update itself when idle", "inherit")
-    expect(line).to_have_count(0)
+    expect(line).to_have_text("in use: On (recommended)")
     pds.pick(page, "Update itself when idle", "true")  # left unsaved
     expect(line).to_have_text("in use: On, from this machine")
     pds.pick(page, "Layer", "global")
@@ -765,7 +766,7 @@ def a_machine_s_draft_never_shows_on_global(page, pds, region) -> None:
     pds.pick(page, "Update itself when idle", "inherit")
     pds.pick(page, "Layer", "global")
     pds.pick(page, "Every machine: Update itself when idle", "inherit")
-    expect(line).to_have_count(0)
+    expect(line).to_have_text("in use: On (recommended)")
 
 
 def a_machine_s_clear_shows_global_s_saved_value_and_global_ignores_its_draft(page, pds, region) -> None:
@@ -792,9 +793,9 @@ OVERVIEW_KEYS = """
 async () => {
   const { state } = await import("/assets/page/config/state.mjs");
   const { rowOf, groupOf } = await import("/assets/page/config/groups.mjs");
-  const unset = [...state.loaded.settings.missing, ...state.machine.resolved.missing.map((k) => `machine.${k}`)];
-  const shown = ["agents.shaper.minutes", "agents.shaper.subagents"];
-  return [...unset, ...shown].map((key) => ({ key, group: groupOf(rowOf(key)), unset: unset.includes(key) }));
+  const project = Object.keys(state.loaded.settings.sources).filter((k) => !/^(data|preparations)([.]|$)/.test(k));
+  const machine = Object.keys(state.machine.resolved.sources).map((k) => `machine.${k}`);
+  return [...project, ...machine].map((key) => ({ key, group: groupOf(rowOf(key)) }));
 }
 """
 # What the page shows for each key: its row's own name, the heading of its section and, in the agents and rounds tables,
@@ -850,18 +851,15 @@ SECTIONED = {"pr_labels": "Pull requests", "pr_marker": "Pull requests"}
 
 
 def every_name_is_what_its_row_shows(page, pds) -> None:
-    """The unset list's names are the page's own: each key's name is its row's visible name, behind its section's
-    heading where the row means little alone, and its column's head in the agents and rounds tables (never built from
-    the name table itself); the row sits in the group the list links to; a key with no row is named as written."""
-    grouped_unset_overview(page, pds, page.url.split("/config")[0])
+    """Each effective key uses its row's visible label, section and column, or its key if it has no row."""
     retired = {"id": "n1", "key": "machine.spotter_budget", "old": "5", "new": None, "at": "2026-11-04T09:00:00Z"}
     expect(page.locator("#reads-status")).to_contain_text("Last read", timeout=30_000)  # none lands over the notice
     page.evaluate(RETIRED_NOTICE, [retired])  # it is shown as its key and can be dismissed, never a failure to draw
-    expect(page.locator("#reads-changed li")).to_contain_text("machine.spotter_budget: 5 → unset")
+    expect(page.locator("#reads-changed li")).to_contain_text("machine.spotter_budget: 5 → not set on Global")
     expect(page.get_by_role("button", name="Dismiss the change of machine.spotter_budget")).to_have_count(1)
     page.evaluate(RETIRED_NOTICE, [])
     keys = page.evaluate(OVERVIEW_KEYS)
-    assert (len(keys), sum(k["unset"] for k in keys)) == (93, 91)
+    assert len(keys) == len({k["key"] for k in keys}) == 93
     for group in dict.fromkeys(k["group"] for k in keys):
         pds.group(page, group)
         for shown in page.evaluate(ROW_WORDS, [k["key"] for k in keys if k["group"] == group]):
@@ -880,40 +878,11 @@ def every_name_is_what_its_row_shows(page, pds) -> None:
     assert "agents.planner.bogus" in nothing["unknown"]
 
 
-def grouped_unset_overview(page, pds, base: str) -> None:
-    expect(page.locator("#unset-groups > li")).to_have_count(5)
-    expect(page.locator("#unset-project, #unset-overview")).to_have_count(0)
-    expect(page.locator("#unset-agents")).to_have_text(
-        re.compile(r"^Agents and runs, \d+ unset: planner · Model, planner · Effort, planner · Context and \d+ more$")
-    )
-    total = 0
-    for group in ("agents", "guardrails", "memory", "checks", "this-machine"):
-        item = page.locator(f"#unset-{group}")
-        count = int(item.inner_text().split(", ", 1)[1].split(" ", 1)[0])
-        total += count
-        links = item.locator("a")
-        if group == "guardrails":
-            expect(links).to_have_count(3)
-            expect(links.last).to_have_attribute("href", "#set-load_user_memory")
-        else:
-            expect(links).to_have_count(4)
-            expect(links.last).to_have_text(f"and {count - 3} more")
-            expect(links.last).to_have_attribute("href", f"#{group}")
-    expect(page.locator("#unset > p-text").first).to_contain_text(f"{total} settings are unset.")
-    expect(page.locator("#unset-agents a").first).to_have_attribute("href", "#set-agents-planner")
-    page.locator("#unset-agents a").last.click()
-    expect(page).to_have_url(f"{base}/config?project={DOCS}#agents")
-    expect(page.locator("#groups a[href='#agents']")).to_have_attribute("aria-current", "page")
-    expect(page.locator("#agents-title")).to_be_focused()
-    expect(page.locator("#set-sessions p-text[color='error']")).to_have_count(1)
-    pds.group(page, "overview")
-
-
 @pytest.mark.browser
 def test_with_no_machine_setting_set_anywhere_the_page_names_each(
     tmp_path: Path, shared_repo, pds, monkeypatch
 ) -> None:
-    """Code ships no defaults (2026-10-23): with no built-in layer, every unset machine setting is an error."""
+    """All seven effective machine controls start with recommendations and accept explicit edits."""
     monkeypatch.setattr(machine_settings, "BASE", None)
     monkeypatch.setattr(config, "BASE", None)
     with serving(machine(tmp_path, shared_repo[0])[0]) as (_server, base), sync_playwright() as pw:
@@ -924,35 +893,28 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each(
         page = browser.new_page()
         pds.only(page, base)
         page.goto(f"{base}/config?project={DOCS}#token=t")
-        listed = page.locator("#unset-this-machine")  # D-01M66B6GS0HKACV9C4R4QKFX7T: its count, its first three
-        expect(listed).to_have_text(
-            "This machine, 7 unset: Versions this machine takes, Update itself when idle, "
-            "Update itself while paused and 4 more"
-        )
-        expect(listed.get_by_role("link", name="and 4 more")).to_have_attribute("href", "#this-machine")
         every_name_is_what_its_row_shows(page, pds)
         pds.group(page, "this-machine")
         region = page.get_by_role("region", name="This machine")
-        red = region.locator(".field > p-text[color='error']")  # GW8RT6: each unset setting's name is red
-        expect(red).to_have_count(7)
+        sources = region.locator(".field > p-text[size='xs']").filter(has_text="(recommended)")
+        expect(sources).to_have_count(7)
         expect(region.locator("p-select[disabled], p-input-text[disabled]")).to_have_count(7)  # #809: a project
         expect(region.get_by_role("button", name="Save machine settings")).to_have_count(0)
         pds.pick(page, "Layer", "machine")
-        expect(region).not_to_contain_text("must then set its own")
-        pds.pick(page, "Versions this machine takes", "minor")  # this machine's own: no longer unset
+        pds.pick(page, "Versions this machine takes", "minor")  # explicitly pins the recommendation
         region.get_by_role("button", name="Save machine settings").click()
         pds.answer(page, "Save machine settings")
         expect(region).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from this machine")
-        expect(red).to_have_count(6)
+        expect(sources).to_have_count(6)
         pds.pick(page, "Layer", "global")  # D-01M61SEXPFT9MXZGQHYVYFQ77C: Global sets none of them
-        warned = region.get_by_text("Unset: every machine must then set its own", exact=True)
-        expect(warned).to_have_count(7)
         channel = "Every machine: Versions this machine takes"
-        expect(pds.select(page, channel).locator('p-select-option[value="inherit"]')).to_have_text("Unset")
-        pds.pick(page, channel, "major")  # the warning follows the edit, before any save
-        expect(warned).to_have_count(6)
+        expect(pds.select(page, channel).locator('p-select-option[value="inherit"]')).to_have_text(
+            "recommended (Every minor version (v0.1, v0.2 …))"
+        )
+        pds.pick(page, channel, "major")
+        expect(region).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from this machine")
         pds.pick(page, channel, "inherit")
-        expect(warned).to_have_count(7)
+        expect(sources).to_have_count(6)
         a_machine_s_draft_never_shows_on_global(page, pds, region)
         a_machine_s_clear_shows_global_s_saved_value_and_global_ignores_its_draft(page, pds, region)
         browser.close()

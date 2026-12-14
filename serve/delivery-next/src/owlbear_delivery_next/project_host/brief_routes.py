@@ -16,7 +16,6 @@ from owlbear_delivery_next.change_contracts import brief_review, owner_look
 from owlbear_delivery_next.change_contracts.inbox import BriefApproval
 from owlbear_delivery_next.change_flow import brief_rounds, brief_starts, loop, shaping_capture
 from owlbear_delivery_next.settings import profile, rounds
-from owlbear_delivery_next.settings.config import SettingsUnset
 from owlbear_delivery_next.state_store.briefs import unrevisable
 from owlbear_delivery_next.state_store.store import LockHeldError, StoreError
 from owlbear_delivery_next.workflow_steps import decisions_gate
@@ -108,10 +107,7 @@ def asked(store: Store, c: Change, body: ChallengeBody) -> str:
     Returns:
         Why it is refused, or "".
     """
-    try:
-        policy = rounds.shaper(c, store.settings())
-    except SettingsUnset as exc:
-        return str(exc)
+    policy = rounds.shaper(c, store.settings())
     return brief_rounds.request(c, body.version, body.answers, policy)
 
 

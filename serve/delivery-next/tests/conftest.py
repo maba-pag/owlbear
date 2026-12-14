@@ -155,11 +155,7 @@ def failing_git(monkeypatch) -> Callable[[str, Callable[[tuple[str, ...], float 
 
 @pytest.fixture(autouse=True)
 def _carried_settings(monkeypatch):
-    """Code ships no settings defaults (2026-10-23); tests resolve over the carried values as a layer under Global.
-
-    The five preferences are a test-only layer with the values the old code defaults gave (R15): production carries
-    none of them. A test of unset settings sets ``config.BASE`` or ``machine_settings.BASE`` to ``None``.
-    """
+    """Most tests resolve from the carried fixture values below Global and above recommendations."""
     prefs = config.Prefs(
         merge_method=MergeMethod.SQUASH,
         delete_remote_branch=False,
@@ -176,7 +172,7 @@ INTERVALS = ("update_check_hours_owlbear",)
 
 @pytest.fixture
 def intervals_unset(monkeypatch):
-    """The three update-check intervals unset under this machine, as on a machine that never set them."""
+    """The update-check interval uses the recommendation rather than the test base."""
     monkeypatch.setattr(machine_settings, "BASE", machine_settings.BASE.model_copy(update=dict.fromkeys(INTERVALS)))
 
 

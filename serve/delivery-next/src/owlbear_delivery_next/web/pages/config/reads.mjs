@@ -15,9 +15,9 @@ function when(iso) {
   return iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never";
 }
 
-// A value as the read keeps it (JSON text), in words: a text without its quotes, nothing as "unset".
+// A raw value as the read keeps it (JSON text), with strings shown without quotes.
 function value(text) {
-  if (text === null || text === undefined) return "unset";
+  if (text == null) return state.loaded?.global_location ? "not set on Global" : "not set on this project";
   try {
     const v = JSON.parse(text);
     return typeof v === "string" ? v : text;

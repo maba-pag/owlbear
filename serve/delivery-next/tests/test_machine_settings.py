@@ -68,41 +68,49 @@ def _catch_up(monkeypatch, shared: DataRepo | None) -> list[str]:
 
 
 @pytest.mark.usefixtures("no_base")
-def test_each_setting_is_this_machine_s_else_global_s_else_unset():
-    got = machine_settings.resolve(registry.Settings(sessions=2), MachineValues(channel="major", sessions=6))
-    assert (got.channel, got.sessions, got.update_when_idle) == ("major", 2, None)
-    assert (got.sources, got.shared["sessions"]) == ({"channel": "global", "sessions": "machine"}, 6)
-    assert got.missing == ["update_when_idle", "update_while_paused", "curate_after_merge", "curate_when_idle",
-                           "update_check_hours_owlbear"]  # fmt: skip
-    assert machine_settings.resolve(registry.Settings(), None).missing == list(machine_settings.FIELDS)
+def test_each_setting_is_this_machine_s_else_global_s_else_recommended():
+    glob = MachineValues(channel="major", sessions=6)
+    got = machine_settings.resolve(registry.Settings(sessions=2, update_when_idle=False), glob)
+    assert got.model_dump(include=set(machine_settings.FIELDS)) == {
+        "channel": "major",
+        "sessions": 2,
+        "update_when_idle": False,
+        "update_while_paused": True,
+        "curate_after_merge": "on",
+        "curate_when_idle": "on",
+        "update_check_hours_owlbear": 3,
+    }
+    assert got.sources == dict.fromkeys(machine_settings.FIELDS, "default") | {
+        "channel": "global",
+        "sessions": "machine",
+        "update_when_idle": "machine",
+    }
+    assert got.shared == glob.model_dump()
+    empty = machine_settings.resolve(registry.Settings(), None)
+    assert empty.sources == dict.fromkeys(machine_settings.FIELDS, "default")
 
 
 @pytest.mark.usefixtures("no_base")
-def test_update_check_interval_resolves_from_the_machine_then_global_or_is_listed_unset():
-    """D-01M63CCVRK8ZKFENY9F4A2K11A: this machine's interval, else Global's; none set is unset."""
+def test_update_check_interval_resolves_from_the_machine_then_global_then_code():
     key = "update_check_hours_owlbear"
     glob = MachineValues(update_check_hours_owlbear=6)
     got = machine_settings.resolve(registry.Settings(update_check_hours_owlbear=3), glob)
     assert (got.update_check_hours_owlbear, got.sources[key]) == (3, "machine")
     inherited = machine_settings.resolve(registry.Settings(), glob)
     assert (inherited.update_check_hours_owlbear, inherited.sources[key]) == (6, "global")
-    assert key not in got.missing
-    assert key not in inherited.missing
-    unset = machine_settings.resolve(registry.Settings(), MachineValues())
-    assert key in unset.missing
-    assert unset.update_check_hours_owlbear is None
+    fallback = machine_settings.resolve(registry.Settings(), MachineValues())
+    assert (fallback.update_check_hours_owlbear, fallback.sources[key]) == (3, "default")
 
 
 @pytest.mark.usefixtures("no_base")
-def test_with_its_settings_unset_nothing_that_needs_them_runs(monkeypatch):
+def test_without_shared_settings_machine_uses_the_recommended_channel_switches_and_limit(monkeypatch):
     monkeypatch.setenv(data_repo.VIEW, "")  # no shared repository: no Global either
-    with pytest.raises(versions.VersionError, match="unset"):
-        versions.target()
+    assert versions.update_channel() == "minor"
     job = curation.Curation(Slots(lambda: 1), shared=lambda: None, paused=lambda: False)
-    assert not job.allowed("merge")
-    assert not job.allowed("idle")
-    assert Machine._sessions(SimpleNamespace(total=4)) == 0  # noqa: SLF001 - no session starts
-    assert not Auto(SimpleNamespace(paused=False, say=lambda _line: None)).permitted()  # never updates by itself
+    assert job.allowed("merge")
+    assert job.allowed("idle")
+    assert Machine._sessions(SimpleNamespace(total=4)) == 4  # noqa: SLF001
+    assert Auto(SimpleNamespace(paused=False, say=lambda _line: None)).permitted()
 
 
 @pytest.mark.usefixtures("no_base")
@@ -279,4 +287,4 @@ def test_every_start_takes_in_what_another_machine_changed_in_global(shared_repo
 
     _catch_up(monkeypatch, second)
 
-    assert machine_settings.current().sessions is None
+    assert machine_settings.current().sessions == 4

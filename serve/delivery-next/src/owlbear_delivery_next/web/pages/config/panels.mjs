@@ -1,5 +1,5 @@
 // The layered groups' panels: Agents and runs, Guardrails, Memory, and Checks and merge. Each setting's row carries
-// the id the unset list links to (GW8RT6).
+// the id for direct links to that setting.
 
 import { html } from "/assets/lit-html/3.3.3/lit-html.js";
 import { state } from "./state.mjs";
@@ -74,8 +74,8 @@ export function guardrailsGroup() {
       <p-heading size="lg">
         <h2 id="user-config-title" tabindex="-1">Your instructions, skills and memory</h2>
       </p-heading>
-      <p-text>Whether a Delivery step reads your own Copilot instructions, skills and memory. None has a default:
-        until all three are set, a step asks you to set them instead of starting its session.</p-text>
+      <p-text>Whether a Delivery step reads your own Copilot instructions, skills and memory.
+        All three are off unless you turn them on.</p-text>
       ${more("What each setting does",
         "A Delivery step reads its repository's instructions and Delivery's own skills. Switched on, it also reads "
         + "your own instruction files in your Copilot folder (instructions/ and copilot-instructions.md, links "
@@ -90,7 +90,7 @@ export function guardrailsGroup() {
     </section>`;
 }
 
-// Memory: every value memory management uses, Global's alone (each unset until saved; the projects' work waits).
+// Memory values can only be overridden on Global.
 export function memoryGroup() {
   const rows = (list) => list.map(([field, name, label = name, inputmode]) =>
     setting(`set-memory-${field}`, name, [`memory.${field}`], memoryValue(field, label, inputmode)));
@@ -99,8 +99,7 @@ export function memoryGroup() {
       <p-heading size="lg"><h2 id="memory-title" tabindex="-1">Ratings</h2></p-heading>
       <p-text>The builder, planner, preparer and shaper vote on lessons they read. An outstanding vote raises a
         lesson's score by the boost, an adequate use by a tenth of the boost, and an unused read lowers it by a
-        fiftieth of the boost. Changing the boost can reorder the next list without rewriting any lesson. It has
-        no default: until it is set, recall refuses and a project's work waits.</p-text>
+        fiftieth of the boost. Changing the boost can reorder the next list without rewriting any lesson.</p-text>
       ${table("Rating boost", ["Setting", "Value"], "memory-ratings", rows(RATINGS))}
       <p-text color="contrast-medium">The boost is 0 or more and may be a fraction. One value for every project
         and machine.</p-text>
@@ -145,18 +144,17 @@ export function checksGroup() {
       <p-heading size="lg"><h2 id="merge-title" tabindex="-1">Merge and cleanup</h2></p-heading>
       <p-text>How OwlBear merges a pull request, cleans up its branch and waits for CI.</p-text>
       ${more("Where these are set",
-        "Each setting is set in this project, on this machine or globally; the project's value wins, then this "
-        + "machine's, then the global one. None has a built-in default: a step that needs one asks you until it is "
-        + "set.")}
+        "The project's value wins, then this machine's, then Global's, then the recommended value.")}
       ${table("Merge and cleanup: they apply to the next merge", ["Setting", "Value"], "prefs", prefRows())}
-      <p-text size="xs" color="contrast-medium">Seconds are whole numbers; blank inherits.</p-text>
+      <p-text color="contrast-medium">Whole seconds. Clear to use the next value.</p-text>
     </section>
     <section class="panel" aria-labelledby="pr-title">
       <p-heading size="lg"><h2 id="pr-title" tabindex="-1">Pull requests</h2></p-heading>
       <p-text>What OwlBear adds to each pull request it opens, and the GitHub account it works on them as.</p-text>
       ${more("Which GitHub account",
         "The account that pushes, opens, labels, answers and merges this project's pull requests; blank uses the "
-        + "layers above. repository-owner is the repository owner's account when gh has it, else maba-pag.",
+        + "next value, down to repository-owner. repository-owner is the repository owner's account when gh has it, "
+        + "else maba-pag.",
         "The account must be signed in to gh (gh auth login); the account active in gh stays as it is.")}
       ${table("Pull request settings: they apply to the next pull request", ["Setting", "Value"], "pr",
         [setting("set-pr_labels", PLAIN_NAMES.pr_labels, ["pr_labels"], prLabels()),

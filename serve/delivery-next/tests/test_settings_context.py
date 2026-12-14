@@ -120,7 +120,7 @@ def test_a_two_size_model_switches_between_exactly_its_sizes_and_the_rates_follo
         shows(page, "builder", DEFAULT, caption("low"))
         pds.pick(page, "Effort for builder", "inherit")
         shows(page, "builder", DEFAULT, caption("medium"))
-        expect(page.locator("#pending")).to_contain_text("builder · Effort: high \u2192 inherited")
+        expect(page.locator("#pending")).to_contain_text("builder · Effort: high \u2192 no override")
         items = switch(page, "builder").locator("p-segmented-control-item")  # inherits claude-opus-5.5, medium
         expect(switch(page, "builder")).to_have_count(1)
         expect(items).to_have_count(2)
@@ -129,10 +129,10 @@ def test_a_two_size_model_switches_between_exactly_its_sizes_and_the_rates_follo
         expect(items.nth(1).get_by_role("button")).to_have_accessible_name("1M, long context, higher rates per token")
         items.nth(1).click()
         shows(page, "builder", LONG, caption("medium"))
-        expect(page.locator("#pending")).to_contain_text("builder · Context: inherited \u2192 long")
+        expect(page.locator("#pending")).to_contain_text("builder · Context: no override \u2192 long")
         items.nth(0).click()
         shows(page, "builder", DEFAULT, caption("medium"))
-        expect(page.locator("#pending")).to_contain_text("builder · Context: inherited \u2192 default")
+        expect(page.locator("#pending")).to_contain_text("builder · Context: no override \u2192 default")
         shows(page, "preparer", LONG, caption("high"))  # inherits the long tier
         expect(switch(page, "preparer")).to_have_count(1)
         pds.pick(page, "Model for preparer", "gpt-6.1-sol")
@@ -149,7 +149,7 @@ def test_a_two_size_model_switches_between_exactly_its_sizes_and_the_rates_follo
         pds.pick(page, "Model for reviewer", "claude-opus-5.5")
         expect(switch(page, "reviewer").locator("p-segmented-control-item")).to_have_count(2)
         shows(page, "reviewer", DEFAULT, caption("xhigh"))
-        shows(page, "design-judge", DEFAULT, caption("unset"))
+        shows(page, "design-judge", DEFAULT, caption("high"))
         pds.pick(page, "Effort for design-judge", "medium")
         shows(page, "design-judge", DEFAULT, caption("medium"))
     assert store.config_path.read_bytes() == before

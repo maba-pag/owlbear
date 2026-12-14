@@ -1,4 +1,4 @@
-"""Unset settings and the work that requires them."""
+"""Settings recommendations, saved overrides and the work that reads them."""
 
 import subprocess
 from datetime import UTC, datetime
@@ -8,29 +8,18 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from owlbear_delivery_next.change_contracts.inbox import Recovery
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Criterion, Plan, Step, StepKind, Task
 from owlbear_delivery_next.change_contracts.profile_record import Profile, ProfileEntry
 from owlbear_delivery_next.change_contracts.round_records import RoundLoop
-from owlbear_delivery_next.change_flow import loop
-from owlbear_delivery_next.commands import runner
 from owlbear_delivery_next.github.provider import Check
 from owlbear_delivery_next.local_system.data_repo import DataRepo
-from owlbear_delivery_next.local_system.slots import Slots
-from owlbear_delivery_next.machine_host import curation, curation_block
 from owlbear_delivery_next.settings import carried, config, profile, roles, rounds
-from owlbear_delivery_next.settings.config import GlobalLayer, Layer, Prefs, SettingsUnset, resolve
+from owlbear_delivery_next.settings.config import GlobalLayer, Layer, Prefs, resolve
 from owlbear_delivery_next.state_store import settings_carry
 from owlbear_delivery_next.state_store.store import read_layer
-from owlbear_delivery_next.workflow_steps import (
-    cleanup,
-    decisions_gate,
-    engine,
-    lookup,
-    unset_settings,
-)
+from owlbear_delivery_next.workflow_steps import cleanup, engine
 
-SWITCHES = dict.fromkeys(roles.USER_CONFIG, False)  # set by the owner, never carried
+SWITCHES = ("load_user_instructions", "load_user_skills", "load_user_memory")
 
 
 @pytest.fixture
@@ -39,26 +28,30 @@ def no_base(monkeypatch):
 
 
 @pytest.mark.usefixtures("no_base")
-def test_a_setting_no_layer_sets_is_unset_and_listed_never_filled_from_code():
+def test_code_recommendations_resolve_below_saved_values_with_no_test_base():
     empty = resolve(None, Layer())
-    assert (empty.agents, empty.sessions, empty.final_review) == ({}, None, None)
-    assert {"agents.builder.model", "sessions"} <= set(empty.missing)
-    assert "agents.shaper.challenge_wait" in empty.missing
+    expected = config.RECOMMENDED
+    for role, row in expected.agents.items():
+        assert empty.agent(role).model_dump() == row.model_dump()
+        for field, value in row.model_dump().items():
+            assert empty.sources.get(f"agents.{role}.{field}") == (None if value is None else "default")
+    assert (empty.sessions, empty.sources["sessions"]) == (expected.sessions, "default")
+    assert (empty.memory, empty.prefs, empty.curator_threshold) == (expected.memory, expected.prefs, 95)
+    assert {getattr(empty, key) for key in SWITCHES} == {False}
     inactive = {"agents.picker.max_rounds", "agents.planner.challenge_wait"}
-    assert not inactive & set(empty.missing)  # nothing reads them, and the page edits none of them
-    assert empty.page()["agents"]["builder"]["model"] is None
-    assert "sessions" not in empty.sources
+    assert not inactive & empty.sources.keys()
+    assert empty.model_dump()["agents"]["builder"]["model"] == "claude-opus-5.5"
+    assert empty.final_review.model_dump() == empty.agent("builder").model_dump(
+        include=set(config.RoundPolicy.model_fields)
+    )
 
     builder = carried.layer().agents["builder"]
-    some = resolve(GlobalLayer(agents={"builder": builder}, sessions=3, **SWITCHES), Layer())
+    some = resolve(GlobalLayer(agents={"builder": builder}, sessions=3), Layer())
     assert (some.agent("builder").model, some.sessions, some.sources["sessions"]) == ("claude-opus-5.5", 3, "global")
-    assert some.final_review is not None  # the final review inherits the builder's rounds
-    with pytest.raises(SettingsUnset, match=r"agents\.reviewer\.model") as caught:
-        roles.chosen(some, StepKind.REVIEW)
-    assert all(k.startswith("agents.reviewer.") for k in caught.value.keys)
-    with pytest.raises(SettingsUnset, match="pr_labels"):
-        some.need("pr_marker", "pr_labels")
-    assert "unset; fill it in" in roles.table(some)
+    assert some.sources["agents.builder.model"] == "global"
+    assert {some.sources[f"final_review.{field}"] for field in config.RoundPolicy.model_fields} == {"builder"}
+    assert roles.chosen(some, StepKind.REVIEW).model == "gpt-6.1-sol"
+    assert "reviewer: gpt-6.1-sol effort xhigh" in roles.table(some)
 
 
 def change(kind: StepKind) -> Change:
@@ -70,121 +63,45 @@ def change(kind: StepKind) -> Change:
     )
 
 
-@pytest.mark.parametrize(("kind", "mode"), [(StepKind.REVIEW, None), (StepKind.SHAPE, "challenge")])
-def test_a_step_that_needs_an_unset_setting_stops_for_the_owner_then_runs_the_same_step_again(kind, mode):
-    asked = change(kind)
-    asked.step.mode = mode
-    written: list[Change] = []
-    logged: list[dict] = []
-    store = SimpleNamespace(read=lambda _slug: written[-1] if written else asked, write=lambda _l, c: written.append(c),
-                            log=lambda _l, _s, e: logged.append(e))  # fmt: skip
-    unset_settings.asked(store, SimpleNamespace(slug="c1"), SettingsUnset(["agents.reviewer.model"]))
-    stopped = written[-1]
-    assert not stopped.questions  # Delivery's own problem is never a question (#1168)
-    assert stopped.outcome.cause == f"state:{kind}:settings-unset"
-    assert stopped.stop.action == "Run the step again"
-    assert "Settings page" in stopped.stop.reason
-    assert "agents.reviewer.model" not in stopped.stop.reason  # the page names settings by their rows, never by key
-    assert [e["reason"] for e in logged] == ["agents.reviewer.model"]
-
-    again = Recovery(at=datetime.now(UTC), action=stopped.stop.action, stop_at=stopped.stop.at)
-    done, step = loop.schedule(stopped, [again], datetime.now(UTC))
-    assert done.stop is None
-    assert (step.kind, step.task, step.mode) == (kind, asked.step.task, mode)
-
-
 def _git(root, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()  # noqa: S603, S607
 
 
 @pytest.mark.usefixtures("no_base")
-def test_global_values_resolve_and_absent_values_remain_unset(shared_repo):
+def test_saved_global_choices_win_and_later_values_resolve_from_code(shared_repo):
     shared = DataRepo(shared_repo[0])
     shared.global_path.write_text(carried.layer().model_dump_json())
     prefs = {f"prefs.{key}" for key in config.Prefs.model_fields}
     later = {f"agents.quality-judge.{f}" for f in ("model", "effort", "context", "minutes", "subagents")}
-    later |= set(roles.USER_CONFIG)
+    later |= set(SWITCHES)
     later |= {f"memory.{name}" for name in config.MemoryValues.model_fields}
     later |= {"github_account", "agents.shaper.challenge_wait"}
-    assert set(resolve(read_layer(shared.global_path, GlobalLayer), Layer()).missing) == prefs | later
+    settings = resolve(read_layer(shared.global_path, GlobalLayer), Layer())
+    assert {key for key, source in settings.sources.items() if source == "default"} == prefs | later | {
+        "data",
+        "preparations",
+    }
+    assert settings.agent("builder").model == carried.layer().agents["builder"].model
+    assert settings.sources["agents.builder.model"] == "global"
 
 
 @pytest.mark.usefixtures("no_base")
-def test_a_role_needs_only_the_fields_its_work_reads():
+def test_partial_roles_keep_their_overrides_and_resolve_active_fields():
     fields = ("model", "effort", "context")
     shaper = carried.layer().agents["shaper"].model_dump(include={*fields, *config.RoundPolicy.model_fields})
     shaper["challenge_wait"] = 15  # the brief loop's wait before Delivery starts a missing challenge
     agents = {"shaper": config.Agent.model_validate(shaper)}
     some = resolve(GlobalLayer(agents=agents), Layer())
     assert some.agent("shaper").max_rounds is not None
-    assert not [k for k in some.missing if k.startswith("agents.shaper.")]
-    for limit, key in ((roles.limit, "minutes"), (roles.subagents, "subagents")):  # its amendment sessions (TD-185)
-        with pytest.raises(SettingsUnset, match=rf"agents\.shaper\.{key}"):
-            limit(some, "amendment-prepare")
+    assert roles.limit(some, "amendment-prepare") == 2400
+    assert roles.subagents(some, "amendment-prepare") is True
+    assert some.sources["agents.shaper.challenge_wait"] == "global"
+    assert some.sources["agents.shaper.minutes"] == "default"
     picker = carried.layer().agents["picker"].model_dump(include=set(fields))
-    with pytest.raises(SettingsUnset, match=r"agents\.picker\.minutes"):  # a picker session has a time limit
-        resolve(GlobalLayer(agents={"picker": config.Agent.model_validate(picker)}), Layer()).agent("picker")
-    assert set(config.used("builder")) == set(config.Effective.model_fields) - {"challenge_wait"}
-    assert "challenge_wait" in config.used("shaper")
-
-
-def test_the_decision_gate_asking_for_an_unset_setting_asks_the_owner(monkeypatch, tmp_path):
-    asked: list[SettingsUnset] = []
-    c = change(StepKind.BUILD)
-    store = SimpleNamespace(root=tmp_path, read=lambda _slug: c, settings=lambda: None)
-    monkeypatch.setattr(runner.clarification, "checked", lambda _s, _l, c: c)
-    monkeypatch.setattr(unset_settings, "asked", lambda _s, _l, exc: asked.append(exc))
-
-    def gated(*_a):
-        raise SettingsUnset(["agents.picker.model"])
-
-    monkeypatch.setattr(decisions_gate, "gated", gated)
-    runner._step(store, SimpleNamespace(slug="c1"), c, c.step, None)  # noqa: SLF001
-    assert [e.keys for e in asked] == [["agents.picker.model"]]
-
-
-@pytest.mark.usefixtures("no_base")
-def test_curation_never_starts_with_its_threshold_or_role_unset(shared_repo):
-    shared = DataRepo(shared_repo[0])
-    shared.global_path.write_text(carried.layer().model_dump_json())
-    glob = read_layer(shared.global_path, GlobalLayer)
-    switches = "load_user_instructions, load_user_skills, load_user_memory"
-    assert switches in curation_block.unset_block(lookup.machine(shared)).text()
-    glob = glob.model_copy(update=SWITCHES)
-    shared.global_path.write_text(glob.model_dump_json())
-    assert not curation_block.unset_block(lookup.machine(shared))
-    shared.global_path.write_text(glob.model_copy(update={"curator_threshold": None}).model_dump_json())
-    assert "curator_threshold" in curation_block.unset_block(lookup.machine(shared)).text()
-    job = curation.Curation(
-        Slots(lambda: 1),
-        shared=lambda: shared,
-        run=lambda _cfg: pytest.fail("never started"),
-        source=lambda _folder: None,
-    )
-    prior = curation.FolderRun(seen={"left": "old"}, summary="previous report")
-    ran = job._session(shared, "shop", datetime.now(UTC), "curate:shop", prior)  # noqa: SLF001 - cleared after grant
-    assert (ran.state, "curator_threshold" in ran.reason, ran.seen) == ("failed", True, {})
-    assert ran.reason_unset == 1  # the threshold alone: the role is set
-    agents = {r: a for r, a in glob.agents.items() if r != "curator"}
-    shared.global_path.write_text(glob.model_copy(update={"agents": agents}).model_dump_json())
-    assert "agents.curator.model" in curation_block.unset_block(lookup.machine(shared)).text()
-
-
-@pytest.mark.parametrize("key", roles.USER_CONFIG)
-def test_each_unset_user_config_switch_refuses_every_step_session_but_not_the_page_or_shaper(key, monkeypatch):
-    monkeypatch.setattr(config, "BASE", config.BASE.model_copy(update={key: None}))  # no test default for it
-    settings = resolve(None, Layer())
-    assert settings.missing == [key]  # otherwise complete
-    for session in roles.SESSIONS:
-        with pytest.raises(SettingsUnset) as caught:
-            roles.chosen(settings, session)
-        assert caught.value.keys == [key]
-    with pytest.raises(SettingsUnset, match=key):
-        roles.user_config(settings)
-    assert key in curation_block.unset_block(settings).text()  # machine curation never starts either
-    assert settings.agent("shaper").model  # the shaper's chat opens (project_host.api.start_chat)
-    assert "unset" not in roles.table(settings)
-    assert settings.page()[key] is None  # the Settings page shows it, unset
+    resolved = resolve(GlobalLayer(agents={"picker": config.Agent.model_validate(picker)}), Layer())
+    assert resolved.agent("picker").minutes == 10
+    assert resolved.agent("picker").effort == picker["effort"]
+    assert resolved.agent("picker").max_rounds is None
 
 
 def test_sync_leaves_corrupt_unsaved_global_untouched(shared_repo):
@@ -199,8 +116,9 @@ def test_sync_leaves_corrupt_unsaved_global_untouched(shared_repo):
 def test_a_loop_reads_only_round_values_and_a_pinned_loop_never_reads_them_again():
     rounds_only = config.Agent.model_validate(carried.layer().agents["planner"].model_dump(
         include=set(config.RoundPolicy.model_fields)))  # fmt: skip
+    rounds_only.max_findings = 12
     settings = resolve(GlobalLayer(agents={"planner": rounds_only}), Layer())
-    assert rounds.policy(settings, "plan", "planner").max_rounds == rounds_only.max_rounds  # the model may be unset
+    assert rounds.policy(settings, "plan", "planner").max_findings == 12
 
     c = change(StepKind.PLAN)
     pinned = rounds.pinned(c, "plan", settings, "planner")
@@ -208,8 +126,7 @@ def test_a_loop_reads_only_round_values_and_a_pinned_loop_never_reads_them_again
     cleared = resolve(None, Layer())  # the owner cleared the planner's rounds since the loop started
     assert rounds.pinned(c, "plan", cleared, "planner") == pinned
     assert rounds.loop(c, "plan", cleared, "planner").policy == pinned
-    with pytest.raises(SettingsUnset, match=r"agents\.planner\.max_rounds"):
-        rounds.pinned(change(StepKind.PLAN), "plan", cleared, "planner")
+    assert rounds.pinned(change(StepKind.PLAN), "plan", cleared, "planner").max_findings == 10
 
 
 @pytest.mark.usefixtures("no_base")
@@ -220,11 +137,16 @@ def test_round_values_that_do_not_hold_together_are_refused_while_the_role_is_in
 
 
 @pytest.mark.usefixtures("no_base")
-def test_the_page_shows_final_review_values_set_while_others_are_unset():
+def test_each_final_review_limit_can_override_the_builder_independently():
     some = resolve(GlobalLayer(final_review=config.FinalReview(max_rounds=5)), Layer())
-    assert some.final_review is None  # a loop needs all four
-    assert some.page()["final_review"] == {"max_rounds": 5, "max_findings": None, "last_round_at": None,
-                                           "ask_owner_at": None}  # fmt: skip
+    assert some.final_review.model_dump() == {
+        "max_rounds": 5,
+        "max_findings": 10,
+        "last_round_at": 4,
+        "ask_owner_at": 7,
+    }
+    assert some.sources["final_review.max_rounds"] == "global"
+    assert some.sources["final_review.max_findings"] == "builder"
 
 
 def _target_ctx(settings, checks: tuple[Check, ...]) -> tuple[engine.Ctx, SimpleNamespace]:
@@ -237,7 +159,7 @@ def _target_ctx(settings, checks: tuple[Check, ...]) -> tuple[engine.Ctx, Simple
 
 
 @pytest.mark.usefixtures("no_base")
-def test_a_running_check_never_needs_the_start_window_while_a_missing_check_still_asks_for_it():
+def test_a_missing_target_check_waits_under_the_default_or_explicit_window():
     poll_only = resolve(None, Layer(prefs=Prefs(ci_poll_seconds=60)))
     running = (Check(name="ci", status="in_progress"),)
     ctx, pr = _target_ctx(poll_only, running)
@@ -245,23 +167,12 @@ def test_a_running_check_never_needs_the_start_window_while_a_missing_check_stil
     assert result is not None  # still waiting on the running check, with no owner question
 
     ctx, pr = _target_ctx(poll_only, ())
-    with pytest.raises(SettingsUnset, match="ci_start_window_seconds"):
-        cleanup.target_check(ctx, change(StepKind.REVIEW), pr)
+    _, result = cleanup.target_check(ctx, change(StepKind.REVIEW), pr)
+    assert result is not None
+    assert "5 min" in result.reason
 
     windowed = resolve(None, Layer(prefs=Prefs(ci_poll_seconds=60, ci_start_window_seconds=600)))
     ctx, pr = _target_ctx(windowed, ())
     _, result = cleanup.target_check(ctx, change(StepKind.REVIEW), pr)
-    assert result is not None  # a set window keeps the missing check waiting
-
-
-PREF_KEYS = ("merge_method", "delete_remote_branch", "ci_poll_seconds", "ci_start_window_seconds", "ask_before_merge")
-
-
-@pytest.mark.parametrize("key", PREF_KEYS)
-def test_an_unset_preference_refuses_the_step_never_a_code_default(key, monkeypatch):
-    monkeypatch.setattr(config, "BASE", None)  # the test-only base layer would fill it in
-    empty = resolve(None, Layer())
-    assert f"prefs.{key}" in empty.missing
-    with pytest.raises(SettingsUnset) as refused:
-        config.pref(empty, key)
-    assert refused.value.keys == [f"prefs.{key}"]  # the stop it leads to: the unset-setting test above
+    assert result is not None
+    assert "10 min" in result.reason

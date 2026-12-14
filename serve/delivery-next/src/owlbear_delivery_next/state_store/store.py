@@ -22,7 +22,7 @@ from owlbear_delivery_next.change_flow import answer_kinds, loop, quality
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
-from owlbear_delivery_next.settings.config import Layer, Settings
+from owlbear_delivery_next.settings.config import Layer, Settings, pref
 from owlbear_delivery_next.settings.migrations import approval_receipts_dropped, decision_pin_dropped
 from owlbear_delivery_next.state_store import profile_share, project_home, step_pids
 from owlbear_delivery_next.state_store.database import (
@@ -411,7 +411,7 @@ class Store:
         events = [{"event": "inbox-rejected", "at": at, "item": text[:2000]} for text in rejected]
         asked = loop.open_question(change) if loop.waiting_consent(change) else None
         try:
-            asking = self.settings().prefs.ask_before_merge is not False  # unset asks; only an explicit no turns it off
+            asking = pref(self.settings(), "ask_before_merge")
         except StoreError:  # unreadable or invalid settings: the owner's controls still fold; the runner reports it
             asking = True
         dropped: list[tuple[AnswerItem, str]] = []
