@@ -170,7 +170,7 @@ def test_a_pointer_written_while_cloning_wins_and_the_clone_is_dropped(url: str,
     assert (record(), clones(), data_place.default().exists()) == ({"repository": "/elsewhere"}, [], False)
 
 
-@pytest.mark.parametrize("site", ["parse", "write", "move", "common"])
+@pytest.mark.parametrize("site", ["parse", "write", "common"])
 def test_a_pointer_or_git_folder_that_cannot_be_read_or_written_says_the_whole_error(
     tmp_path: Path, monkeypatch, whole_error: str, site: str
 ) -> None:
@@ -180,18 +180,14 @@ def test_a_pointer_or_git_folder_that_cannot_be_read_or_written_says_the_whole_e
     monkeypatch.setattr(data_place, "atomic_write", refused)
     path = data_place.pointer()
     path.parent.mkdir(parents=True, exist_ok=True)
-    old = path.with_name(data_place.OLD_POINTER)
     done = subprocess.CompletedProcess(["git", "rev-parse"], 128, "", whole_error)
     monkeypatch.setattr(data_place, "_top", lambda root: root)
     monkeypatch.setattr(data_place, "_git", lambda *_args: done)
     if site == "parse":
         path.write_text("{")
-    if site == "move":
-        old.write_text("{}\n")
     act = {
         "parse": lambda: data_place._parse(path),  # noqa: SLF001 - the pointer's own read
         "write": lambda: data_place._write({}),  # noqa: SLF001 - the pointer's own write
-        "move": lambda: data_place._move_old(path, held=True),  # noqa: SLF001 - the old pointer's move
         "common": lambda: data_place._common(tmp_path),  # noqa: SLF001 - the Git folder lookup alone
     }[site]
     with pytest.raises(data_repo.DataRepoError) as raised:
@@ -199,7 +195,6 @@ def test_a_pointer_or_git_folder_that_cannot_be_read_or_written_says_the_whole_e
     said = {
         "parse": f"{path} names no repository: JSONDecodeError: {raised.value.__cause__}",
         "write": f"the pointer {path} could not be written: OSError: {whole_error}",
-        "move": f"the pointer {old} could not be moved to {path}: OSError: {whole_error}",
         "common": (
             f"the Git folder of {tmp_path.resolve()} cannot be found: CalledProcessError: "
             f"Command '['git', 'rev-parse']' returned non-zero exit status 128.\n{whole_error}"
@@ -241,7 +236,7 @@ def test_a_disk_failure_while_cloning_is_said_kept_and_retried(url: str, monkeyp
     machine = SimpleNamespace(
         stopping=Stopping(),
         say=said.append,
-        carry=lambda: done.append("carry"),
+        catch_up_settings=lambda: done.append("catch up"),
         retry=lambda: done.append("retry"),
         unshared="",
     )
@@ -257,7 +252,7 @@ def test_a_disk_failure_while_cloning_is_said_kept_and_retried(url: str, monkeyp
         f"shared data: cloned {url} into {data_place.default()}",
     ]
     kept = {"remote": url, "failed": why} if why else {"remote": url}
-    assert (seen, done, machine.unshared) == ([(kept, [], False)], ["carry", "retry"], "")  # cleared once cloned
+    assert (seen, done, machine.unshared) == ([(kept, [], False)], ["catch up", "retry"], "")  # cleared once cloned
 
 
 def test_a_checkout_named_like_a_clone_leftover_is_kept_when_the_pointer_names_it(url: str) -> None:
@@ -370,7 +365,7 @@ def test_the_host_clones_a_remote_only_pointer_in_the_background_then_loads_the_
     machine = SimpleNamespace(
         stopping=Stopping(),
         say=said.append,
-        carry=lambda: done.append("carry"),
+        catch_up_settings=lambda: done.append("catch up"),
         retry=lambda: done.append("retry"),
         unshared="",
     )
@@ -379,7 +374,7 @@ def test_the_host_clones_a_remote_only_pointer_in_the_background_then_loads_the_
     serve._cloning(machine)  # noqa: SLF001
     assert said[1].startswith(f"shared data: DataRepoError: cloning {gone} failed")
     assert said[2:] == [f"shared data: cloned {gone} into {data_place.default()}"]
-    assert done == ["carry", "retry"]
+    assert done == ["catch up", "retry"]
     assert record() == {"repository": str(data_place.default().resolve()), "remote": gone}
 
 

@@ -303,33 +303,6 @@ def test_a_pointer_to_no_repository_stops_delivery(tmp_path: Path, repo, monkeyp
         Store.open(repo)
 
 
-def test_the_old_common_pointer_moves_to_data_once_and_a_data_pointer_wins(shared, repo, caplog) -> None:
-    root, _ = shared
-    home = data_place.pointer().parent
-    (home / "data.json").rename(home / "common.json")
-    said = (home / "common.json").read_text()
-
-    with caplog.at_level("WARNING", logger=data_repo.__name__):
-        assert Store.open(repo).shared == data_repo.DataRepo(root)
-        assert Store.open(repo).shared == data_repo.DataRepo(root)
-    assert ((home / "data.json").read_text(), (home / "common.json").exists()) == (said, False)
-    assert sorted(p.name for p in home.iterdir()) == ["data.json", "data.lock", "projects"]  # no temporary file left
-    assert [r.getMessage() for r in caplog.records] == [
-        f"moved the shared repository's pointer {home / 'common.json'} to {home / 'data.json'}"
-    ]
-    (home / "common.json").write_text(json.dumps({"repository": "/elsewhere"}))  # the new pointer wins; old kept
-    assert (data_repo.locate(), (home / "common.json").exists()) == (data_repo.DataRepo(root), True)
-
-
-def test_the_old_common_pointer_is_read_while_another_writer_holds_the_lock(shared) -> None:
-    root, _ = shared
-    home = data_place.pointer().parent
-    (home / "data.json").rename(home / "common.json")
-    with data_place.pointer_lock():
-        assert data_repo.locate() == data_repo.DataRepo(root)
-    assert (home / "common.json").exists()
-
-
 def test_the_cli_records_the_shared_repository_and_refuses_a_plain_folder(tmp_path: Path, repo) -> None:
     plain, local = tmp_path / "plain", tmp_path / "local-data"
     plain.mkdir()
@@ -339,7 +312,6 @@ def test_the_cli_records_the_shared_repository_and_refuses_a_plain_folder(tmp_pa
     refused = f"Not set: DataRepoError: {plain.resolve()} is not a git repository's top folder"
     assert cli.show_data(plain) == (1, refused)
     home = data_place.pointer().parent
-    (home / "common.json").write_text(json.dumps({"repository": str(tmp_path / "gone")}))
     assert str(local) in cli.show_data(local)[1]
     assert sorted(p.name for p in home.iterdir()) == ["data.json", "data.lock"]
     assert data_repo.locate() == data_repo.DataRepo(local.resolve())

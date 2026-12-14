@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 CONFIG, CLAIM, MEMORY = "config.json", "repository", "memory"
 LOCK = "owlbear-delivery.lock"  # in the checkout's Git folder
 VIEW = "OWLBEAR_DATA"  # the host's view for its runners: the repository's path, or empty for none
-# Delivery's locks, temporary files, retained calibration screenshots and the backlog migration's journal
-EXCLUDE = (".*.lock", ".tmp-*", "*/visual/*/*.png", ".backlog-migration.json")
+# Delivery's locks, temporary files and retained calibration screenshots
+EXCLUDE = (".*.lock", ".tmp-*", "*/visual/*/*.png")
 # Git never combines two versions of one decision file, in any rebase of the checkout: such a rebase stops (TD-424)
 ATTRIBUTES = ("**/decisions/*.md -merge",)
 GIT_SECONDS, LOCK_SECONDS, SAVE_SECONDS, PENDING_SECONDS = 10, 20, 45, 4  # a save answers within the page's 60 s

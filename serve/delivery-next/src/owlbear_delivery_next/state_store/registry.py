@@ -9,14 +9,15 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING
 
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from owlbear_delivery_next.change_contracts.models import Record
 from owlbear_delivery_next.git.command_failure import failure
@@ -32,11 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 MACHINE, LOCK = project_home.MACHINE, "machine.lock"
-MACHINE_FORMAT = 9  # 2: the machine's own settings (TD-243, TD-288, TD-300); 3: its sessions (TD-336); 4: `active`;
-# 5: one curation setting per trigger; 6: settings inherit Global's and were moved there once (the owner, 2026-10-23);
-# 7: Improvement's machine settings: the budgets, Retro's triggers and the enrolled chats (2026-10-25);
-# 8: no daily credit budgets; the Retro and paid replay run credit limits (2026-10-27);
-# 9: the three update check intervals (D-01M63CCVRK8ZKFENY9F4A2K11A)
+MACHINE_FORMAT = 9
 STALE = "the machine settings changed since this page loaded them"
 
 
@@ -55,34 +52,7 @@ class Project(Record):
 class Settings(MachineValues):
     """This machine's own settings, each overriding Global's; changed only in Settings → This machine."""
 
-    model_config = ConfigDict(extra="forbid", strict=False)  # machine.json as earlier formats wrote it
-
-    @model_validator(mode="before")
-    @classmethod
-    def _one_switch(cls, data: object) -> object:
-        """Format 4's one switch for both triggers becomes their two settings: on, or on even while paused."""
-        if isinstance(data, dict) and "curate_while_paused" in data:
-            data = dict(data)
-            both = "paused" if TypeAdapter(bool).validate_python(data.pop("curate_while_paused")) else "on"
-            data.setdefault("curate_after_merge", both)
-            data.setdefault("curate_when_idle", both)
-        return data
-
-
-DAILY = ("spotter_budget", "retro_budget", "retro_verbose_cap")  # format 7's daily credit budgets
-BUDGETS_GONE = 8  # the format without them
-_BUDGET: TypeAdapter[int | None] = TypeAdapter(Annotated[int, Field(ge=0)] | None)  # as format 7 read them: lax
-
-
-def _budgets_dropped(settings: object) -> object:
-    """Format 7's daily budgets leave *settings* (D-01M5XCD49YHHR1NQKKY8TQD0C3); one format 7 refused is refused."""
-    if not isinstance(settings, dict) or not any(k in settings for k in DAILY):
-        return settings
-    settings = dict(settings)
-    for key in DAILY:
-        if key in settings:
-            _BUDGET.validate_python(settings.pop(key))
-    return settings
+    model_config = ConfigDict(extra="forbid", strict=False)
 
 
 class Machine(Record):
@@ -97,19 +67,14 @@ class Machine(Record):
     @model_validator(mode="before")
     @classmethod
     def _stored_settings(cls, data: object) -> object:
-        """Drop parked keys on read and remove daily budgets from pre-format-8 settings.
-
-        From format 8 on, a budget is an unknown field and refused.
-        """
+        """Ignore parked settings and retired move fields on read."""
         if not isinstance(data, dict):
             return data
         data = dict(data)
         for key in ("settings_moved", "settings_moving", "settings_pending", "global_written"):
             data.pop(key, None)
-        old = isinstance(found := data.get("format", 1), int) and found < BUDGETS_GONE
         if isinstance(values := data.get("settings"), dict):
-            kept = {key: value for key, value in values.items() if key not in PARKED_MACHINE_KEYS}
-            data["settings"] = _budgets_dropped(kept) if old else kept
+            data["settings"] = {key: value for key, value in values.items() if key not in PARKED_MACHINE_KEYS}
         return data
 
 
@@ -134,7 +99,7 @@ def locked() -> Iterator[None]:
 
 
 def load() -> Machine:
-    """The registry; empty before the first project, refused when another release wrote a newer one."""
+    """Read the current machine registry, or return an empty one before the first save."""
     path = _home() / MACHINE
     try:
         raw = path.read_text()
@@ -143,6 +108,15 @@ def load() -> Machine:
     except (OSError, ValueError) as exc:
         msg = f"{path} is unreadable: {failure(exc)}"
         raise RegistryError(msg) from exc
+    # Check the version before validating fields that older formats may store differently.
+    with contextlib.suppress(json.JSONDecodeError):
+        data = json.loads(raw)
+        if isinstance(data, dict) and type(version := data.get("format")) is int and version < MACHINE_FORMAT:
+            msg = (
+                f"{path} has format {version}, older than {MACHINE_FORMAT}: "
+                "OwlBear v2.56 is the last version that reads it"
+            )
+            raise RegistryError(msg)
     try:
         machine = Machine.model_validate_json(raw)
     except ValidationError as exc:

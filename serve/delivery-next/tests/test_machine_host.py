@@ -674,12 +674,9 @@ def test_shared_data_notice_needs_a_usable_configured_checkout_not_absence_or_a_
     data_place.pointer().write_text(json.dumps({"repository": str(tmp_path / "missing")}))
     assert data_place.describe().kind == "problem"
     assert http.get("/api/next/projects").json()["unshared"] == noticed
-    data_place.pointer().unlink()
-    legacy = data_place.pointer().with_name(data_place.OLD_POINTER)
-    legacy.write_text(json.dumps({"repository": str(clone(tmp_path / "data"))}))
+    data_place.pointer().write_text(json.dumps({"repository": str(clone(tmp_path / "data"))}))
     assert http.get("/api/next/projects").json()["unshared"] == ""
     assert data_place.pointer().is_file()
-    assert not legacy.exists()  # describe retains its one-time migration
 
 
 def test_a_failed_pass_loading_projects_again_is_kept_whole_until_one_passes(
@@ -1089,15 +1086,6 @@ def test_a_rename_is_refused_while_memory_curation_works_in_the_folder_and_passe
     moved = http.put(f"/p/{p['id']}/api/next/config/folder", json={"name": "acme-shop"})
     assert (busy.status_code, "memory curation of shop" in busy.json()["detail"], still) == (409, True, True)
     assert (moved.status_code, (data.root / "acme-shop" / "memory").is_dir()) == (200, True)
-
-
-@pytest.mark.parametrize(("old", "both"), [(False, "on"), (True, "paused"), ("false", "on"), ("true", "paused")])
-def test_format_4s_one_curation_switch_becomes_a_setting_per_trigger(old, both) -> None:
-    raw = {"channel": "minor", "update_when_idle": True, "update_while_paused": True, "curate_while_paused": old,
-           "sessions": 4}  # fmt: skip
-    settings = registry.Settings.model_validate(raw)
-    assert (settings.curate_after_merge, settings.curate_when_idle) == (both, both)
-    assert "curate_while_paused" not in settings.model_dump()
 
 
 CHAT_USE = {chat_contract.HEADER: str(chat_contract.CHAT), "x-owlbear-use": "chat"}

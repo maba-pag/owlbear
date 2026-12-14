@@ -35,10 +35,7 @@ from owlbear_delivery_next.local_system import data_place, data_repo, local_home
 from owlbear_delivery_next.project_host import host
 from owlbear_delivery_next.settings import ci_consent, profile, roles
 from owlbear_delivery_next.settings.config import Agent, Layer
-from owlbear_delivery_next.state_store import (
-    backlog_migrate,
-    github_writer,
-)
+from owlbear_delivery_next.state_store import github_writer
 from owlbear_delivery_next.state_store.backlog import Backlog, BacklogError
 from owlbear_delivery_next.state_store.store import Store, StoreError
 
@@ -191,11 +188,6 @@ def show_profile(
 
 def add_backlog(store: Store, a: argparse.Namespace) -> int:
     """Add a finding to the backlog issues (TD-84, TD-103), or count up the entry it repeats; print which."""
-    if a.action == "migrate":
-        if store.shared is None:
-            sys.stdout.write("no shared repository is set up: nothing to migrate\n")
-            return 1
-        return backlog_migrate.migrate(store.shared, lambda said: sys.stdout.write(said + "\n"))
     try:
         entry, new = Backlog.of(store).add(a.title, a.text, a.source, a.evidence)
     except (BacklogError, data_repo.DataRepoError) as exc:
