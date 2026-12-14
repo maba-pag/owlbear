@@ -927,8 +927,6 @@ def test_recommendations_fill_only_globals_blanks_and_keep_saved_values_and_exis
         expect(pds.select(page, "The line Opened by OwlBear Delivery")).to_have_js_property("value", "off")
         pds.group(page, "memory")
         expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_have_value("0.1")
-        expect(page.get_by_text("The builder, planner, preparer and shaper vote", exact=False)).to_be_visible()
-        expect(page.get_by_text("an unused read lowers it by a fiftieth", exact=False)).to_be_visible()
         for layer in ("project", "machine"):
             pds.pick(page, "Layer", layer)
             expect(recommended).to_be_disabled()

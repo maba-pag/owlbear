@@ -81,7 +81,7 @@ _WORKSPACE_MARKER = Path(".owlbear")
 MEMORY_DIR_ENV = "OWLBEAR_MEMORY_DIR"  # an explicit store, such as a project's folder in the shared repository
 MEMORY_GLOBAL_ENV = "OWLBEAR_MEMORY_GLOBAL_DIR"  # the shared repository's Global memory, read only (TD-241)
 MEMORY_AGENTS_ENV = "OWLBEAR_MEMORY_AGENTS"  # comma-separated agents a curated scope may name without a reviewed entry
-MEMORY_VOTER_ENV = "OWLBEAR_MEMORY_VOTER"
+MEMORY_VOTER_ENV = "OWLBEAR_MEMORY_VOTER"  # the work a Delivery step's votes count under, as Delivery names it
 _Title = Annotated[str, Field(min_length=1)]
 _Content = Annotated[str, Field(max_length=1024)]
 _Confidence = Annotated[float, Field(ge=0.7, le=1.0)]
@@ -117,7 +117,7 @@ class AppContext:
     global_dir: Path | None = None  # the shared repository's Global memory, read beside the store and never written
     global_engine: MemoryEngine | None = None  # opened once ``global_dir`` exists; Make global may create it later
     agents: frozenset[str] = frozenset()  # agents curate_memory may scope to without another reviewed entry
-    voter: str = ""
+    voter: str = ""  # the bound voter of assess_memories; without it, as in a chat, the passed task ID counts
 
 
 def memory_dir() -> Path:
@@ -325,9 +325,9 @@ async def assess_memories(
     assessments: Annotated[list[AssessmentItem], Field(min_length=1)],
     task_id: AssessmentTaskId,
 ) -> dict[str, Any]:  # pragma: no cover
-    """Vote once for each lesson you read in full. Use the id and revision from its block.
+    """Vote on each lesson you read in full, with the id and revision from its block.
 
-    Skip titles and do not retry refusals.
+    A lesson you saw only as a title gets no vote. An item that is refused needs no second try.
 
     outstanding: The guidance was genuinely great for this task.
     unremarkable: It was applied or referenced and was adequate. Confirming your approach counts as a reference.

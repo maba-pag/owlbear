@@ -49,7 +49,7 @@ MEMORY_MODULE = "owlbear_memory_mcp"  # the memory server's package
 MEMORY_DIR = "OWLBEAR_MEMORY_DIR"  # the memory server's store folder
 MEMORY_GLOBAL = "OWLBEAR_MEMORY_GLOBAL_DIR"  # the shared repository's Global memory, read beside it (TD-241)
 MEMORY_AGENTS = "OWLBEAR_MEMORY_AGENTS"  # the agents a curated memory may be scoped to without a reviewed witness
-MEMORY_VOTER = "OWLBEAR_MEMORY_VOTER"
+MEMORY_VOTER = "OWLBEAR_MEMORY_VOTER"  # the work a step's lesson votes count under
 COPILOT_HOME = "COPILOT_HOME"  # the Copilot runtime's user folder, when not ~/.copilot
 
 
