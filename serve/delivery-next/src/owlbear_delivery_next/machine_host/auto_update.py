@@ -76,12 +76,8 @@ class Auto:
 
     def permitted(self) -> bool:
         """Whether the machine's settings let it update by itself now (TD-288)."""
-        try:
-            settings = machine_settings.current()
-        except registry.RegistryError as exc:
-            self._problem("reading settings", failure(exc))
-            return False
-        self._problem("reading settings", "" if settings.notice == machine_settings.NO_SHARED else settings.notice)
+        settings = machine_settings.current()
+        self._problem("reading settings", settings.notice)
         return settings.update_when_idle is True and (not self.machine.paused or settings.update_while_paused is True)
 
     def _allowed(self) -> bool:

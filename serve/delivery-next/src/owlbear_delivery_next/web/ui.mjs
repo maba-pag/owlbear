@@ -382,7 +382,7 @@ function updating(update) {
 
 export async function runUpdates() {
   const yes = await window.ask({ title: "Run updates now?",
-    now: "OwlBear installs the newest version of this machine's channel beside the running one and checks it.",
+    now: "OwlBear installs the newest version of the selected update channel beside the running one and checks it.",
     then: "Once no step or check environment runs, it switches to that version; this page "
       + "keeps working and says once which version runs.",
     after: "Delivery stays paused or running as it is.", instead: "OwlBear keeps running this version.",

@@ -22,7 +22,7 @@ from owlbear_delivery_next.runtimes import model_choices, settings_read, setting
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
 from owlbear_delivery_next.state_store import machine_settings, registry
-from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, Store, read_layer
+from owlbear_delivery_next.state_store.store import Store, read_layer
 
 from .test_config_api import offered_model, prices
 from .test_config_pending_supersede import refuse_config_once
@@ -231,9 +231,7 @@ def test_each_layer_keeps_its_own_drafts_and_a_save_sends_only_the_shown_layer(s
         options = pds.select(page, "Layer").locator("p-select-option")
         expect(options.filter(has_text="synced to shared repository")).to_have_count(2)
         expect(page.locator("#storage-note")).to_contain_text("Save commits and pushes")
-        pds.pick(page, "Layer", "machine")
-        expect(page.locator("#storage-note")).to_contain_text("local files, never pushed")
-        pds.pick(page, "Layer", "project")
+        expect(options.filter(has_text="This machine")).to_have_count(0)
         rounds = page.get_by_label("Rounds at most, builder")
         rounds.fill("4")
         pds.pick(page, "Layer", "global")
@@ -244,7 +242,7 @@ def test_each_layer_keeps_its_own_drafts_and_a_save_sends_only_the_shown_layer(s
         pds.pick(page, "Layer", "project")
         expect(rounds).to_have_value("4")
         expect(page.locator("#pending")).to_have_text(
-            "Unsaved: Task reviews (builder) · Rounds at most: no override → 4. All projects: 1 more unsaved."
+            "Unsaved: Task reviews (builder) · Rounds at most: no override → 4. Global: 1 more unsaved."
         )
         expect(page.locator("#save")).to_have_attribute("variant", "primary")
         pds.group(page, "checks")
@@ -628,7 +626,7 @@ Response.prototype.json = function () {
 @pytest.mark.browser
 def test_models_arriving_while_a_model_name_is_typed_wait_until_the_field_is_left(store, monkeypatch, pds) -> None:
     """Sol, TD-264: the offered models replace the typed field only once the owner leaves it."""
-    _layered(store, monkeypatch, GLOBAL, {}, {})
+    _layered(store, monkeypatch, GLOBAL, {})
     with browsing(monkeypatch, pds) as (page, base):
         page.add_init_script(MODELS_HANDLED)
         held = hold_first(page, "**/config/models")
@@ -851,12 +849,11 @@ def test_recommended_values_show_without_drafts_and_only_explicit_edits_are_save
     assert set(store.read_config().agents) == {"builder", "reviewer"}
 
 
-def _layered(store: Store, monkeypatch, glob: dict, machine: dict, project: dict) -> None:
+def _layered(store: Store, monkeypatch, glob: dict, project: dict) -> None:
     """Supply saved overrides on each layer without the test base."""
     monkeypatch.setattr(config, "BASE", None)
     monkeypatch.setattr(machine_settings, "BASE", None)
     for path, model, values in ((store.global_path, config.GlobalLayer, glob),
-                                (store.machine_path, config.MachineLayer, machine),
                                 (store.config_path, config.Layer, project)):  # fmt: skip
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(model.model_validate(values).model_dump_json())
@@ -875,8 +872,8 @@ def test_global_saves_only_explicit_drafts_and_keeps_saved_values_and_other_laye
         "sessions": 3, "pr_marker": False, "pr_labels": [], "load_user_memory": False,
         "agents": {"builder": {"minutes": 55}},
     }  # fmt: skip
-    _layered(store, monkeypatch, saved, {"sessions": 5}, {"sessions": 6})
-    paths = {"project": store.config_path, "machine": store.machine_path, "global": store.global_path}
+    _layered(store, monkeypatch, saved, {"sessions": 6})
+    paths = {"project": store.config_path, "global": store.global_path}
     before = {name: path.read_bytes() for name, path in paths.items()}
     with settings_page(store, pds) as page:
         pds.pick(page, "Layer", "global")
@@ -898,9 +895,8 @@ def test_global_saves_only_explicit_drafts_and_keeps_saved_values_and_other_laye
         expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_have_attribute(
             "placeholder", "recommended (0.1)"
         )
-        for layer in ("project", "machine"):
-            pds.pick(page, "Layer", layer)
-            expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_have_value("0.1")
+        pds.pick(page, "Layer", "project")
+        expect(page.get_by_label(MEMORY_LABELS["outstanding_boost"])).to_have_value("0.1")
         pds.pick(page, "Layer", "global")
         expect(page.locator("#pending")).to_have_text(pending)
         page.locator("#save").click()
@@ -909,18 +905,20 @@ def test_global_saves_only_explicit_drafts_and_keeps_saved_values_and_other_laye
         pds.group(page, "agents")
         expect(page.get_by_label("Minutes per session, quality-judge")).to_have_value("")
         assert {name: path.read_bytes() for name, path in paths.items()} == before
-        _saved(page, pds, "Save global defaults", "the global")
+        _saved(page, pds, "Save Global settings", "Global")
     written = json.loads(paths["global"].read_text())
     assert written["memory"] is None
     assert written["agents"]["builder"]["minutes"] == 66
     assert "quality-judge" not in written["agents"]
     assert (written["sessions"], written["load_user_memory"]) == (None, False)
     assert (written["pr_marker"], written["pr_labels"]) == (False, [])
-    assert all(paths[name].read_bytes() == before[name] for name in ("project", "machine"))
+    assert paths["project"].read_bytes() == before["project"]
 
 
 @pytest.mark.browser
 def test_unshared_storage_scope(tmp_path, monkeypatch, pds) -> None:
+    monkeypatch.setattr(config, "BASE", None)
+    monkeypatch.setattr(machine_settings, "BASE", None)
     project = registry.register(clone(tmp_path / "alpha"))
     with browsing(monkeypatch, pds) as (page, base):
         page.goto(f"{base}/config?project={project.id}#token=t")
@@ -928,11 +926,25 @@ def test_unshared_storage_scope(tmp_path, monkeypatch, pds) -> None:
         expect(page.locator("#storage-note")).to_contain_text("This Mac only: project settings stay local")
         expect(pds.select(page, "Layer").locator('p-select-option[value="project"]')).to_contain_text("this Mac only")
         expect(pds.select(page, "Layer").locator('p-select-option[value="global"]')).to_have_attribute("disabled", "")
+        expect(pds.select(page, "Layer").locator('p-select-option[value="machine"]')).to_have_count(0)
         expect(page.locator("#scope-note")).to_contain_text("No shared settings location")
         page.get_by_label("Agent sessions at once in one project").fill("3")
         page.locator("#save").click()
         expect(pds.modal(page)).to_contain_text("on this Mac only (no shared repository is set up)")
         pds.answer(page, "Keep editing")
+        pds.group(page, "this-machine")
+        for key, value in {
+            "channel": "minor",
+            "update_when_idle": "true",
+            "update_while_paused": "true",
+            "curate_after_merge": "on",
+            "curate_when_idle": "on",
+            "sessions": "4",
+            "update_check_hours_owlbear": "3",
+        }.items():
+            field = page.locator(f"#machine-{key}")
+            expect(field).to_have_attribute("disabled", "")
+            expect(field).to_have_js_property("value", value)
 
 
 def _option(page, pds, label: str) -> Any:
@@ -950,14 +962,13 @@ def test_preview_and_clear_controls_follow_the_shown_layer(store, pds, monkeypat
     """#809: the line under a setting says what saving the shown layer would give, from the layers as they are saved
     and that layer's own edits; another layer's edits never show there."""
     builder = {"max_rounds": 3, "last_round_at": 1, "ask_owner_at": 4}
-    glob = GLOBAL | {"agents": {"builder": GLOBAL["agents"]["builder"] | builder}}
+    glob = GLOBAL | {"pr_labels": ["m"], "agents": {"builder": GLOBAL["agents"]["builder"] | builder}}
     final = {"max_rounds": 2, "last_round_at": 1, "ask_owner_at": 3}
-    machine = {"sessions": 3, "pr_labels": ["m"]}
-    _layered(store, monkeypatch, glob, machine, {"sessions": 4, "pr_marker": False, "final_review": final})
+    _layered(store, monkeypatch, glob, {"sessions": 4, "pr_marker": False, "final_review": final})
     with settings_page(store, pds) as page:
         sessions, line = page.get_by_label(SESSIONS), _in_use(page, "set-sessions")
         sessions.fill("")
-        expect(line).to_have_text("in use: 3, from this machine")
+        expect(line).to_have_text("in use: 2, from global")
         sessions.fill("6")
         expect(line).to_have_text("in use: 6, from this project")
         pds.pick(page, "Layer", "global")
@@ -967,9 +978,8 @@ def test_preview_and_clear_controls_follow_the_shown_layer(store, pds, monkeypat
           const { preview } = await import("/assets/page/config/layers.mjs");
           const results = [];
           for (const [layer, key, value, path] of [
-            ["machine", "sessions", "6", "sessions"],
             ["global", "sessions", "7", "sessions"],
-            ["machine", "pr_labels", "", "pr_labels"],
+            ["global", "pr_labels", "", "pr_labels"],
             ["global", "builder.max_findings", "5", "final_review.max_findings"],
             ["project", "pr_marker", "", "pr_marker"]
           ]) {
@@ -982,7 +992,6 @@ def test_preview_and_clear_controls_follow_the_shown_layer(store, pds, monkeypat
           return results;
         }""")
         assert results == [
-            {"value": 4, "from": "project"},
             {"value": 4, "from": "project"},
             {"value": [], "from": "default"},
             {"value": 5, "from": "builder"},
@@ -999,19 +1008,17 @@ def test_preview_and_clear_controls_follow_the_shown_layer(store, pds, monkeypat
         pds.group(page, "checks")
         expect(_option(page, pds, "Merge method")).to_have_text("recommended (squash)")
         expect(page.get_by_label(LABELS)).to_have_attribute("placeholder", "recommended (none)")
-        for layer, placeholder in (("machine", "inherit (none)"), ("project", "inherit (m)")):
-            pds.pick(page, "Layer", layer)
-            expect(page.locator("main p-text[color='warning']")).to_have_count(0)
-            expect(page.get_by_label(LABELS)).to_have_attribute("placeholder", placeholder)
+        pds.pick(page, "Layer", "project")
+        expect(page.locator("main p-text[color='warning']")).to_have_count(0)
+        expect(page.get_by_label(LABELS)).to_have_attribute("placeholder", "inherit (m)")
 
 
 def memory_restrictions_keep_saved_values_while_global_is_drafted(page, pds) -> None:
     purge = page.get_by_label(MEMORY_LABELS["purge_days"])
-    for layer in ("project", "machine"):
-        pds.pick(page, "Layer", layer)
-        expect(purge).to_be_disabled()
-        expect(purge).to_have_value("7")
-        expect(page.locator("#set-memory-purge_days")).to_contain_text("Edit on Global")
+    pds.pick(page, "Layer", "project")
+    expect(purge).to_be_disabled()
+    expect(purge).to_have_value("7")
+    expect(page.locator("#set-memory-purge_days")).to_contain_text("Edit on Global")
     pds.pick(page, "Layer", "global")
     purge.fill("8")
     pds.pick(page, "Layer", "project")
@@ -1028,7 +1035,7 @@ def memory_restrictions_keep_saved_values_while_global_is_drafted(page, pds) -> 
 def test_the_curator_threshold_shows_read_only_with_its_value_off_global(store, pds, monkeypatch) -> None:
     """#809: every layer shows the curator's threshold; one that can't hold it shows the saved value read-only, with
     its in-use line and source. A direct address focuses the row; Global's unsaved edit stays Global's."""
-    _layered(store, monkeypatch, GLOBAL | {"memory": {"purge_days": 7}}, {}, {})
+    _layered(store, monkeypatch, GLOBAL | {"memory": {"purge_days": 7}}, {})
     with settings_page(store, pds) as page:
         threshold = page.get_by_label("Curator's confidence threshold in percent (50 to 100)")
         row, line = page.locator("#set-curator_threshold"), _in_use(page, "set-curator_threshold")
@@ -1049,20 +1056,19 @@ def test_the_curator_threshold_shows_read_only_with_its_value_off_global(store, 
         expect(threshold).to_be_enabled()
         expect(row).not_to_contain_text("Edit on Global")
         threshold.fill("90")
-        _saved(page, pds, "Save global defaults", "the global")
-        for layer in ("project", "machine"):
-            pds.pick(page, "Layer", layer)
-            expect(threshold).to_be_disabled()
-            expect(threshold).to_have_value("90")
-            expect(line).to_have_text("in use: 90, from global")
-            expect(row).to_contain_text("Edit on Global")
+        _saved(page, pds, "Save Global settings", "Global")
+        pds.pick(page, "Layer", "project")
+        expect(threshold).to_be_disabled()
+        expect(threshold).to_have_value("90")
+        expect(line).to_have_text("in use: 90, from global")
+        expect(row).to_contain_text("Edit on Global")
         pds.pick(page, "Layer", "global")
         threshold.fill("95")
         expect(line).to_have_text("in use: 95, from global")
         pds.pick(page, "Layer", "project")
         expect(threshold).to_have_value("90")
         expect(line).to_have_text("in use: 90, from global")
-        expect(page.locator("#pending")).to_contain_text("All projects: 1 more unsaved")  # Global's edit is kept
+        expect(page.locator("#pending")).to_contain_text("Global: 1 more unsaved")  # Global's edit is kept
 
 
 INSTRUCTIONS, SKILLS = "Your instructions in Delivery steps", "Your skills in Delivery steps"
@@ -1074,7 +1080,8 @@ USER_KEYS = ("load_user_instructions", "load_user_skills", "load_user_memory")
 def _saved(page, pds, button: str, whose: str) -> None:
     page.locator(".bar").get_by_role("button", name=button).click()
     pds.answer(page, button)
-    expect(page.locator("#status")).to_have_text(f"Saved {whose} settings. They apply to the next session.")
+    suffix = "" if whose == "Global" else " They apply to the next session."
+    expect(page.locator("#status")).to_have_text(f"Saved {whose} settings.{suffix}")
 
 
 def _saved_by_keyboard(page, pds, button: str, whose: str) -> None:
@@ -1087,7 +1094,8 @@ def _saved_by_keyboard(page, pds, button: str, whose: str) -> None:
         page.keyboard.press("Tab")
         assert page.evaluate(f"{inside} || document.activeElement === document.body")
     pds.answer(page, button)
-    expect(page.locator("#status")).to_have_text(f"Saved {whose} settings. They apply to the next session.")
+    suffix = "" if whose == "Global" else " They apply to the next session."
+    expect(page.locator("#status")).to_have_text(f"Saved {whose} settings.{suffix}")
     page.wait_for_function("document.activeElement?.closest('.bar') !== null", timeout=5000)
 
 
@@ -1129,7 +1137,7 @@ def test_the_github_account_shows_the_account_it_resolves_to_in_each_layer(store
         field.fill("repository-owner")
         expect(_in_use(page, "set-github_account")).to_have_text(f"in use: {FALLBACK}, from global")
         expect(page.locator("#pending")).to_have_text("Unsaved: GitHub account: no override → repository-owner.")
-        _saved_by_keyboard(page, pds, "Save global defaults", "the global")
+        _saved_by_keyboard(page, pds, "Save Global settings", "Global")
         pds.pick(page, "Layer", "project")
         expect(field).to_have_attribute("placeholder", "inherit (repository-owner)")
         field.fill("octo-writer")
@@ -1282,7 +1290,7 @@ MEMORY_VALUES = {
 @pytest.mark.browser
 def test_every_memory_value_is_saved_to_global_exactly_and_shown_again_after_a_reload(store, pds, monkeypatch) -> None:
     """Global overrides preserve the owner's decimals and zero, and blank clears the saved value."""
-    _layered(store, monkeypatch, GLOBAL, {}, {})
+    _layered(store, monkeypatch, GLOBAL, {})
     with settings_page(store, pds) as page:
         url = page.url.split("#")[0]
         pds.pick(page, "Layer", "global")
@@ -1299,7 +1307,7 @@ def test_every_memory_value_is_saved_to_global_exactly_and_shown_again_after_a_r
         expect(page.locator("#groups a[href='#memory'] p-tag")).to_have_text("4 unsaved")
         expect(page.locator("#groups a[href='#guardrails'] p-tag")).to_have_count(0)
         expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['preflight_cap']}: no override → 3")
-        _saved(page, pds, "Save global defaults", "the global")
+        _saved(page, pds, "Save Global settings", "Global")
         assert json.loads(store.global_path.read_text())["memory"] == MEMORY_VALUES
 
         page.goto(f"{url}&layer=global#memory")  # a reload shows what the file holds
@@ -1310,7 +1318,7 @@ def test_every_memory_value_is_saved_to_global_exactly_and_shown_again_after_a_r
         page.get_by_label(MEMORY_LABELS["preflight_cap"]).fill("")  # blank clears it again
         expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['purge_days']}: 14 → 0")
         expect(page.locator("#pending")).to_contain_text(f"{MEMORY_LABELS['preflight_cap']}: 3 → no override")
-        _saved(page, pds, "Save global defaults", "the global")
+        _saved(page, pds, "Save Global settings", "Global")
     assert json.loads(store.global_path.read_text())["memory"] == MEMORY_VALUES | {
         "purge_days": 0,
         "preflight_cap": None,
@@ -1319,7 +1327,7 @@ def test_every_memory_value_is_saved_to_global_exactly_and_shown_again_after_a_r
 
 @pytest.mark.browser
 def test_a_refused_memory_save_keeps_the_typed_values_and_says_why(store, pds, monkeypatch) -> None:
-    _layered(store, monkeypatch, GLOBAL, {}, {})
+    _layered(store, monkeypatch, GLOBAL, {})
     before = store.global_path.read_bytes()
     with settings_page(store, pds) as page:
         pds.pick(page, "Layer", "global")
@@ -1327,8 +1335,8 @@ def test_a_refused_memory_save_keeps_the_typed_values_and_says_why(store, pds, m
         wrong = page.get_by_label(MEMORY_LABELS["preflight_cap"])
         wrong.fill("0")  # the cap is at least 1
         page.get_by_label(MEMORY_LABELS["preflight_budget"]).fill("1200")
-        page.locator(".bar").get_by_role("button", name="Save global defaults").click()
-        pds.answer(page, "Save global defaults")
+        page.locator(".bar").get_by_role("button", name="Save Global settings").click()
+        pds.answer(page, "Save Global settings")
         expect(page.locator("#error")).to_be_visible()
         expect(page.locator("#error")).to_contain_text("preflight_cap")
         expect(wrong).to_have_value("0")
@@ -1340,7 +1348,7 @@ def test_a_refused_memory_save_keeps_the_typed_values_and_says_why(store, pds, m
 @pytest.mark.browser
 def test_a_global_save_not_recorded_as_seen_says_why_whole(store, pds, monkeypatch, whole_error) -> None:
     """#971 P16: the save stands; its notice says whole why the next read may take it for a change from elsewhere."""
-    _layered(store, monkeypatch, GLOBAL, {}, {})
+    _layered(store, monkeypatch, GLOBAL, {})
     seen = local_home.root() / settings_seen.NAME
     seen.parent.mkdir(parents=True, exist_ok=True)
     seen.write_text(settings_seen.Seen(seen={}).model_dump_json())  # a read has recorded Global as found
@@ -1350,7 +1358,7 @@ def test_a_global_save_not_recorded_as_seen_says_why_whole(store, pds, monkeypat
 
     def write(path: Path, text: str) -> None:
         if path == seen and refusing:
-            store.machine_path.write_text(
+            store.config_path.write_text(
                 json.dumps(
                     {
                         "format": CONFIG_FORMAT,
@@ -1373,7 +1381,7 @@ def test_a_global_save_not_recorded_as_seen_says_why_whole(store, pds, monkeypat
         pds.group(page, "agents")
         page.get_by_label("Minutes per session, builder").fill("50")
         with page.expect_response("**/config/global") as saved:
-            _saved(page, pds, "Save global defaults", "the global")
+            _saved(page, pds, "Save Global settings", "Global")
         said = f"The saved Global values could not be recorded as seen: OSError: [Errno 28] {whole_error}\nNOTE-MARK"
         payload = saved.value.json()
         assert payload["write_notice"] == said[0].lower() + said[1:]
@@ -1639,10 +1647,6 @@ def rates(page: Page):
     return page.locator("#set-agents-builder p-table-cell").nth(1)
 
 
-def machine_layer(**fields: object) -> None:
-    (local_home.root() / MACHINE_SETTINGS).write_text(json.dumps({"format": CONFIG_FORMAT, **fields}))
-
-
 def opening_read_shows_partial_sources(page, pds) -> None:
     expect(page.locator("#reads-status")).to_contain_text("last full read never", timeout=READS_TIME * 1000)
     expect(page.locator(".reads-failure")).to_contain_text(f"Could not read: {settings_read.MACHINE}")
@@ -1668,14 +1672,13 @@ def test_read_again_updates_every_surface_and_keeps_drafts(tmp_path: Path, monke
         pds.group(page, "agents")
         page.get_by_label("Minutes per session, reviewer").fill("50")
         pds.group(page, "this-machine")
-        pds.pick(page, "Layer", "machine")
-        versions = pds.select(page, "Versions this machine takes")
+        pds.pick(page, "Layer", "global")
+        versions = pds.select(page, "Every machine: Versions this machine takes")
         channel = "minor" if versions.evaluate("e => e.value") == "major" else "major"
-        pds.pick(page, "Versions this machine takes", channel)
+        pds.pick(page, "Every machine: Versions this machine takes", channel)
         outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 45}})
         outside.push("alpha/config.json", agents={"builder": {"minutes": 30}})
         outside.push("beta/config.json", agents={"builder": {"minutes": 20}})
-        machine_layer(agents={"builder": {"minutes": 33}})
         outside.models(5)
         pds.group(page, "overview")
         again = page.get_by_role("button", name="Read again")
@@ -1684,14 +1687,14 @@ def test_read_again_updates_every_surface_and_keeps_drafts(tmp_path: Path, monke
         page.keyboard.press("Enter")
         expect(page.locator("#reads-status")).to_contain_text("all sources", timeout=READS_TIME * 1000)
         expect(page.locator(".reads-failure")).to_have_count(0)
-        for value in ("45 (global)", "33", "alpha: 30", "beta: 20"):
+        for value in ("45 (global)", "alpha: 30", "beta: 20"):
             expect(page.locator("#across-table")).to_contain_text(value)
         pds.group(page, "agents")
         expect(rates(page)).to_contain_text("in 5 ")
         pds.pick(page, "Layer", "project")
         expect(page.get_by_label("Minutes per session, builder")).to_have_value("30")
         expect(page.get_by_label("Minutes per session, reviewer")).to_have_value("50")
-        pds.pick(page, "Layer", "machine")
+        pds.pick(page, "Layer", "global")
         pds.group(page, "this-machine")
         expect(versions).to_have_js_property("value", channel)
         assert said == []
@@ -1740,27 +1743,28 @@ def test_a_layer_that_does_not_read_still_shows_the_read(tmp_path: Path, monkeyp
         expect(status).to_contain_text("all sources", timeout=READS_TIME * 1000)
         pds.group(page, "agents")
         page.get_by_label("Minutes per session, reviewer").fill("50")
-        mine = local_home.root() / MACHINE_SETTINGS
-        mine.write_text("{not json")
+        mine = outside.root / "alpha" / "config.json"
+        outside.push("alpha/config.json", sessions=0)
         outside.models(7)
         Outside.read(base, a.id)
         failure = page.locator(".reads-failure")
         pds.group(page, "overview")
-        expect(failure).to_contain_text(f"Could not read: this machine's settings — {mine}", timeout=READS_TIME * 1000)
+        problem = f"Could not read: {settings_read.SHARED} — {mine}"
+        expect(failure).to_contain_text(problem, timeout=READS_TIME * 1000)
         expect(status).to_contain_text("last full read")
         pds.group(page, "agents")
         expect(rates(page)).to_contain_text("in 7 ")
         expect(page.get_by_label("Minutes per session, reviewer")).to_have_value("50")
         pds.group(page, "overview")
         page.get_by_role("button", name="Read again").click()
-        expect(failure).to_contain_text(f"Could not read: this machine's settings — {mine}", timeout=READS_TIME * 1000)
+        expect(failure).to_contain_text(problem, timeout=READS_TIME * 1000)
         fresh = page.context.browser.new_page()
         said = errors(fresh)
         pds.only(fresh, base)
         fresh.goto(f"{base}/config?project={a.id}#token=t")
-        expect(fresh.locator(".reads-failure")).to_contain_text("this machine's settings", timeout=READS_TIME * 1000)
+        expect(fresh.locator(".reads-failure")).to_contain_text(problem, timeout=READS_TIME * 1000)
         expect(fresh.locator("#groups")).to_have_count(0)
-        mine.unlink()
+        outside.push("alpha/config.json", sessions=2)
         outside.models(None)
         fresh.get_by_role("button", name="Read again").click()
         expect(fresh.locator("#reads-status")).to_contain_text("last full read", timeout=READS_TIME * 1000)
@@ -1781,7 +1785,6 @@ def notice_tabs_keep_the_draft(page, pds, base, alpha, beta):
     page.context.add_init_script("sessionStorage.setItem('token', 't')")
     for name, layer, value in (
         ("builder · Minutes per session", "global", "50"),
-        ("this machine", "machine", "33"),
         ("beta", "project", "20"),
     ):
         with page.context.expect_page() as opened:
@@ -1814,14 +1817,13 @@ def test_a_notice_shows_old_to_new_its_overrides_and_its_link_opens_the_row(
         outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 45}})
         outside.push("alpha/config.json", agents={"builder": {"minutes": 30}})
         outside.push("beta/config.json", agents={"builder": {"minutes": 20}})
-        machine_layer(agents={"builder": {"minutes": 33}})
         page.goto(f"{base}/config?project={a.id}#token=t")
         expect(page.locator("#reads-status")).to_contain_text("all sources", timeout=READS_TIME * 1000)
         outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 50}})
         page.get_by_role("button", name="Read again").click()
         entry = page.locator("#reads-changed li")
         expect(entry).to_contain_text("builder · Minutes per session: 45 → 50", timeout=READS_TIME * 1000)
-        expect(entry).to_contain_text("Set apart by this machine, alpha, beta, so it does not apply there.")
+        expect(entry).to_contain_text("Set apart by alpha, beta, so it does not apply there.")
         notice_tabs_keep_the_draft(page, pds, base, a, b)
         entry.get_by_role("link", name="builder · Minutes per session").focus()
         page.keyboard.press("Enter")
@@ -1831,10 +1833,6 @@ def test_a_notice_shows_old_to_new_its_overrides_and_its_link_opens_the_row(
         expect(minutes).to_be_focused()
         expect(minutes).to_be_in_viewport()
         expect(minutes).to_have_value("50")
-        pds.group(page, "overview")
-        entry.get_by_role("link", name="this machine").click()
-        expect(pds.select(page, "Layer")).to_have_js_property("value", "machine")
-        expect(minutes).to_have_value("33")
         pds.group(page, "overview")
         entry.get_by_role("link", name="alpha").click()
         expect(pds.select(page, "Layer")).to_have_js_property("value", "project")
@@ -1907,9 +1905,7 @@ def test_dismiss_one_in_settings_and_all_from_changes(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.browser
-def test_settings_say_this_machine_s_settings_could_not_be_read_and_read_them_again(
-    tmp_path: Path, monkeypatch, pds
-) -> None:
+def test_settings_say_machine_state_could_not_be_read_and_read_it_again(tmp_path: Path, monkeypatch, pds) -> None:
     a = registry.register(clone(tmp_path / "alpha"))
     with browsing(monkeypatch, pds) as (page, base):
         page.add_init_script("window.machineListenersAsked = 0; window.machineListenersDone = [];")
@@ -1939,8 +1935,8 @@ def test_settings_say_this_machine_s_settings_could_not_be_read_and_read_them_ag
         expect(page.locator("#across-unread")).to_contain_text("could not be read")
         pds.group(page, "this-machine")
         unread = page.locator("#machine-unread")
-        expect(unread).to_contain_text("Could not read this machine's settings")
-        expect(unread).to_contain_text("tries again when the machine's state changes")
+        expect(unread).to_contain_text("Could not read machine state")
+        expect(unread).to_contain_text("tries again when machine state changes")
         page.unroute("**/api/next/machine", busy)
         page.evaluate("document.dispatchEvent(new Event('owlbear-machine'))")
         expect(page.locator("#machine-login")).to_contain_text("Start at login")
@@ -1948,48 +1944,24 @@ def test_settings_say_this_machine_s_settings_could_not_be_read_and_read_them_ag
         page.route("**/api/next/machine", busy)
         page.evaluate("document.dispatchEvent(new Event('owlbear-machine'))")
         stale = page.locator("#machine-stale")
-        expect(stale).to_contain_text("Could not read this machine's settings again")
+        expect(stale).to_contain_text("Could not read machine state again")
         expect(page.locator("#machine-login")).to_contain_text("Start at login")
-        machine_saved(page, pds, "major")
-        expect(stale).to_have_count(0)
-        page.evaluate("document.dispatchEvent(new Event('owlbear-machine'))")
-        expect(stale).to_be_visible()
         page.unroute("**/api/next/machine", busy)
         page.evaluate("document.dispatchEvent(new Event('owlbear-machine'))")
         expect(stale).to_have_count(0)
-        late_machine_read_keeps_the_save(page, pds)
+        late_machine_read_keeps_the_newer_read(page)
 
 
-def late_machine_read_keeps_the_save(page, pds) -> None:
-    held = []
-
-    def hold(route):
-        if route.request.method == "GET":
-            held.append(route)
-        else:
-            route.fallback()
-
-    page.route("**/api/next/machine", hold)
+def late_machine_read_keeps_the_newer_read(page) -> None:
+    held = hold_first(page, "**/api/next/machine", fetch=False)
     page.evaluate("document.dispatchEvent(new Event('owlbear-machine'))")
     until(page, lambda: held)
     observed = page.evaluate("window.machineListenersAsked")
-    older = len(held)
-    machine_saved(page, pds, "minor")
-    for route in held[:older]:
-        route.abort()
-    page.unroute("**/api/next/machine", hold)
-    for route in held[older:]:
-        route.fallback()
+    page.evaluate("document.dispatchEvent(new Event('owlbear-machine'))")
+    page.wait_for_function("(n) => window.machineListenersDone.includes(n+1)", arg=observed)
+    held[0][0].abort()
     page.wait_for_function("(n) => window.machineListenersDone.includes(n)", arg=observed)
     expect(page.locator("#machine-stale")).to_have_count(0)
-
-
-def machine_saved(page, pds, channel: str) -> None:
-    pds.pick(page, "Layer", "machine")
-    pds.pick(page, "Versions this machine takes", channel)
-    page.get_by_role("region", name="This machine").get_by_role("button", name="Save machine settings").click()
-    pds.answer(page, "Save machine settings")
-    expect(page.locator("#status")).to_have_text("Saved this machine's settings.")
 
 
 @pytest.mark.browser

@@ -40,7 +40,6 @@ def problems() -> list[str]:
         projects = _registered()
     except ValueError as exc:
         return [*found, str(exc)]
-    found += _formats("this machine's settings", [_home() / "settings.json"])
     for pid, path in projects:
         found += [f"{path}: {said}" for said in _project(pid, path)]
     return found

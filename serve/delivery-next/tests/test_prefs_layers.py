@@ -4,7 +4,7 @@ import pytest
 
 from owlbear_delivery_next.github.provider import MergeMethod
 from owlbear_delivery_next.settings import config
-from owlbear_delivery_next.settings.config import GlobalLayer, Layer, MachineLayer, Prefs, resolve
+from owlbear_delivery_next.settings.config import GlobalLayer, Layer, Prefs, resolve
 
 
 @pytest.fixture
@@ -26,20 +26,19 @@ def test_preferences_without_overrides_resolve_from_code():
 
 
 @pytest.mark.usefixtures("no_base")
-def test_project_over_machine_over_global_per_preference():
+def test_project_over_global_per_preference():
     glob = GlobalLayer(prefs=Prefs(merge_method=MergeMethod.REBASE, ci_poll_seconds=30, ask_before_merge=False))
-    here = MachineLayer(prefs=Prefs(ci_poll_seconds=45))
     project = Layer(prefs=Prefs(merge_method=MergeMethod.SQUASH))
-    out = resolve(glob, project, here)
+    out = resolve(glob, project)
     assert out.prefs == Prefs(
         merge_method=MergeMethod.SQUASH,
-        ci_poll_seconds=45,
+        ci_poll_seconds=30,
         ask_before_merge=False,
         delete_remote_branch=False,
         ci_start_window_seconds=300,
     )
     assert out.sources["prefs.merge_method"] == "project"
-    assert out.sources["prefs.ci_poll_seconds"] == "machine"
+    assert out.sources["prefs.ci_poll_seconds"] == "global"
     assert out.sources["prefs.ask_before_merge"] == "global"
     assert out.sources["prefs.delete_remote_branch"] == "default"
     assert out.sources["prefs.ci_start_window_seconds"] == "default"

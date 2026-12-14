@@ -24,8 +24,7 @@ function scopeSection() {
     .map((p) => [`go:${p.id}`, `Project ${displayName(p)}${twin(p) ? ` (${p.path})` : ""}`]);
   const storage = loaded.global_location ? "synced to shared repository" : "this Mac only";
   const options = [["project", `${mine ? `Project ${mine}` : "This project"} (${storage})`],
-    ["machine", "This machine (its projects; this Mac only)"],
-    ["global", "Global (every project; synced to shared repository)"], ...others];
+    ["global", "Global (every project and machine; synced to shared repository)"], ...others];
   const pick = (v) => {
     if (!v.startsWith("go:")) {
       state.layer = v;
@@ -43,17 +42,16 @@ function scopeSection() {
   return html`<section class="panel" aria-labelledby="scope-title">
     <p-heading size="lg"><h2 id="scope-title" tabindex="-1">Where you edit</h2></p-heading>
     <div class="row">${control}
-    <p-text id="scope-note" size="xs" color="contrast-medium">${loaded.global_location ? ""
-      : "No shared settings location is set up (run owlbear-next data PATH), so only this project's and this "
-        + "machine's settings can be saved, locally."}</p-text></div>
-    <p-text id="storage-note">${state.layer === "machine" ? "This Mac only: machine preferences and this machine's "
-      + "own settings are local files, never pushed."
-      : loaded.global_location ? "Synced to the shared repository: Save commits and pushes this layer; a failed "
-        + "publish shows here."
+    <p-text id="scope-note" color="contrast-medium">${loaded.global_location ? ""
+      : "No shared settings location is set up. Only this project's settings can be saved here. "
+        + "Machine settings use the recommendations and cannot be changed. "
+        + "Set up sharing with owlbear data PATH, then restart OwlBear."}</p-text></div>
+    <p-text id="storage-note">${loaded.global_location
+        ? "Synced to the shared repository: Save commits and pushes this layer; a failed publish shows here."
         : "This Mac only: project settings stay local until a shared repository is set up."}</p-text>
-    ${more("How the layers combine", "A blank project value uses this machine's choice, then Global's. "
-      + "If no layer sets it, OwlBear uses the recommended value in the code. "
-      + "Each final review limit with no override follows the builder.")}
+    ${more("How the layers combine", "A blank project value uses Global's value, then the recommendation in the code. "
+      + "Clear a project value and save to use the inherited value again. Each final review limit with no override "
+      + "follows the builder.")}
   </section>`;
 }
 
@@ -61,7 +59,7 @@ function scopeSection() {
 // saved.
 export function unsaved() {
   const folder = state.folder !== null && state.folder.trim() !== (state.loaded?.folder ?? "");
-  return Object.values(drafts).some((d) => Object.keys(d).length) || folder || state.machineDraft
+  return Object.values(drafts).some((d) => Object.keys(d).length) || folder
     ? "Save or discard your edits before you leave this page." : "";
 }
 
@@ -87,30 +85,28 @@ function acrossSection() {
   if (!clones()) return nothing;  // a clone's own host serves one project
   const loaded = state.loaded, all = [{ name: named(), config: loaded }, ...state.others];
   const rows = Object.keys(loaded.settings.sources).map((key) => {
-    const below = loaded.inherited.project, wide = loaded.inherited.machine, source = wide.sources[key];
-    const global = at(wide, key), from = key === "data" || key === "preparations" ? "built-in"
+    const below = loaded.inherited.project, source = below.sources[key];
+    const global = at(below, key), from = key === "data" || key === "preparations" ? "built-in"
       : source === "builder" ? "builder" : SOURCES[source] ?? source;
-    const here = at(below, key), apart = JSON.stringify(here) !== JSON.stringify(global);  // derived values too
-    const differ = all.filter((p) => JSON.stringify(at(p.config.settings, key)) !== JSON.stringify(here));
-    return { key, global, from, machine: apart ? plain(here) : "same", differ, apart };
-  }).filter((r) => state.everything || r.differ.length || r.apart);
+    const differ = all.filter((p) => JSON.stringify(at(p.config.settings, key)) !== JSON.stringify(global));
+    return { key, global, from, differ };
+  }).filter((r) => state.everything || r.differ.length);
   const body = rows.map((r) => row(cell(acrossName(r.key)),
     cell(r.from ? `${plain(r.global)} (${r.from})` : plain(r.global)),
-    cell(r.machine),
     cell(r.differ.map((p) => `${p.name}: ${plain(at(p.config.settings, r.key))}`).join("; ") || "none")));
   const flip = (e) => { state.everything = e.target.checked === true; show(); };
   const showAll = html`<p-checkbox id="across-all" label="Show all settings" .checked=${live(state.everything)}
     @change=${flip}></p-checkbox>`;
   const unread = [...state.unread];
-  if (state.machineUnread) unread.push(`This machine's settings could not be read: ${state.machineUnread}`);
+  if (state.machineUnread) unread.push(`Machine state could not be read: ${state.machineUnread}`);
   const notice = state.machine?.resolved?.notice;
-  if (notice && !state.machine?.resolved?.recommended) unread.push(notice);
+  if (notice) unread.push(notice);
   return html`<section class="panel" aria-labelledby="across-title">
     <p-heading size="lg"><h2 id="across-title" tabindex="-1">Across projects</h2></p-heading>
     ${showAll}
     ${rows.length ? table(state.everything ? "Every setting, with the projects that set it apart"
-      : "Settings a project or this machine sets apart from the global value",
-      ["Setting", "Global", "This machine", "Projects"],
+      : "Settings projects set apart from Global",
+      ["Setting", "Global", "Projects"],
       "across", body, { id: "across-table" })
       : html`<p-text id="across-none">No differences across projects.</p-text>`}
     ${unread.length ? html`<p-text id="across-unread" size="xs">Not read: ${unread.join("; ")}.</p-text>` : nothing}
@@ -180,15 +176,14 @@ const GROUP_VIEWS = {
 };
 
 // One Save for the layered settings, whichever group holds them (D-01M63C92B83D61XFXTRXG8JAVB): shown with a group
-// of them, and anywhere while a layer has edits to save. This machine's own settings keep their own Save.
+// of them, and anywhere while a layer has edits to save.
 function saveBar() {
   const layered = LAYERED.includes(state.group)
     || (state.group === "this-machine" && state.layer === "global");
   if (!layered && !anyEdits()) return nothing;
   const edits = hasEdits();
   return html`<div class="bar" role="region" aria-label="Save settings">
-    ${button({ global: "Save global defaults", machine: "Save this machine's preferences" }[state.layer]
-      ?? "Save project settings", save,
+    ${button(state.layer === "global" ? "Save Global settings" : "Save project settings", save,
       { id: "save", icon: "check", variant: edits ? "primary" : "secondary", busy: state.saving })}
     <p-text id="pending" size="sm" tabindex="0" aria-label="Unsaved settings"
       aria-live="polite">${pendingLine()}</p-text>

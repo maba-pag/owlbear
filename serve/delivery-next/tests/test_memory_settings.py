@@ -9,7 +9,6 @@ from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import (
     GlobalLayer,
     Layer,
-    MachineLayer,
     MemoryValues,
     resolve,
 )
@@ -35,10 +34,9 @@ def test_four_global_values_resolve_independently_of_the_separate_curator_thresh
     assert eff.sources["memory.preflight_cap"] == "default"
 
 
-@pytest.mark.parametrize("model", [Layer, MachineLayer])
-def test_the_memory_values_are_global_only(model):
+def test_the_memory_values_are_global_only():
     with pytest.raises(ValidationError):
-        model.model_validate({"memory": {"purge_days": 7}})
+        Layer.model_validate({"memory": {"purge_days": 7}})
 
 
 @pytest.mark.parametrize(

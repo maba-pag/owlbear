@@ -1,4 +1,4 @@
-"""Machine settings resolve from this machine or Global, and startup catches up the shared repository."""
+"""Machine settings resolve from Global and recommendations; startup catches up the shared repository."""
 
 import json
 import subprocess
@@ -15,12 +15,12 @@ from owlbear_delivery_next.machine_host import curation, versions
 from owlbear_delivery_next.machine_host.auto_update import Auto
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.settings.config import GlobalLayer, MachineValues
-from owlbear_delivery_next.state_store import machine_settings, registry
+from owlbear_delivery_next.state_store import machine_settings
 from owlbear_delivery_next.state_store.store import Store, StoreError, read_layer
 
 pytestmark = pytest.mark.usefixtures("default_curation_source")
 
-LOCAL = registry.Settings(
+CHOSEN = MachineValues(
     channel="major", update_when_idle=False, update_while_paused=True, curate_after_merge="paused",
     curate_when_idle="off", sessions=3,
 )  # fmt: skip
@@ -55,11 +55,6 @@ def _clone(tmp_path, shared_repo) -> DataRepo:
     return DataRepo(second)
 
 
-def _local(settings: registry.Settings = LOCAL) -> None:
-    with registry.locked():
-        registry.save(registry.Machine(settings=settings))
-
-
 def _catch_up(monkeypatch, shared: DataRepo | None) -> list[str]:
     monkeypatch.setenv(data_repo.VIEW, str(shared.root) if shared else "")
     said: list[str] = []
@@ -68,55 +63,44 @@ def _catch_up(monkeypatch, shared: DataRepo | None) -> list[str]:
 
 
 @pytest.mark.usefixtures("no_base")
-def test_each_setting_is_this_machine_s_else_global_s_else_recommended():
-    glob = MachineValues(channel="major", sessions=6)
-    got = machine_settings.resolve(registry.Settings(sessions=2, update_when_idle=False), glob)
+def test_each_setting_is_global_else_recommended():
+    glob = MachineValues(channel="major", sessions=6, update_when_idle=False, update_check_hours_owlbear=6)
+    got = machine_settings.resolve(glob)
     assert got.model_dump(include=set(machine_settings.FIELDS)) == {
         "channel": "major",
-        "sessions": 2,
+        "sessions": 6,
         "update_when_idle": False,
         "update_while_paused": True,
         "curate_after_merge": "on",
         "curate_when_idle": "on",
-        "update_check_hours_owlbear": 3,
+        "update_check_hours_owlbear": 6,
     }
     assert got.sources == dict.fromkeys(machine_settings.FIELDS, "default") | {
         "channel": "global",
-        "sessions": "machine",
-        "update_when_idle": "machine",
+        "sessions": "global",
+        "update_when_idle": "global",
+        "update_check_hours_owlbear": "global",
     }
-    assert got.shared == glob.model_dump()
-    empty = machine_settings.resolve(registry.Settings(), None)
+    empty = machine_settings.resolve(MachineValues())
     assert empty.sources == dict.fromkeys(machine_settings.FIELDS, "default")
-
-
-@pytest.mark.usefixtures("no_base")
-def test_update_check_interval_resolves_from_the_machine_then_global_then_code():
-    key = "update_check_hours_owlbear"
-    glob = MachineValues(update_check_hours_owlbear=6)
-    got = machine_settings.resolve(registry.Settings(update_check_hours_owlbear=3), glob)
-    assert (got.update_check_hours_owlbear, got.sources[key]) == (3, "machine")
-    inherited = machine_settings.resolve(registry.Settings(), glob)
-    assert (inherited.update_check_hours_owlbear, inherited.sources[key]) == (6, "global")
-    fallback = machine_settings.resolve(registry.Settings(), MachineValues())
-    assert (fallback.update_check_hours_owlbear, fallback.sources[key]) == (3, "default")
+    assert empty.update_check_hours_owlbear == 3
 
 
 @pytest.mark.usefixtures("no_base")
 def test_without_shared_settings_machine_uses_the_recommended_channel_switches_and_limit(monkeypatch):
-    monkeypatch.setenv(data_repo.VIEW, "")  # no shared repository: no Global either
+    assert _catch_up(monkeypatch, None) == []  # no shared repository: no Global either
     assert versions.update_channel() == "minor"
     job = curation.Curation(Slots(lambda: 1), shared=lambda: None, paused=lambda: False)
     assert job.allowed("merge")
     assert job.allowed("idle")
-    assert Machine._sessions(SimpleNamespace(total=4)) == 4  # noqa: SLF001
+    assert Machine._sessions(SimpleNamespace()) == 4  # noqa: SLF001
     assert Auto(SimpleNamespace(paused=False, say=lambda _line: None)).permitted()
 
 
 @pytest.mark.usefixtures("no_base")
 def test_startup_leaves_current_global_settings_unchanged(shared_repo, monkeypatch):
     shared = DataRepo(shared_repo[0])
-    glob = GlobalLayer(machine=MachineValues.model_validate(LOCAL.model_dump()))
+    glob = GlobalLayer(machine=CHOSEN)
     _committed(shared, glob)
     head = _git(shared.root, "rev-parse", "HEAD")
 
@@ -134,25 +118,6 @@ def test_the_global_reader_refuses_unversioned_settings(shared_repo):
     shared.global_path.write_text("{}")
     with pytest.raises(StoreError, match=r"unsupported format 0; restore a versioned state file"):
         read_layer(shared.global_path, GlobalLayer)
-
-
-def test_without_a_shared_repository_this_machine_keeps_its_own(monkeypatch):
-    _local()
-    assert _catch_up(monkeypatch, None) == []
-    assert registry.load().settings == LOCAL
-
-
-@pytest.mark.usefixtures("no_base")
-def test_startup_logs_the_unsaved_edit_of_global_and_keeps_local_settings(shared_repo, monkeypatch):
-    shared = DataRepo(shared_repo[0])
-    _committed(shared, GlobalLayer(machine=MachineValues(sessions=6)))
-    shared.global_path.write_text("{ not json")
-    _local()
-
-    [line] = _catch_up(monkeypatch, shared)
-
-    assert registry.load().settings == LOCAL
-    assert "not saved" in line
 
 
 @pytest.mark.usefixtures("no_base")

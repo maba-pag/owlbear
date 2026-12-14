@@ -2,7 +2,7 @@
 // page's menu reads this list.
 
 export const GROUPS = [["overview", "Overview"], ["agents", "Agents and runs"], ["guardrails", "Guardrails"],
-  ["memory", "Memory"], ["checks", "Checks and merge"], ["project", "Project"], ["this-machine", "This machine"]];
+  ["memory", "Memory"], ["checks", "Checks and merge"], ["project", "Project"], ["this-machine", "Machine"]];
 
 // Each group's sections and rows by the names their ids start with: a heading's (agents-title), a table's, a row's
 // (set-load_user_memory) or a control's (global-machine-channel). An old address names one of them; "runs" was a group.

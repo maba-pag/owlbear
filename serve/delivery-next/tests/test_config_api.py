@@ -123,7 +123,7 @@ def test_effective_recommendations_do_not_fill_any_saved_layer(store, monkeypatc
         "preflight_cap": 5,
         "preflight_budget": 8000,
     }
-    machine = machine_settings.resolve(config.MachineValues(), None)
+    machine = machine_settings.resolve(None)
     assert (machine.sessions, machine.update_check_hours_owlbear) == (4, 3)
     assert len(machine.sources) == 7
     assert set(machine.sources.values()) == {"default"}
@@ -141,9 +141,13 @@ def test_effective_recommendations_do_not_fill_any_saved_layer(store, monkeypatc
     assert "recommendations" not in got
     assert effective["agents"]["builder"]["model"] == "claude-opus-5.5"
     assert effective["sources"]["agents.builder.model"] == "default"
-    assert got["inherited"] == dict.fromkeys(("global", "machine", "project"), effective)
+    assert got["inherited"] == dict.fromkeys(("global", "project"), effective) | {
+        "machine": {"sources": {}, "agents": {role: {} for role in config.ROLES}},
+    }
+    assert got["machine"] == {"agents": {}}
+    assert "machine_rev" not in got
     assert not store.config_path.exists()
-    assert not store.machine_path.exists()
+    assert not (local_home.root() / "settings.json").exists()
 
 
 def test_the_settings_say_which_account_td_402_s_rule_gives_on_the_project_s_origin(
@@ -367,11 +371,11 @@ def test_round_values_stored_out_of_fit_show_on_the_page_to_be_fixed(store, tmp_
     fixed = {"format": F, "agents": {"builder": {"ask_owner_at": 9}}}
     saved = c.put("/api/next/config/project", json={"rev": got["project_rev"], "layer": fixed}).json()
     assert saved["settings"]["agents"]["builder"]["last_round_at"] == 8
-    assert saved["notice"].startswith("The challenge-round values of the global layer and this machine do not fit")
+    assert saved["notice"].startswith("The challenge-round values of Global do not fit together")
 
 
-def test_a_global_save_must_suit_every_project_sharing_it(tmp_path):
-    root = tmp_path / "data"
+def test_a_global_save_must_suit_every_project_sharing_it(tmp_path, shared_repo):
+    root = shared_repo[0]
     for name, last in (("a", None), ("b", 6)):
         (root / name).mkdir(parents=True)
         (root / name / "config.json").write_text(
@@ -385,6 +389,8 @@ def test_a_global_save_must_suit_every_project_sharing_it(tmp_path):
     for layer in ({"agents": {"builder": {"ask_owner_at": 6}}}, {"final_review": {"ask_owner_at": 6}}):
         r = c.put("/api/next/config/global", json={"rev": rev, "layer": {"format": F, **layer}})
         assert (r.status_code, (root / "config.json").exists()) == (422, False)  # b's last round at 6 needs more
+    fitted = {"format": F, "agents": {"builder": {"minutes": 50}}}
+    assert c.put("/api/next/config/global", json={"rev": rev, "layer": fitted}).status_code == 200
 
 
 def test_a_storage_failure_on_save_is_a_readable_error(store, monkeypatch, whole_error):
@@ -405,8 +411,8 @@ def test_a_storage_failure_on_save_is_a_readable_error(store, monkeypatch, whole
 
 
 @pytest.mark.parametrize("site", ["read", "combined", "save"])
-def test_settings_storage_refusals_keep_their_type_and_notes(store, monkeypatch, whole_error, site):
-    c = client(store, headers=AUTH)
+def test_settings_storage_refusals_keep_their_type_and_notes(store, monkeypatch, whole_error, site, tmp_path):
+    c = client(store, tmp_path / "global" / "config.json" if site == "combined" else None, headers=AUTH)
     first = c.get("/api/next/config").json()
     refused = StoreError(whole_error)
     refused.add_note("settings storage note")
@@ -537,15 +543,15 @@ def test_post_read_reads_at_once_even_when_the_last_read_is_fresh(store, monkeyp
     read_layer = settings_read.read_layer
 
     def layer(path, model):
-        if model is config.MachineLayer:
-            calls.append("machine settings")
+        if path == store.config_path:
+            calls.append("project settings")
         return read_layer(path, model)
 
     monkeypatch.setattr(settings_read, "read_layer", layer)
     c = client(store, headers=AUTH)
     one = c.post("/api/next/config/read").json()["reads"]
     two = c.post("/api/next/config/read").json()["reads"]
-    assert calls == ["models", "machine settings", "models", "machine settings"]
+    assert calls == ["project settings", "models", "project settings", "models"]
     assert (one["failures"], one["unshared"], one["succeeded_at"]) == ([], True, one["read_at"])
     assert two["read_at"] > one["read_at"]
     assert client(store).post("/api/next/config/read").status_code == 401
@@ -574,7 +580,8 @@ def test_a_read_whose_layer_does_not_read_still_says_what_it_read(store, monkeyp
     counted(monkeypatch, "m1")
     c = client(store, headers=AUTH)
     first = c.post("/api/next/config/read").json()["reads"]
-    path = local_home.root() / "settings.json"
+    path = store.config_path
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{not json")
     counted(monkeypatch, "m1", "m2")
 
@@ -582,20 +589,18 @@ def test_a_read_whose_layer_does_not_read_still_says_what_it_read(store, monkeyp
 
     assert answer.status_code == 200
     got = answer.json()["reads"]
-    assert [(f["source"], str(path) in f["error"]) for f in got["failures"]] == [("this machine's settings", True)]
+    assert [(f["source"], str(path) in f["error"]) for f in got["failures"]] == [(settings_read.SHARED, True)]
     assert (got["succeeded_at"], got["read_at"] > first["read_at"]) == (first["succeeded_at"], True)
     assert c.get("/api/next/config/read").json()["reads"] == got
     assert c.get("/api/next/config").status_code == 409
     assert [m["id"] for m in c.get("/api/next/config/models").json()["models"]] == ["m1", "m2"]
 
 
-def test_this_machine_s_layer_sits_between_global_and_project_and_stays_local(store, shared_repo):
-    """TD-336: built-in → global → machine → project; the machine layer lives in ~/.owlbear, never published."""
+def test_the_project_inherits_global_field_by_field(store, shared_repo):
     root, remote = shared_repo
     store = Store(store.root, data_repo.DataRepo(root), "shop")
     c = client(store, store.global_path, headers=AUTH)
     got = c.get("/api/next/config").json()
-    assert (got["machine"]["agents"], got["inherited"]["machine"]["agents"]["builder"]["effort"]) == ({}, "medium")
     glob = {"format": F, "agents": {"builder": {"effort": "high", "minutes": 50}, "planner": {"effort": "low"}}}
     switches = ("load_user_instructions", "load_user_skills", "load_user_memory")
     glob |= dict.fromkeys(switches, False) | {
@@ -609,46 +614,31 @@ def test_this_machine_s_layer_sits_between_global_and_project_and_stays_local(st
         },
     }
     got = c.put("/api/next/config/global", json={"rev": got["global_rev"], "layer": glob}).json()
-    machine = {"format": F, "agents": {"builder": {"effort": "xhigh", "minutes": 60}}}
-    machine |= dict.fromkeys(switches, True) | {
-        "github_account": "machine-writer",
-        "prefs": {
-            "merge_method": "merge",
-            "delete_remote_branch": True,
-            "ci_poll_seconds": 30,
-            "ci_start_window_seconds": 350,
-            "ask_before_merge": False,
-        },
-    }
-    saved = c.put("/api/next/config/machine", json={"rev": got["machine_rev"], "layer": machine})
-    assert saved.status_code == 200
-    s, sources = saved.json()["settings"], saved.json()["settings"]["sources"]
-    assert (s["agents"]["builder"]["effort"], sources["agents.builder.effort"]) == ("xhigh", "machine")
+    s, sources = got["settings"], got["settings"]["sources"]
+    assert (s["agents"]["builder"]["effort"], sources["agents.builder.effort"]) == ("high", "global")
     assert (s["agents"]["planner"]["effort"], sources["agents.planner.effort"]) == ("low", "global")
-    assert saved.json()["inherited"]["project"]["agents"]["builder"]["minutes"] == 60  # a blank project field
-    assert saved.json()["inherited"]["machine"]["agents"]["builder"]["minutes"] == 50  # a blank machine field
+    assert got["inherited"]["project"]["agents"]["builder"]["minutes"] == 50  # a blank project field
     project = {"format": F, "agents": {"builder": {"effort": "low"}}}
-    project |= dict.fromkeys(switches, False) | {
+    project |= dict.fromkeys(switches, True) | {
         "github_account": "project-writer",
         "prefs": {
             "merge_method": "rebase",
-            "delete_remote_branch": False,
+            "delete_remote_branch": True,
             "ci_poll_seconds": 25,
             "ci_start_window_seconds": 320,
-            "ask_before_merge": True,
+            "ask_before_merge": False,
         },
     }
-    mine = c.put("/api/next/config/project", json={"rev": saved.json()["project_rev"], "layer": project}).json()
+    mine = c.put("/api/next/config/project", json={"rev": got["project_rev"], "layer": project}).json()
     assert (mine["settings"]["agents"]["builder"]["effort"], mine["settings"]["sources"]["agents.builder.minutes"]) == (
-        "low", "machine"
+        "low", "global"
     )  # fmt: skip
-    assert json.loads(store.machine_path.read_text())["agents"]["builder"]["effort"] == "xhigh"
-    assert store.settings().sources["agents.builder.minutes"] == "machine"  # the runners resolve it too
+    assert not (local_home.root() / "settings.json").exists()
+    assert store.settings().sources["agents.builder.minutes"] == "global"  # the runners resolve it too
     reloaded = c.get("/api/next/config").json()
     fields = (*switches, "github_account")
     for name, values, path in (
         ("global", glob, store.global_path),
-        ("machine", machine, store.machine_path),
         ("project", project, store.config_path),
     ):
         written = json.loads(path.read_text())
@@ -658,8 +648,7 @@ def test_this_machine_s_layer_sits_between_global_and_project_and_stays_local(st
         assert reloaded[name]["prefs"] == values["prefs"]
     for key in fields:
         assert (reloaded["settings"][key], reloaded["settings"]["sources"][key]) == (project[key], "project")
-        assert reloaded["inherited"]["project"][key] == machine[key]
-        assert reloaded["inherited"]["machine"][key] == glob[key]
+        assert reloaded["inherited"]["project"][key] == glob[key]
     assert reloaded["settings"]["prefs"] == project["prefs"]
     shown = subprocess.run(  # noqa: S603 - Resolved Git reads the fixture's bare remote with fixed log argv; no shell.
         [resolve_git_executable(), "--git-dir", str(remote), "log", "--format=%s", "main"],
@@ -667,74 +656,14 @@ def test_this_machine_s_layer_sits_between_global_and_project_and_stays_local(st
     ).stdout  # fmt: skip
     assert "machine" not in shown  # never published
     assert not list(root.glob("**/settings.json"))
-    stale = c.put("/api/next/config/machine", json={"rev": got["machine_rev"], "layer": {"format": F}})
-    assert stale.status_code == 409
-    for cleared, wider, values in (("project", "machine", machine), ("machine", "global", glob)):
-        cleared_response = c.put(
-            f"/api/next/config/{cleared}", json={"rev": reloaded[f"{cleared}_rev"], "layer": {"format": F}}
-        )
-        assert cleared_response.status_code == 200
-        reloaded = c.get("/api/next/config").json()
-        for key in fields:
-            assert reloaded[cleared][key] is None
-            assert (reloaded["settings"][key], reloaded["settings"]["sources"][key]) == (values[key], wider)
-        assert reloaded[cleared]["prefs"] is None
-        assert reloaded["settings"]["prefs"] == values["prefs"]
-
-
-@pytest.mark.parametrize(
-    "layer",
-    [
-        {"data": {}},
-        {"visible": True},
-        {"curator_threshold": 90},
-        {"agents": {"builder": {"last_round_at": 8}}},
-    ],
-)
-def test_this_machine_s_layer_refuses_project_and_global_settings_and_combinations_that_do_not_fit(store, layer):
-    c = client(store, headers=AUTH)
-    rev = c.get("/api/next/config").json()["machine_rev"]
-    r = c.put("/api/next/config/machine", json={"rev": rev, "layer": {"format": F, **layer}})
-    assert (r.status_code, store.machine_path.exists()) == (422, False)  # 8 is above the default ask-owner value 7
-
-
-def test_this_machine_s_layer_must_fit_every_project_loaded_on_this_machine(store, tmp_path):
-    """Sol: a project of this machine outside the shared repository is checked too, and named."""
-    there = Store(tmp_path / "there")
-    there.save(
-        there.config_path,
-        Layer,
-        lambda _l: Layer.model_validate({"format": F, "agents": {"builder": {"last_round_at": 6}}}),
-        "owner",
-    )
-    host = Host()
-    host.machine = lambda: [there, store]
-    c = TestClient(api.create_app(store, "t", host), base_url="http://127.0.0.1", headers=AUTH)
-    rev = c.get("/api/next/config").json()["machine_rev"]
-    layer = {"format": F, "agents": {"builder": {"ask_owner_at": 6}}}
-    refused = c.put("/api/next/config/machine", json={"rev": rev, "layer": layer})
-    assert (refused.status_code, store.machine_path.exists()) == (422, False)  # fits here, not there
-    assert refused.json()["detail"].startswith(f"it does not fit the project {there.root}:")
-    host.machine = lambda: [store]
-    assert c.put("/api/next/config/machine", json={"rev": rev, "layer": layer}).status_code == 200
-
-
-def test_a_project_only_in_the_shared_repository_never_meets_this_machine_s_layer(store, shared_repo):
-    """Sol: a global save is checked with this machine's layer for this machine's projects only."""
-    root = shared_repo[0]
-    elsewhere = {"format": F, "agents": {"builder": {"last_round_at": 6}}}  # a project of another machine
-    (root / "elsewhere").mkdir()
-    (root / "elsewhere" / "config.json").write_text(json.dumps(elsewhere))
-    store = Store(store.root, data_repo.DataRepo(root), "shop")
-    c = client(store, store.global_path, headers=AUTH)
-    got = c.get("/api/next/config").json()
-    machine = {"format": F, "agents": {"builder": {"ask_owner_at": 6}}}
-    assert c.put("/api/next/config/machine", json={"rev": got["machine_rev"], "layer": machine}).status_code == 200
-    minutes = {"format": F, "agents": {"builder": {"minutes": 50}}}
-    assert c.put("/api/next/config/global", json={"rev": got["global_rev"], "layer": minutes}).status_code == 200
-    got = c.get("/api/next/config").json()
-    unfit = {"format": F, "agents": {"builder": {"ask_owner_at": 6}}}  # the other project's own 6 needs more
-    assert c.put("/api/next/config/global", json={"rev": got["global_rev"], "layer": unfit}).status_code == 422
+    cleared = c.put("/api/next/config/project", json={"rev": reloaded["project_rev"], "layer": {"format": F}})
+    assert cleared.status_code == 200
+    reloaded = c.get("/api/next/config").json()
+    for key in fields:
+        assert reloaded["project"][key] is None
+        assert (reloaded["settings"][key], reloaded["settings"]["sources"][key]) == (glob[key], "global")
+    assert reloaded["project"]["prefs"] is None
+    assert reloaded["settings"]["prefs"] == glob["prefs"]
 
 
 def _git_project(path: Path) -> Path:
@@ -814,20 +743,13 @@ def test_an_unreadable_profile_is_said_whole_in_the_notice(store, monkeypatch, w
     why = f"StoreError: the profile could not be read: OSError: {whole_error}\n{note}"
     repair = "; repair or replace the profile file, or update OwlBear if it is newer, then reload"
     assert got["notice"] == why + repair
-
-
-def test_a_machine_save_with_an_unreadable_profile_applies_and_says_so_truthfully(store):
-    store.root.mkdir(parents=True)
-    (store.root / profile_share.PROFILE).write_text("{not json")
-    c = client(store, headers=AUTH)
-    got = c.get("/api/next/config").json()
     saved = c.put(
-        "/api/next/config/machine",
+        "/api/next/config/project",
         json={
-            "rev": got["machine_rev"],
+            "rev": got["project_rev"],
             "layer": {"format": F, "agents": {"builder": {"effort": "high", "minutes": 50}}},
         },
     )
     assert saved.status_code == 200
-    assert "profile" in saved.json()["notice"]
-    assert store.machine_path.exists()
+    assert saved.json()["notice"] == why + repair
+    assert store.read_config().agents["builder"].effort == "high"

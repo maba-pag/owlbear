@@ -95,7 +95,7 @@ def test_one_host_serves_each_project_under_its_id_and_each_clone_finds_it(tmp_p
         "failed",
         f"another Delivery host (process {os.getpid()}) serves it; stop that one",
     )
-    assert second.store is not None  # its layer still counts for this machine's settings (TD-336)
+    assert second.store is not None
 
 
 @pytest.mark.parametrize(
@@ -923,29 +923,6 @@ def test_the_machine_s_own_values_are_read_apart_from_any_settings_layer(http, m
         True, "on", False, True
     )  # fmt: skip
     assert http.get("/api/next/machine").json()["login_item"] == "not available on this system"
-
-
-def test_the_machine_s_settings_are_saved_against_the_revision_the_page_read(http):
-    """TD-288, TD-300, TD-336: channel, the two update switches and the sessions at once, refused when another page
-    saved first."""
-    read = http.get("/api/next/machine").json()
-    chosen = {
-        "channel": "major", "update_when_idle": False, "update_while_paused": True, "curate_after_merge": "paused",
-        "curate_when_idle": "off", "sessions": 3,
-    }  # fmt: skip
-    saved = http.put("/api/next/machine/settings", json={"rev": read["settings_rev"], "settings": chosen})
-    stale = http.put("/api/next/machine/settings", json={"rev": read["settings_rev"], "settings": chosen})
-    wrong = http.put("/api/next/machine/settings", json={"rev": "x", "settings": {"channel": "nightly"}})
-    assert (read["settings"]["channel"], read["resolved"]["channel"], read["resolved"]["sources"]["channel"]) == (
-        None, "minor", "default"
-    )  # fmt: skip
-    unset = {"update_check_hours_owlbear": None}
-    assert (saved.json()["settings"], registry.load().settings.channel) == (chosen | unset, "major")
-    assert saved.json()["resolved"]["sources"]["channel"] == "machine"
-    assert (stale.status_code, "changed since" in stale.json()["detail"], wrong.status_code) == (409, True, 422)
-    inherit = http.put("/api/next/machine/settings", json={"rev": saved.json()["settings_rev"],
-                                                           "settings": chosen | {"channel": None}})  # fmt: skip
-    assert (inherit.json()["settings"]["channel"], inherit.json()["resolved"]["channel"]) == (None, "minor")
 
 
 def test_the_maintenance_button_curates_a_memory_folder_now_also_while_paused(http, machine, curation_runs):

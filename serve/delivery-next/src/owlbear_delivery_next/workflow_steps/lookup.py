@@ -12,10 +12,8 @@ from owlbear_decisions import Decision, Scope, State
 from owlbear_delivery_next.change_contracts import pick_tools
 from owlbear_delivery_next.change_contracts.decision_wording import problem, whole
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.local_system import local_home
-from owlbear_delivery_next.settings.config import GlobalLayer, Layer, MachineLayer, resolve
 from owlbear_delivery_next.state_store import decision_store
-from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, StoreError, read_layer
+from owlbear_delivery_next.state_store.store import StoreError
 from owlbear_delivery_next.workflow_steps import decisions_gate, sessions
 
 if TYPE_CHECKING:
@@ -26,7 +24,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Change
     from owlbear_delivery_next.local_system.data_repo import DataRepo
     from owlbear_delivery_next.runtimes.session_result import Run
-    from owlbear_delivery_next.settings.config import Settings
     from owlbear_delivery_next.state_store.store import Lock, Store
 
 _log = logging.getLogger(__name__)
@@ -107,12 +104,6 @@ def chat(shared: DataRepo | None, project: str) -> dict[str, Any]:
     if "failed" in said:
         _log.warning("decision lookup failed: %s", said["failed"])
     return said
-
-
-def machine(shared: DataRepo) -> Settings:
-    """This machine's settings outside any project: its layer over the global one over the defaults."""
-    glob = read_layer(shared.global_path, GlobalLayer)
-    return resolve(glob, Layer(), read_layer(local_home.root() / MACHINE_SETTINGS, MachineLayer))
 
 
 def unresolved(seen: Snapshot, found: list[Decision]) -> dict[str, Any] | None:

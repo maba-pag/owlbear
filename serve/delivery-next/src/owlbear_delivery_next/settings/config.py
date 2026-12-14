@@ -1,4 +1,4 @@
-"""Delivery settings resolve field by field: project, this machine, Global, then recommendations.
+"""Delivery settings resolve field by field: project, Global, then recommendations.
 
 Only ``None`` inherits. False, zero and empty lists are explicit overrides.
 """
@@ -41,7 +41,7 @@ ROLES: tuple[Role, ...] = tuple(
     not in {"repairer", "updater", "auditor", "project-auditor", "audit-verifier", "spotter", "retro", "retro-review"}
 )
 type SettingsRole = Literal[*ROLES]
-type Source = Literal["default", "global", "machine", "project", "builder"]
+type Source = Literal["default", "global", "project", "builder"]
 type Channel = Literal["minor", "major"]  # every minor version, or major versions only (TD-300)
 type Curate = Literal["off", "on", "paused"]  # an automatic curation trigger: off, on, or on even while paused
 HOURS = 720  # the longest update check interval: 30 days
@@ -94,7 +94,7 @@ class FinalReview(Record):
 
 
 class Prefs(Record):
-    """The five merge, cleanup and polling preferences (R15); each layer may set any, none has a code default."""
+    """The five merge, cleanup and polling preferences."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -168,19 +168,8 @@ class Layer(Record):
         return v
 
 
-class WideLayer(Layer):
-    """A layer above the project, global or this machine's: project-only settings are refused (TD-96, TD-308)."""
-
-    @field_validator("preparations", "data")
-    @classmethod
-    def _project_only(cls, v: object) -> object:
-        if v is not None:
-            raise ValueError("test preparation is a project setting")  # noqa: EM101, TRY003
-        return v
-
-
 class MachineValues(Record):
-    """Machine overrides stored in Global or in this machine's ``machine.json``."""
+    """Machine overrides stored in Global."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -207,16 +196,19 @@ class MemoryValues(Record):
     preflight_budget: int | None = Field(default=None, ge=1)  # characters the first-message list may use
 
 
-class GlobalLayer(WideLayer):
-    """The global settings; the curator's threshold and the memory values are global only (TD-400)."""
+class GlobalLayer(Layer):
+    """Global settings, including the curator's threshold, memory and machine values."""
 
     curator_threshold: int | None = Field(default=None, ge=50, le=100)  # percent: the curator decides alone at or above
     memory: MemoryValues | None = None
-    machine: MachineValues | None = None  # every machine's settings, each machine may set its own
+    machine: MachineValues | None = None
 
-
-class MachineLayer(WideLayer):
-    """This machine's preferences, local in ``~/.owlbear``, between the global and the project layer (TD-336)."""
+    @field_validator("preparations", "data")
+    @classmethod
+    def _project_only(cls, v: object) -> object:
+        if v is not None:
+            raise ValueError("test preparation is a project setting")  # noqa: EM101, TRY003
+        return v
 
 
 class Effective(Record):
@@ -358,16 +350,14 @@ def _pick(key: str, sources: dict[str, Source], *values: tuple[Source, object]) 
     return None
 
 
-def resolve(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | None = None) -> Settings:
+def resolve(glob: GlobalLayer | None, project: Layer) -> Settings:
     """Resolve each field from explicit overrides before taking the recommendation."""
     glob, sources = glob or GlobalLayer(), dict[str, Source]()
-    here = machine or MachineLayer()
-    layers: list[tuple[Source, Layer]] = [("project", project), ("machine", here), ("global", glob)]
     global_layers: list[tuple[Source, GlobalLayer]] = [("global", glob)]
     if BASE is not None:
         global_layers.append(("default", BASE))
     global_layers.append(("default", RECOMMENDED))
-    layers.extend(global_layers[1:])
+    layers: list[tuple[Source, Layer]] = [("project", project), *global_layers]
     roles = {
         role: {
             name: _pick(f"agents.{role}.{name}", sources, *((s, getattr(layer.agents.get(role) or Agent(), name))

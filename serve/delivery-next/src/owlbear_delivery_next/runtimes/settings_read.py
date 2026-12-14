@@ -1,7 +1,7 @@
 """One read of everything Settings shows from outside (#810): at host start, every hour and on Settings' Read again.
 
-A read pulls the shared settings, reads every settings layer, the offered models and this
-machine's settings, each source on its own: one that fails is named with where and why while the others still
+A read pulls the shared settings, reads every settings layer, the offered models and the
+machine registry, each source on its own: one that fails is named with where and why while the others still
 update. What it found goes to the read state (`settings_seen`), which the Settings and Changes pages show.
 """
 
@@ -16,10 +16,10 @@ from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.runtimes import model_choices
 from owlbear_delivery_next.runtimes.settings_seen import NAME, Failure, Ledger, Seen, flatten
-from owlbear_delivery_next.settings.config import GlobalLayer, Layer, MachineLayer
-from owlbear_delivery_next.state_store import machine_settings, registry, settings_carry
+from owlbear_delivery_next.settings.config import GlobalLayer, Layer
+from owlbear_delivery_next.state_store import registry, settings_carry
 from owlbear_delivery_next.state_store.layers import read_layer_settled
-from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, StoreError, read_layer
+from owlbear_delivery_next.state_store.store import StoreError, read_layer
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 EVERY = 3600.0  # seconds between the host's reads
 DRAIN = 120.0  # seconds a stopping host waits for a running read
-SHARED, MODELS, MACHINE = "shared settings", "models", "this machine's settings"
+SHARED, MODELS, MACHINE = "shared settings", "models", "machine registry"
 
 type Missed = list[tuple[str, str]]  # each failure's place (a file, a folder, a service; may be empty) and detail
 
@@ -86,7 +86,7 @@ class Reader:
             self._run.release()
 
     def shown(self) -> dict[str, Any]:
-        """The read state for Settings: each notice with where this machine overrides its key."""
+        """The read state for Settings: each notice with the projects that override its key."""
         seen = self.ledger.load()
         out = seen.model_dump(mode="json", exclude={"seen"})
         if seen.notices:
@@ -104,14 +104,8 @@ class Reader:
         }
 
     def _overrides(self) -> list[tuple[str, set[str]]]:
-        """Who on this machine sets which keys above Global; a layer that does not read is skipped here."""
-        mine: set[str] = set()
-        with contextlib.suppress(StoreError):
-            mine = set(flatten(read_layer(local_home.root() / MACHINE_SETTINGS, MachineLayer)))
-        with contextlib.suppress(registry.RegistryError):
-            own = registry.load().settings
-            mine |= {f"machine.{k}" for k in machine_settings.FIELDS if getattr(own, k) is not None}
-        over = [("this machine", mine)]
+        """Which projects set which keys above Global; a layer that does not read is skipped here."""
+        over: list[tuple[str, set[str]]] = []
         names: set[str] = set()
         for store in self.stores():
             name = store.name or store.root.name
@@ -150,20 +144,16 @@ class Reader:
         return [("the Copilot CLI's model list", error)] if error else []
 
     def _machine(self) -> Missed:
-        missed = _unreadable([local_home.root() / MACHINE_SETTINGS], MachineLayer)
-        try:
-            machine_settings.current()
-        except registry.RegistryError as exc:
-            missed.append(("", failure(exc)))
-        return missed
+        registry.load()
+        return []
 
 
-def _unreadable(paths: list[Path], model: type[Layer] = Layer) -> Missed:
-    """The layers among *paths* that do not read as *model*."""
+def _unreadable(paths: list[Path]) -> Missed:
+    """The project layers among *paths* that do not read."""
     missed: Missed = []
     for path in paths:
         try:
-            read_layer(path, model)
+            read_layer(path, Layer)
         except StoreError as exc:
             missed.append((str(path), failure(exc)))
     return missed

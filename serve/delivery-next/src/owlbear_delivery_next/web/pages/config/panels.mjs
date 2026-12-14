@@ -61,7 +61,7 @@ export function agentsGroup() {
     <section class="panel" aria-labelledby="at-once-title">
       <p-heading size="lg"><h2 id="at-once-title" tabindex="-1">Sessions at once</h2></p-heading>
       <p-text>A step waits for a free slot before it starts. A visual check runs its judges in waves of the slots it
-        gets. This machine's total holds across its projects.</p-text>
+        gets. The total in Machine holds across all projects on this Mac.</p-text>
       ${table("Sessions at once: they apply to the next step that starts", ["Setting", "Value"], "at-once",
         [setting("set-sessions", PLAIN_NAMES.sessions, ["sessions"], sessionsAtOnce())])}
       <p-text size="xs" color="contrast-medium">At least 1. Steps running now keep their sessions.</p-text>
@@ -144,7 +144,7 @@ export function checksGroup() {
       <p-heading size="lg"><h2 id="merge-title" tabindex="-1">Merge and cleanup</h2></p-heading>
       <p-text>How OwlBear merges a pull request, cleans up its branch and waits for CI.</p-text>
       ${more("Where these are set",
-        "The project's value wins, then this machine's, then Global's, then the recommended value.")}
+        "The project's value wins, then Global's, then the recommendation in the code.")}
       ${table("Merge and cleanup: they apply to the next merge", ["Setting", "Value"], "prefs", prefRows())}
       <p-text color="contrast-medium">Whole seconds. Clear to use the next value.</p-text>
     </section>

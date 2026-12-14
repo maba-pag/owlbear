@@ -56,13 +56,6 @@ class RegisterBody(api.Body):
     path: str = Field(min_length=1, max_length=4096)
 
 
-class SettingsBody(api.Body):
-    """The machine's settings as the page edited them, and the revision it read."""
-
-    rev: str = Field(min_length=1, max_length=64)
-    settings: registry.Settings
-
-
 class DismissBody(api.Body):
     """The notices of Global changes made elsewhere that the owner dismissed."""
 
@@ -204,13 +197,6 @@ def create(machine: Machine, ended: Callable[[], None] = lambda: None) -> ASGIAp
     return Dispatcher(app, machine, expected)
 
 
-def _update_while_paused() -> bool:
-    try:
-        return machine_settings.current().update_while_paused is True
-    except registry.RegistryError:  # every loaded project names it as its block
-        return False
-
-
 def _shared_notice(machine: Machine) -> str:
     if machine.unshared:
         place = data_place.describe()  # never rebinds loaded Stores
@@ -237,7 +223,7 @@ def _routes(machine: Machine) -> APIRouter:
         return {
             "paused": machine.paused, "waiting": waiting, "projects": listed, "ending": machine.ending,
             **stop,
-            "update_while_paused": _update_while_paused(),
+            "update_while_paused": machine_settings.current().update_while_paused is True,
             "update": machine.updater.read(), "updated": machine.updated or versions.running(),
             "announce": machine.auto.read(), "pack": machine.impeccable.read(), "reads": machine.reads.polled(),
             "unretried": machine.unretried, "unshared": _shared_notice(machine), "undecided": list(machine.undecided),
@@ -282,19 +268,11 @@ def _shared() -> data_repo.DataRepo | None:
 
 
 def _machine_routes(routes: APIRouter, machine: Machine) -> None:
-    """The machine's own values and its Resume and stop."""
+    """The machine's effective settings and operational state, Resume and stop."""
 
     @routes.get("/machine")
     def values() -> dict[str, Any]:
         return machine_values(machine)
-
-    @routes.put("/machine/settings")
-    def configure(body: SettingsBody) -> dict[str, Any]:
-        try:
-            registry.configure(body.settings, body.rev)
-        except registry.RegistryError as exc:
-            raise HTTPException(409, str(exc) if str(exc) == registry.STALE else failure(exc)) from exc
-        return values()
 
     @routes.post("/settings-read/dismiss")
     def dismiss(body: DismissBody) -> dict[str, Any]:
@@ -361,13 +339,13 @@ def _stop_state(machine: Machine) -> dict[str, Any]:
 
 
 def machine_values(machine: Machine) -> dict[str, Any]:
-    """The machine's own values (TD-243): its settings, Resume, the login item and a kept legacy runtime."""
+    """The effective machine settings, Resume, the login item and kept legacy runtimes."""
     login = control.autostarts() if sys.platform == "darwin" else "not available on this system"
     saved = registry.load()
     return {
         "paused": machine.paused, "resumed_at": saved.resumed_at, "login_item": login,
-        "settings": saved.settings.model_dump(), "settings_rev": registry.revision(saved.settings),
-        "resolved": machine_settings.current(saved.settings).model_dump(),
+        "settings": {},  # The v2.58 Settings page indexes this on a poll-triggered refresh.
+        "resolved": machine_settings.current().model_dump(),
         "legacy": [str(p) for p in versions.legacy()],
     }  # fmt: skip
 

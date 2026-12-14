@@ -4,9 +4,9 @@ import { ROUNDS } from "./names.mjs";
 
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 export const INHERIT = "inherit";  // the option that clears the layer's own value
-export const SOURCES = { default: "recommended", global: "global", machine: "this machine",
+export const SOURCES = { default: "recommended", global: "global",
   project: "this project", builder: "the builder's value" };
-export const LAYERS = { project: "This project", machine: "This machine", global: "All projects" };
+export const LAYERS = { project: "This project", global: "Global" };
 export const NUMBERS = [...ROUNDS.map(([f]) => f), "challenge_wait", "minutes", "sessions", "curator_threshold",
   "update_check_hours_owlbear", "purge_days", "preflight_cap", "preflight_budget"];  // whole numbers
 export const BOOST = "outstanding_boost";
@@ -44,20 +44,18 @@ export function turns() {
 const asked = new URLSearchParams(location.search);
 export const state = {
   loaded: null, saving: false, offered: null, modelsNote: "", error: "", layerNotice: "", status: "",
-  layer: ["machine", "global"].includes(asked.get("layer")) ? asked.get("layer") : "project",  // as a link names it
+  layer: asked.get("layer") === "global" ? "global" : "project",
   group: "overview",  // the group shown; drafts of every group stay meanwhile
   folder: null,
   machine: null, others: [], unread: [],  // the machine's values and the other projects' settings (TD-243)
   everything: false,  // the overview shows every setting, not only those a project sets apart (TD-295)
   filter: "all",  // all rows, saved overrides on this layer, or unsaved edits
   kept: new Set(),  // the Unsaved filter's rows once edited ("layer:id"), kept while the edit is undone
-  machineDraft: null, machineSaving: false,  // the machine's settings as edited, before they are saved
-  machineText: null,  // a number setting's text as typed, until a save
-  machineUnread: "",  // why this machine's settings could not be read, until a read succeeds
+  machineUnread: "",  // why machine state could not be read, until a read succeeds
   reads: null, readsSeen: "", reading: false, readsError: "",  // the outside reads as last shown (#810)
   layered: false,  // whether a read of the layers has ended; until then the page shows only the loading indicator
 };
-export const drafts = { project: {}, machine: {}, global: {} };
+export const drafts = { project: {}, global: {} };
 // arrived: models read while a setting held the focus, applied once it leaves; target: a selector of the element an
 // address named (a row, a heading), focused once it shows; an object since a module cannot reassign another's binding
 export const page = { arrived: null, target: null };

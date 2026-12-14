@@ -7,7 +7,6 @@ Pause, or with Pause and stop when idle (TD-288), which stops OwlBear once nothi
 
 from __future__ import annotations
 
-import contextlib
 import sys
 import threading
 from datetime import UTC, datetime
@@ -75,7 +74,6 @@ class Machine:
         self.lock = threading.RLock()
         self.stopping = threading.Event()
         self.on_stop: Callable[[], None] = lambda: None
-        self.total = 0  # until the machine's total is read
         self.slots = Slots(self._sessions, closed=True)  # opened once every project's live steps are counted
         self.maintenance = maintenance.Maintenance(self.slots)
         self.reads = settings_read.Reader(self.say, lambda: [o.store for o in list(self.projects.values()) if o.store])
@@ -114,10 +112,8 @@ class Machine:
         return "OwlBear stops once nothing runs: no memory curation starts" if self.ending else ""
 
     def _sessions(self) -> int:
-        """The machine's sessions at once, read at each grant; the last one read while machine.json is unreadable."""
-        with contextlib.suppress(registry.RegistryError):
-            self.total = machine_settings.current().sessions or 0
-        return self.total
+        """The machine's sessions at once, read at each grant; zero if Global cannot be read."""
+        return machine_settings.current().sessions or 0
 
     def catch_up_settings(self) -> None:
         """Bring the shared repository current at startup and log any refusal."""
@@ -141,7 +137,6 @@ class Machine:
 
         def bind(h: Host) -> None:  # before its scheduler's first pass
             h.peers = lambda: self.sharing(p)
-            h.machine = self.reads.stores  # every project's store, a failed host's too
             h.reads = self.reads  # Settings' outside reads, one for the machine
             h.draining = lambda: self.ending
             h.closed = lambda: self.stopping.is_set() or not p.gate.open

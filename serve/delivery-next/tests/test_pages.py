@@ -93,5 +93,5 @@ def test_the_menu_links_every_page_the_host_serves_once(tmp_path):
     assert re.findall(r'\["([a-z-]+)", "([A-Za-z ]+)"\]', groups.group()) == [
         ("overview", "Overview"), ("agents", "Agents and runs"), ("guardrails", "Guardrails"),
         ("memory", "Memory"), ("checks", "Checks and merge"), ("project", "Project"),
-        ("this-machine", "This machine"),
+        ("this-machine", "Machine"),
     ]  # fmt: skip

@@ -41,7 +41,7 @@ export const PREF_NAMES = { merge_method: "Merge method",
 export const USER_NAMES = { load_user_instructions: "Your instructions in Delivery steps",
   load_user_skills: "Your skills in Delivery steps", load_user_memory: "Copilot Memory in Delivery sessions" };
 
-// This machine's settings, by their field under machine.
+// Global's machine settings, by their field under machine.
 export const MACHINE_LABELS = {
   channel: "Versions this machine takes", update_when_idle: "Update itself when idle",
   update_while_paused: "Update itself while paused", curate_after_merge: "Curate memory after a merge",

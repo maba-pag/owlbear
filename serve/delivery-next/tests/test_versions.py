@@ -24,9 +24,10 @@ from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.versions import Choice
 from owlbear_delivery_next.project_host import pages
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.settings.config import CONFIG_FORMAT
+from owlbear_delivery_next.settings.config import CONFIG_FORMAT, GlobalLayer, MachineValues
 from owlbear_delivery_next.state_store import project_home, registry
 from owlbear_delivery_next.state_store.database import STORE_FORMAT
+from owlbear_delivery_next.state_store.layers import update_layer
 
 
 def always(_older: str, _newer: str) -> bool:
@@ -415,13 +416,22 @@ def test_a_release_whose_manifest_is_no_json_says_the_parsers_whole_error(origin
     assert str(raised.value) == f"{versions.MANIFEST} at {commit[:12]} is no JSON: JSONDecodeError: {expected}"
 
 
-def at_v0_2(origin: Path) -> Path:
+def at_v0_2(origin: Path, shared_repo, monkeypatch) -> Path:
     """A runtime at v0.2, the highest version ever active, with updating by itself off."""
     runtime = runtime_at(origin, git(origin, "rev-parse", "v0.2^{commit}"))
     with registry.locked():
         saved = registry.load()
-        saved.active, saved.settings = "v0.2", saved.settings.model_copy(update={"update_when_idle": False})
+        saved.active = "v0.2"
         registry.save(saved)
+    root = shared_repo[0]
+    monkeypatch.setenv(data_repo.VIEW, str(root))
+    update_layer(
+        root / data_repo.CONFIG,
+        GlobalLayer,
+        lambda layer: layer.model_copy(
+            update={"machine": (layer.machine or MachineValues()).model_copy(update={"update_when_idle": False})}
+        ),
+    )
     return runtime
 
 
@@ -435,15 +445,17 @@ def look(checks):
     return checks.release()
 
 
-def test_upstream_ahead_without_an_owlbear_release_shows_no_newer_pack(origin, discovery):
-    at_v0_2(origin)
+def test_upstream_ahead_without_an_owlbear_release_shows_no_newer_pack(origin, discovery, shared_repo, monkeypatch):
+    at_v0_2(origin, shared_repo, monkeypatch)
     released(origin, "", '{"pack": "p-new"}')
 
     assert look(discovery)["state"] == "none"
 
 
-def test_release_discovery_is_read_only_and_channel_changes_withdraw_the_offer(origin, discovery, monkeypatch):
-    runtime = at_v0_2(origin)
+def test_release_discovery_is_read_only_and_channel_changes_withdraw_the_offer(
+    origin, discovery, monkeypatch, shared_repo
+):
+    runtime = at_v0_2(origin, shared_repo, monkeypatch)
     head = git(runtime, "rev-parse", "HEAD")
     monkeypatch.setattr(discovery, "now", lambda: datetime(2026, 11, 15, 20, tzinfo=UTC))
     discovery.start("owlbear")
@@ -466,23 +478,28 @@ def test_release_discovery_is_read_only_and_channel_changes_withdraw_the_offer(o
     assert (discovery.release()["state"], owlbear()["state"], owlbear()["latest"]) == ("newer", "newer", "v0.3")
     assert discovery.read()["available"] == 1
 
-    with registry.locked():
-        saved = registry.load()
-        saved.settings = saved.settings.model_copy(update={"channel": "major"})  # v0.1 until v1: v0.3 is not taken
-        registry.save(saved)
+    # v0.1 until v1: v0.3 is not taken.
+    update_layer(
+        shared_repo[0] / data_repo.CONFIG,
+        GlobalLayer,
+        lambda layer: layer.model_copy(update={"machine": layer.machine.model_copy(update={"channel": "major"})}),
+    )
 
     said, row = discovery.release(), owlbear()
     assert (said["state"], said["detail"]) == ("unknown", impeccable.MOVED)
     assert (row["state"], row["detail"], discovery.read()["available"]) == ("unknown", impeccable.MOVED, 0)
+    assert row["latest"] == row["current"]
     discovery.start("owlbear")
     assert (discovery.release()["state"], owlbear()["state"]) == ("none", "current")
     assert not (local_home.root() / local_home.VERSIONS).exists()
     assert git(runtime, "rev-parse", "HEAD") == head
 
 
-def test_the_owlbear_update_check_finds_a_release_with_the_same_pack_while_off_and_busy_and_starts_nothing(origin):
+def test_the_owlbear_update_check_finds_a_release_with_the_same_pack_while_off_and_busy_and_starts_nothing(
+    origin, shared_repo, monkeypatch
+):
     """D-01M63CCVRK8ZKFENY9F4A2K11A: newer whatever Impeccable it pins, whether updating by itself is on or busy."""
-    runtime = at_v0_2(origin)  # updating by itself off
+    runtime = at_v0_2(origin, shared_repo, monkeypatch)  # updating by itself off
     head = git(runtime, "rev-parse", "HEAD")
     released(origin, "v0.3", json.dumps(pack_files.manifest()))  # the same pack: the banner says nothing
 
@@ -498,8 +515,10 @@ def test_the_owlbear_update_check_finds_a_release_with_the_same_pack_while_off_a
     assert git(runtime, "rev-parse", "HEAD") == head
 
 
-def test_a_release_with_an_unreadable_pack_is_unknown_but_owlbear_remains_available(origin, discovery):
-    at_v0_2(origin)
+def test_a_release_with_an_unreadable_pack_is_unknown_but_owlbear_remains_available(
+    origin, discovery, shared_repo, monkeypatch
+):
+    at_v0_2(origin, shared_repo, monkeypatch)
     released(origin, "v0.4", None)
     said = look(discovery)
     assert (said["state"], said["version"]) == ("unknown", "v0.4")
@@ -508,9 +527,11 @@ def test_a_release_with_an_unreadable_pack_is_unknown_but_owlbear_remains_availa
     assert (row["state"], row["latest"], "Impeccable is unreadable" in row["detail"]) == ("newer", "v0.4", True)
 
 
-def test_a_runtime_from_before_the_rename_sees_a_renamed_release_as_unknown_not_failed(origin, discovery, monkeypatch):
+def test_a_runtime_from_before_the_rename_sees_a_renamed_release_as_unknown_not_failed(
+    origin, discovery, monkeypatch, shared_repo
+):
     """D-01M63CB9WFXBV3TDXGG295QCST: a reader that knows only design_pack.json shows unknown until it updates once."""
-    at_v0_2(origin)
+    at_v0_2(origin, shared_repo, monkeypatch)
     released(origin, "v0.3", '{"pack": "p-new"}')  # the renamed tree: impeccable.json only
     monkeypatch.setattr(versions, "MANIFEST", versions.OLD_MANIFEST)  # the older runtime's one manifest path
 

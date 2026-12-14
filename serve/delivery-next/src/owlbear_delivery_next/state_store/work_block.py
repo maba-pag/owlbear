@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.state_store import machine_settings, registry
 from owlbear_delivery_next.state_store.database import StoreError
 from owlbear_delivery_next.state_store.layers import layered
-from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.local_system.data_repo import DataRepo
@@ -24,17 +22,17 @@ def text(reason: str) -> str:
 
 
 def outside(shared: DataRepo | None) -> Settings:
-    """Resolve machine preferences over Global and the recommendations, outside any project."""
-    return layered(shared.global_path if shared else None, None, local_home.root() / MACHINE_SETTINGS)
+    """Resolve Global over the recommendations, outside any project."""
+    return layered(shared.global_path if shared else None, None)
 
 
 def machine() -> str:
-    """Why machine settings cannot be read, if anything."""
+    """Why the registry or machine settings cannot be read, if anything."""
     try:
-        resolved = machine_settings.current()
+        registry.load()
     except registry.RegistryError as exc:
         return str(exc)
-    return "" if resolved.notice == machine_settings.NO_SHARED else resolved.notice
+    return machine_settings.current().notice
 
 
 def of_store(store: Store, here: str | None = None) -> str:
@@ -51,7 +49,7 @@ def of_folder(shared: DataRepo, folder: str, here: str | None = None) -> str:
     """Read failures of the folder's settings and the machine, without requiring registration."""
     own = ""
     try:
-        layered(shared.global_path, shared.project_path(folder), local_home.root() / MACHINE_SETTINGS)
+        layered(shared.global_path, shared.project_path(folder))
     except StoreError as exc:
         own = str(exc)
     return "; ".join(filter(None, (own, machine() if here is None else here)))

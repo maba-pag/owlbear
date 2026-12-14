@@ -271,8 +271,7 @@ class Checks:
                 self.unsettled = reason
                 hours, channel = dict.fromkeys(CHECKS), None
             else:
-                notice = resolved.notice if resolved.notice != machine_settings.NO_SHARED else ""
-                self.unsettled = "\n".join(filter(None, (notice, source_problem)))
+                self.unsettled = "\n".join(filter(None, (resolved.notice, source_problem)))
             self.settings = inputs, hours, channel
             return hours, channel
 

@@ -35,7 +35,7 @@ function saved(layer, key) {
 
 // Before a refused publication, the local file already took the draft values. Keep their earlier values for the
 // pending list and confirmation without relying on those older values to build the next save.
-const unpublished = { project: new Map(), machine: new Map(), global: new Map() };
+const unpublished = { project: new Map(), global: new Map() };
 
 // The edited layer's value of *key*: the draft as typed, else the saved value.
 export function own(key) {
@@ -118,11 +118,9 @@ export function anyEdits() {
   return Object.keys(drafts).some((layer) => dirty(layer).length);
 }
 
-// A group's unsaved edits: the edited layer's, This machine's own and a folder name
-// typed.
+// A group's unsaved edits: the edited layer's and a typed folder name.
 export function pendingIn(group) {
   let n = dirty(state.layer).filter(([key]) => draftGroup(key) === group).length;
-  if (group === "this-machine") n += Object.keys(state.machineDraft ?? {}).length;
   if (group === "project" && state.folder !== null && state.folder.trim() !== (state.loaded?.folder ?? "")) n += 1;
   return n;
 }
@@ -208,7 +206,7 @@ export function preview(path) {
 }
 
 function walk(path, as) {
-  for (const layer of ["project", "machine", "global"]) {
+  for (const layer of ["project", "global"]) {
     const value = layer === state.layer ? layerValue(layer, path) : at(state.loaded[layer], path) ?? null;
     if (value !== null) return { value, from: as ?? layer };
   }
@@ -261,18 +259,10 @@ async function saveLayer() {
   if (wrong.length) return notify(`Not saved: ${wrong.join("; ")}.`);
   const layer = state.layer, sent = { ...drafts[layer] };
   if (layer === "global" && !(await ask({
-    title: "Change the defaults for all projects?", yes: "Save global defaults", no: "Keep editing",
-    now: "These become the defaults for every project:", items: changes(layer),
-    then: "Each project's next session uses them, unless this machine or the project sets its own value; sessions "
-      + "running now keep theirs.",
-    after: "Change them back here at any time.",
-    instead: "Your edits stay unsaved on this page.",
-  }))) return;
-  if (layer === "machine" && !(await ask({
-    title: "Change this machine's preferences?", yes: "Save this machine's preferences", no: "Keep editing",
-    now: "These apply to every project on this machine:", items: changes(layer),
-    then: "Each project's next session here uses them, unless the project sets its own value; other machines and "
-      + "sessions running now keep theirs.",
+    title: "Change Global settings?", yes: "Save Global settings", no: "Keep editing",
+    now: "Save these changes for every project and machine:", items: changes(layer),
+    then: "Projects can override their defaults. Each machine follows the machine settings as it reads them, "
+      + "including any changes to paid curation or updates while paused. Running sessions keep their settings.",
     after: "Change them back here at any time.",
     instead: "Your edits stay unsaved on this page.",
   }))) return;
@@ -306,9 +296,9 @@ async function saveLayer() {
       unpublished[layer].clear();
       for (const [key, value] of Object.entries(sent)) if (drafts[layer][key] === value) delete drafts[layer][key];
       state.kept.clear();  // what was saved is no longer an unsaved edit for the filter
-      const whose = { global: "the global", machine: "this machine's" }[layer]
-        ?? (named() ? `${named()}'s` : "this project's");
-      status = `Saved ${whose} settings. They apply to the next session.`;
+      const whose = named() ? `${named()}'s` : "this project's";
+      status = layer === "global" ? "Saved Global settings."
+        : `Saved ${whose} settings. They apply to the next session.`;
     }
     await readAcross();
   } catch (e) {

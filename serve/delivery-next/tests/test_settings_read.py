@@ -128,12 +128,6 @@ def _no_remote(w: World) -> str:
     return str(w.root)
 
 
-def _settings_json(_w: World) -> str:
-    path = local_home.root() / "settings.json"
-    path.write_text("{not json")
-    return str(path)
-
-
 def _alone_layer(w: World) -> str:
     w.alone.config_path.write_text("{not json")
     return str(w.alone.config_path)
@@ -159,7 +153,6 @@ CASES = [  # what breaks, the source named, the Global value the read then finds
     pytest.param(_edit, settings_read.SHARED, '"mine"', id="sync-refuses"),  # the checkout's own, not pulled
     pytest.param(_no_remote, settings_read.SHARED, None, id="fetch-fails"),
     pytest.param(_models, settings_read.MODELS, ELSEWHERE, id="models"),
-    pytest.param(_settings_json, settings_read.MACHINE, ELSEWHERE, id="machine-layer"),
     pytest.param(_alone_layer, settings_read.SHARED, ELSEWHERE, id="unshared-project-layer"),
     pytest.param(_shared_global, settings_read.SHARED, None, id="shared-global"),
     pytest.param(_shared_project, settings_read.SHARED, ELSEWHERE, id="shared-project-layer"),
@@ -267,24 +260,19 @@ def test_a_pass_cut_short_by_a_stop_records_nothing(world, monkeypatch):
     assert (path.read_bytes(), later) == (before, [])
 
 
-def test_overrides_name_this_machine_and_its_projects(world):
+def test_overrides_name_only_projects(world):
     shop = Store(world.alone.root.parent / "shop", data_repo.DataRepo(world.root), "shop")
     reader = world.reader(shop)
     reader.read()
     world.push("shop/config.json", **builder("shop's"))
-    (local_home.root() / "settings.json").write_text(layer(**builder("mine")))
-    with registry.locked():
-        machine = registry.load()
-        machine.settings = machine.settings.model_copy(update={"channel": "minor"})
-        registry.save(machine)
     world.push(**builder("global") | {"machine": {"channel": "major", "sessions": 2}, "pr_marker": True})
 
     reader.read()
 
     over = {n["key"]: n["overridden"] for n in reader.shown()["notices"]}
     assert over == {
-        "agents.builder.model": ["this machine", "shop"],
-        "machine.channel": ["this machine"],
+        "agents.builder.model": ["shop"],
+        "machine.channel": [],
         "machine.sessions": [],
         "pr_marker": [],
     }
@@ -463,19 +451,19 @@ def _raising(exc: Exception) -> Callable[..., object]:
 def test_each_source_s_typed_error_is_shown_whole(world, tmp_path, monkeypatch, whole_error, fails):
     """#971: a source's own error kept only its message; it is shown with its type and notes, as it is said."""
     world.reader().read()  # the first read: Global as found
-    machine = local_home.root() / "settings.json"
+    project = world.alone.config_path
     exc, mp, place = {
         "locate": (data_repo.DataRepoError(whole_error), (data_repo, "locate"), "the shared settings location"),
         "sync": (data_repo.DataRepoError(whole_error), (settings_carry, "sync"), str(world.root)),
         "global": (StoreError(whole_error), (settings_read, "read_layer_settled"), str(world.root / "config.json")),
-        "machine": (registry.RegistryError(whole_error), (settings_read.machine_settings, "current"), ""),
-        "layer": (StoreError(whole_error), (settings_read, "read_layer"), str(machine)),
+        "machine": (registry.RegistryError(whole_error), (registry, "load"), ""),
+        "layer": (StoreError(whole_error), (settings_read, "read_layer"), str(project)),
     }[fails]
     exc.add_note("NOTE-MARK")
     if fails == "layer":
-        machine.write_text(layer())
+        project.write_text(layer())
         real = settings_read.read_layer
-        monkeypatch.setattr(settings_read, "read_layer", lambda p, m: _raising(exc)() if p == machine else real(p, m))
+        monkeypatch.setattr(settings_read, "read_layer", lambda p, m: _raising(exc)() if p == project else real(p, m))
     else:
         monkeypatch.setattr(*mp, _raising(exc))
     c = client(Store(tmp_path / "shop"), world.reader())

@@ -14,7 +14,7 @@ from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
 from owlbear_delivery_next.settings import config as settings_config
-from owlbear_delivery_next.settings.config import CONFIG_FORMAT, GlobalLayer, Layer, MachineLayer
+from owlbear_delivery_next.settings.config import CONFIG_FORMAT, GlobalLayer, Layer
 from owlbear_delivery_next.state_store.database import FormatTooNewError, StoreError
 
 if TYPE_CHECKING:
@@ -121,12 +121,12 @@ def _first(exc: ValidationError) -> str:
     return f"{said} {'.'.join(map(str, error['loc']))}"
 
 
-def layered(global_path: Path | None, config_path: Path | None, machine_path: Path) -> Settings:
-    """The resolved settings: a project layer over this machine's over the global one; no code defaults (R15)."""
+def layered(global_path: Path | None, config_path: Path | None) -> Settings:
+    """Resolve the project and Global files over the recommendations."""
     glob = read_layer(global_path, GlobalLayer) if global_path else None
     project = read_layer(config_path, Layer) if config_path else Layer()
     try:
-        return settings_config.resolve(glob, project, read_layer(machine_path, MachineLayer))
+        return settings_config.resolve(glob, project)
     except ValidationError as exc:  # each layer is valid, their combination is not (TD-209)
         msg = f"the settings do not combine: {failure(exc)}"
         raise StoreError(msg) from exc
