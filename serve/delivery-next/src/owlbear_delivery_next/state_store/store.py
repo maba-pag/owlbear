@@ -174,17 +174,15 @@ class Store:
         model: type[T],
         change: Callable[[T], T],
         what: str,
-        *,
-        on_written: Callable[[], None] | None = None,
     ) -> str:
         """Change one settings layer and publish it; what the owner should know about the publication, else nothing."""
         if not self.shared:
-            update_layer(path, model, change, on_written)
+            update_layer(path, model, change)
             return ""
         try:
             until = time.monotonic() + data_repo.SAVE_SECONDS
             with self.shared.locked():
-                update_layer(path, model, change, on_written)
+                update_layer(path, model, change)
                 return self.shared.publish(path, f"settings: {what}", until)
         except data_repo.DataRepoError as exc:
             raise SharedError(failure(exc)) from exc

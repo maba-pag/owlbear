@@ -9,7 +9,6 @@ import asyncio
 import contextlib
 import logging
 import threading
-import time
 from typing import TYPE_CHECKING, Any, get_args
 
 from copilot import CopilotClient, RuntimeConnection
@@ -23,7 +22,6 @@ from owlbear_delivery_next.runtimes.sdk_teardown import call
 if TYPE_CHECKING:
     from copilot.rpc import Model, ModelBillingTokenPrices, ModelBillingTokenPricesLongContext
 
-FRESH = 3600.0  # seconds one successful read is reused
 WAIT = 30.0  # seconds one read may take, the runtime's start included
 AUTO = "auto"  # the runtime's own choice: Delivery pins each role's model and checks the usage names it
 EFFORTS = frozenset(get_args(Effort.__value__))
@@ -31,37 +29,31 @@ _log = logging.getLogger(__name__)
 
 
 class Offered:
-    """The last good read of the offered models, shared by the settings page's requests, and the last read's error.
-
-    A failed read keeps the last good list beside its error; with no list kept, the next call reads again.
-    """
+    """The last good list of offered models and the error from the latest attempt, if any."""
 
     def __init__(self) -> None:
-        self._lock, self._kept, self._error = threading.Lock(), None, ""
+        self._lock = threading.Lock()
+        self._reply: dict[str, Any] = {"models": [], "error": ""}
 
     def __call__(self) -> dict[str, Any]:
-        """The models and the last read's error; read again when the kept list is older than ``FRESH`` or absent."""
-        with self._lock:
-            return self._last() if self._kept and time.monotonic() - self._kept[0] < FRESH else self._refresh()
+        """Return the last completed reply without waiting for a listing in progress."""
+        return self._reply
 
     def refresh(self) -> dict[str, Any]:
-        """Read now, whatever the kept list's age."""
+        """Read the offered models, retaining the last good list if this read fails."""
         with self._lock:
-            return self._refresh()
-
-    def _last(self) -> dict[str, Any]:
-        return {"models": self._kept[1] if self._kept else [], "error": self._error}
-
-    def _refresh(self) -> dict[str, Any]:
-        try:
-            models = [
-                shown(m) for m in _read() if m.id != AUTO and (m.policy is None or _value(m.policy.state) == "enabled")
-            ]
-            self._kept, self._error = (time.monotonic(), models), ""
-        except Exception as exc:  # noqa: BLE001 - without a new list the page keeps the last one, or a typed model
-            self._error = failed(exc)
-            _log.warning("the offered models were not read: %s", self._error)
-        return self._last()
+            try:
+                models = [
+                    shown(m)
+                    for m in _read()
+                    if m.id != AUTO and (m.policy is None or _value(m.policy.state) == "enabled")
+                ]
+                self._reply = {"models": models, "error": ""}
+            except Exception as exc:  # noqa: BLE001 - without a new list the page keeps the last one, or a typed model
+                error = failed(exc)
+                self._reply = {"models": self._reply["models"], "error": error}
+                _log.warning("the offered models were not read: %s", error)
+            return self._reply
 
 
 async def takes_effort(client: CopilotClient, model: str) -> bool:

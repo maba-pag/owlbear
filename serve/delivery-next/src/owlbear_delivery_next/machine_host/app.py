@@ -14,7 +14,7 @@ import secrets
 import shutil
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -54,12 +54,6 @@ class RegisterBody(api.Body):
     """The folder of a clone to serve."""
 
     path: str = Field(min_length=1, max_length=4096)
-
-
-class DismissBody(api.Body):
-    """The notices of Global changes made elsewhere that the owner dismissed."""
-
-    ids: list[Annotated[str, Field(pattern=r"^[0-9a-f]{16}$")]] = Field(min_length=1, max_length=200)
 
 
 class CurateBody(api.Body):
@@ -225,7 +219,7 @@ def _routes(machine: Machine) -> APIRouter:
             **stop,
             "update_while_paused": machine_settings.current().update_while_paused is True,
             "update": machine.updater.read(), "updated": machine.updated or versions.running(),
-            "announce": machine.auto.read(), "pack": machine.impeccable.read(), "reads": machine.reads.polled(),
+            "announce": machine.auto.read(), "pack": machine.impeccable.read(),
             "unretried": machine.unretried, "unshared": _shared_notice(machine), "undecided": list(machine.undecided),
         }  # fmt: skip
 
@@ -273,11 +267,6 @@ def _machine_routes(routes: APIRouter, machine: Machine) -> None:
     @routes.get("/machine")
     def values() -> dict[str, Any]:
         return machine_values(machine)
-
-    @routes.post("/settings-read/dismiss")
-    def dismiss(body: DismissBody) -> dict[str, Any]:
-        machine.reads.ledger.dismiss(body.ids)  # machine-wide: every page and project stops showing them
-        return machine.reads.polled()
 
     @routes.post("/resume")
     def resume() -> dict[str, bool]:

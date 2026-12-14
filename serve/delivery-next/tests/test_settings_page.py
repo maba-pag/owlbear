@@ -4,21 +4,17 @@ from __future__ import annotations
 
 import contextlib
 import json
-import re
 import subprocess
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-import httpx
 import pytest
 from playwright.sync_api import expect
 
 from owlbear_delivery_next.local_system import data_place, data_repo, leases, local_home
-from owlbear_delivery_next.local_system.storage_io import atomic_write
 from owlbear_delivery_next.machine_host import versions
-from owlbear_delivery_next.runtimes import model_choices, settings_read, settings_seen
+from owlbear_delivery_next.runtimes import model_choices
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
 from owlbear_delivery_next.state_store import machine_settings, registry
@@ -26,7 +22,7 @@ from owlbear_delivery_next.state_store.store import Store, read_layer
 
 from .test_config_api import offered_model, prices
 from .test_config_pending_supersede import refuse_config_once
-from .test_machine_pages import _git, browsing, clone, errors, until
+from .test_machine_pages import browsing, clone, errors, until
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -35,7 +31,6 @@ if TYPE_CHECKING:
 
 SESSIONS = "Agent sessions at once in one project"  # the row's name; its key is `sessions`
 TOKEN = {"authorization": "Bearer t"}
-READS_TIME = 60
 
 
 def hold_first(page, url, method="GET", *, fetch=True):
@@ -51,75 +46,8 @@ def hold_first(page, url, method="GET", *, fetch=True):
     return held
 
 
-def hold_polls(page):
-    page.route("**/api/next/projects", lambda _route: None)
-
-
-@contextlib.contextmanager
-def refresh_page(store, pds):
-    with pytest.MonkeyPatch.context() as mp, browsing(mp, pds) as (page, base):
-        page.clock.install()
-        page.add_init_script("""{
-            window.settingsReadsFinished = 0;
-            const every = window.setInterval;
-            window.setInterval = (fn, ms, ...args) => {
-                if (ms !== 5000) return every(fn, ms, ...args);
-                window.settingsPollAt = Date.now() + ms;
-                return every(() => {
-                    window.settingsPollAt += ms;
-                    return fn(...args);
-                }, ms);
-            };
-        }""")
-
-        def observe(route):
-            response = route.fetch()
-            body = response.text()
-            end = "    showIdle();\n"
-            assert body.count(end) == 1
-            route.fulfill(response=response, body=body.replace(end, end + "    window.settingsReadsFinished++;\n"))
-
-        page.route("**/assets/page/config/reads.mjs", observe)
-        page.goto(f"{base}/config?project={store.root.name}#token=t")
-        until(page, lambda: page.evaluate("window.settingsReadsFinished") == 1, READS_TIME)
-        yield page, base
-
-
-def poll(page):
-    """Run the registered poll, before the held GET's later request deadline."""
-    page.clock.pause_at(page.evaluate("() => new Date(window.settingsPollAt).toISOString()"))
-
-
-def start_polled_refresh(page):
-    projects = hold_first(page, "**/api/next/projects", fetch=False)
-    poll(page)
-    until(page, lambda: projects)
-    page.clock.run_for(1)
-    projects[0][0].continue_()
-
-
-def polled_read(page, base, *, failure=False):
-    with pytest.MonkeyPatch.context() as mp:
-        if failure:
-
-            def fail(*_args, **_kwargs):
-                message = "could not read"
-                raise OSError(message)
-
-            mp.setattr(settings_read.Reader, "_machine", fail)
-        Outside.read(base, registry.load().projects[0].id)
-    held = hold_first(page, "**/config/read")
-    start_polled_refresh(page)
-    until(page, lambda: held)
-    return held[0]
-
-
-def fail_read_state(route):
-    route.fulfill(status=503, json={"detail": "the read state could not be read"})
-
-
 def settings_sources(monkeypatch) -> None:
-    """Native offered-model producer for the Settings host and its Reader."""
+    """Local model listing for the Settings host."""
     monkeypatch.setattr(
         model_choices,
         "_read",
@@ -617,7 +545,7 @@ MODELS_HANDLED = """
 const json = Response.prototype.json;
 Response.prototype.json = function () {
   const read = json.call(this);
-  if (this.url.includes("/config/models")) read.then(() => setTimeout(() => { window.modelsHandled = true; }));
+  if (this.url.endsWith("/config/models")) read.then(() => setTimeout(() => { window.modelsHandled = true; }));
   return read;
 };
 """
@@ -680,141 +608,6 @@ def test_models_arriving_during_a_save_apply_once_it_ends(monkeypatch, pds) -> N
         expect(page.locator("#status")).to_have_text("Saved this-project's settings. They apply to the next session.")
         expect(page.locator("#models-note")).to_contain_text("as this machine's Copilot offers them")
         expect(pds.select(page, "Model for builder")).to_be_visible()
-
-
-@pytest.mark.browser
-def test_a_save_blocks_old_layers_before_its_across_read_finishes(store, pds) -> None:
-    with refresh_page(store, pds) as (page, _base):
-        read = hold_first(page, "**/config/read", "POST")
-        page.get_by_role("button", name="Read again").click()
-        until(page, lambda: read)
-        save = hold_first(page, "**/config/project", "PUT", fetch=False)
-        pds.group(page, "agents")
-        field = page.get_by_label("Minutes per session, builder")
-        field.fill("50")
-        page.get_by_role("button", name="Save project settings").click()
-        pds.answer(page, "Save project settings")
-        until(page, lambda: save)
-        layers = hold_first(page, "**/api/next/config")
-        read[0][0].fulfill(response=read[0][1])
-        until(page, lambda: layers)
-        pds.group(page, "overview")
-        page.route(
-            "**/api/next/config",
-            lambda route: route.fulfill(json=layers[0][1].json() | {"notice": "an earlier layer notice"}),
-            times=1,
-        )
-        page.locator("#read-again").click()
-        expect(page.locator("#error")).to_have_text("An earlier layer notice")
-        expect(page.locator("#error")).to_be_hidden()
-        pds.group(page, "agents")
-        machine = hold_first(page, "**/api/next/machine")
-        save[0][0].continue_()
-        until(page, lambda: machine)
-        hold_polls(page)
-        with page.expect_request("**/api/next/machine"):
-            layers[0][0].fulfill(response=layers[0][1])
-        expect(field).to_have_value("50")
-        assert page.locator("#status").inner_text() == "Saving…"
-        machine[0][0].fulfill(response=machine[0][1])
-        expect(page.locator("#status")).to_contain_text("Saved this-project's settings")
-        expect(page.locator("#error")).to_be_hidden()
-
-
-@pytest.mark.browser
-def test_an_older_read_s_layers_answered_last_never_replace_a_newer_read_s(local_store, pds) -> None:
-    """#810: two reads' refreshes overlap; the first one's layers, answered after the second's, are not shown."""
-    with refresh_page(local_store, pds) as (page, _base):
-        pds.group(page, "overview")
-        expect(page.locator("#reads-status")).to_contain_text("Last read")
-        held = hold_first(page, "**/api/next/config")
-        page.locator("#read-again").click()
-        until(page, lambda: held, seconds=20)
-        local_store.config_path.parent.mkdir(parents=True, exist_ok=True)
-        local_store.config_path.write_text(
-            json.dumps({"format": CONFIG_FORMAT, "agents": {"builder": {"minutes": 45}}})
-        )
-        page.locator("#read-again").click()  # the second read's refresh shows the change
-        pds.group(page, "agents")
-        expect(page.get_by_label("Minutes per session, builder")).to_have_value("45")
-        hold_polls(page)
-        route, before = held[0]
-        with page.expect_request("**/config/models"):  # the first refresh goes on past the layers it read
-            route.fulfill(response=before)
-        expect(page.get_by_label("Minutes per session, builder")).to_have_value("45")
-
-
-@pytest.mark.browser
-@pytest.mark.parametrize("order", ["failure first", "failure last"])
-def test_a_newer_read_s_failed_layers_never_discard_an_older_read_s(local_store, pds, order: str, whole_error) -> None:
-    """#810: of two reads' refreshes, the newer one's layers fail; the older one's, answered before or after, show."""
-    with refresh_page(local_store, pds) as (page, _base):
-        pds.group(page, "overview")
-        expect(page.locator("#reads-status")).to_contain_text("Last read")
-        local_store.config_path.parent.mkdir(parents=True, exist_ok=True)
-        local_store.config_path.write_text(
-            json.dumps({"format": CONFIG_FORMAT, "agents": {"builder": {"minutes": 45}}})
-        )
-        held: list[tuple[Any, Any]] = []
-
-        def hold(route: Any) -> None:
-            if route.request.method != "GET" or len(held) == 2:
-                route.continue_()
-                return
-            held.append((route, None if held else route.fetch()))  # the first brings the change
-
-        page.route("**/api/next/config", hold)
-        for count in (1, 2):
-            page.locator("#read-again").click()
-            until(page, lambda count=count: len(held) == count, seconds=20)
-        (older, found), (newer, _) = held
-        hold_polls(page)
-        message = f"the layers could not be read:\n{whole_error}\nreload note"
-        failed = {"status": 503, "json": {"detail": message}}
-        expected = "T" + message[1:]
-        pds.group(page, "agents")
-        minutes = page.get_by_label("Minutes per session, builder")
-        error = page.locator("#error")
-        if order == "failure first":
-            newer.fulfill(**failed)
-            expect(error).to_have_text(expected)
-            assert error.text_content().strip() == expected
-            older.fulfill(response=found)
-        else:
-            older.fulfill(response=found)
-            expect(minutes).to_have_value("45")
-            newer.fulfill(**failed)
-        # The changed value witnesses reload's success, including its error-clearing decision, not just HTTP arrival.
-        expect(minutes).to_have_value("45")
-        expect(error).to_have_text(expected)
-        assert error.text_content().strip() == expected
-
-
-@pytest.mark.browser
-def test_an_older_read_s_failed_layers_never_speak_over_a_newer_read_s(local_store, pds) -> None:
-    """#810: of two reads' refreshes, the older one's layers fail after the newer one's showed; no error is said."""
-    with refresh_page(local_store, pds) as (page, _base):
-        pds.group(page, "overview")
-        expect(page.locator("#reads-status")).to_contain_text("Last read")
-        held: list[Any] = []
-
-        def hold(route: Any) -> None:
-            if route.request.method != "GET" or len(held) == 2:
-                route.continue_()
-                return
-            held.append(route)
-
-        page.route("**/api/next/config", hold)
-        for count in (1, 2):
-            page.locator("#read-again").click()
-            until(page, lambda count=count: len(held) == count, seconds=20)
-        older, newer = held
-        hold_polls(page)
-        with page.expect_request("**/api/next/config/models"):  # the newer refresh is done with the layers
-            newer.continue_()
-        with page.expect_request("**/api/next/config/models"):  # asked right after the failed answer is handled
-            older.fulfill(status=503, json={"detail": "the layers could not be read"})
-        assert page.locator("#error").is_hidden()
 
 
 @pytest.mark.browser
@@ -1346,294 +1139,28 @@ def test_a_refused_memory_save_keeps_the_typed_values_and_says_why(store, pds, m
 
 
 @pytest.mark.browser
-def test_a_global_save_not_recorded_as_seen_says_why_whole(store, pds, monkeypatch, whole_error) -> None:
-    """#971 P16: the save stands; its notice says whole why the next read may take it for a change from elsewhere."""
-    _layered(store, monkeypatch, GLOBAL, {})
-    seen = local_home.root() / settings_seen.NAME
-    seen.parent.mkdir(parents=True, exist_ok=True)
-    seen.write_text(settings_seen.Seen(seen={}).model_dump_json())  # a read has recorded Global as found
-    full = OSError(28, whole_error)
-    full.add_note("NOTE-MARK")
-    real = settings_seen.atomic_write
-
-    def write(path: Path, text: str) -> None:
-        if path == seen and refusing:
-            store.config_path.write_text(
-                json.dumps(
-                    {
-                        "format": CONFIG_FORMAT,
-                        "agents": {
-                            "builder": {"max_rounds": 3, "max_findings": 10, "last_round_at": 8, "ask_owner_at": 7}
-                        },
-                    }
-                )
-            )
-            raise full
-        real(path, text)
-
-    refusing: list[bool] = []
-    monkeypatch.setattr(settings_seen, "atomic_write", write)
-    with settings_page(store, pds) as page:
-        pds.group(page, "overview")
-        expect(page.locator("#reads-status")).to_contain_text("Last read")
-        refusing.append(True)
-        pds.pick(page, "Layer", "global")
-        pds.group(page, "agents")
-        page.get_by_label("Minutes per session, builder").fill("50")
-        with page.expect_response("**/config/global") as saved:
-            _saved(page, pds, "Save Global settings", "Global")
-        said = f"The saved Global values could not be recorded as seen: OSError: [Errno 28] {whole_error}\nNOTE-MARK"
-        payload = saved.value.json()
-        assert payload["write_notice"] == said[0].lower() + said[1:]
-        assert payload["notice"].startswith("The challenge-round values in use here do not fit together")
-        expect(page.locator("#error")).to_be_visible()
-        expect(page.locator("#error")).to_have_text(f"{said}\n\n{payload['notice']}")
-        refusing.clear()
-        pds.group(page, "overview")
-        with page.expect_response("**/api/next/config") as refreshed:
-            page.locator("#read-again").click()
-        current = refreshed.value.json()["notice"]
-        expect(page.locator("#error")).to_have_text(
-            said + (f"\n\n{current[0].upper()}{current[1:]}" if current else "")
-        )
-    assert '"minutes":50' in store.global_path.read_text().replace(" ", "")
-
-
-@pytest.mark.browser
 @pytest.mark.timeout(120)
 def test_older_other_project_values_cannot_replace_a_newer_read(local_store, pds, tmp_path):
     beta = registry.register(clone(tmp_path / "beta"))
     other = Store.open(Path(beta.path))
     other.config_path.write_text(json.dumps({"format": CONFIG_FORMAT, "agents": {"builder": {"minutes": 20}}}))
-    with refresh_page(local_store, pds) as (page, _base):
-        expect(page.locator("#across-table")).to_contain_text("beta: 20")
+    held = []
+
+    def before_goto(page):
+        nonlocal held
         held = hold_first(page, f"**/p/{beta.id}/api/next/config")
-        again = page.get_by_role("button", name="Read again")
-        again.click()
+
+    with settings_page(local_store, pds, before_goto=before_goto) as page:
         until(page, lambda: held)
+        assert held[0][1].json()["settings"]["agents"]["builder"]["minutes"] == 20
         other.config_path.write_text(json.dumps({"format": CONFIG_FORMAT, "agents": {"builder": {"minutes": 45}}}))
-        again.click()
+        page.get_by_label("Minutes per session, builder").fill("50")
+        _saved(page, pds, "Save project settings", "this-project's")
+        pds.group(page, "overview")
         expect(page.locator("#across-table")).to_contain_text("beta: 45")
-        hold_polls(page)
-        with page.expect_request("**/config/models"):
-            held[0][0].fulfill(response=held[0][1])
+        held[0][0].fulfill(response=held[0][1])
+        page.evaluate("() => import('/assets/page/config/main.mjs')")
         expect(page.locator("#across-table")).to_contain_text("beta: 45")
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_older_model_rates_cannot_replace_a_newer_read(local_store, pds, monkeypatch):
-    with refresh_page(local_store, pds) as (page, _base):
-        models = hold_first(page, "**/config/models")
-        again = page.get_by_role("button", name="Read again")
-        again.click()
-        until(page, lambda: models)
-        monkeypatch.setattr(
-            model_choices,
-            "_read",
-            lambda: [offered_model("claude-opus-5.5", ["low", "medium", "high"], tiers=prices(200_000, 7, 15))],
-        )
-        again.click()
-        pds.group(page, "agents")
-        expect(rates(page)).to_contain_text("in 7 ")
-        hold_polls(page)
-        page.wait_for_function("window.settingsReadsFinished === 2")
-        models[0][0].fulfill(response=models[0][1])
-        page.wait_for_function("window.settingsReadsFinished === 3")
-        expect(rates(page)).to_contain_text("in 7 ")
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_a_second_read_stays_busy_when_the_first_refresh_finishes(local_store, pds):
-    with refresh_page(local_store, pds) as (page, _base):
-        layers = hold_first(page, "**/api/next/config", fetch=False)
-        again = page.get_by_role("button", name="Read again")
-        again.click()
-        until(page, lambda: layers)
-        second = hold_first(page, "**/config/read", "POST", fetch=False)
-        again.click()
-        until(page, lambda: second)
-        expect(again).to_be_disabled()
-        hold_polls(page)
-        layers[0][0].continue_()
-        page.wait_for_function("window.settingsReadsFinished === 2")
-        assert again.is_disabled()
-        second[0][0].continue_()
-        page.wait_for_function("window.settingsReadsFinished === 3")
-        expect(again).to_be_enabled()
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_unreadable_state_without_a_read_date_shows_its_failure(local_store, pds):
-    with refresh_page(local_store, pds) as (page, _base):
-        (local_home.root() / settings_seen.NAME).write_text("{not json")
-        poll(page)
-        expect(page.locator(".reads-failure")).to_contain_text("read state")
-        expect(page.locator("#reads-status")).to_contain_text("No read is on record")
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-@pytest.mark.parametrize("old_fails", [False, True], ids=["source-failure", "old-503"])
-def test_old_read_state_cannot_hide_a_newer_partial_read(local_store, pds, monkeypatch, old_fails):
-    with refresh_page(local_store, pds) as (page, base):
-        route, response = polled_read(page, base)
-
-        def fail(*_args, **_kwargs):
-            message = "could not read"
-            raise OSError(message)
-
-        monkeypatch.setattr(settings_read.Reader, "_machine", fail)
-        page.get_by_role("button", name="Read again").click()
-        failure = page.locator(".reads-failure")
-        expect(failure).to_contain_text(settings_read.MACHINE)
-        hold_polls(page)
-        with page.expect_request("**/api/next/config"):
-            if old_fails:
-                fail_read_state(route)
-            else:
-                route.fulfill(response=response)
-        assert settings_read.MACHINE in " ".join(failure.all_inner_texts())
-        assert page.locator("#reads-error").count() == 0
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_old_read_state_keeps_data_without_clearing_a_newer_get_failure(local_store, pds):
-    with refresh_page(local_store, pds) as (page, base):
-        route, response = polled_read(page, base, failure=True)
-        page.route("**/config/read", fail_read_state)
-        poll(page)
-        error = page.locator("#reads-error")
-        expect(error).to_contain_text("could not be read")
-        hold_polls(page)
-        route.fulfill(response=response)
-        expect(page.locator(".reads-failure")).to_contain_text(settings_read.MACHINE)
-        assert "could not be read" in error.inner_text()
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_old_read_state_cannot_clear_a_failed_manual_read(local_store, pds):
-    with refresh_page(local_store, pds) as (page, base):
-        route, response = polled_read(page, base, failure=True)
-        page.route(
-            "**/config/read", lambda route: route.fulfill(status=503, json={"detail": "the read could not start"})
-        )
-        page.get_by_role("button", name="Read again").click()
-        error = page.locator("#reads-error")
-        expect(error).to_contain_text("could not start")
-        hold_polls(page)
-        route.fulfill(response=response)
-        expect(page.locator(".reads-failure")).to_contain_text(settings_read.MACHINE)
-        assert "could not start" in error.inner_text()
-
-
-def notice_on_disk() -> None:
-    atomic_write(
-        local_home.root() / settings_seen.NAME,
-        settings_seen.Seen(
-            notices=[
-                settings_seen.Notice(
-                    id="0000000000000001", key="agents.builder.minutes", old="45", new="50", at=datetime.now(UTC)
-                )
-            ]
-        ).model_dump_json(),
-    )
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-@pytest.mark.parametrize("reread_fails", [False, True], ids=["dismiss-GET", "dismiss-reread-503"])
-def test_a_dismissal_blocks_older_read_state_even_if_rereading_fails(local_store, pds, reread_fails):
-    notice_on_disk()
-    with refresh_page(local_store, pds) as (page, base):
-        entries = page.locator("#reads-changed li")
-        expect(entries).to_have_count(1)
-        route, response = polled_read(page, base)
-        if reread_fails:
-            page.route("**/config/read", fail_read_state)
-        entries.first.get_by_role("button", name="Dismiss the change of builder · Minutes per session").click()
-        if reread_fails:
-            expect(page.locator("#reads-error")).to_contain_text("could not be read")
-        expect(entries).to_have_count(0)
-        hold_polls(page)
-        with page.expect_request("**/api/next/config"):
-            route.fulfill(response=response)
-        assert entries.count() == 0
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_a_read_answered_after_dismissal_refreshes_current_notices(local_store, pds):
-    notice_on_disk()
-    with refresh_page(local_store, pds) as (page, _base):
-        entries = page.locator("#reads-changed li")
-        expect(entries).to_have_count(1)
-        held = hold_first(page, "**/config/read", "POST")
-        page.get_by_role("button", name="Read again").click()
-        until(page, lambda: held)
-        entries.first.get_by_role("button", name="Dismiss the change of builder · Minutes per session").click()
-        expect(entries).to_have_count(0)
-        hold_polls(page)
-        with page.expect_request("**/config/models"):
-            held[0][0].fulfill(response=held[0][1])
-        assert entries.count() == 0
-
-
-class Outside:
-    """A real shared Git remote with model-list and machine settings seams."""
-
-    def __init__(self, shared_repo, tmp_path: Path, monkeypatch) -> None:
-        self.root, remote = shared_repo
-        self.other, self.mp = tmp_path / "other", monkeypatch
-        _git(tmp_path, "clone", "-q", str(remote), str(self.other))
-        monkeypatch.setenv(data_repo.VIEW, str(self.root))
-        self.push("config.json", agents={"builder": {"model": "m1"}})
-        _git(self.root, "pull", "-q")
-        self.models(3)
-
-    def models(self, price: float | None) -> None:
-        def read():
-            if price is None:
-                message = "the CLI is gone"
-                raise RuntimeError(message)
-            return [offered_model("m1", ["low", "medium"], tiers=prices(200_000, price, 15))]
-
-        self.mp.setattr(model_choices, "_read", read)
-
-    @staticmethod
-    def fail_machine(patch) -> None:
-        patch.setattr(settings_read.Reader, "_machine", lambda _self: [("machine.json", "could not read")])
-
-    def push(self, rel: str, **fields: object) -> None:
-        _git(self.other, "pull", "-q")
-        path = self.other / rel
-        path.parent.mkdir(exist_ok=True)
-        layer = json.loads(path.read_text()) if path.exists() else {}
-        path.write_text(json.dumps(layer | {"format": CONFIG_FORMAT, **fields}))
-        _git(self.other, "add", rel)
-        _git(self.other, "commit", "-q", "-m", f"elsewhere: {rel}")
-        _git(self.other, "push", "-q")
-
-    @staticmethod
-    def read(base: str, of: str) -> dict:
-        answer = httpx.post(f"{base}/p/{of}/api/next/config/read", headers=TOKEN, timeout=120)
-        answer.raise_for_status()
-        return answer.json()["reads"]
-
-    @staticmethod
-    def notices(base: str) -> list[str]:
-        answer = httpx.get(f"{base}/api/next/projects", headers=TOKEN, timeout=30)
-        answer.raise_for_status()
-        return answer.json()["reads"]["notices"]
-
-
-@pytest.fixture
-def outside(shared_repo, tmp_path: Path, monkeypatch) -> Outside:
-    return Outside(shared_repo, tmp_path, monkeypatch)
 
 
 def big_enough(target) -> None:
@@ -1647,261 +1174,40 @@ def rates(page: Page):
     return page.locator("#set-agents-builder p-table-cell").nth(1)
 
 
-def opening_read_shows_partial_sources(page, pds) -> None:
-    expect(page.locator("#reads-status")).to_contain_text("last full read never", timeout=READS_TIME * 1000)
-    expect(page.locator(".reads-failure")).to_contain_text(f"Could not read: {settings_read.MACHINE}")
-    pds.group(page, "agents")
-    expect(rates(page)).to_contain_text("in 4 ")
-    pds.pick(page, "Layer", "global")
-    expect(page.get_by_label("Minutes per session, builder")).to_have_value("41")
-    pds.pick(page, "Layer", "project")
-
-
 @pytest.mark.browser
 @pytest.mark.timeout(120)
-def test_read_again_updates_every_surface_and_keeps_drafts(tmp_path: Path, monkeypatch, pds, outside) -> None:
-    a, _b = (registry.register(clone(tmp_path / n)) for n in ("alpha", "beta"))
-    with browsing(monkeypatch, pds) as (page, base):
+def test_a_layer_that_does_not_read_still_shows_the_read(store, monkeypatch, pds) -> None:
+    _layered(store, monkeypatch, {"agents": {"builder": {"model": "m1"}}}, {})
+    monkeypatch.setattr(
+        model_choices, "_read", lambda: [offered_model("m1", ["low", "medium"], tiers=prices(200_000, 7, 15))]
+    )
+    with settings_page(store, pds) as page:
         said = errors(page)
-        outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 41}})
-        outside.models(4)
-        with monkeypatch.context() as patch:
-            outside.fail_machine(patch)
-            page.goto(f"{base}/config?project={a.id}#token=t")
-            opening_read_shows_partial_sources(page, pds)
-        pds.group(page, "agents")
-        page.get_by_label("Minutes per session, reviewer").fill("50")
-        pds.group(page, "this-machine")
-        pds.pick(page, "Layer", "global")
-        versions = pds.select(page, "Every machine: Versions this machine takes")
-        channel = "minor" if versions.evaluate("e => e.value") == "major" else "major"
-        pds.pick(page, "Every machine: Versions this machine takes", channel)
-        outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 45}})
-        outside.push("alpha/config.json", agents={"builder": {"minutes": 30}})
-        outside.push("beta/config.json", agents={"builder": {"minutes": 20}})
-        outside.models(5)
-        pds.group(page, "overview")
-        again = page.get_by_role("button", name="Read again")
-        big_enough(again)
-        again.focus()
-        page.keyboard.press("Enter")
-        expect(page.locator("#reads-status")).to_contain_text("all sources", timeout=READS_TIME * 1000)
-        expect(page.locator(".reads-failure")).to_have_count(0)
-        for value in ("45 (global)", "alpha: 30", "beta: 20"):
-            expect(page.locator("#across-table")).to_contain_text(value)
-        pds.group(page, "agents")
-        expect(rates(page)).to_contain_text("in 5 ")
-        pds.pick(page, "Layer", "project")
-        expect(page.get_by_label("Minutes per session, builder")).to_have_value("30")
-        expect(page.get_by_label("Minutes per session, reviewer")).to_have_value("50")
-        pds.pick(page, "Layer", "global")
-        pds.group(page, "this-machine")
-        expect(versions).to_have_js_property("value", channel)
-        assert said == []
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_an_open_page_follows_reads_and_dismissals_made_elsewhere(tmp_path: Path, monkeypatch, pds, outside) -> None:
-    a = registry.register(clone(tmp_path / "alpha"))
-    with browsing(monkeypatch, pds) as (page, base):
-        said = errors(page)
-        page.goto(f"{base}/config?project={a.id}#token=t")
-        status = page.locator("#reads-status")
-        expect(status).to_contain_text("all sources", timeout=READS_TIME * 1000)
-        full = re.search(r"Last read (.+), all sources", status.inner_text()).group(1)
-        outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 45}})
-        outside.models(6)
-        with monkeypatch.context() as patch:
-            outside.fail_machine(patch)
-            Outside.read(base, a.id)
-        changed = page.locator("#reads-changed li")
-        expect(changed).to_have_count(1, timeout=READS_TIME * 1000)
-        expect(changed).to_contain_text("builder · Minutes per session: not set on Global → 45")
-        expect(changed.get_by_role("button", name="Dismiss the change of builder · Minutes per session")).to_have_count(
-            1
-        )
-        expect(page.locator(".reads-failure")).to_contain_text(f"Could not read: {settings_read.MACHINE}")
-        expect(status).to_contain_text(re.compile(rf"last full read\s+{re.escape(full)}"))
-        pds.group(page, "agents")
-        expect(rates(page)).to_contain_text("in 6 ")
-        pds.group(page, "overview")
-        httpx.post(
-            f"{base}/api/next/settings-read/dismiss", json={"ids": Outside.notices(base)}, headers=TOKEN
-        ).raise_for_status()
-        expect(changed).to_have_count(0, timeout=READS_TIME * 1000)
-        assert said == []
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_a_layer_that_does_not_read_still_shows_the_read(tmp_path: Path, monkeypatch, pds, outside) -> None:
-    a = registry.register(clone(tmp_path / "alpha"))
-    with browsing(monkeypatch, pds) as (page, base):
-        page.goto(f"{base}/config?project={a.id}#token=t")
-        status = page.locator("#reads-status")
-        expect(status).to_contain_text("all sources", timeout=READS_TIME * 1000)
-        pds.group(page, "agents")
-        page.get_by_label("Minutes per session, reviewer").fill("50")
-        mine = outside.root / "alpha" / "config.json"
-        outside.push("alpha/config.json", sessions=0)
-        outside.models(7)
-        Outside.read(base, a.id)
-        failure = page.locator(".reads-failure")
-        pds.group(page, "overview")
-        problem = f"Could not read: {settings_read.SHARED} — {mine}"
-        expect(failure).to_contain_text(problem, timeout=READS_TIME * 1000)
-        expect(status).to_contain_text("last full read")
-        pds.group(page, "agents")
         expect(rates(page)).to_contain_text("in 7 ")
-        expect(page.get_by_label("Minutes per session, reviewer")).to_have_value("50")
-        pds.group(page, "overview")
-        page.get_by_role("button", name="Read again").click()
-        expect(failure).to_contain_text(problem, timeout=READS_TIME * 1000)
-        fresh = page.context.browser.new_page()
-        said = errors(fresh)
-        pds.only(fresh, base)
-        fresh.goto(f"{base}/config?project={a.id}#token=t")
-        expect(fresh.locator(".reads-failure")).to_contain_text(problem, timeout=READS_TIME * 1000)
-        expect(fresh.locator("#groups")).to_have_count(0)
-        outside.push("alpha/config.json", sessions=2)
-        outside.models(None)
-        fresh.get_by_role("button", name="Read again").click()
-        expect(fresh.locator("#reads-status")).to_contain_text("last full read", timeout=READS_TIME * 1000)
-        expect(fresh.locator(".reads-failure")).to_contain_text("Could not read: models")
-        pds.group(fresh, "agents")
-        expect(fresh.locator("#models-note")).to_contain_text("Models as last read; reading them again failed")
-        expect(rates(fresh)).to_contain_text("in 7 ")
-        assert [s for s in said if "409" not in s] == []
+        prior = store.config_path.read_text()
+        store.config_path.write_text(json.dumps({"format": CONFIG_FORMAT, "sessions": 0}))
+        with page.expect_response("**/api/next/config") as read:
+            page.reload()
+        assert read.value.status == 409
+        detail = read.value.json()["detail"]
+        assert str(store.config_path) in detail
+        expect(page.locator("#error")).to_have_text(detail)
+        expect(page.locator("#groups")).to_have_count(0)
+        page.evaluate("() => import('/assets/page/config/main.mjs')")
 
+        def fail():
+            message = "the CLI is gone"
+            raise RuntimeError(message)
 
-def notice_tabs_keep_the_draft(page, pds, base, alpha, beta):
-    pds.group(page, "agents")
-    minutes = page.get_by_label("Minutes per session, builder")
-    minutes.fill("31")
-    expect(page.locator("#pending")).not_to_have_text("No unsaved edits.")
-    pds.group(page, "overview")
-    entry = page.locator("#reads-changed li")
-    page.context.add_init_script("sessionStorage.setItem('token', 't')")
-    for name, layer, value in (
-        ("builder · Minutes per session", "global", "50"),
-        ("beta", "project", "20"),
-    ):
-        with page.context.expect_page() as opened:
-            entry.get_by_role("link", name=name).click(modifiers=["ControlOrMeta"])
-        tab = opened.value
-        if name == "beta":
-            expect(tab).to_have_url(f"{base}/config?project={beta.id}#agents")
-        expect(pds.select(tab, "Layer")).to_have_js_property("value", layer, timeout=READS_TIME * 1000)
-        expect(tab.get_by_label("Minutes per session, builder")).to_have_value(value)
-        tab.close()
-    expect(page).to_have_url(f"{base}/config?project={alpha.id}#overview")
-    expect(page.locator("#error")).to_be_hidden()
-    expect(pds.select(page, "Layer")).to_have_js_property("value", "project")
-    pds.group(page, "agents")
-    expect(minutes).to_have_value("31")
-    expect(page.locator("#pending")).not_to_have_text("No unsaved edits.")
-    minutes.fill("30")
-    expect(page.locator("#pending")).to_have_text("No unsaved edits.")
-    pds.group(page, "overview")
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(120)
-def test_a_notice_shows_old_to_new_its_overrides_and_its_link_opens_the_row(
-    tmp_path: Path, monkeypatch, pds, outside
-) -> None:
-    a, b = (registry.register(clone(tmp_path / n)) for n in ("alpha", "beta"))
-    with browsing(monkeypatch, pds) as (page, base):
-        said = errors(page)
-        outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 45}})
-        outside.push("alpha/config.json", agents={"builder": {"minutes": 30}})
-        outside.push("beta/config.json", agents={"builder": {"minutes": 20}})
-        page.goto(f"{base}/config?project={a.id}#token=t")
-        expect(page.locator("#reads-status")).to_contain_text("all sources", timeout=READS_TIME * 1000)
-        outside.push("config.json", agents={"builder": {"model": "m1", "minutes": 50}})
-        page.get_by_role("button", name="Read again").click()
-        entry = page.locator("#reads-changed li")
-        expect(entry).to_contain_text("builder · Minutes per session: 45 → 50", timeout=READS_TIME * 1000)
-        expect(entry).to_contain_text("Set apart by alpha, beta, so it does not apply there.")
-        notice_tabs_keep_the_draft(page, pds, base, a, b)
-        entry.get_by_role("link", name="builder · Minutes per session").focus()
-        page.keyboard.press("Enter")
-        expect(pds.select(page, "Layer")).to_have_js_property("value", "global")
-        expect(page.locator("#groups a[href='#agents']")).to_have_attribute("aria-current", "page")
-        minutes = page.get_by_label("Minutes per session, builder")
-        expect(minutes).to_be_focused()
-        expect(minutes).to_be_in_viewport()
-        expect(minutes).to_have_value("50")
-        pds.group(page, "overview")
-        entry.get_by_role("link", name="alpha").click()
-        expect(pds.select(page, "Layer")).to_have_js_property("value", "project")
-        expect(minutes).to_have_value("30")
-        pds.group(page, "overview")
-        entry.get_by_role("link", name="beta").click()
-        expect(page).to_have_url(f"{base}/config?project={b.id}#agents")
-        expect(minutes).to_have_value("20")
-        expect(minutes).to_be_focused()
-        assert said == []
-
-
-@pytest.mark.browser
-@pytest.mark.timeout(180)
-@pytest.mark.usefixtures("outside")
-def test_dismiss_one_in_settings_and_all_from_changes(tmp_path: Path, monkeypatch, pds) -> None:
-    a = registry.register(clone(tmp_path / "alpha"))
-    with browsing(monkeypatch, pds) as (page, base):
-        said, batches = errors(page), []
-        page.on(
-            "request",
-            lambda r: (
-                batches.append(r.post_data_json["ids"])
-                if r.method == "POST" and r.url.endswith("/settings-read/dismiss")
-                else None
-            ),
+        store.config_path.write_text(prior)
+        monkeypatch.setattr(model_choices, "_read", fail)
+        page.reload()
+        pds.group(page, "agents")
+        expect(page.locator("#models-note")).to_have_text(
+            "Models as last read; reading them again failed (RuntimeError: the CLI is gone)."
         )
-        page.goto(f"{base}/config?project={a.id}#token=t")
-        expect(page.locator("#reads-status")).to_contain_text("all sources", timeout=READS_TIME * 1000)
-        Outside.read(base, a.id)
-        path = local_home.root() / settings_seen.NAME
-        seen = settings_seen.Seen.model_validate_json(path.read_bytes())
-        seen.notices = [
-            settings_seen.Notice(id=f"{i:016x}", key="agents.builder.minutes", old="45", new="50", at=datetime.now(UTC))
-            for i in range(202)
-        ]
-        atomic_write(path, seen.model_dump_json(indent=1) + "\n")
-        reads = Outside.read(base, a.id)
-        assert not reads["failures"], reads["failures"]
-        n = len(reads["notices"])
-        assert n == 202
-        entries = page.locator("#reads-changed li")
-        expect(entries).to_have_count(n, timeout=READS_TIME * 1000)
-        one = entries.first.get_by_role("button", name=re.compile(r"^Dismiss the change of "))
-        big_enough(one)
-        one.focus()
-        page.keyboard.press("Enter")
-        expect(entries).to_have_count(n - 1)
-        assert len(Outside.notices(base)) == n - 1
-        page.goto(f"{base}/?project={a.id}")
-        banner = page.locator("#elsewhere")
-        expect(banner).to_contain_text(f"{n - 1} Global settings changed elsewhere", timeout=READS_TIME * 1000)
-        banner.get_by_role("link", name="Show in Settings").click()
-        expect(page).to_have_url(f"{base}/config?project={a.id}#overview")
-        expect(page.locator("#groups")).to_be_visible(timeout=READS_TIME * 1000)
-        expect(page.locator("#reads-changed")).to_be_focused()
-        expect(entries).to_have_count(n - 1)
-        page.go_back()
-        dismiss = banner.get_by_role("button", name="Dismiss")
-        big_enough(dismiss)
-        dismiss.focus()
-        page.keyboard.press("Enter")
-        expect(banner).to_have_count(0, timeout=READS_TIME * 1000)
-        assert Outside.notices(base) == []
-        assert [len(batch) for batch in batches] == [1, 200, 1]
-        page.goto(f"{base}/config?project={a.id}")
-        expect(page.locator("#reads-status")).to_contain_text("all sources", timeout=READS_TIME * 1000)
-        expect(entries).to_have_count(0)
-        assert said == []
+        expect(rates(page)).to_contain_text("in 7 ")
+        assert said == ["Failed to load resource: the server responded with a status of 409 (Conflict)"]
 
 
 @pytest.mark.browser
@@ -2024,37 +1330,27 @@ def test_settings_say_why_the_old_runtime_stays_whole(tmp_path: Path, monkeypatc
         said = errors(page)
         page.goto(f"{base}/config?project={a.id}#token=t")
         page.evaluate("async () => { await import('/assets/page/config/main.mjs'); }")
-        held = hold_first(page, "**/api/next/config")
-        page.locator("#read-again").click()
-        until(page, lambda: held)
-        pds.group(page, "this-machine")
-        page.get_by_role("button", name="Remove the old runtime").click()
-        pds.answer(page, "Remove it")
         notice = page.locator("#error")
-        expect(notice).to_be_visible()
-        assert notice.text_content().strip() == f"VersionError: {whole_error}\na note on the failure"
-        with page.expect_request("**/api/next/config/models"):
-            held[0][0].fulfill(response=held[0][1])
-        expect(notice).to_have_text(f"VersionError: {whole_error}\na note on the failure")
-        pds.group(page, "overview")
+        pds.group(page, "agents")
+        page.get_by_label("Minutes per session, builder").fill("50")
+        saving = _remove_old_runtime_during_save(page, pds, whole_error)
         page.route(
-            "**/api/next/config",
+            "**/api/next/config",  # the refused save's one reload
             lambda route: route.fulfill(status=503, json={"detail": "the settings layers could not be read"}),
             times=1,
         )
-        page.locator("#read-again").click()
+        saving.fulfill(status=409, json={"detail": "the settings changed since this page loaded them"})
         expect(notice).to_have_text(
-            f"VersionError: {whole_error}\na note on the failure\n\nThe settings layers could not be read"
+            f"VersionError: {whole_error}\na note on the failure\n\n"
+            "The settings changed since this page loaded them\n\nThe settings layers could not be read"
         )
-        with page.expect_request("**/api/next/config/models"):
-            page.locator("#read-again").click()
-        expect(notice).to_have_text(f"VersionError: {whole_error}\na note on the failure")
         assert said == [
+            "Failed to load resource: the server responded with a status of 409 (Conflict)",
             "Failed to load resource: the server responded with a status of 409 (Conflict)",
             "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
         ]
         pds.group(page, "agents")
-        page.get_by_label("Minutes per session, builder").fill("50")
+        expect(page.get_by_label("Minutes per session, builder")).to_have_value("50")
 
         saving = _remove_old_runtime_during_save(page, pds, whole_error)
         saving.fulfill(status=503, json={"detail": "the project settings could not be saved"})
@@ -2067,7 +1363,7 @@ def test_settings_say_why_the_old_runtime_stays_whole(tmp_path: Path, monkeypatc
         expect(page.locator("#status")).to_contain_text("Saved alpha's settings")
         expect(notice).to_be_visible()
         expect(notice).to_have_text(f"VersionError: {whole_error}\na note on the failure")
-        assert said[2:] == [
+        assert said[3:] == [
             "Failed to load resource: the server responded with a status of 409 (Conflict)",
             "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
             "Failed to load resource: the server responded with a status of 409 (Conflict)",
@@ -2086,7 +1382,6 @@ def test_settings_show_a_failed_source_the_models_and_global_s_machine_settings_
     def fail(*_args, **_kwargs):
         raise RuntimeError(whole_error)
 
-    monkeypatch.setattr(settings_read.Reader, "_machine", fail)
     monkeypatch.setattr(model_choices, "_read", fail)
 
     def machine(route):
@@ -2099,9 +1394,6 @@ def test_settings_show_a_failed_source_the_models_and_global_s_machine_settings_
         page.route(f"{base}/api/next/machine", lambda r: machine(r) if r.request.method == "GET" else r.fallback())
         page.goto(f"{base}/config?project={a.id}#token=t")
         page.evaluate("() => import('/assets/page/config/main.mjs')")
-        source = page.locator(".reads-failure").filter(has_text=settings_read.MACHINE)
-        expect(source).to_be_visible()
-        assert failed in source.text_content()
         pds.group(page, "agents")
         models = page.locator("#models-note")
         expect(models).to_have_js_property(

@@ -20,7 +20,6 @@ export const WRITE = 60000;  // a save commits and pushes the shared settings re
 // Answers of one kind that overlap and settle in any order, as the bar's reads do. *take*: an older one's data never
 // replaces a newer one's, and a newer one that failed never discards what an older one brought. *says*: whether this
 // answer, failed or not, is the newest to settle, so an older one never clears or replaces a newer one's failure.
-// *shown* marks a write's answer as shown.
 export function turns() {
   let begun = 0, last = 0, said = 0;
   return {
@@ -35,7 +34,6 @@ export function turns() {
       said = n;
       return true;
     },
-    shown() { last = said = ++begun; },
   };
 }
 
@@ -52,7 +50,6 @@ export const state = {
   filter: "all",  // all rows, saved overrides on this layer, or unsaved edits
   kept: new Set(),  // the Unsaved filter's rows once edited ("layer:id"), kept while the edit is undone
   machineUnread: "",  // why machine state could not be read, until a read succeeds
-  reads: null, readsSeen: "", reading: false, readsError: "",  // the outside reads as last shown (#810)
   layered: false,  // whether a read of the layers has ended; until then the page shows only the loading indicator
 };
 export const drafts = { project: {}, global: {} };
@@ -140,10 +137,10 @@ async function reveal(target) {
   owner.abort();
 }
 
-// Render, applying arrived models only once no setting holds the focus, so they never replace the control in use.
+// Apply arrived models only after the save and once no setting holds the focus.
 export function showIdle() {
   const using = document.activeElement?.closest?.("main [data-key]");
-  if (!using && page.arrived) {
+  if (!using && !state.saving && page.arrived) {
     [state.offered, state.modelsNote, page.arrived] = [page.arrived.offered, page.arrived.note, null];
   }
   show();

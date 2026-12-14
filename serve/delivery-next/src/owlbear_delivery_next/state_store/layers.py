@@ -57,11 +57,6 @@ _PARKED_KEYS = (
 )
 
 
-def parked(key: str) -> bool:
-    """Whether a settings key as the Settings page names it (``agents.updater.model``) belongs to a parked set."""
-    return any(key == name or key.startswith(f"{name}.") for name in _PARKED_KEYS)
-
-
 def _validate[T: Record](model: type[T], data: dict) -> T:
     if issubclass(model, Layer):
         for key in (*_PARKED_KEYS, "prefs_imported", "roles_moved", "machine_moved"):
@@ -164,23 +159,10 @@ def _locked(path: Path) -> Iterator[None]:
         os.close(fd)
 
 
-def read_layer_settled[T: Layer](path: Path, model: type[T]) -> T:
-    """One layer under its lock: never a write whose *on_written* has not run yet."""
-    with _locked(path):
-        return read_layer(path, model)
-
-
-def update_layer[T: Layer](
-    path: Path, model: type[T], change: Callable[[T], T], on_written: Callable[[], None] | None = None
-) -> T:
-    """Read, change and write one layer under its own lock, so no concurrent save is lost; invalid writes nothing.
-
-    *on_written* runs under the same lock right after the write, so nothing can land between the two.
-    """
+def update_layer[T: Layer](path: Path, model: type[T], change: Callable[[T], T]) -> T:
+    """Read, change and write one layer under its own lock; an invalid edit writes nothing."""
     with _locked(path):
         current = read_layer(path, model)
         new = model.model_validate(change(current).model_dump())
         atomic_write(path, new.model_dump_json(indent=1))
-        if on_written:
-            on_written()
         return new

@@ -26,7 +26,7 @@ from owlbear_delivery_next.machine_host.onboarding import Onboarding
 from owlbear_delivery_next.machine_host.project import Project, recorded
 from owlbear_delivery_next.machine_host.update import Updater
 from owlbear_delivery_next.machine_host.update_checks import Checks
-from owlbear_delivery_next.runtimes import settings_read, spend_reconcile
+from owlbear_delivery_next.runtimes import model_choices, spend_reconcile
 from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.state_store import github_writer, machine_settings, registry, settings_carry
 from owlbear_delivery_next.state_store.store import StoreError
@@ -76,7 +76,7 @@ class Machine:
         self.on_stop: Callable[[], None] = lambda: None
         self.slots = Slots(self._sessions, closed=True)  # opened once every project's live steps are counted
         self.maintenance = maintenance.Maintenance(self.slots)
-        self.reads = settings_read.Reader(self.say, lambda: [o.store for o in list(self.projects.values()) if o.store])
+        self.offered = model_choices.Offered()
         self.spend = spend_reconcile.Schedule(  # started by ``serve``; drained when the host ends
             lambda: [(p.store, Path(p.entry.path)) for p in list(self.projects.values()) if p.store is not None]
         )
@@ -137,7 +137,7 @@ class Machine:
 
         def bind(h: Host) -> None:  # before its scheduler's first pass
             h.peers = lambda: self.sharing(p)
-            h.reads = self.reads  # Settings' outside reads, one for the machine
+            h.offered = self.offered
             h.draining = lambda: self.ending
             h.closed = lambda: self.stopping.is_set() or not p.gate.open
             h.updating = lambda: self.updating
@@ -370,5 +370,4 @@ class Machine:
         if not self.spend.drain():  # a pass in flight writes what it found before the host's record goes
             self.say(f"the spend reconciliation pass did not end within {spend_reconcile.DRAIN:.0f} s")
         self.checks.drain()  # says itself when a check did not end
-        self.reads.drain()  # a running read ends first; the stop is already set
         self.say("stopped: every project closed")

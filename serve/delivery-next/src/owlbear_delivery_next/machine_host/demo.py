@@ -2,7 +2,7 @@
 
 It serves the projects ``demo_home.seed`` registered without their schedulers or readiness checks, so no step,
 runner or AI session starts; every request that is not a GET or HEAD is refused before any route runs, with one plain
-sentence. It starts no spend reconciliation pass, so none writes. Settings' outside reads answer from example state:
+sentence. It starts no spend reconciliation pass, so none writes. Settings lists example models:
 no Copilot runtime starts. Backlog shows the scenarios of ``demo_backlog`` under the same example projects, and
 Decisions the example decisions of ``demo_decisions`` in Global and OwlBear's own folder. Only the
 demo's pages carry the token's bootstrap, so its addresses open without ``#token=``, and only its Backlog page the
@@ -108,7 +108,7 @@ def _load(machine: Machine) -> None:
 
         def bind(h: Host, p: Project = p) -> None:
             h.peers = lambda: machine.sharing(p)
-            h.reads = machine.reads
+            h.offered = machine.offered
             h.draining = lambda: machine.ending
             h.closed = lambda: machine.stopping.is_set() or not p.gate.open
             h.updating = lambda: machine.updating
@@ -140,8 +140,7 @@ def run(home: Path, port: int, say: Callable[[str], None]) -> int:
         now = datetime.now(UTC)
         record = HostRecord(url=f"{base}/", token=token, pid=os.getpid(), started_at=now, code=codebase.CURRENT)
         machine = Machine(record, paused=False)
-        machine.reads.offered = Offered()
-        machine.reads.ledger.finish({}, [], unshared=False, at=now.astimezone())  # Settings shows a read, not none
+        machine.offered = Offered()
         _load(machine)
         say(f"OwlBear demo on example data: {base}/#token={token}")
         say("Browse only: nothing starts, answers or saves here. Ctrl-C stops it and removes its example data.")

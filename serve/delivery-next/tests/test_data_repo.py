@@ -20,7 +20,7 @@ from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host import host as host_module
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.settings.config import Layer
+from owlbear_delivery_next.settings.config import CONFIG_FORMAT, GlobalLayer, Layer
 from owlbear_delivery_next.state_store import (
     profile_share,
 )
@@ -80,6 +80,37 @@ def repo(tmp_path: Path) -> Path:
 
 def client(store: Store) -> TestClient:
     return TestClient(api.create_app(store, "t", Host()), base_url="http://127.0.0.1", headers=AUTH)
+
+
+def publish(clone: Path, rel: str, text: str) -> None:
+    """Another machine changes a file of the shared repository and pushes it."""
+    git(clone, "pull", "-q")
+    (clone / rel).parent.mkdir(exist_ok=True)
+    (clone / rel).write_text(text)
+    git(clone, "add", rel)
+    git(clone, "commit", "-q", "-m", f"elsewhere: {rel}")
+    git(clone, "push", "-q")
+
+
+def test_a_settings_save_is_not_noticed_but_a_key_pulled_during_it_is(shared, tmp_path):
+    def written(**fields: object) -> str:  # as every machine writes Global: one line per field
+        return GlobalLayer.model_validate({"format": CONFIG_FORMAT, **fields}).model_dump_json(indent=1)
+
+    root, remote = shared
+    other = tmp_path / "other"
+    git(tmp_path, "clone", "-q", str(remote), str(other))
+    publish(other, "config.json", written())
+    git(root, "pull", "-q")
+    shop = Store(tmp_path / "shop", data_repo.DataRepo(root), "shop")
+    c = client(shop)
+    rev = c.get("/api/next/config").json()["global_rev"]
+    publish(other, "config.json", written(pr_marker=True))  # another machine, while the page is open
+
+    edited = {"format": CONFIG_FORMAT, "machine": {"channel": "major"}}
+    saved = c.put("/api/next/config/global", json={"rev": rev, "layer": edited})
+
+    assert (saved.status_code, saved.json()["notice"]) == (200, "")
+    assert '"pr_marker": true' in (root / "config.json").read_text()  # pulled by the save's publication
 
 
 def pushed(remote: Path, rel: str) -> str:

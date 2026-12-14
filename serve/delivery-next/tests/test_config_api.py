@@ -1,5 +1,6 @@
 import contextlib
 import json
+import logging
 import subprocess
 import threading
 from datetime import UTC, datetime
@@ -16,7 +17,7 @@ from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api, config_routes
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.runtimes import model_choices, settings_read
+from owlbear_delivery_next.runtimes import model_choices
 from owlbear_delivery_next.settings import carried, config, roles
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT as F
 from owlbear_delivery_next.settings.config import Agent, Layer
@@ -514,8 +515,8 @@ def test_the_settings_offer_the_enabled_models_with_efforts_context_tiers_and_ra
         ],
         "error": "",
     }  # fmt: skip
-    assert c.get("/api/next/config/models").json() == got
-    assert len(reads) == 1  # the runtime starts once an hour at most
+    assert c.get("/api/next/config/models?cached=true").json() == got
+    assert len(reads) == 1  # reading the snapshot does not start the runtime
     unstated = SimpleNamespace(input_price=1.0, output_price=2.0, cache_read_price=None,
                                cache_write_price=None, cache_write1_h_price=None)  # fmt: skip
     assert model_choices._rates(unstated)["cache"] is None  # noqa: SLF001 - shown as not known, never as free
@@ -525,7 +526,7 @@ def test_unreadable_models_leave_typing_and_are_read_again_next_time(store):
     c = client(store, headers=AUTH)
     first = c.get("/api/next/config/models").json()
     assert (first["models"], first["error"]) == ([], "OSError: offline in tests: models.list")
-    assert c.get("/api/next/config/models").json() == first  # a failure is not kept: read again, still offline
+    assert c.get("/api/next/config/models").json() == first  # a bare request reads again, still offline
     assert client(store).get("/api/next/config/models").status_code == 401
 
 
@@ -538,62 +539,55 @@ def counted(monkeypatch: pytest.MonkeyPatch, *models: str) -> list[str]:
     return calls
 
 
-def test_post_read_reads_at_once_even_when_the_last_read_is_fresh(store, monkeypatch):
-    calls = counted(monkeypatch, "m1")
-    read_layer = settings_read.read_layer
-
-    def layer(path, model):
-        if path == store.config_path:
-            calls.append("project settings")
-        return read_layer(path, model)
-
-    monkeypatch.setattr(settings_read, "read_layer", layer)
+def test_a_failed_model_read_keeps_the_last_list_and_says_why(store, monkeypatch, caplog, whole_error):
+    calls = []
     c = client(store, headers=AUTH)
-    one = c.post("/api/next/config/read").json()["reads"]
-    two = c.post("/api/next/config/read").json()["reads"]
-    assert calls == ["project settings", "models", "project settings", "models"]
-    assert (one["failures"], one["unshared"], one["succeeded_at"]) == ([], True, one["read_at"])
-    assert two["read_at"] > one["read_at"]
-    assert client(store).post("/api/next/config/read").status_code == 401
+    fresh, cached = "/api/next/config/models", "/api/next/config/models?cached=true"
+    expected = f"RuntimeError: {whole_error}"
 
+    def offered(*found: str, error: str = whole_error) -> None:
+        def answer() -> list[SimpleNamespace]:
+            calls.append(found)
+            if not found:
+                raise RuntimeError(error)
+            return [offered_model(i, None) for i in found]
 
-def test_get_read_shows_the_stored_state_without_reading(store, monkeypatch, shared_repo):
-    monkeypatch.setenv(data_repo.VIEW, str(shared_repo[0]))
-    store = Store(store.root, data_repo.DataRepo(shared_repo[0]), "shop")
-    calls = counted(monkeypatch, "m1")
-    c = client(store, store.global_path, headers=AUTH)
-    c.post("/api/next/config/read")
-    store.global_path.write_text(json.dumps({"format": F, "pr_marker": True}))  # a hand edit: noticed
-    read = c.post("/api/next/config/read").json()["reads"]
-    calls.clear()
+        monkeypatch.setattr(model_choices, "_read", answer)
 
-    got = c.get("/api/next/config/read").json()["reads"]
-
-    assert (got, calls) == (read, [])
-    assert [(n["key"], n["old"], n["new"], n["overridden"]) for n in got["notices"]] == [
-        ("pr_marker", None, "true", [])
-    ]
-    assert set(got) == {"succeeded_at", "read_at", "failures", "unshared", "notices"}
+    offered()
+    with caplog.at_level(logging.WARNING, logger=model_choices.__name__):
+        got = c.get(fresh).json()
+    assert (got["models"], got["error"], len(calls)) == ([], expected, 1)
+    logged = [r.getMessage() for r in caplog.records if r.name == model_choices.__name__]
+    assert logged == [f"the offered models were not read: {expected}"]
+    offered("m1")
+    c.get(fresh)
+    got = c.get(cached).json()
+    assert ([m["id"] for m in got["models"]], got["error"], len(calls)) == (["m1"], "", 2)
+    failed = f"the CLI is gone:\n{whole_error}"
+    offered(error=failed)
+    c.get(fresh)
+    got = c.get(cached).json()
+    assert ([m["id"] for m in got["models"]], got["error"], len(calls)) == (["m1"], f"RuntimeError: {failed}", 3)
+    offered("m2")
+    c.get(fresh)
+    got = c.get(cached).json()
+    assert ([m["id"] for m in got["models"]], got["error"], len(calls)) == (["m2"], "", 4)
 
 
 def test_a_read_whose_layer_does_not_read_still_says_what_it_read(store, monkeypatch):
     counted(monkeypatch, "m1")
     c = client(store, headers=AUTH)
-    first = c.post("/api/next/config/read").json()["reads"]
+    assert [m["id"] for m in c.get("/api/next/config/models").json()["models"]] == ["m1"]
     path = store.config_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("{not json")
     counted(monkeypatch, "m1", "m2")
 
-    answer = c.post("/api/next/config/read")
-
-    assert answer.status_code == 200
-    got = answer.json()["reads"]
-    assert [(f["source"], str(path) in f["error"]) for f in got["failures"]] == [(settings_read.SHARED, True)]
-    assert (got["succeeded_at"], got["read_at"] > first["read_at"]) == (first["succeeded_at"], True)
-    assert c.get("/api/next/config/read").json()["reads"] == got
     assert c.get("/api/next/config").status_code == 409
-    assert [m["id"] for m in c.get("/api/next/config/models").json()["models"]] == ["m1", "m2"]
+    answer = c.get("/api/next/config/models")
+    assert answer.status_code == 200
+    assert [m["id"] for m in answer.json()["models"]] == ["m1", "m2"]
 
 
 def test_the_project_inherits_global_field_by_field(store, shared_repo):

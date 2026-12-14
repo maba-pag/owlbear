@@ -9,7 +9,6 @@ memory curation works in it.
 from __future__ import annotations
 
 import contextlib
-import functools
 import hashlib
 import time
 from typing import TYPE_CHECKING, Any
@@ -23,12 +22,11 @@ from owlbear_delivery_next.github import account
 from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.local_system.data_repo import DataRepoError
 from owlbear_delivery_next.project_host import memory_routes
-from owlbear_delivery_next.runtimes import settings_read
+from owlbear_delivery_next.runtimes import model_choices
 from owlbear_delivery_next.settings.config import GlobalLayer, Layer, resolve
 from owlbear_delivery_next.state_store.store import StoreError, read_layer_bytes
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
     from owlbear_delivery_next.project_host.host import Host
@@ -200,18 +198,8 @@ def _combined(store: Store, new: Layer) -> None:
         resolve(glob, new)
 
 
-def _save[T: Layer](
-    store: Store,
-    path: Path,
-    model: type[T],
-    body: Save,
-    *,
-    written: Callable[[T, T], None] | None = None,
-) -> str:
-    """Validate the edited layer, write it if its file is still at ``body.rev``, publish it; return the notice.
-
-    *written* gets the layer before and after, right after the write and before anything is pulled.
-    """
+def _save[T: Layer](store: Store, path: Path, model: type[T], body: Save) -> str:
+    """Validate the edited layer, write it if its file is still at ``body.rev``, publish it; return the notice."""
     try:
         new = model.model_validate(body.layer)
         _combined(store, new)
@@ -220,18 +208,14 @@ def _save[T: Layer](
     except StoreError as exc:
         raise HTTPException(409, failure(exc)) from exc
 
-    pair: list[T] = []
-
-    def change(current: T) -> T:
+    def change(_current: T) -> T:
         if _rev(path) != body.rev:
             raise HTTPException(409, "the settings changed since this page loaded them")
-        pair[:] = [current, new]
         return new
 
-    hook = (lambda: written(*pair)) if written else None
     try:
         label = "global" if isinstance(new, GlobalLayer) else store.name or "the project"
-        return store.save(path, model, change, f"{label}: from the settings page", on_written=hook)
+        return store.save(path, model, change, f"{label}: from the settings page")
     except StoreError as exc:
         raise HTTPException(409, failure(exc)) from exc
     except OSError as exc:
@@ -285,46 +269,14 @@ def _rename(store: Store, host: Host, name: str) -> str:
     return notice
 
 
-def _reader(store: Store, host: Host) -> Callable[[], settings_read.Reader]:
-    """The machine's reader; a host without a machine (tests, a lone project host) builds its own once."""
-    say = getattr(host, "say", lambda _text: None)
-    own = functools.cache(lambda: settings_read.Reader(say, lambda: [store]))
-    return lambda: getattr(host, "reads", None) or own()
-
-
-def _read_routes(routes: APIRouter, reads: Callable[[], settings_read.Reader]) -> None:
-    """The outside reads' routes: the offered models, the read state, and a read now."""
-
-    @routes.get("/config/models")
-    def models() -> dict[str, Any]:
-        return reads().offered()
-
-    @routes.get("/config/read")
-    def read_state() -> dict[str, Any]:
-        return {"reads": reads().shown()}  # never the layers: it answers while one of them does not read
-
-    @routes.post("/config/read")
-    def read_again() -> dict[str, Any]:
-        reads().read()
-        return {"reads": reads().shown()}
-
-
-def _save_global(store: Store, path: Path, body: Save, reads: settings_read.Reader) -> tuple[str, str]:
-    """Return the publication failure, if any, separately from the full notice shown on the page."""
-    unrecorded: list[str] = []
-
-    def own(before: GlobalLayer, after: GlobalLayer) -> None:
-        # this machine's change of Global is never noticed as one from elsewhere; if it was not recorded, say so
-        unrecorded.append(reads.ledger.own(before, after))
-
-    notice = _save(store, path, GlobalLayer, body, written=own)
-    return notice, "; ".join(filter(None, [notice, *unrecorded]))
-
-
 def router(store: Store, host: Host) -> APIRouter:
     """The settings routes; the caller adds the token check."""
-    routes, reads = APIRouter(), _reader(store, host)
-    _read_routes(routes, reads)
+    routes = APIRouter()
+    offered = getattr(host, "offered", None) or model_choices.Offered()
+
+    @routes.get("/config/models")
+    def models(*, cached: bool = False) -> dict[str, Any]:
+        return offered() if cached else offered.refresh()
 
     def state(notice: str = "") -> dict[str, Any]:
         until = time.monotonic() + RULE_SECONDS
@@ -343,8 +295,8 @@ def router(store: Store, host: Host) -> APIRouter:
     def put_global(body: Save) -> dict[str, Any]:
         if store.global_path is None:
             raise HTTPException(409, "no shared settings location is set up; run `owlbear-next data PATH`")
-        unpublished, notice = _save_global(store, store.global_path, body, reads())
-        return state(notice) | {"unpublished": unpublished}
+        notice = _save(store, store.global_path, GlobalLayer, body)
+        return state(notice) | {"unpublished": notice}
 
     @routes.put("/config/folder")
     def put_folder(body: Folder) -> dict[str, Any]:

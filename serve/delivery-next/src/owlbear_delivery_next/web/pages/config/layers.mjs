@@ -1,6 +1,6 @@
 import { call } from "/assets/ui.mjs";
-import { BOOST, INHERIT, LAYERS, NUMBERS, WRITE, state, drafts, page, show, showIdle, notify, typedNumber,
-  turns } from "./state.mjs";
+import { BOOST, INHERIT, LAYERS, NUMBERS, WRITE, state, drafts, page, show, showIdle, notify,
+  typedNumber } from "./state.mjs";
 import { USER_KEYS, mismatch, tierMismatch } from "./cells.mjs";
 import { draftGroup } from "./groups.mjs";
 import { nameOf } from "./names.mjs";
@@ -215,8 +215,6 @@ function walk(path, as) {
   return value === null || base.sources[path] === "builder" ? null : { value, from: as ?? base.sources[path] };
 }
 
-const answers = turns(), models = turns();  // the layers' reloads, saves and renames
-
 function standingNotice(loaded) {
   const notice = loaded.notice === loaded.write_notice ? "" : loaded.notice;
   return notice ? notice.charAt(0).toUpperCase() + notice.slice(1) : "";
@@ -227,23 +225,17 @@ function writeNotice(previous, notice) {
   return [previous, next].filter(Boolean).join("\n\n");
 }
 
-// The layers as the host has them now, unless a newer reload, save or rename has answered meanwhile.
+// The layers as the host has them now; on failure keep any editor already loaded.
 export async function reload() {
-  const n = answers.ask();
   try {
-    const loaded = await call("/config");
-    const says = answers.says(n);
-    if (!answers.take(n)) return false;
-    state.loaded = loaded;
+    state.loaded = await call("/config");
     state.layered = true;
-    if (says) state.layerNotice = standingNotice(loaded);
+    state.layerNotice = standingNotice(state.loaded);
     return true;
   } catch (e) {
-    if (answers.says(n)) {
-      state.layered = true;
-      state.layerNotice = e.message.charAt(0).toUpperCase() + e.message.slice(1);
-      show();
-    }
+    state.layered = true;
+    state.layerNotice = e.message.charAt(0).toUpperCase() + e.message.slice(1);
+    show();
     return false;
   }
 }
@@ -287,7 +279,6 @@ async function saveLayer() {
   try {
     state.loaded = await call(`/config/${layer}`,
       { method: "PUT", body: { rev: state.loaded[`${layer}_rev`], layer: edited(layer) }, timeout: WRITE });
-    answers.shown();
     state.layerNotice = standingNotice(state.loaded);
     error = state.loaded.write_notice ?? "";
     if (state.loaded.unpublished) {
@@ -335,7 +326,6 @@ export async function rename() {
   show();
   try {
     state.loaded = await call("/config/folder", { method: "PUT", body: { name }, timeout: WRITE });
-    answers.shown();
     state.layerNotice = standingNotice(state.loaded);
     state.folder = null;
     error = state.loaded.write_notice;
@@ -350,22 +340,32 @@ export async function rename() {
   }
 }
 
-// The offered models replace typing once read; the runtime starts for it, so this can take a while.
-// Of overlapping reads, the newest one's answer stands, a failure too.
+// Show the held models before asking the local runtime for a fresh list.
 export async function readModels() {
-  const n = models.ask();
-  state.modelsNote = "Reading the models this machine's Copilot offers…";
-  show();
-  let offered = null, note;
+  const reading = "Reading the models this machine's Copilot offers…";
+  state.modelsNote = reading;
+  let held = { models: [], error: "" };
   try {
-    const answer = await call("/config/models", { timeout: 45000 });
-    offered = answer.models.length ? answer.models : null;
-    note = offered && answer.error ? `Models as last read; reading them again failed (${answer.error}).`
-      : offered ? "Models, efforts and context sizes as this machine's Copilot offers them."
-      : `Could not read the offered models (${answer.error || "none offered"}); type a model name.`;
+    held = await call("/config/models?cached=true");
   } catch (e) {
-    note = `Could not read the offered models (${e.message}); type a model name.`;
+    held.error = e.message;
   }
-  if (models.take(n)) page.arrived = { offered, note };
+  const last = held.models.length ? "Models as last read. " : "";
+  const failure = held.error ? ` Last read failed (${held.error}).` : "";
+  const typing = held.models.length ? "" : " Type a model name.";
+  page.arrived = { offered: held.models.length ? held.models : null, note: `${last}${reading}${failure}${typing}` };
+  showIdle();
+
+  let answer;
+  try {
+    answer = await call("/config/models", { timeout: 45000 });
+  } catch (e) {
+    answer = { models: held.models, error: e.message };
+  }
+  const offered = answer.models.length ? answer.models : null;
+  const note = offered && answer.error ? `Models as last read; reading them again failed (${answer.error}).`
+    : offered ? "Models, efforts and context sizes as this machine's Copilot offers them."
+    : `Could not read the offered models (${answer.error || "none offered"}); type a model name.`;
+  page.arrived = { offered, note };
   showIdle();
 }

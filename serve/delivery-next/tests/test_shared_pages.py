@@ -650,6 +650,7 @@ def test_settings_show_what_each_project_sets_apart_and_ask_where_an_edit_goes(
 # The page's modules, imported as the page does, so the probes read the page's own state and name table.
 OVERVIEW_KEYS = """
 async () => {
+  await import("/assets/page/config/main.mjs");
   const { state } = await import("/assets/page/config/state.mjs");
   const { rowOf, groupOf } = await import("/assets/page/config/groups.mjs");
   const project = Object.keys(state.loaded.settings.sources).filter((k) => !/^(data|preparations)([.]|$)/.test(k));
@@ -698,25 +699,11 @@ async () => {
     wrong: keys.filter((k) => hasRow(k) || nameOf(k) !== k || document.getElementById(rowOf(k))) };
 }
 """
-# A change notice kept from an older version, for a setting since retired, as the read state keeps it until dismissed.
-RETIRED_NOTICE = """
-async (notices) => {
-  const { state, show } = await import("/assets/page/config/state.mjs");
-  state.reads = { ...(state.reads ?? {}), notices };
-  show();
-}
-"""
 SECTIONED = {"pr_labels": "Pull requests", "pr_marker": "Pull requests"}
 
 
 def every_name_is_what_its_row_shows(page, pds) -> None:
     """Each effective key uses its row's visible label, section and column, or its key if it has no row."""
-    retired = {"id": "n1", "key": "machine.spotter_budget", "old": "5", "new": None, "at": "2026-11-04T09:00:00Z"}
-    expect(page.locator("#reads-status")).to_contain_text("Last read", timeout=30_000)  # none lands over the notice
-    page.evaluate(RETIRED_NOTICE, [retired])  # it is shown as its key and can be dismissed, never a failure to draw
-    expect(page.locator("#reads-changed li")).to_contain_text("machine.spotter_budget: 5 → not set on Global")
-    expect(page.get_by_role("button", name="Dismiss the change of machine.spotter_budget")).to_have_count(1)
-    page.evaluate(RETIRED_NOTICE, [])
     keys = page.evaluate(OVERVIEW_KEYS)
     assert len(keys) == len({k["key"] for k in keys}) == 93
     for group in dict.fromkeys(k["group"] for k in keys):
