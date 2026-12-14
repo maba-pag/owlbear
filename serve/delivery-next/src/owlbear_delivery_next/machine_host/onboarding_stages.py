@@ -246,7 +246,7 @@ def shared(job: Job) -> dict[str, Any]:
 
 def _store(job: Job) -> Store:
     if "store" not in job.context:
-        job.context["store"] = Store.open(_folder(job), repair=True)
+        job.context["store"] = Store.open(_folder(job))
     return job.context["store"]
 
 
@@ -262,7 +262,7 @@ def merge_method(job: Job) -> dict[str, Any]:
         return layer.model_copy(update={"prefs": prefs})
 
     what = f"{store.name or 'the project'}: merge method {method} (Add project)"
-    if notice := store.save(store.config_path, Layer, change, what, owner=True):
+    if notice := store.save(store.config_path, Layer, change, what):
         raise StageError(notice)
     return {"written": method, "clean": True}
 

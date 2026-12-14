@@ -1,7 +1,6 @@
-"""The legacy preference import recovers from owner reviews, stored values, and failed publications (R15, FND-01)."""
+"""Profile repair and publication, and consent when settings are unset."""
 
 import contextlib
-import inspect
 import json
 import os
 import subprocess
@@ -21,12 +20,13 @@ from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system.data_repo import DataRepo, DataRepoError
 from owlbear_delivery_next.runtimes import readiness
 from owlbear_delivery_next.settings import config, profile
-from owlbear_delivery_next.settings.config import Layer, Prefs
-from owlbear_delivery_next.state_store import layers, prefs_import, profile_repair, profile_share, roles_move
+from owlbear_delivery_next.settings.config import Agent, Layer, Prefs
+from owlbear_delivery_next.state_store import profile_repair, profile_share, roles_move
 from owlbear_delivery_next.state_store import store as store_module
-from owlbear_delivery_next.state_store.store import RoleSourceError, Store, StoreError
+from owlbear_delivery_next.state_store.store import Store, StoreError
 
 from .test_config_api import client
+from .test_config_pending_supersede import refuse_config_once
 
 AUTH = {"authorization": "Bearer " + "t"}
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
@@ -44,156 +44,6 @@ def local(tmp_path: Path, monkeypatch) -> Store:
 
 def clone_profile(remote: Path, tmp_path: Path, project: str = "shop-site") -> tuple[Store, Profile]:
     return clone_as(remote, tmp_path, "fresh", project)
-
-
-# Finding 1: an explicit review or clear settles the import in the same save
-
-
-@pytest.mark.parametrize("value", [None, 60], ids=["clear", "set-60"])
-def test_owner_preimport_review_preserves_clear_or_value(local, tmp_path, value):
-    local.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    c = client(local, tmp_path / "global" / "config.json", headers=AUTH)
-    first = c.get("/api/next/config").json()
-    cleared = first["project"] | {"prefs": {"ci_poll_seconds": value}}
-    body = {"rev": first["project_rev"], "layer": cleared, "prefs_reviewed": True}
-    assert c.put("/api/next/config/project", json=body).status_code == 200
-    assert local.read_config().prefs_imported is True
-
-    prefs_import.run(local)  # a delayed first import must not resurrect the cleared legacy value
-    assert local.read_config().prefs.ci_poll_seconds == value
-
-
-def test_an_explicit_review_before_the_first_import_settles_it_so_a_deleted_config_stays_absent(local, tmp_path):
-    local.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    c = client(local, tmp_path / "global" / "config.json", headers=AUTH)
-    first = c.get("/api/next/config").json()
-    body = {"rev": first["project_rev"], "layer": first["project"], "prefs_reviewed": True}
-    assert c.put("/api/next/config/project", json=body).status_code == 200
-    assert local.read_profile().prefs_import == "done"
-
-    local.config_path.unlink()  # the owner deletes the config; a fresh claim must not resurrect the legacy value
-    fresh = Store(tmp_path / "store")
-    prefs_import.run(fresh)
-
-    assert not fresh.config_path.exists()
-    assert fresh.read_profile().prefs_import == "done"
-
-
-def paused_after_claim(local: Store, monkeypatch, pause) -> Store:
-    """An importer over the same root that runs *pause* once, after it read its own claim and before it fills."""
-    winner = Store(local.root, local.shared, local.name)
-    fill = winner.update_config
-
-    def paused(change, what="project layer", on_written=None):
-        monkeypatch.setattr(winner, "update_config", fill)
-        pause()
-        return fill(change, what, on_written)
-
-    monkeypatch.setattr(winner, "update_config", paused)
-    return winner
-
-
-def test_a_claim_settled_and_deleted_while_paused_is_not_refilled_by_the_stale_importer(local, monkeypatch):
-    local.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-
-    def owner_settles() -> None:
-        assert local.read_profile().prefs_import == "pending"  # the winner read its own claim first
-        local.mark_prefs_import("pending", "done")  # Settings completes the import
-        local.config_path.unlink(missing_ok=True)  # the owner deletes the project config
-
-    prefs_import.run(paused_after_claim(local, monkeypatch, owner_settles))
-
-    assert not local.config_path.exists()  # the stale fill never recreates the deleted config with legacy values
-    assert local.read_profile().prefs_import == "done"
-
-
-def test_a_claim_replaced_while_paused_is_not_filled_or_marked_done_by_the_stale_importer(local, monkeypatch):
-    local.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-
-    def newer_claim() -> None:
-        local.mark_prefs_import("pending", "pending", profile_share.ABSENT, "newer")  # the only path that moves it
-        local.config_path.unlink(missing_ok=True)
-
-    prefs_import.run(paused_after_claim(local, monkeypatch, newer_claim))
-
-    assert not local.config_path.exists()
-    prof = local.read_profile()
-    assert (prof.prefs_import, prof.prefs_claim) == ("pending", "newer")  # the newer claim is left to its own importer
-
-
-def test_a_mark_and_an_owner_clear_during_an_unshared_claims_locked_write_wait_for_it(local, monkeypatch):
-    local.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    real_write = layers.atomic_write
-    racers: list[threading.Thread] = []
-    errors: list[BaseException] = []
-    waiting: list[bool] = []
-
-    def in_thread(action) -> threading.Thread:
-        def body() -> None:
-            try:
-                action()
-            except BaseException as exc:  # noqa: BLE001 - a worker failure must fail the test, not vanish
-                errors.append(exc)
-
-        thread = threading.Thread(target=body)
-        thread.start()
-        return thread
-
-    def owner_clears() -> None:
-        local.save(local.config_path, Layer, lambda cur: cur.model_copy(update={"prefs": Prefs()}), "owner", owner=True)
-
-    def write_with_racers(target, content) -> None:
-        if not racers:  # the winner's own write, under the config lock and the claim's private lock
-            racers.extend(
-                [
-                    in_thread(lambda: Store(local.root).mark_prefs_import("pending", "done")),
-                    in_thread(owner_clears),
-                ]
-            )
-            for thread in racers:
-                thread.join(0.3)
-            waiting.extend(thread.is_alive() for thread in racers)
-        real_write(target, content)
-
-    monkeypatch.setattr(layers, "atomic_write", write_with_racers)
-    prefs_import.run(local)
-    for thread in racers:
-        thread.join(10)
-
-    assert waiting == [True, True]  # the mark and the clear waited for the write: neither landed inside it
-    assert not any(thread.is_alive() for thread in racers)  # no deadlock: every racer finished
-    assert errors == []
-    assert local.read_config().prefs.ci_poll_seconds is None  # the owner's clear came after the import's write
-    assert local.read_profile().prefs_import == "done"
-
-
-def test_an_unreadable_profile_while_paused_is_a_visible_failure_that_writes_nothing(local, monkeypatch):
-    local.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-
-    def corrupt() -> None:
-        profile_share.path(local).write_text("{ not json")
-
-    with pytest.raises(StoreError, match="state of profile is unreadable"):
-        prefs_import.run(paused_after_claim(local, monkeypatch, corrupt))
-
-    assert not local.config_path.exists()
-
-
-def test_a_stale_page_save_cannot_lower_the_import_latch(local, tmp_path):
-    local.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    prefs_import.run(local)  # the legacy value lands and the layer latches
-    assert local.read_config().prefs.ci_poll_seconds == 45
-    c = client(local, tmp_path / "global" / "config.json", headers=AUTH)
-    first = c.get("/api/next/config").json()
-    stale = first["project"] | {"prefs": {"ci_poll_seconds": None}, "prefs_imported": False}
-    assert c.put("/api/next/config/project", json={"rev": first["project_rev"], "layer": stale}).status_code == 200
-
-    assert local.read_config().prefs_imported is True
-    prefs_import.run(local)
-    assert local.read_config().prefs.ci_poll_seconds is None
-
-
-# Finding 2: an unset ask-before-merge preference does not block Pause or Abandon
 
 
 @pytest.fixture
@@ -233,7 +83,6 @@ def test_an_explicit_no_still_closes_an_open_consent_question(repo, monkeypatch)
         Layer,
         lambda cur: cur.model_copy(update={"prefs": Prefs(ask_before_merge=False)}),
         "owner",
-        owner=True,
     )
     assert notice == ""
     assert store.read_config().prefs.ask_before_merge is False  # the owner's explicit No is the effective value
@@ -255,286 +104,82 @@ def test_an_explicit_no_still_closes_an_open_consent_question(repo, monkeypatch)
 # Finding 4: a failed completion publication is retried, both automatically and from Settings
 
 
-def refuse_completion_once(monkeypatch, store: Store) -> list[str]:
-    """Refuse the first publication of the profile's completed marker only; the earlier steps publish."""
-    real, refused = DataRepo.publish, []
-
-    def publish(self, path, message, until=None):
-        if path == profile_share.path(store) and message.endswith("import done") and not refused:
-            refused.append(message)
-            return "remote refused"
-        return real(self, path, message, until)
-
-    monkeypatch.setattr(DataRepo, "publish", publish)
-    return refused
-
-
-def test_a_refused_completion_is_published_by_the_settings_settlement(shared_repo, tmp_path, monkeypatch):
-    root, remote = shared_repo
-    store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    refuse_completion_once(monkeypatch, store)
-    with pytest.raises(StoreError):
-        prefs_import.run(store)
-
-    c = client(store, tmp_path / "global" / "config.json", headers=AUTH)
-    first = c.get("/api/next/config").json()
-    body = {"rev": first["project_rev"], "layer": first["project"], "prefs_reviewed": True}
-    saved = c.put("/api/next/config/project", json=body)
-    assert saved.status_code == 200
-    assert saved.json()["unpublished"] == ""
-    fresh, got = clone_profile(remote, tmp_path)
-    assert got.prefs_import == "done"
-    assert fresh.read_config().prefs.ci_poll_seconds == 45
-
-
 # Finding 4: the owner's config deletion is published before a retried completion marker
 
 
-def test_a_deleted_config_is_removed_before_the_automatic_retry_marks_done(shared_repo, tmp_path, monkeypatch):
+def test_an_explicit_settings_edit_after_the_deleted_config_recreates_it(shared_repo, tmp_path):
     root, remote = shared_repo
     store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    refuse_completion_once(monkeypatch, store)
-    with pytest.raises(StoreError):
-        prefs_import.run(store)
-    store.config_path.unlink()  # the owner deletes the project config after the refused completion
-
-    prefs_import.run(store)  # the automatic retry commits the removal, then publishes done
-    fresh, got = clone_profile(remote, tmp_path)
-    assert got.prefs_import == "done"
-    assert not fresh.config_path.exists()
-    assert fresh.read_config().prefs is None
-    assert not profile_share.unpublished(store)
-
-
-def test_a_settings_retry_without_edits_keeps_a_deleted_config_absent(shared_repo, tmp_path, monkeypatch):
-    root, remote = shared_repo
-    store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    refuse_completion_once(monkeypatch, store)
-    with pytest.raises(StoreError):
-        prefs_import.run(store)
-    store.config_path.unlink()
-
-    c = client(store, tmp_path / "global" / "config.json", headers=AUTH)
-    first = c.get("/api/next/config").json()
-    body = {"rev": first["project_rev"], "layer": first["project"], "prefs_reviewed": False}
-    saved = c.put("/api/next/config/project", json=body)  # the page's retry: no edit, no review
-    assert saved.status_code == 200
-    assert saved.json()["unpublished"] == ""
-    assert not store.config_path.exists()
-    fresh, got = clone_profile(remote, tmp_path)
-    assert got.prefs_import == "done"
-    assert not fresh.config_path.exists()
-
-
-def test_an_explicit_settings_edit_after_the_deleted_config_recreates_it(shared_repo, tmp_path, monkeypatch):
-    root, remote = shared_repo
-    store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    refuse_completion_once(monkeypatch, store)
-    with pytest.raises(StoreError):
-        prefs_import.run(store)
+    assert store.save(store.config_path, Layer, lambda _cur: Layer(prefs=Prefs(ci_poll_seconds=45)), "seed") == ""
     store.config_path.unlink()
 
     c = client(store, tmp_path / "global" / "config.json", headers=AUTH)
     first = c.get("/api/next/config").json()
     layer = first["project"] | {"prefs": {"ci_poll_seconds": 60}}
-    body = {"rev": first["project_rev"], "layer": layer, "prefs_reviewed": False}
+    body = {"rev": first["project_rev"], "layer": layer}
     assert c.put("/api/next/config/project", json=body).status_code == 200
     assert store.config_path.exists()
-    fresh, got = clone_profile(remote, tmp_path)
-    assert got.prefs_import == "done"
+    fresh, _ = clone_profile(remote, tmp_path)
     assert fresh.read_config().prefs.ci_poll_seconds == 60
 
 
-def delete_config_before_the_shared_lock(monkeypatch, store: Store) -> list[str]:
-    """Delete the project config as the retry takes the shared lock, after its existence check; returns the callers."""
-    real_locked, callers = DataRepo.locked, []
-
-    def locked(self, wait: float | None = None):
-        under_publish = any(frame.function == "_publish_config" for frame in inspect.stack()[1:])
-        if self == store.shared and under_publish and not callers:
-            callers.append("_publish_config")
-            store.config_path.unlink()
-        return real_locked(self, wait)
-
-    monkeypatch.setattr(DataRepo, "locked", locked)
-    return callers
-
-
-def remote_config_bytes(remote: Path, store: Store) -> bytes:
-    relative = store.config_path.relative_to(store.shared.root).as_posix()
-    shown = subprocess.run(  # noqa: S603 - the bare remote's branch as published
-        [resolve_git_executable(), "--git-dir", str(remote), "show", f"main:{relative}"],
-        capture_output=True,
-        check=False,
-    )
-    return shown.stdout
-
-
-def test_a_config_deleted_before_the_retry_takes_the_shared_lock_stays_absent(shared_repo, tmp_path, monkeypatch):
+def test_an_ordinary_profile_save_keeps_refused_facts_for_a_retry(shared_repo, tmp_path, monkeypatch):
     root, remote = shared_repo
-    store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    refuse_completion_once(monkeypatch, store)
-    with pytest.raises(StoreError):
-        prefs_import.run(store)
-    callers = delete_config_before_the_shared_lock(monkeypatch, store)
-
-    prefs_import.run(store)  # the retry publishes the owner's removal, never an empty config, then done
-    assert callers == ["_publish_config"]
-    fresh, got = clone_profile(remote, tmp_path)
-    assert got.prefs_import == "done"
-    assert not fresh.config_path.exists()
-    assert fresh.read_config().prefs is None
-    assert not store.config_path.exists()
-    assert not profile_share.unpublished(store)
-
-
-def test_an_unshared_retry_creates_no_config_once_the_owner_deleted_it(local):
-    local.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    prefs_import.run(local)
-    profile_share._unpublished(local, failed=True)  # noqa: SLF001 - a refused completion left the flag behind
-    local.config_path.unlink()
-
-    prefs_import.run(local)
-    assert not local.config_path.exists()
-    assert local.read_profile().prefs_import == "done"
-    assert not profile_share.unpublished(local)
-
-
-def test_a_refused_config_on_the_retry_keeps_the_flag_and_done_until_a_later_retry_publishes(
-    shared_repo, tmp_path, monkeypatch
-):
-    root, remote = shared_repo
-    store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    refuse_completion_once(monkeypatch, store)
-    with pytest.raises(StoreError):
-        prefs_import.run(store)
-    refused = refuse_config_once(monkeypatch, store)
-
-    with pytest.raises(StoreError, match="completion was not published"):
-        prefs_import.run(store)
-    assert refused
-    assert profile_share.unpublished(store)
-    assert store.read_profile().prefs_import == "done"
-    assert store.read_config().prefs.ci_poll_seconds == 45
-
-    prefs_import.run(store)
-    fresh, got = clone_profile(remote, tmp_path)
-    assert got.prefs_import == "done"
-    assert fresh.read_config().prefs.ci_poll_seconds == 45
-    assert not profile_share.unpublished(store)
-
-
-def refuse_config_once(monkeypatch, store: Store) -> list[str]:
-    """Refuse the first publication of the project config only; the profile's own publications still land."""
-    real, refused = DataRepo.publish, []
-
-    def publish(self, path, message, until=None):
-        if path == store.config_path and not refused:
-            refused.append(message)
-            return "remote refused"
-        return real(self, path, message, until)
-
-    monkeypatch.setattr(DataRepo, "publish", publish)
-    return refused
-
-
-@pytest.mark.parametrize("outcome", ["published", "config-refused"])
-def test_profile_fact_save_orders_deleted_config_before_done_and_keeps_refused_facts(
-    shared_repo, tmp_path, monkeypatch, outcome
-):
-    root, remote = shared_repo
-    store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    refuse_completion_once(monkeypatch, store)
-    with pytest.raises(StoreError):
-        prefs_import.run(store)
-    store.config_path.unlink()  # the owner deletes the config; its removal is not yet published
+    first = Store(tmp_path / "store", DataRepo(root), "shop-site")
+    assert first.write_profile(Profile(entries={profile.POLL: confirmed("45")})) == ""
+    second, previous = clone_as(remote, tmp_path, "second")
     late = Profile(version=2, entries={profile.POLL: confirmed("45"), profile.WINDOW: confirmed("30")})
-    if outcome == "config-refused":
-        refused = refuse_config_once(monkeypatch, store)
-        assert store.write_profile(late)
-        assert refused
-        assert store.read_profile().entries[profile.WINDOW].value == "30"
-        (tmp_path / "before").mkdir()
-        _, seen = clone_profile(remote, tmp_path / "before")
-        assert seen.prefs_import == "pending"
-        assert profile.WINDOW not in seen.entries
-        retried = Store(tmp_path / "store", DataRepo(root), "shop-site")
-        prefs_import.run(retried)
-    else:
-        assert store.write_profile(late) == ""
-        retried = store
-    fresh, got = clone_profile(remote, tmp_path)
-    assert got.prefs_import == "done"
-    assert got.version == 2
-    assert got.entries[profile.WINDOW].value == "30"
+    refuse_config_once(monkeypatch, second)
+    assert "saved and committed" in second.write_profile(late, previous=previous)
+    assert second.read_profile().entries[profile.WINDOW].value == "30"
+    _, remote_before = clone_as(remote, tmp_path, "before")
+    assert profile.WINDOW not in remote_before.entries
+    saved = second.read_profile()
+    assert second.write_profile(saved, previous=saved) == ""
+    fresh, published = clone_profile(remote, tmp_path)
+    assert published.version == 2
+    assert published.entries[profile.WINDOW].value == "30"
+    assert published.entries[profile.POLL].value == "45"
     assert not fresh.config_path.exists()
-    assert fresh.read_config().prefs is None
-    assert not profile_share.unpublished(retried)
 
 
-# Setup repair of an unreadable saved profile keeps only its valid legacy guard
-
-
-UNREADABLE = '{"format": 4, "prefs_import": "%s", "prefs_basis": "", "models": {}}'
+UNREADABLE = json.dumps({"format": profile_repair.PROFILE_FORMAT, "models": {}})
 
 
 def test_ordinary_save_refuses_an_unreadable_saved_profile(local: Store) -> None:
     local.root.mkdir(parents=True, exist_ok=True)
-    (local.root / "profile.json").write_text(UNREADABLE % "done")
+    (local.root / "profile.json").write_text(UNREADABLE)
     before = (local.root / "profile.json").read_text()
     with pytest.raises(StoreError):
         local.write_profile(Profile(version=2))
     assert (local.root / "profile.json").read_text() == before
 
 
-def test_repair_refuses_a_malformed_guard_and_keeps_the_file(local: Store) -> None:
-    local.root.mkdir(parents=True, exist_ok=True)
-    (local.root / "profile.json").write_text(UNREADABLE % "bogus")
-    before = (local.root / "profile.json").read_text()
-    with pytest.raises(StoreError):
-        local.write_profile(Profile(version=2), replace_unreadable=True)
-    assert (local.root / "profile.json").read_text() == before
-
-
-def test_setup_repair_with_a_pending_guard_keeps_the_pending_marker(
-    repo: Path, tmp_path_factory, monkeypatch, capsys
-) -> None:
+def test_setup_repairs_an_unreadable_local_profile(repo: Path, tmp_path_factory, monkeypatch, capsys) -> None:
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
     monkeypatch.setattr(readiness, "check", lambda *_a: [])
     monkeypatch.setattr(profile, "detect", lambda *_a: Profile(version=1))
     store = Store.open(repo)
     store.root.mkdir(parents=True, exist_ok=True)
-    (store.root / "profile.json").write_text(UNREADABLE % "pending")
-    with pytest.raises(StoreError, match="review the Merge and cleanup preferences"):
-        setup.run(repo, [], yes=True, local_files="no")
+    (store.root / "profile.json").write_text(UNREADABLE)
+    assert setup.run(repo, [], yes=True, local_files="no") == 0
     assert "cannot be read" in capsys.readouterr().out
-    assert store.read_profile().prefs_import == "pending"
+    assert store.read_profile().confirmed_at is not None
     assert not store.config_path.exists()
 
 
-def test_a_confirmed_repair_of_an_unreadable_done_local_profile_keeps_the_guard(
-    repo: Path, tmp_path_factory, monkeypatch
-) -> None:
+def test_confirmed_local_repair_leaves_no_receipt(repo: Path, tmp_path_factory, monkeypatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
     monkeypatch.setattr(readiness, "check", lambda *_a: [])
     monkeypatch.setattr(profile, "detect", lambda *_a: Profile(version=1))
     store = Store.open(repo)
     store.root.mkdir(parents=True, exist_ok=True)
-    (store.root / profile_share.PROFILE).write_text(UNREADABLE % "done")
+    (store.root / profile_share.PROFILE).write_text(UNREADABLE)
     assert setup.run(repo, [], yes=True, local_files="no") == 0
     saved = store.read_profile()
     assert saved.confirmed_at is not None
-    assert saved.prefs_import == "done"
     assert profile_repair.pending(store) is None
     assert not (store.root / profile_repair.RECEIPT).exists()
-    prefs_import.run(store)
     assert not store.config_path.exists()
 
 
@@ -562,15 +207,14 @@ def repair_store(request, repo: Path, monkeypatch) -> Store:
     return store
 
 
-def test_shared_repair_confirmed_keeps_a_valid_pending_guard_and_starts_fresh(
+def test_confirmed_shared_repair_keeps_the_unreadable_private_source(
     repo: Path, shared_repo, monkeypatch, capsys
 ) -> None:
     store = shared_project(repo, shared_repo, monkeypatch)
-    (store.root / profile_share.PROFILE).write_text(UNREADABLE % "pending")
-    with pytest.raises(StoreError, match="review the Merge and cleanup preferences"):
-        setup.run(repo, [], yes=True, local_files="no")
+    (store.root / profile_share.PROFILE).write_text(UNREADABLE)
+    assert setup.run(repo, [], yes=True, local_files="no") == 0
     assert "discards the unreadable profile" in capsys.readouterr().out
-    assert Store.open(repo).read_profile().prefs_import == "pending"
+    assert Store.open(repo).read_profile().confirmed_at is not None
     assert not store.config_path.exists()
     assert (store.root / profile_share.PROFILE).exists()
 
@@ -582,7 +226,7 @@ BAD_EFFORT = '{"format": 1, "roles": {"reviewer": {"model": "r-1", "effort": "bo
 def test_changed_private_source_during_repair_confirmation_is_not_overwritten(repo: Path, repair_store, capsys) -> None:
     store = repair_store
     source = store.root / profile_share.PROFILE
-    source.write_text(BAD_EFFORT if store.shared else UNREADABLE % "done")
+    source.write_text(BAD_EFFORT if store.shared else UNREADABLE)
     newer = (
         '{"format": 1, "roles": {"planner": {"model": "p-2", "effort": "bogus"}}}'
         if store.shared
@@ -632,89 +276,31 @@ def test_shared_repair_write_failure_keeps_the_source_and_retries_after_repair(
     assert (store.root / profile_share.ROLES_MOVED).exists()
 
 
-def test_shared_repair_refuses_a_malformed_guard_and_keeps_the_source_bytes(
-    repo: Path, shared_repo, monkeypatch
-) -> None:
-    store = shared_project(repo, shared_repo, monkeypatch)
-    source = store.root / profile_share.PROFILE
-    raw = UNREADABLE % "bogus"
-    source.write_text(raw)
-    with pytest.raises(StoreError):
-        setup.run(repo, [], yes=True, local_files="no")
-    assert source.read_text() == raw
-    assert not profile_share.path(store).exists()
-    assert not store.config_path.exists()
-    assert not (store.root / profile_share.ROLES_MOVED).exists()
-
-
-def test_shared_repair_success_lets_a_fresh_open_and_readiness_run_with_the_published_guard(
+def test_shared_repair_success_lets_a_fresh_open_and_readiness_run(
     repo: Path, shared_repo, monkeypatch, capsys
 ) -> None:
     store = shared_project(repo, shared_repo, monkeypatch)
     source = store.root / profile_share.PROFILE
-    raw = '{"format": 4, "prefs_import": "done", "prefs_basis": "basis-1", "prefs_claim": "nonce-1", "models": 5}'
+    raw = UNREADABLE
     source.write_text(raw)
     assert setup.run(repo, [], yes=False, local_files="no", ask=lambda _q: "y") == 0
     assert "cannot be read" in capsys.readouterr().out
-    real_run, carried_runs = prefs_import.run, []
-
-    def spy_run(running):
-        carried_runs.append(running)
-        return real_run(running)
-
-    monkeypatch.setattr(prefs_import, "run", spy_run)
     fresh = Store.open(repo)
-    assert fresh.deferred_roles is None
     published = fresh.read_profile()
     assert published is not None
     assert published.confirmed_at is not None
-    assert (published.prefs_import, published.prefs_basis, published.prefs_claim) == ("done", "basis-1", "nonce-1")
     assert source.read_text() == raw
     assert (store.root / profile_share.ROLES_MOVED).exists()
     assert not store.config_path.exists()
-    # As the real detection, keep the previous profile and its guard.
+    # Keep the published profile when readiness rechecks it.
     monkeypatch.setattr(profile, "detect", lambda _repo, _gh, prev: prev)
-    checks = readiness.ready(fresh, repo, carry=True)
-    assert len(carried_runs) == 1  # the host start's legacy import ran, and it reported no failure
+    checks = readiness.ready(fresh, repo)
     assert [check for check in checks if not check.ok] == []
-    after = Store.open(repo).read_profile()
-    assert (after.prefs_import, after.prefs_basis, after.prefs_claim) == ("done", "basis-1", "nonce-1")
+    assert Store.open(repo).read_profile() == published
     assert not store.config_path.exists()
 
 
-@pytest.mark.parametrize("repair_store", ["local", "shared"], indirect=True)
-def test_profile_role_write_refusal_precedes_probe_and_profile_save(
-    repo: Path, repair_store, monkeypatch, capsys
-) -> None:
-    store = repair_store
-    source = store.root / profile_share.PROFILE
-    raw = '{"format": 1, "roles": {"reviewer": {"model": "r-1", "effort": "max"}}}'
-    source.write_text(raw)
-    monkeypatch.setattr(profile, "detect", lambda *_a: pytest.fail("no probe before the role write succeeds"))
-    monkeypatch.setattr(readiness, "check", lambda *_a: pytest.fail("the refusal must come before the probe"))
-    monkeypatch.setattr(Store, "write_profile", lambda *_a, **_k: pytest.fail("no profile write before the roles"))
-
-    real_update = Store.update_config
-
-    def refused_config(self, change, what="", **kwargs):
-        if what == "role overrides from the old profile":
-            msg = "fetch failed"
-            raise StoreError(msg)
-        return real_update(self, change, what, **kwargs)
-
-    monkeypatch.setattr(Store, "update_config", refused_config)
-    with pytest.raises(StoreError, match="fetch failed") as info:
-        setup.run(repo, [], yes=True, local_files="no")
-    assert not isinstance(info.value, RoleSourceError)
-    assert "cannot be read" not in capsys.readouterr().out
-    assert source.read_text() == raw
-    if store.shared:
-        assert not profile_share.path(store).exists()
-    assert not store.config_path.exists()
-    assert not (store.root / profile_share.ROLES_MOVED).exists()
-
-
-GOOD_ROLES = '{"format": 1, "roles": {"reviewer": {"model": "r-2", "effort": "max"}}}'
+GOOD_ROLES = Profile(version=2).model_dump_json()
 
 
 def probed_repair(monkeypatch) -> list[str]:
@@ -748,17 +334,12 @@ def test_shared_repair_source_fixed_during_the_first_read_is_inspected_again(
         return real_read(self)
 
     monkeypatch.setattr(Store, "read_profile", fixed_then_read)
-    try:
-        code: object = setup.run(repo, [], yes=True, local_files="no")
-    except StoreError as exc:
-        code = exc
-    assert "Profile v" not in capsys.readouterr().out
-    assert calls == []
+    assert setup.run(repo, [], yes=True, local_files="no") == 0
+    assert "discards the unreadable profile" not in capsys.readouterr().out
+    assert calls == ["detect", "write"]
     assert source.read_text() == GOOD_ROLES
     assert not (store.root / profile_share.ROLES_MOVED).exists()
-    assert not profile_share.path(store).exists()
     assert not store.config_path.exists()
-    assert code != 0
 
 
 def test_shared_repair_source_changed_while_the_writer_lock_is_awaited_is_refused(
@@ -809,17 +390,17 @@ def shared_only_damaged(store: Store, raw: str) -> Path:
     return target
 
 
-def test_shared_only_damaged_target_is_repaired_with_its_guard_and_no_source_to_retire(
+def test_shared_only_damaged_target_is_repaired_without_a_source_to_retire(
     repo: Path, shared_repo, monkeypatch, capsys
 ) -> None:
     store = shared_project(repo, shared_repo, monkeypatch)
-    shared_only_damaged(store, UNREADABLE % "done")
+    shared_only_damaged(store, UNREADABLE)
     assert not (store.root / profile_share.PROFILE).exists()
     assert setup.run(repo, [], yes=True, local_files="no") == 0
     assert "Profile v" in capsys.readouterr().out
     assert not (store.root / profile_repair.RECEIPT).exists()
     assert not (store.root / profile_share.ROLES_MOVED).exists()
-    assert Store.open(repo).read_profile().prefs_import == "done"
+    assert Store.open(repo).read_profile().confirmed_at is not None
 
 
 @pytest.mark.parametrize("private", [None, GOOD_ROLES], ids=["absent-private", "readable-private"])
@@ -829,8 +410,9 @@ def test_changed_shared_target_during_repair_confirmation_is_not_overwritten(
     store = shared_project(repo, shared_repo, monkeypatch)
     if private is not None:
         (store.root / profile_share.PROFILE).write_text(private)
-    target = shared_only_damaged(store, UNREADABLE % "")
-    newer = '{"format": 1, "roles": {"planner": {"model": "p-2", "effort": "max"}}}'
+        seed_reviewer(store)
+    target = shared_only_damaged(store, UNREADABLE)
+    newer = OTHER_READABLE
 
     def newer_then_yes(_question: str) -> str:
         target.write_text(newer)
@@ -854,8 +436,9 @@ def test_changed_shared_target_while_waiting_for_writer_is_not_overwritten(
     store = shared_project(repo, shared_repo, monkeypatch)
     if private is not None:
         (store.root / profile_share.PROFILE).write_text(private)
-    target = shared_only_damaged(store, UNREADABLE % "")
-    newer = '{"format": 1, "roles": {"planner": {"model": "p-2", "effort": "max"}}}'
+        seed_reviewer(store)
+    target = shared_only_damaged(store, UNREADABLE)
+    newer = OTHER_READABLE
     real_writer = profile_share._writer  # noqa: SLF001 - the writer lock itself is what the probe sits in
     armed: list[bool] = []
 
@@ -893,7 +476,7 @@ def test_shared_only_target_readable_before_observation_is_not_treated_as_the_ap
     repo: Path, shared_repo, monkeypatch, whole_error
 ) -> None:
     store = shared_project(repo, shared_repo, monkeypatch)
-    target = shared_only_damaged(store, UNREADABLE % "")
+    target = shared_only_damaged(store, UNREADABLE)
     note = "while reading the shared profile END"
 
     def healed_then_unreadable(_self: Store) -> Profile:
@@ -918,7 +501,7 @@ def test_shared_only_sync_failure_keeps_the_approved_repair_and_resumes_without_
     repo: Path, shared_repo, monkeypatch, capsys
 ) -> None:
     store = shared_project(repo, shared_repo, monkeypatch)
-    raw = UNREADABLE % ""
+    raw = UNREADABLE
     target = shared_only_damaged(store, raw)
     with monkeypatch.context() as offline:
         offline.setattr(DataRepo, "pull", lambda *_a, **_k: "the shared repository could not be reached")
@@ -942,8 +525,8 @@ PRIVATE_READABLE = GOOD_ROLES
         ("local", ('{"format": 1, "models": {}}', None)),
         ("shared", ('{"format": 1, "models": {}}', None)),
         ("shared", (BAD_EFFORT, None)),
-        ("shared", (None, UNREADABLE % "")),
-        ("shared", (PRIVATE_READABLE, UNREADABLE % "")),
+        ("shared", (None, UNREADABLE)),
+        ("shared", (PRIVATE_READABLE, UNREADABLE)),
     ],
     indirect=["repair_store"],
     ids=["local-models", "shared-private-models", "shared-private-bad-effort", "shared-only", "readable-private"],
@@ -956,6 +539,8 @@ def test_declined_repair_keeps_observed_sources_and_targets(
     source = store.root / profile_share.PROFILE
     if private is not None:
         source.write_text(private)
+    if private == PRIVATE_READABLE:
+        seed_reviewer(store)
     if target is not None:
         shared_only_damaged(store, target)
     monkeypatch.setattr(Store, "write_profile", lambda *_a, **_k: pytest.fail("no profile write before confirmation"))
@@ -977,30 +562,47 @@ def test_declined_repair_keeps_observed_sources_and_targets(
         assert not (store.root / profile_share.ROLES_MOVED).exists()
 
 
+def seed_reviewer(store: Store) -> None:
+    assert (
+        store.save(
+            store.config_path,
+            Layer,
+            lambda _cur: Layer(
+                agents={"reviewer": Agent(model="r-2", effort="max")},
+            ),
+            "reviewer override",
+        )
+        == ""
+    )
+
+
 def test_shared_damaged_target_is_repaired_while_the_readable_private_profile_stays_byte_for_byte(
     repo: Path, shared_repo, monkeypatch
 ) -> None:
     store = shared_project(repo, shared_repo, monkeypatch)
     (store.root / profile_share.PROFILE).write_text(PRIVATE_READABLE)
-    shared_only_damaged(store, UNREADABLE % "")
+    seed_reviewer(store)
+    (store.root / profile_share.ROLES_MOVED).write_text("existing marker")
+    shared_only_damaged(store, UNREADABLE)
     assert setup.run(repo, [], yes=True, local_files="no") == 0
     assert (store.root / profile_share.PROFILE).read_text() == PRIVATE_READABLE
     assert not (store.root / profile_repair.RECEIPT).exists()
-    assert "r-2" in store.config_path.read_text()  # the ordinary open imports the readable private roles once
+    assert "r-2" in store.config_path.read_text()
     assert (store.root / profile_share.ROLES_MOVED).exists()
     assert profile_share.path(store).exists()
-    assert "prefs_import" in profile_share.path(store).read_text()
 
 
 def readable_private_repaired(repo: Path, shared_repo, monkeypatch, before_snapshot):
-    """A readable private profile, imported by the ordinary open, then a confirmed shared repair.
+    """A readable private profile beside a shared target that needs confirmed repair.
 
     *before_snapshot* runs once the repair has published, right before its final observation of the old profile.
     """
     store = shared_project(repo, shared_repo, monkeypatch)
     private, marker = store.root / profile_share.PROFILE, store.root / profile_share.ROLES_MOVED
-    # The damaged target is committed and pushed first, so it exists while the ordinary open imports the roles.
-    target = shared_only_damaged(store, UNREADABLE % "")
+    seed_reviewer(store)
+    marker.write_text("existing marker")
+    # The damaged target is already published by the time setup observes it.
+    target = shared_only_damaged(store, UNREADABLE)
     subprocess.run(  # noqa: S603 - Fixture Git add argv with target operands; no shell.
         [resolve_git_executable(), "-C", str(target.parent), "add", "--", target.name], check=True
     )
@@ -1038,15 +640,6 @@ def readable_private_repaired(repo: Path, shared_repo, monkeypatch, before_snaps
     return store, private, marker, config_before, marker_before, hits
 
 
-PUBLISHED_PREFS = {
-    "merge_method": None,
-    "delete_remote_branch": None,
-    "ci_poll_seconds": None,
-    "ci_start_window_seconds": None,
-    "ask_before_merge": None,
-}
-
-
 def test_readable_private_repair_keeps_its_config_marker_and_source_bytes(repo: Path, shared_repo, monkeypatch) -> None:
     store, private, marker, config_before, marker_before, hits = readable_private_repaired(
         repo, shared_repo, monkeypatch, lambda _p: None
@@ -1054,21 +647,15 @@ def test_readable_private_repair_keeps_its_config_marker_and_source_bytes(repo: 
     assert setup.run(repo, [], yes=True, local_files="no") == 0
     assert len(hits) == 1
     assert private.read_bytes() == PRIVATE_READABLE.encode()
-    before, after = json.loads(config_before), json.loads(store.config_path.read_bytes())
-    assert after.pop("prefs_imported") is True
-    assert after.pop("prefs") == PUBLISHED_PREFS
-    assert before.pop("prefs_imported") is False
-    assert before.pop("prefs") is None
-    assert after == before
+    assert store.config_path.read_bytes() == config_before
     assert marker.read_bytes() == marker_before
     assert not (store.root / profile_repair.RECEIPT).exists()
-    assert "prefs_import" in profile_share.path(store).read_text()
 
 
-OTHER_READABLE = '{"format": 1, "roles": {"planner": {"model": "p-2", "effort": "max"}}}'
+OTHER_READABLE = Profile(version=3).model_dump_json()
 
 
-@pytest.mark.parametrize("raw", [OTHER_READABLE, UNREADABLE % ""], ids=["readable-other", "unreadable"])
+@pytest.mark.parametrize("raw", [OTHER_READABLE, UNREADABLE], ids=["readable-other", "unreadable"])
 def test_old_source_replaced_before_final_observation_is_never_retired(
     repo: Path, shared_repo, monkeypatch, capsys, raw: str
 ) -> None:
@@ -1118,6 +705,7 @@ def test_bad_overlay_does_not_authorize_readable_profile_replacement(repo: Path,
         shared = profile_share.path(store)
         shared.parent.mkdir(parents=True, exist_ok=True)
         shared.write_text(GOOD_ROLES)
+    seed_reviewer(store)
     overlay = store.root / profile_share.LOCAL
     overlay.write_text("{not json")
     monkeypatch.setattr(Store, "write_profile", lambda *_a, **_k: pytest.fail("a readable profile is never replaced"))
@@ -1256,13 +844,8 @@ def test_a_refused_repair_is_not_resumed_once_the_old_profile_changed(
     assert "Profile v" not in out
     assert source.read_text() == GOOD_ROLES
     assert not (store.root / profile_repair.RECEIPT).exists()
-    # The second open applies the now-valid old roles through the ordinary move (fills only empty settings),
-    # atomically with its receipt; the repair itself is refused and never reviewed these roles.
-    merged = store.read_config()
-    assert merged.roles_moved is True
-    assert merged.agents["reviewer"].model == "r-2"
-    assert merged.agents["reviewer"].effort == "max"
-    assert (store.root / profile_share.ROLES_MOVED).exists()
+    assert (store.config_path.read_bytes() if store.config_path.exists() else None) == config_before
+    assert not (store.root / profile_share.ROLES_MOVED).exists()
 
 
 def refused_repair_receipt(repo: Path, shared_repo, monkeypatch, capsys) -> tuple[Store, Path]:
@@ -1409,10 +992,8 @@ def test_a_failed_sync_keeps_the_confirmed_replacement_and_a_healthy_retry_publi
     assert (store.root / profile_share.ROLES_MOVED).exists()
 
 
-def format_4_profile(**changes: object) -> dict:
-    """A confirmed profile as format 4 wrote it, with the per-project runtime switch its older build kept."""
-    raw = Profile(version=1, confirmed_at=NOW, prefs_import="done").model_dump(mode="json")
-    return raw | {"format": 4, "runtime": "vscode"} | changes
+def confirmed_profile(**changes: object) -> dict:
+    return Profile(version=1, confirmed_at=NOW).model_dump(mode="json") | changes
 
 
 def pending_receipt(store: Store, profile: dict) -> Path:
@@ -1432,26 +1013,25 @@ def test_a_pending_repair_receipt_written_at_format_4_with_runtime_resumes(
 ) -> None:
     store = shared_project(repo, shared_repo, monkeypatch)
     (store.root / profile_share.PROFILE).write_text(BAD_EFFORT)
-    receipt = pending_receipt(store, format_4_profile())
+    receipt = pending_receipt(store, confirmed_profile(format=4, runtime="vscode"))
 
     assert setup.run(repo, [], yes=False, local_files="no") == 0  # the owner's confirmation stands: no new ask
     assert not receipt.exists()
     published = Store.open(repo).read_profile()
     assert (published.format, published.version, published.confirmed_at) == (profile_repair.PROFILE_FORMAT, 1, NOW)
-    assert (published.prefs_import, "runtime" in published.model_dump()) == ("done", False)
 
 
 @pytest.mark.parametrize(
     "raw",
     [
-        format_4_profile(format=6),
-        format_4_profile(colour="red"),
-        format_4_profile(confirmed_at=None),
-        {k: v for k, v in format_4_profile().items() if k != "format"},
-        format_4_profile(format=4.5),
-        format_4_profile(format=4.0),
-        format_4_profile(format=True),
-        format_4_profile(format="4"),
+        confirmed_profile(format=profile_repair.PROFILE_FORMAT + 1),
+        confirmed_profile(colour="red"),
+        confirmed_profile(confirmed_at=None),
+        {k: v for k, v in confirmed_profile().items() if k != "format"},
+        confirmed_profile(format=4.5),
+        confirmed_profile(format=4.0),
+        confirmed_profile(format=True),
+        confirmed_profile(format="4"),
     ],
     ids=[
         "future-format",
@@ -1744,191 +1324,3 @@ def clone_as(remote: Path, tmp_path: Path, name: str, project: str = "shop-site"
         )
     fresh = Store(tmp_path / f"{name}-store", DataRepo(second), project)
     return fresh, fresh.read_profile()
-
-
-def crash_before_fill(monkeypatch) -> None:
-    msg = "crash before the fill"
-
-    def boom(*_args, **_kwargs):
-        raise RuntimeError(msg)
-
-    monkeypatch.setattr(prefs_import, "_fill", boom)
-
-
-def test_a_published_absent_claim_is_not_won_by_a_stale_clone(shared_repo, tmp_path, monkeypatch):
-    root, remote = shared_repo
-    a = Store(tmp_path / "a-store", DataRepo(root), "shop-site")
-    a.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    b, _ = clone_as(remote, tmp_path, "b")  # B reads the profile before A claims, so B's marker is still unclaimed
-    with monkeypatch.context() as m:
-        crash_before_fill(m)
-        with pytest.raises(RuntimeError, match="crash before the fill"):
-            prefs_import.run(a)
-    claimed = a.read_profile()
-    assert (claimed.prefs_import, claimed.prefs_basis) == ("pending", "absent")
-
-    with pytest.raises(StoreError, match="claim was not published") as first:
-        prefs_import.run(b)  # B's own claim conflicts with A's published one and must not create the config
-    assert "but not pushed" in str(first.value)
-    assert not b.config_path.exists()
-
-    assert "the rebase was undone" in str(first.value)
-    assert not b.shared.rebasing()
-    local = b.shared.git("rev-parse", "HEAD").stdout
-    with pytest.raises(StoreError, match="the rebase was undone"):
-        prefs_import.run(b)
-    assert not b.config_path.exists()
-    assert not b.shared.rebasing()
-    assert b.shared.git("rev-parse", "HEAD").stdout == local
-
-    fresh, got = clone_as(remote, tmp_path, "c")
-    assert (got.prefs_import, got.prefs_claim) == ("pending", claimed.prefs_claim)
-    assert not fresh.config_path.exists()
-
-
-def test_an_unconfirmed_claim_is_published_again_and_wins_before_it_fills(shared_repo, tmp_path, monkeypatch):
-    root, remote = shared_repo
-    store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    real, refused = DataRepo.publish, []
-
-    def publish(self, path, message, until=None):
-        if path == profile_share.path(store) and message.endswith("import pending") and not refused:
-            refused.append(message)
-            return "remote refused"
-        return real(self, path, message, until)
-
-    monkeypatch.setattr(DataRepo, "publish", publish)
-    with pytest.raises(StoreError, match="claim was not published"):
-        prefs_import.run(store)
-    assert refused
-    assert not store.config_path.exists()
-    assert profile_share.claim_unconfirmed(store, store.read_profile())
-
-    prefs_import.run(store)  # the retry confirms the claim as the winner, and the absent basis fills once
-    fresh, got = clone_as(remote, tmp_path, "fresh")
-    assert got.prefs_import == "done"
-    assert fresh.read_config().prefs.ci_poll_seconds == 45
-
-
-def test_an_ordinary_save_keeps_the_published_claim_id_and_basis(shared_repo, tmp_path, monkeypatch):
-    root, remote = shared_repo
-    store = Store(tmp_path / "store", DataRepo(root), "shop-site")
-    store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    with monkeypatch.context() as m:
-        crash_before_fill(m)
-        with pytest.raises(RuntimeError):
-            prefs_import.run(store)
-    claim = store.read_profile().prefs_claim
-    store.write_profile(Profile(entries={profile.POLL: confirmed("30")}))  # an ordinary save omits the claim
-    _, got = clone_as(remote, tmp_path, "fresh")
-    assert (got.prefs_import, got.prefs_basis, got.prefs_claim) == ("pending", "absent", claim)
-    assert got.entries[profile.POLL].value == "30"
-
-
-def test_a_shared_winner_paused_after_its_fresh_claim_is_not_refilled_after_settlement_and_owner_delete(
-    shared_repo, tmp_path, monkeypatch
-):
-    root, remote = shared_repo
-    winner_store = Store(tmp_path / "a-store", DataRepo(root), "shop-site")
-    settler = Store(tmp_path / "b-store", DataRepo(root), "shop-site")
-    winner_store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-    assert winner_store.shared is not None
-    assert settler.shared is not None
-    assert winner_store.config_path == settler.config_path
-    assert winner_store.root != settler.root
-    claimed: list[str] = []
-
-    def settle_and_delete() -> None:
-        read = winner_store.read_profile()  # the winner read its own fresh claim before it paused
-        assert (read.prefs_import, read.prefs_basis) == ("pending", "absent")
-        claimed.append(read.prefs_claim)
-        settler.mark_prefs_import("pending", "done")  # Settings completes the import on another private root
-        settler.config_path.unlink(missing_ok=True)  # the owner deletes the shared project config
-
-    prefs_import.run(paused_after_claim(winner_store, monkeypatch, settle_and_delete))
-
-    assert not winner_store.config_path.exists()  # the stale fill never publishes the deleted config
-    fresh, got = clone_as(remote, tmp_path, "fresh")
-    assert got.prefs_import == "done"
-    assert got.prefs_claim == claimed[0]
-    assert not fresh.config_path.exists()
-
-
-def test_a_shared_claim_replaced_while_paused_is_not_filled_by_the_stale_winner(shared_repo, tmp_path, monkeypatch):
-    root, remote = shared_repo
-    winner_store = Store(tmp_path / "a-store", DataRepo(root), "shop-site")
-    other = Store(tmp_path / "b-store", DataRepo(root), "shop-site")
-    winner_store.write_profile(Profile(entries={profile.POLL: confirmed("45")}))
-
-    def newer_claim() -> None:
-        other.mark_prefs_import("pending", "pending", profile_share.ABSENT, "newer")  # the only path that moves it
-        other.config_path.unlink(missing_ok=True)
-
-    prefs_import.run(paused_after_claim(winner_store, monkeypatch, newer_claim))
-
-    assert not winner_store.config_path.exists()
-    fresh, got = clone_as(remote, tmp_path, "fresh")
-    assert (got.prefs_import, got.prefs_claim) == ("pending", "newer")  # the newer claim is left to its own importer
-    assert not fresh.config_path.exists()
-
-
-def owner_publishes_then_deletes_config(store: Store) -> None:
-    """The owner saves the project config, publishes it, then deletes it and publishes the deletion."""
-    store.config_path.write_text(Layer().model_dump_json(indent=1))
-    store.shared.publish(store.config_path, "settings: shop-site: project layer")
-    store.config_path.unlink()
-    store.shared.publish(store.config_path, "settings: shop-site: project layer removed")
-
-
-def test_a_winner_paused_on_its_own_checkout_is_not_restored_after_another_checkout_completes_and_deletes(
-    shared_repo, tmp_path, monkeypatch
-):
-    root, remote = shared_repo
-    Store(tmp_path / "seed-store", DataRepo(root), "shop-site").write_profile(
-        Profile(entries={profile.POLL: confirmed("45")})
-    )
-    winner, _ = clone_as(remote, tmp_path, "winner-checkout")
-    settler, _ = clone_as(remote, tmp_path, "settler-checkout")
-    assert winner.shared is not None
-    assert settler.shared is not None
-
-    def complete_and_delete_on_the_other_checkout() -> None:
-        assert winner.read_profile().prefs_import == "pending"  # the winner read its own claim before it paused
-        assert settler.shared.pull() == ""  # the other checkout sees the claim only after a pull
-        assert settler.read_profile().prefs_import == "pending"
-        settler.mark_prefs_import("pending", "done")  # Settings completes the import
-        owner_publishes_then_deletes_config(settler)
-
-    prefs_import.run(paused_after_claim(winner, monkeypatch, complete_and_delete_on_the_other_checkout))
-
-    assert not winner.config_path.exists()  # the stale fill is not published over the owner's deletion
-    fresh, got = clone_as(remote, tmp_path, "fresh-checkout")
-    assert got.prefs_import == "done"
-    assert not fresh.config_path.exists()
-    assert fresh.read_config().prefs is None
-
-
-def test_a_winner_paused_on_its_own_checkout_still_fills_after_an_unrelated_remote_advance(
-    shared_repo, tmp_path, monkeypatch
-):
-    root, remote = shared_repo
-    Store(tmp_path / "seed-store", DataRepo(root), "shop-site").write_profile(
-        Profile(entries={profile.POLL: confirmed("45")})
-    )
-    winner, _ = clone_as(remote, tmp_path, "winner-checkout")
-    other, _ = clone_as(remote, tmp_path, "other-checkout")
-    assert other.shared is not None
-
-    def unrelated_advance() -> None:
-        notes = other.shared.root / "unrelated" / "notes.md"
-        notes.parent.mkdir(parents=True, exist_ok=True)
-        notes.write_text("an unrelated change\n")
-        other.shared.publish(notes, "unrelated: notes")
-
-    prefs_import.run(paused_after_claim(winner, monkeypatch, unrelated_advance))
-
-    assert winner.read_config().prefs.ci_poll_seconds == 45
-    fresh, got = clone_as(remote, tmp_path, "fresh-checkout")
-    assert got.prefs_import == "done"
-    assert fresh.read_config().prefs.ci_poll_seconds == 45

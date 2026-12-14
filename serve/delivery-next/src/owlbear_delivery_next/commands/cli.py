@@ -38,11 +38,8 @@ from owlbear_delivery_next.settings.config import Agent, Layer
 from owlbear_delivery_next.state_store import (
     backlog_migrate,
     github_writer,
-    prefs_import,
-    profile_share,
 )
 from owlbear_delivery_next.state_store.backlog import Backlog, BacklogError
-from owlbear_delivery_next.state_store.config_save import Prepared
 from owlbear_delivery_next.state_store.store import Store, StoreError
 
 if TYPE_CHECKING:
@@ -177,11 +174,12 @@ def show_profile(
     for key, value in confirms:
         prof = ci_consent.confirm_explicit(prof, key, value, datetime.now(UTC))
     publication = store.write_profile(prof, previous=previous)
-    prefs_import.run(store)
     notice = (
-        store.update_config(
-            Prepared(profile_share.config_digest(store.config_path), lambda cur: _overridden(cur, overrides)),
-            "role overrides from the CLI",
+        store.save(
+            store.config_path,
+            Layer,
+            lambda cur: _overridden(cur, overrides),
+            f"{store.name or 'the project'}: role overrides from the CLI",
         )
         if overrides
         else ""

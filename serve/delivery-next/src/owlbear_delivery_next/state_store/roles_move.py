@@ -1,21 +1,15 @@
-"""Merge a format-1 profile's role overrides into the project settings, once (R15)."""
+"""Inspect and retire the old clone profile during staged repair."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts.profile_record import PROFILE_FORMAT, Profile
-from owlbear_delivery_next.local_system.publication_hold import Requires
-from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
+from owlbear_delivery_next.local_system.storage_io import atomic_write
 from owlbear_delivery_next.settings import migrations
-from owlbear_delivery_next.settings.config import Layer
-from owlbear_delivery_next.state_store.config_save import Prepared
-from owlbear_delivery_next.state_store.database import StoreError
-from owlbear_delivery_next.state_store.layers import read_layer
-from owlbear_delivery_next.state_store.profile_share import ABSENT, PROFILE, ROLES_MOVED, config_digest
+from owlbear_delivery_next.state_store.profile_share import ABSENT, PROFILE, ROLES_MOVED
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,72 +17,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.change_contracts.models import Role
     from owlbear_delivery_next.change_contracts.profile_record import RoleModel
     from owlbear_delivery_next.state_store.store import RoleSourceError, Store
-
-
-def move_roles(store: Store) -> None:
-    """Merge a format-1 profile's role overrides into the project settings, once.
-
-    Fields the settings already set win; the old values fill only the empty ones. The move's receipt is written
-    with the roles, so a later owner clear is never refilled from the old profile, even if the marker is lost. An
-    old profile this build cannot inspect raises ``StoreError`` and stays unmoved; a damaged settings file is left
-    to ``read_config`` to report. A refused settings write raises too, so the store never opens as if it had moved.
-    """
-    old, marker = store.root / PROFILE, store.root / ROLES_MOVED
-    if marker.exists() or not old.exists():
-        return
-    dir_fd = os.open(store.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fd = open_lock(dir_fd, blocking=True, name=f".{ROLES_MOVED}.lock")
-    finally:
-        os.close(dir_fd)
-    try:
-        if marker.exists():  # another opener finished the move while this one waited
-            return
-        text = "the format-1 profile's role overrides are merged into config.json\n"
-        try:
-            applied = read_layer(store.config_path, Layer).roles_moved
-        except StoreError:
-            return  # a damaged settings file: read_config reports it
-        if applied:  # applied with its config write; the marker caches it
-            atomic_write(marker, text)
-            return
-        found = _old_roles(old)  # an uninspectable old profile raises: the move stays retryable and visible
-        if not found:
-            atomic_write(marker, text)
-            return
-
-        def change(cur: Layer) -> Layer:
-            if cur.roles_moved:  # another clone's move or clear landed after this read: never refill it
-                return cur
-            return migrations.with_roles(cur, found).model_copy(update={"roles_moved": True})
-
-        # The receipt and the roles are one config write; the marker only caches the receipt, so its failure
-        # after that write leaves the move applied. A write or refusal failure raises here, never a silent return.
-        # A shared write is held to the remote config it was checked on until it is published, so another clone's
-        # move or clear that lands first is never overwritten by a rebase of this one.
-        notice = store.update_config(
-            Prepared(config_digest(store.config_path), change, Requires("the role move over the shared config")),
-            "role overrides from the old profile",
-            on_written=lambda: atomic_write(marker, text),
-        )
-        if notice and not marker.exists():  # a refused write is not success-shaped: the caller must see it
-            msg = f"the old profile's role overrides were not moved: {notice}"
-            raise StoreError(msg)
-    finally:
-        os.close(fd)
-
-
-def _old_roles(old: Path) -> dict[Role, RoleModel]:
-    """The format-1 profile's role overrides. A validated profile of a later format has none left to move.
-
-    Anything else, an unknown, future, malformed or unreadable profile, raises ``StoreError`` before any marker,
-    receipt or config write: the move stays retryable and the store cannot open with its roles silently lost.
-    """
-    try:
-        data = old.read_bytes()
-    except OSError as exc:
-        raise _unreadable(old, exc) from exc
-    return roles_of(data, old)
 
 
 def roles_of(data: bytes, old: Path) -> dict[Role, RoleModel]:

@@ -46,7 +46,7 @@ def test_an_unreadable_profile_after_a_failed_detection_defers_the_host_checks(t
     assert reached == []  # no host is guessed while the profile cannot say which host it is
 
 
-@pytest.mark.parametrize("refusal", ["returned", "raised", "config"])
+@pytest.mark.parametrize("refusal", ["returned", "raised"])
 def test_a_failed_detection_keeps_its_whole_refusal_and_known_host_until_publication_succeeds(
     shared_repo, monkeypatch, whole_error, refusal, reached
 ):
@@ -54,18 +54,13 @@ def test_a_failed_detection_keeps_its_whole_refusal_and_known_host_until_publica
     root, _remote = shared_repo
     store = Store(root.parent / "store", DataRepo(root), "shop-site")
     store.write_profile(Profile(entries={profile.HOST: confirmed(ENTERPRISE), profile.POLL: confirmed("45")}))
-    done = "done" if refusal == "config" else ""
-    fresh = Profile(entries={profile.HOST: confirmed(ENTERPRISE), profile.POLL: confirmed("60")}, prefs_import=done)
+    fresh = Profile(entries={profile.HOST: confirmed(ENTERPRISE), profile.POLL: confirmed("60")})
     monkeypatch.setattr(profile, "detect", lambda *_a: fresh)
     note = "while publishing shop-site"
     real = DataRepo.publish
 
     def refuse(self, path, message, until=None):
-        if refusal == "config" and path == store.config_path:
-            exc = DataRepoError(whole_error)
-            exc.add_note(note)
-            raise exc
-        if refusal != "config" and path == profile_share.path(store) and message.endswith("detected in a clone"):
+        if path == profile_share.path(store) and message.endswith("detected in a clone"):
             if refusal == "returned":
                 return whole_error
             exc = DataRepoError(whole_error)
@@ -79,7 +74,6 @@ def test_a_failed_detection_keeps_its_whole_refusal_and_known_host_until_publica
     refused = {
         "returned": whole_error,
         "raised": f"DataRepoError: {whole_error}\n{note}",
-        "config": f"DataRepoError: {whole_error}\n{note}",
     }[refusal]
     detail = f"StoreError: the detected profile could not be published: {refused}"
     assert [c.detail for c in checks if c.name == "profile detection"] == [detail]
@@ -95,7 +89,7 @@ def test_a_failed_detection_keeps_its_whole_refusal_and_known_host_until_publica
 
     monkeypatch.setattr(DataRepo, "publish", real)
     monkeypatch.setattr(readiness, "check", lambda *_a, **_k: [])
-    again = readiness.ready(store, root, carry=True)
+    again = readiness.ready(store, root)
     assert not [c for c in again if not c.ok]
     assert (store.root / profile_share.DETECTED).exists()
 

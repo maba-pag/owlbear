@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
 from owlbear_delivery_next.git import command_failure
-from owlbear_delivery_next.local_system import git_run, local_home, publication_hold
+from owlbear_delivery_next.local_system import git_run, local_home
 from owlbear_delivery_next.local_system.data_repo import VIEW, DataRepo, DataRepoError, _git, _top, remote_identity
 from owlbear_delivery_next.local_system.storage_io import atomic_write, fsync_dir, open_lock
 
@@ -457,8 +457,6 @@ def inventory(shared: DataRepo) -> list[str]:
         lines.append(f"{len(stashed)} stash(es)")
     if runs := curated.stdout.splitlines():
         lines.append(f"{len(runs)} refused memory curation run(s) held under {HELD}")
-    if held := publication_hold.refusal(shared, until):
-        lines.append(f"an automatic change is held: {held}")
     lines += [f"linked worktree: {p}" for p in worktrees(root)]
     return lines
 

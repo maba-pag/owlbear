@@ -15,7 +15,6 @@ import httpx
 import pytest
 from playwright.sync_api import expect
 
-from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.local_system import data_place, data_repo, leases, local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write
 from owlbear_delivery_next.machine_host import versions
@@ -26,6 +25,7 @@ from owlbear_delivery_next.state_store import machine_settings, registry, settin
 from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, Store, read_layer
 
 from .test_config_api import offered_model, prices
+from .test_config_pending_supersede import refuse_config_once
 from .test_machine_pages import _git, browsing, clone, errors, until
 
 if TYPE_CHECKING:
@@ -1196,120 +1196,20 @@ def test_the_github_account_shows_the_account_it_resolves_to_in_each_layer(store
     assert [layer.github_account for layer in layers] == [None, "repository-owner"]
 
 
-def _refuse_config_once(monkeypatch, config_path: Path) -> None:
-    """The remote refuses the first publication of the project settings file; later ones are real."""
-    real, refused = data_repo.DataRepo.publish, []
-
-    def refuse(self, path, message, until=None):
-        if path == config_path and not refused:
-            refused.append(message)
-            return "remote refused"
-        return real(self, path, message, until)
-
-    monkeypatch.setattr(data_repo.DataRepo, "publish", refuse)
-
-
 def _fresh(tmp_path: Path, remote: Path) -> Store:
     second = tmp_path / "fresh"
     subprocess.run(["git", "clone", "-q", str(remote), str(second)], check=True, capture_output=True)  # noqa: S603, S607
     return Store(tmp_path / "fresh-store", data_repo.DataRepo(second), "this-project")
 
 
-@pytest.fixture
-def pending(store) -> Store:
-    """A shared project whose legacy preference import is pending."""
-    store.write_profile(Profile())
-    store.mark_prefs_import("", "pending", "absent")
-    return store
-
-
 @pytest.mark.browser
-def test_a_refused_save_of_an_already_empty_clear_keeps_the_review_until_the_retry_publishes(
-    pending, monkeypatch, pds
-) -> None:
-    """Clearing a preference that is already empty is still a review, and the retry must not drop it."""
-    real, notices = Store.save, iter(["remote refused"])
-
-    def refuse_once(self, path, *args, **kw) -> str:
-        notice = real(self, path, *args, **kw)  # the project file is written; its first publication returns a notice
-        return next(notices, notice) if path == pending.config_path else notice
-
-    monkeypatch.setattr(Store, "save", refuse_once)
-    with settings_page(pending, pds) as page:
-        sent = _project_puts(page)
-        pds.group(page, "checks")
-        pds.pick(page, "Merge method", "inherit")  # already inherited: no draft, only the review
-        page.get_by_role("button", name="Save project settings").click()
-        pds.modal(page).get_by_role("button", name="Save project settings").click()
-        expect(page.locator("#error")).to_be_visible()
-        assert pending.read_profile().prefs_import == "pending"
-        page.locator("#save").click()
-        pds.modal(page).get_by_role("button", name="Save project settings").click()
-        expect(page.locator("#status")).to_have_text("Saved this-project's settings. They apply to the next session.")
-    assert [body["prefs_reviewed"] for body in sent] == [True, True]
-    assert pending.read_profile().prefs_import == "done"
-
-
-def _project_puts(page) -> list[dict]:
-    """Every project settings save the page sends, as its JSON body."""
-    sent: list[dict] = []
-    page.on(
-        "request",
-        lambda r: sent.append(r.post_data_json) if r.method == "PUT" and r.url.endswith("/config/project") else None,
-    )
-    return sent
-
-
-@pytest.mark.browser
-@pytest.mark.parametrize("prior_edit", [False, True])
-def test_cancelled_review_preserves_previous_intent(pending, pds, prior_edit) -> None:
-    """Keep editing on the review's confirmation is no review: a later unrelated save leaves the import pending."""
-    with settings_page(pending, pds) as page:
-        standing = page.locator("#error").inner_text()
-        sent = _project_puts(page)
-        if prior_edit:
-            pds.group(page, "checks")
-            pds.pick(page, "Merge method", "squash")
-        page.get_by_role("button", name="Confirm merge preferences reviewed").click()
-        pds.modal(page).get_by_role("button", name="Keep editing").click()
-        expect(page.get_by_role("dialog")).to_have_count(0)  # the page takes edits again once it has closed
-        pds.group(page, "agents")
-        page.get_by_label("Rounds at most, builder").fill("4")
-        expect(page.locator("#pending")).to_contain_text("Task reviews (builder) · Rounds at most: inherited → 4")
-        page.locator("#save").click()  # the cancelled confirmation may still be fading out
-        pds.modal(page).get_by_role("button", name="Save project settings").click()
-        expect(page.locator("#status")).to_have_text("Saved this-project's settings. They apply to the next session.")
-        expect(page.get_by_role("button", name="Confirm merge preferences reviewed")).to_have_count(
-            0 if prior_edit else 1
-        )
-        assert pending.read_profile().prefs_import == ("done" if prior_edit else "pending")
-        if not prior_edit:
-            pds.group(page, "overview")
-            with page.expect_request("**/api/next/config/models"):
-                page.locator("#read-again").click()
-            expect(page.locator("#error")).to_have_text(standing)
-            _, notice, _ = pending.mark_prefs_import("pending", "done")
-            assert not notice
-            with page.expect_request("**/api/next/config/models"):
-                page.locator("#read-again").click()
-            expect(page.locator("#error")).to_be_hidden()
-
-    assert [body["prefs_reviewed"] for body in sent] == [prior_edit]
-    assert pending.read_config().agents["builder"].max_rounds == 4
-    if prior_edit:
-        assert pending.read_config().prefs.merge_method == "squash"
-
-
-@pytest.mark.browser
-def test_explicit_review_waits_for_publication(pending, tmp_path, monkeypatch, shared_repo, pds) -> None:
+def test_settings_save_waits_for_publication(store, tmp_path, monkeypatch, shared_repo, pds) -> None:
     """While a save runs, no earlier notice stands as its outcome; once it settles, the offered retry is taken."""
-    _refuse_config_once(monkeypatch, pending.config_path)
-    with settings_page(pending, pds) as page:
-        sent = _project_puts(page)
+    refuse_config_once(monkeypatch, store)
+    with settings_page(store, pds) as page:
         held = hold_first(page, "**/api/next/config/project", "PUT", fetch=False)
-        expect(page.locator("#error")).to_be_visible()  # the page's standing notice of the pending import
         page.get_by_label("Rounds at most, builder").fill("4")
-        page.get_by_role("button", name="Confirm merge preferences reviewed").click()
+        page.locator("#save").click()
         pds.modal(page).get_by_role("button", name="Save project settings").click()
         page.wait_for_function("() => document.querySelector('#save')?.loading === true")
         expect(page.locator("#status")).to_have_text("Saving…")
@@ -1321,15 +1221,14 @@ def test_explicit_review_waits_for_publication(pending, tmp_path, monkeypatch, s
         expect(page.locator("#pending")).to_contain_text("Rounds at most: inherited → 4")
         expect(page.locator("#status")).to_have_text("")
         assert page.evaluate("() => document.querySelector('#save').loading") is False
-        assert pending.read_profile().prefs_import == "pending"
         page.locator("#save").click()  # the offered retry carries no new edit and is taken
         pds.modal(page).get_by_role("button", name="Save project settings").click()
         expect(page.locator("#error")).to_be_hidden()
         expect(page.locator("#status")).to_have_text("Saved this-project's settings. They apply to the next session.")
         expect(page.locator("#pending")).to_have_text("No unsaved edits.")
-    assert [body["prefs_reviewed"] for body in sent] == [True, True]
-    assert pending.read_profile().prefs_import == "done"
-    assert _fresh(tmp_path, shared_repo[1]).read_config().prefs is None
+    fresh = _fresh(tmp_path, shared_repo[1]).read_config()
+    assert fresh.agents["builder"].max_rounds == 4
+    assert fresh.prefs is None
 
 
 @pytest.fixture

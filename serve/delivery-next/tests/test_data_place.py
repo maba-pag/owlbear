@@ -14,12 +14,12 @@ from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.commands import cli
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.local_system import codebase, data_place, data_repo, git_run, local_home, publication_hold
+from owlbear_delivery_next.local_system import codebase, data_place, data_repo, git_run, local_home
 from owlbear_delivery_next.local_system.storage_io import open_lock
 from owlbear_delivery_next.machine_host import app, project, serve
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.state_store import project_home, registry
+from owlbear_delivery_next.state_store import registry
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -558,28 +558,3 @@ def test_an_unreadable_checkout_says_git_whole_in_owlbear_data_s_inventory(
 
     assert len(ran) == 1
     assert f"{root.resolve()} cannot be read: {git_whole(ran[0], whole_error)}" in capsys.readouterr().out
-
-
-def test_a_role_move_whose_publication_hold_git_fails_says_git_whole_in_the_projects_reason(
-    tmp_path: Path, url: str, monkeypatch, failing_git, whole_error
-) -> None:
-    """P21: opening a project moves its old profile's roles into the shared config; the hold that write needs is
-    refused by Git, and the Projects page's reason carries Git's words whole."""
-    home().mkdir(parents=True, exist_ok=True)
-    git(home(), "clone", "-q", url, "data")
-    git(home() / "data", "config", "user.name", "t")
-    git(home() / "data", "config", "user.email", "t@example.com")
-    ran: list[tuple[str, ...]] = []
-    hold_probe = ("ls-tree", publication_hold.UPSTREAM)
-    failing_git(whole_error, lambda args, _until: args[:2] == hold_probe and not ran.append(args))
-
-    def old_profile(path: Path) -> None:
-        raw = {"format": 1, "version": 3, "roles": {"reviewer": {"model": "r-1", "effort": "max"}}, "runtime": "vscode"}
-        (project_home.located(path) / "profile.json").write_text(json.dumps(raw))
-
-    said = reason(tmp_path, monkeypatch, old_profile)
-    why = f"CalledProcessError: Command '{['git', *ran[-1]]}' returned non-zero exit status 128.\n{whole_error}"
-    assert said == (
-        "its Delivery state cannot be opened: StoreError: the old profile's role overrides were not moved: "
-        f"DataRepoError: the automatic change was not written: {why}"
-    )

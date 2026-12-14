@@ -55,7 +55,6 @@ export const state = {
   machineText: null,  // a number setting's text as typed, until a save
   machineUnread: "",  // why this machine's settings could not be read, until a read succeeds
   // Owner edited or cleared a project Merge and cleanup preference; kept until a save publishes.
-  prefsReview: false,
   reads: null, readsSeen: "", reading: false, readsError: "",  // the outside reads as last shown (#810)
   layered: false,  // whether a read of the layers has ended; until then the page shows only the loading indicator
 };

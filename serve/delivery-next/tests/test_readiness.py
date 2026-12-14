@@ -9,16 +9,14 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.git.access import Access
 from owlbear_delivery_next.github.account import AccountMissing
 from owlbear_delivery_next.local_system import codebase, git_files
-from owlbear_delivery_next.local_system.data_repo import DataRepoError
 from owlbear_delivery_next.machine_host import app, project
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.project_host.host import Host, HostRecord
 from owlbear_delivery_next.runtimes import copilot_cli, readiness
-from owlbear_delivery_next.state_store import prefs_import, profile_share
+from owlbear_delivery_next.state_store import profile_share
 from owlbear_delivery_next.state_store.database import StoreError
 from owlbear_delivery_next.state_store.store import Store
 
@@ -230,20 +228,14 @@ def test_a_locked_gpg_key_or_an_unreachable_ssh_agent_keeps_the_probe_s_whole_fa
     assert (signing.ok, signing.detail) == (False, detail.format(said=whole))
 
 
-@pytest.mark.parametrize("step", ["detection", "legacy"])
-def test_a_failed_detection_or_legacy_import_names_its_error_s_type(tmp_path, monkeypatch, whole_error, step):
+def test_a_failed_detection_names_its_error_s_type(tmp_path, monkeypatch, whole_error):
     def raised(*_args: object) -> None:
-        raise (StoreError if step == "detection" else DataRepoError)(whole_error)
+        raise StoreError(whole_error)
 
     monkeypatch.setattr(readiness, "check", lambda *_args: [])
-    if step == "detection":
-        monkeypatch.setattr(profile_share, "checked", raised)
-        said = ("profile detection", f"StoreError: {whole_error}")
-    else:
-        monkeypatch.setattr(profile_share, "checked", lambda *_args: Profile())
-        monkeypatch.setattr(prefs_import, "run", raised)
-        said = ("legacy preferences", f"DataRepoError: {whole_error}")
-    assert [(c.name, c.detail) for c in readiness.ready(Store(tmp_path / "s"), tmp_path, carry=True)] == [said]
+    monkeypatch.setattr(profile_share, "checked", raised)
+    said = ("profile detection", f"StoreError: {whole_error}")
+    assert [(c.name, c.detail) for c in readiness.ready(Store(tmp_path / "s"), tmp_path)] == [said]
 
 
 def test_a_project_s_failed_checks_show_whole_in_its_entry_and_the_host_s_log(

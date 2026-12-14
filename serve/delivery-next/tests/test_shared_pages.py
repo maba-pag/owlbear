@@ -702,12 +702,7 @@ def test_settings_show_what_each_project_sets_apart_and_ask_where_an_edit_goes(
     """TD-243: the global value and its source beside each project's differing value; the scope names Global and
     each project; the machine's values in their own section; a save another page overtook is refused."""
     shop = Store(tmp_path / SHOP, DataRepo(shared_repo[0]), "shop-site")
-    assert (
-        shop.save(
-            shop.config_path, Layer, lambda layer: layer.model_copy(update={"widths": [1600]}), "setup", owner=True
-        )
-        == ""
-    )
+    assert shop.save(shop.config_path, Layer, lambda layer: layer.model_copy(update={"widths": [1600]}), "setup") == ""
     with serving(machine(tmp_path, shared_repo[0])[0]) as (_server, base), sync_playwright() as pw:
         try:
             browser = pw.chromium.launch()
@@ -732,7 +727,7 @@ def test_settings_show_what_each_project_sets_apart_and_ask_where_an_edit_goes(
         docs = Store(tmp_path / DOCS, DataRepo(shared_repo[0]), "docs-site")
         off = {"agents": {"planner": Agent(subagents=False)}}
         assert (
-            docs.save(docs.config_path, Layer, lambda layer: layer.model_copy(update=off), "setup", owner=True) == ""
+            docs.save(docs.config_path, Layer, lambda layer: layer.model_copy(update=off), "setup") == ""
         )  # another page saved first
         page.locator(".bar").get_by_role("button", name="Save project settings").click()
         pds.modal(page).get_by_role("button", name="Save project settings").click()

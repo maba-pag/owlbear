@@ -10,7 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.change_contracts.models import StepKind
-from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github import account
 from owlbear_delivery_next.local_system import data_repo, local_home
@@ -20,8 +19,8 @@ from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.runtimes import model_choices, settings_read
 from owlbear_delivery_next.settings import carried, config, roles
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT as F
-from owlbear_delivery_next.settings.config import Layer
-from owlbear_delivery_next.state_store import machine_settings, profile_share, project_home, roles_move
+from owlbear_delivery_next.settings.config import Agent, Layer
+from owlbear_delivery_next.state_store import machine_settings, profile_share
 from owlbear_delivery_next.state_store.store import Store, StoreError
 
 AUTH = {"authorization": "Bearer t"}
@@ -61,7 +60,7 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
     got = client(store, headers=AUTH).get("/api/next/config").json()
 
     assert got["project"] == {
-        "format": F, "prefs": None, "prefs_imported": False, "roles_moved": False, "agents": {}, "widths": None,
+        "format": F, "prefs": None, "agents": {}, "widths": None,
         "preparations": None, "data": None, "design_failures": None, "final_review": None, "pr_labels": None,
         "pr_marker": None, "load_user_instructions": None, "load_user_skills": None, "load_user_memory": None,
         "github_account": None, "sessions": None,
@@ -276,9 +275,10 @@ def test_the_global_layer_is_saved_only_where_a_location_is_configured(store, tm
 
     path = tmp_path / "global" / "config.json"
     c = client(store, path, headers=AUTH)
+    path.parent.mkdir()
+    path.write_text(json.dumps({"format": F, "prefs_imported": True, "roles_moved": True}))
     got = c.get("/api/next/config").json()
-    assert (got["global"], got["global_location"]) == ({"format": F, "prefs": None, "prefs_imported": False,
-                                                         "roles_moved": False,
+    assert (got["global"], got["global_location"]) == ({"format": F, "prefs": None,
                                                          "agents": {}, "widths": None,
                                                          "preparations": None, "data": None, "design_failures": None,
                                                          "final_review": None, "pr_labels": None,
@@ -295,7 +295,9 @@ def test_the_global_layer_is_saved_only_where_a_location_is_configured(store, tm
     layer = {"format": F, "pr_marker": False, "agents": {"builder": {"model": "g-1", "effort": "high"}}}
     r = c.put("/api/next/config/global", json={"rev": got["global_rev"], "layer": layer})
     assert r.status_code == 200
-    assert json.loads(path.read_text())["pr_marker"] is False
+    stored = json.loads(path.read_text())
+    assert stored["pr_marker"] is False
+    assert not {"prefs_imported", "roles_moved"} & stored.keys()
     s = r.json()["settings"]
     assert (s["pr_marker"], s["agents"]["builder"]["model"], s["sources"]["agents.builder.model"]) == (
         False, "g-1", "global"
@@ -386,7 +388,7 @@ def test_a_storage_failure_on_save_is_a_readable_error(store, monkeypatch, whole
     def full(*_a: object, **_k: object) -> None:
         raise denied
 
-    monkeypatch.setattr("owlbear_delivery_next.state_store.config_save.update_layer", full)
+    monkeypatch.setattr("owlbear_delivery_next.state_store.store.update_layer", full)
     c = client(store, headers=AUTH)
     rev = c.get("/api/next/config").json()["project_rev"]
     r = c.put("/api/next/config/project", json={"rev": rev, "layer": {"format": F}})
@@ -396,10 +398,8 @@ def test_a_storage_failure_on_save_is_a_readable_error(store, monkeypatch, whole
     assert not store.config_path.exists()
 
 
-@pytest.mark.parametrize("site", ["read", "combined", "save", "completion"])
+@pytest.mark.parametrize("site", ["read", "combined", "save"])
 def test_settings_storage_refusals_keep_their_type_and_notes(store, monkeypatch, whole_error, site):
-    if site == "completion":
-        store.write_profile(Profile())
     c = client(store, headers=AUTH)
     first = c.get("/api/next/config").json()
     refused = StoreError(whole_error)
@@ -410,10 +410,8 @@ def test_settings_storage_refusals_keep_their_type_and_notes(store, monkeypatch,
 
     if site in ("read", "combined"):
         monkeypatch.setattr(config_routes, "read_layer_bytes", failing)
-    elif site == "save":
-        monkeypatch.setattr("owlbear_delivery_next.state_store.config_save.update_layer", failing)
     else:
-        monkeypatch.setattr(config_routes.prefs_import, "republish", failing)
+        monkeypatch.setattr("owlbear_delivery_next.state_store.store.update_layer", failing)
     got = (
         c.get("/api/next/config")
         if site == "read"
@@ -422,12 +420,10 @@ def test_settings_storage_refusals_keep_their_type_and_notes(store, monkeypatch,
         )
     )
     assert (got.status_code, got.json()["detail"]) == (
-        503 if site == "completion" else 409,
+        409,
         f"StoreError: {whole_error}\nsettings storage note",
     )
-    assert store.config_path.exists() is (site == "completion")
-    if site == "completion":
-        assert store.read_config().pr_marker is False
+    assert not store.config_path.exists()
 
 
 @pytest.mark.parametrize("kind", ["data-repo", "permission"])
@@ -704,7 +700,6 @@ def test_this_machine_s_layer_must_fit_every_project_loaded_on_this_machine(stor
         Layer,
         lambda _l: Layer.model_validate({"format": F, "agents": {"builder": {"last_round_at": 6}}}),
         "owner",
-        owner=True,
     )
     host = Host()
     host.machine = lambda: [there, store]
@@ -736,10 +731,6 @@ def test_a_project_only_in_the_shared_repository_never_meets_this_machine_s_laye
     assert c.put("/api/next/config/global", json={"rev": got["global_rev"], "layer": unfit}).status_code == 422
 
 
-class _Abrupt(BaseException):
-    """A stop the process cannot catch, such as a kill between the two writes."""
-
-
 def _git_project(path: Path) -> Path:
     path.mkdir()
     for args in (("init", "-q"), ("remote", "add", "origin", "https://github.com/acme/shop.git")):
@@ -749,77 +740,45 @@ def _git_project(path: Path) -> Path:
     return path
 
 
-def _legacy_reviewer(cwd: Path) -> None:
-    """A format 1 profile in the active store whose reviewer role the project config has not yet taken."""
-    root = Store.open(cwd).root
-    root.mkdir(parents=True, exist_ok=True)
-    raw = {
-        "format": 1,
-        "version": 3,
-        "confirmed_at": "2026-10-01T10:00:00Z",
-        "entries": {"rules": {"state": "unknown", "value": "", "evidence": "HTTP 403"}},
-        "roles": {"reviewer": {"model": "r-1", "effort": "max"}},
-        "runtime": "vscode",
-    }
-    (root / "profile.json").write_text(json.dumps(raw))
-
-
-def _lose_the_marker(monkeypatch, exc: type[BaseException]) -> None:
-    """Fail the first receipt-marker write: the role is applied in the config, the marker is not."""
-    real, failed = roles_move.atomic_write, []
-
-    def fails_once(target, content):
-        if target.name == profile_share.ROLES_MOVED and not failed:
-            failed.append(True)
-            raise exc(28, "No space left on device")
-        real(target, content)
-
-    monkeypatch.setattr(roles_move, "atomic_write", fails_once)
-
-
-def _store_as_opened(cwd: Path, shared: data_repo.DataRepo | None) -> Store:
-    """The store ``Store.open`` returns for *cwd*, built without running the role move."""
-    name = data_repo.folder(shared, cwd) if shared else ""
-    return Store(project_home.located(cwd), shared, name)
-
-
-def _owner_clears_after_a_lost_marker(cwd: Path, monkeypatch, exc, shared: data_repo.DataRepo | None) -> None:
-    _legacy_reviewer(cwd)
-    _lose_the_marker(monkeypatch, exc)
-    with pytest.raises(exc):
-        Store.open(cwd)  # the role is applied to the config; the receipt marker write is the one that fails
-    store = _store_as_opened(cwd, shared)
-    assert store.read_config().agents["reviewer"].model == "r-1"
+def _owner_clears_and_reopens(cwd: Path) -> None:
+    store = Store.open(cwd)
+    assert (
+        store.save(
+            store.config_path,
+            Layer,
+            lambda cur: cur.model_copy(
+                update={
+                    "agents": {"reviewer": Agent(model="r-1", effort="max")},
+                }
+            ),
+            "reviewer override",
+        )
+        == ""
+    )
 
     c = client(store, store.global_path, headers=AUTH)
     got = c.get("/api/next/config").json()
-    assert got["project"]["roles_moved"] is True  # the receipt went out with the role, in the one config write
-    layer = {"format": F}  # the owner clears the role: the body omits roles_moved, as the settings page does
+    layer = {"format": F}  # the owner clears the role
     saved = c.put("/api/next/config/project", json={"rev": got["project_rev"], "layer": layer})
     assert saved.status_code == 200
     assert not saved.json()["unpublished"]
     cleared = store.config_path.read_bytes()
     assert store.read_config().agents == {}
-    assert store.read_config().roles_moved is True
 
     for opened in (Store.open(cwd), Store.open(cwd)):  # a restart, then another start: the same outcome each time
         assert roles.chosen(opened.settings(), StepKind.REVIEW) == carried.MODELS["reviewer"]
         assert opened.config_path.read_bytes() == cleared
-        assert (opened.root / profile_share.ROLES_MOVED).exists()
 
 
-@pytest.mark.parametrize("exc", [OSError, _Abrupt], ids=["marker-fails", "abrupt-stop"])
 @pytest.mark.parametrize("sharing", [False, True], ids=["unshared", "shared"])
-def test_an_owner_clear_over_http_survives_a_lost_receipt_marker(tmp_path, monkeypatch, request, exc, sharing):
+def test_an_owner_clear_over_http_survives_reopen(tmp_path, monkeypatch, request, sharing):
     cwd = _git_project(tmp_path / "shop")
-    shared = None
     if sharing:
         root = request.getfixturevalue("shared_repo")[0]
         monkeypatch.setenv(data_repo.VIEW, str(root))
-        shared = data_repo.DataRepo(root)
     else:
         monkeypatch.delenv(data_repo.VIEW, raising=False)
-    _owner_clears_after_a_lost_marker(cwd, monkeypatch, exc, shared)
+    _owner_clears_and_reopens(cwd)
 
 
 @pytest.mark.parametrize("raw", ["{not json", '{"format": 99, "entries": {}}'], ids=["damaged", "future"])
@@ -832,8 +791,8 @@ def test_a_profile_this_build_cannot_read_is_a_repair_notice_on_settings_not_a_s
     assert "repair" in got.json()["notice"]
 
 
-def test_an_unreadable_profile_is_said_whole_in_the_notice_and_the_refused_save(store, monkeypatch, whole_error):
-    """#971: the read's whole error, its notes too, reaches the Settings notice and a refused project save."""
+def test_an_unreadable_profile_is_said_whole_in_the_notice(store, monkeypatch, whole_error):
+    """#971: the read's whole error, its notes too, reaches the Settings notice."""
     store.root.mkdir(parents=True)
     (store.root / profile_share.PROFILE).write_text("{}")
     note = "while reading the profile of shop"
@@ -849,11 +808,6 @@ def test_an_unreadable_profile_is_said_whole_in_the_notice_and_the_refused_save(
     why = f"StoreError: the profile could not be read: OSError: {whole_error}\n{note}"
     repair = "; repair or replace the profile file, or update OwlBear if it is newer, then reload"
     assert got["notice"] == why + repair
-    refused = c.put(
-        "/api/next/config/project",
-        json={"rev": got["project_rev"], "layer": {"format": F, "agents": {"builder": {"effort": "high"}}}},
-    )
-    assert (refused.status_code, refused.json()["detail"]) == (409, why)
 
 
 def test_a_machine_save_with_an_unreadable_profile_applies_and_says_so_truthfully(store):
@@ -871,16 +825,3 @@ def test_a_machine_save_with_an_unreadable_profile_applies_and_says_so_truthfull
     assert saved.status_code == 200
     assert "profile" in saved.json()["notice"]
     assert store.machine_path.exists()
-
-
-def test_a_project_save_with_an_unreadable_profile_is_refused_before_it_writes_anything(store):
-    store.root.mkdir(parents=True)
-    (store.root / profile_share.PROFILE).write_text("{not json")
-    c = client(store, headers=AUTH)
-    got = c.get("/api/next/config").json()
-    refused = c.put(
-        "/api/next/config/project",
-        json={"rev": got["project_rev"], "layer": {"format": F, "agents": {"builder": {"effort": "high"}}}},
-    )
-    assert refused.status_code == 409
-    assert not store.config_path.exists()

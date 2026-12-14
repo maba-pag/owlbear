@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from owlbear_delivery_next.change_contracts.models import Record
+from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
 from owlbear_delivery_next.settings import config as settings_config
@@ -64,12 +65,15 @@ def parked(key: str) -> bool:
 
 def _validate[T: Record](model: type[T], data: dict) -> T:
     if issubclass(model, Layer):
-        for key in _PARKED_KEYS:
+        for key in (*_PARKED_KEYS, "prefs_imported", "roles_moved"):
             section, dot, field = key.partition(".")
             if not dot:
                 data.pop(section, None)
             elif isinstance(values := data.get(section), dict):
                 values.pop(field, None)
+    elif model is Profile:
+        for key in ("prefs_import", "prefs_basis", "prefs_claim"):
+            data.pop(key, None)
     return model.model_validate(data)
 
 
@@ -175,8 +179,6 @@ def update_layer[T: Layer](
     with _locked(path):
         current = read_layer(path, model)
         new = model.model_validate(change(current).model_dump())
-        if current.roles_moved and not new.roles_moved:  # the receipt is never lost to a later write
-            new = new.model_copy(update={"roles_moved": True})
         atomic_write(path, new.model_dump_json(indent=1))
         if on_written:
             on_written()

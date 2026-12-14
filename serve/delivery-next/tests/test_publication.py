@@ -1600,9 +1600,7 @@ def test_a_pr_created_before_an_interruption_is_found_again_and_never_created_tw
     c, cx = change(StepKind.PUBLISH), ctx(tmp_path, gh)
     labelled = {"pr_labels": ["release:minor"], "pr_marker": False}
     assert (
-        cx.store.save(
-            cx.store.config_path, config.Layer, lambda layer: layer.model_copy(update=labelled), "setup", owner=True
-        )
+        cx.store.save(cx.store.config_path, config.Layer, lambda layer: layer.model_copy(update=labelled), "setup")
         == ""
     )
     if lost is Interrupted:
@@ -1624,10 +1622,7 @@ def test_a_pr_created_before_an_interruption_is_found_again_and_never_created_tw
     assert cx.store.read(c.slug).names.labelled == 7
     cleared = {"pr_labels": None, "pr_marker": None}
     assert (
-        cx.store.save(
-            cx.store.config_path, config.Layer, lambda layer: layer.model_copy(update=cleared), "setup", owner=True
-        )
-        == ""
+        cx.store.save(cx.store.config_path, config.Layer, lambda layer: layer.model_copy(update=cleared), "setup") == ""
     )
     gh.pr, c.names.labelled = None, None
     gh.create_pull_request = lambda *args: bodies.append(args[4]) or pr(head=A, draft=True)
@@ -1649,9 +1644,7 @@ def test_refused_project_labels_are_reported_whole_and_not_retried(tmp_path):
     cx = ctx(tmp_path, gh)
     labelled = {"pr_labels": ["release:minor"]}
     assert (
-        cx.store.save(
-            cx.store.config_path, config.Layer, lambda layer: layer.model_copy(update=labelled), "setup", owner=True
-        )
+        cx.store.save(cx.store.config_path, config.Layer, lambda layer: layer.model_copy(update=labelled), "setup")
         == ""
     )
     c = change(StepKind.PUBLISH)
@@ -1912,7 +1905,6 @@ def test_correcting_a_method_releases_the_persisted_hold_but_still_checks_the_me
             config.Layer,
             lambda layer: layer.model_copy(update={"prefs": config.Prefs(merge_method=MergeMethod.MERGE)}),
             "owner corrected the method",
-            owner=True,
         )
         == ""
     )

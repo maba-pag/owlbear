@@ -15,7 +15,7 @@ import stat
 import uuid
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from owlbear_delivery_next.change_contracts.profile_record import PROFILE_FORMAT, Profile
 from owlbear_delivery_next.local_system import data_repo
@@ -31,7 +31,7 @@ from owlbear_delivery_next.state_store.profile_errors import (
     SourceChangedError,
     TargetChangedError,
 )
-from owlbear_delivery_next.state_store.profile_share import PROFILE, _present
+from owlbear_delivery_next.state_store.profile_share import PROFILE
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -40,29 +40,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.store import Store
 
 RECEIPT = "profile-repair.json"
-
-
-def unreadable_guard(source: Path) -> Profile | None:
-    """The legacy import guard of a saved profile that cannot be read: kept when valid, malformed evidence raises."""
-    if not _present(source):
-        return None
-    try:
-        data = json.loads(source.read_text())
-    except (OSError, ValueError) as exc:
-        msg = f"the saved profile's legacy import guard cannot be read: {source}"
-        raise StoreError(msg) from exc
-    if not isinstance(data, dict):
-        msg = f"the saved profile's legacy import guard is malformed: {source}"
-        raise StoreError(msg)
-    try:
-        return Profile(
-            prefs_import=data.get("prefs_import", ""),
-            prefs_basis=data.get("prefs_basis", ""),
-            prefs_claim=data.get("prefs_claim"),
-        )
-    except ValidationError as exc:
-        msg = f"the saved profile's legacy import guard is malformed: {source}"
-        raise StoreError(msg) from exc
 
 
 class Receipt(BaseModel):

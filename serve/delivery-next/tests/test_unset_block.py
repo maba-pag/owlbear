@@ -69,7 +69,7 @@ class Project:
             self.store.write(lock, c)
 
     def layer(self, **update: object) -> None:
-        saved = self.store.save(self.store.config_path, Layer, lambda la: la.model_copy(update=update), "t", owner=True)
+        saved = self.store.save(self.store.config_path, Layer, lambda la: la.model_copy(update=update), "t")
         assert saved == ""
 
     def due(self) -> None:

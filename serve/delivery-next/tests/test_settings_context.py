@@ -105,7 +105,7 @@ def test_a_two_size_model_switches_between_exactly_its_sizes_and_the_rates_follo
     store, pds, monkeypatch
 ) -> None:
     builder = {"builder": Agent(effort="high")}
-    store.save(store.config_path, Layer, lambda c: c.model_copy(update={"agents": builder}), "owner", owner=True)
+    store.save(store.config_path, Layer, lambda c: c.model_copy(update={"agents": builder}), "owner")
     assert store.read_config().agents["builder"].effort == "high"
     before = store.config_path.read_bytes()
     judge = config.BASE.agents["design-judge"].model_copy(update={"effort": None})

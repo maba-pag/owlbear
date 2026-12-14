@@ -59,8 +59,6 @@ export function edit(key, raw, literal = false) {
 
 function keepEdit(key, raw, literal = false) {
   const field = key.split(".")[1] ?? key;
-  // even a no-op clear is a review
-if (state.layer === "project" && key.startsWith("prefs.")) state.prefsReview = true;
   const value = !literal && !NUMBERS.includes(field) && field !== BOOST
     && raw === INHERIT ? "" : raw;
   if (!unpublished[state.layer].has(key) && value.trim() === saved(state.layer, key)) {
@@ -135,12 +133,6 @@ function changes(layer) {
     const before = unpublished[layer].get(key) ?? saved(layer, key);
     return `${nameOf(settingOf(key))}: ${said(before)} → ${said(value.trim())}`;
   });
-}
-
-// Confirms a pending legacy import's Merge and cleanup preferences as reviewed, with no edit: the saved values stand.
-// The review is the owner's only once the save is confirmed; a cancel leaves any earlier review intent as it was.
-export function reviewPrefs() {
-  return saveLayer(true);
 }
 
 // Whether the edited layer has an edit to save: only then is its Save the bar's primary (D-01M63C7BJZZ7RQV9XS4XVR0DNE).
@@ -293,10 +285,10 @@ export async function reload() {
 }
 
 export function save() {
-  return saveLayer(false);
+  return saveLayer();
 }
 
-async function saveLayer(review) {
+async function saveLayer() {
   if (state.saving || !state.loaded) return;
   const roles = Object.keys(state.loaded.settings.agents);
   const wrong = roles.flatMap((r) => [mismatch(r), tierMismatch(r)]).filter(Boolean);
@@ -327,7 +319,6 @@ async function saveLayer(review) {
     after: "Change them back here at any time.",
     instead: "Your edits stay unsaved on this page.",
   }))) return;
-  if (review) state.prefsReview = true;  // confirmed: from now on it is sent until it is published
   // While the write and its follow-up read run, the page shows only that it is saving: no earlier notice stands as
   // this save's outcome. The outcome is shown once it is settled, together with the save button taking a retry.
   let error = "", status = "";
@@ -339,8 +330,7 @@ async function saveLayer(review) {
   const prior = dirty(layer).map(([key]) => [key, saved(layer, key)]);
   try {
     state.loaded = await call(`/config/${layer}`,
-      { method: "PUT", body: { rev: state.loaded[`${layer}_rev`], layer: edited(layer),
-        prefs_reviewed: layer === "project" && state.prefsReview }, timeout: WRITE });
+      { method: "PUT", body: { rev: state.loaded[`${layer}_rev`], layer: edited(layer) }, timeout: WRITE });
     answers.shown();
     state.layerNotice = standingNotice(state.loaded);
     error = state.loaded.write_notice ?? "";
@@ -348,7 +338,6 @@ async function saveLayer(review) {
       for (const [key, value] of prior) if (!unpublished[layer].has(key)) unpublished[layer].set(key, value);
     } else {
       unpublished[layer].clear();
-      if (layer === "project") state.prefsReview = false;
       for (const [key, value] of Object.entries(sent)) if (drafts[layer][key] === value) delete drafts[layer][key];
       state.kept.clear();  // what was saved is no longer an unsaved edit for the filter
       const whose = { global: "the global", machine: "this machine's" }[layer]

@@ -86,6 +86,3 @@ class Profile(Record):
     version: int = 0
     confirmed_at: datetime | None = None
     entries: dict[str, ProfileEntry] = Field(default_factory=dict)
-    prefs_import: Literal["", "pending", "done"] = ""  # R15: the one-time legacy import; "done" is permanent
-    prefs_basis: str = ""  # R15: while pending, the project config's digest at the claim ("absent" if none); else ""
-    prefs_claim: str | None = None  # R15: the nonce of the claim attempt that wrote "pending"; None on older profiles

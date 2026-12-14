@@ -4,7 +4,7 @@ import { displayName, here, moved, loaded as clones, project as current } from "
 import { loading } from "/assets/page/loading/loading.mjs";
 import { SOURCES, state, drafts, page, show, notify, shown } from "./state.mjs";
 import { cell, row, table, button, more } from "./cells.mjs";
-import { pendingLine, save, rename, reviewPrefs, hasEdits, anyEdits, pendingIn, useRecommended } from "./layers.mjs";
+import { pendingLine, save, rename, hasEdits, anyEdits, pendingIn, useRecommended } from "./layers.mjs";
 import { machineSection } from "./machine.mjs";
 import { agentsGroup, guardrailsGroup, memoryGroup, checksGroup } from "./panels.mjs";
 import { GROUPS, groupOf, renamed, rowOf } from "./groups.mjs";
@@ -228,14 +228,6 @@ function saveBar() {
       { id: "save", icon: "check", variant: edits ? "primary" : "secondary", busy: state.saving })}
     <p-text id="pending" size="sm" tabindex="0" aria-label="Unsaved settings"
       aria-live="polite">${pendingLine()}</p-text>
-    ${state.layer === "project" && state.loaded.prefs_pending
-      ? button("Confirm merge preferences reviewed", reviewPrefs, {
-          id: "review-prefs",
-          icon: "check",
-          variant: edits ? "secondary" : "primary",
-          busy: state.saving,
-        })
-      : nothing}
   </div>`;
 }
 

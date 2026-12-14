@@ -19,7 +19,6 @@ from playwright.sync_api import Error, expect, sync_playwright
 
 from owlbear_decisions import Decision, Link, LinkType, Origin, Scope, State, new_id, write
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.local_system import publication_hold
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import api
@@ -568,12 +567,12 @@ def replaced(store: Store) -> Decision:
     return new
 
 
-@pytest.mark.parametrize("failure", ["held", "unavailable"])
+@pytest.mark.parametrize("failure", ["push-target", "unavailable"])
 def test_a_refused_save_answers_its_whole_notice(store, monkeypatch, whole_error, failing_git, caplog, failure):  # noqa: PLR0913, PLR0917 - its fixtures
     """The receipts `said()` words on the page (as above), or the 409 it shows, and the host log's line, each whole."""
     new = replaced(store)
-    probe = ("rev-parse", "--git-path", publication_hold.RECORD)
-    if failure == "held":  # the held publication's probe fails before the push and again before the rebase
+    probe = ("symbolic-ref", "-q", "HEAD")
+    if failure == "push-target":
         failing_git(whole_error, lambda args, _: args == probe)
     else:
 
@@ -583,11 +582,11 @@ def test_a_refused_save_answers_its_whole_notice(store, monkeypatch, whole_error
         monkeypatch.setattr(decision_store, "_paired", unreadable)
     base = f"/api/next/decisions/{new.id}"
     got = owner(store).post(f"{base}/read-back", json={"revision": new.revision, "confirmed": True})
-    if failure == "held":
+    if failure == "push-target":
         root = store.shared.root
         notice = (
-            f"saved and committed in {root}, but not pushed: nothing was pushed or rebased in {root}: "
-            f"a held automatic change cannot be checked: CalledProcessError: Command "
+            f"saved and committed in {root}, but not pushed: nothing was pushed from {root}: this push "
+            f"its destination cannot be told: CalledProcessError: Command "
             f"'{['git', *probe]}' returned non-zero exit status 128.\n{whole_error}"
         )
         [receipt] = got.json()["receipts"]

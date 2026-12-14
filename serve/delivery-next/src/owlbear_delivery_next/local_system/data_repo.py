@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.git import command_failure
-from owlbear_delivery_next.local_system import git_run, publication_hold
+from owlbear_delivery_next.local_system import curation_apply, git_run
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -37,6 +37,75 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _log = logging.getLogger(__name__)
 _HOLDING = threading.local()  # the lock files this thread holds through `DataRepo.locked`
+
+
+_EXPLICIT = 2  # an explicit push: one remote and one source:destination
+_UPSTREAM = "@{upstream}"
+
+
+class _UnknownError(Exception):
+    """Git could not determine the push destination."""
+
+
+def _run(repo: DataRepo, until: float | None, *args: str) -> str:
+    said = repo.git(*args, until=until)
+    if said.returncode:
+        raise _UnknownError(command_failure.failed(said))
+    return said.stdout
+
+
+def _lines(out: str, what: str) -> list[str]:
+    """Git's newline-terminated values, each kept whole, spaces included; output Git did not terminate is unknown."""
+    if not out.endswith("\n"):
+        msg = f"git printed no complete {what}"
+        raise _UnknownError(msg)
+    return out[:-1].split("\n")
+
+
+def _target(repo: DataRepo, push: Sequence[str], until: float | None) -> tuple[str, tuple[str, ...]]:
+    """Check the push's one destination and return a non-forced push to it.
+
+    Git resolves the destination of a plain push, which must be the upstream branch. An explicit push can name
+    another branch, such as a decision publication's captured target. Both must push to the address fetched from.
+    """
+    branch = _run(repo, until, "symbolic-ref", "-q", "HEAD").strip()
+    atoms = "%(upstream:remotename)%00%(upstream:remoteref)%00%(push:remotename)"
+    said = _lines(_run(repo, until, "for-each-ref", f"--format={atoms}", branch), "branch")
+    up_remote, up_ref, remote = [*said[0].split("\0"), "", "", ""][:3] if len(said) == 1 else ("", "", "")
+    words = [a for a in push[1:] if a != "-q"]
+    if words:  # an explicit push: exactly one remote and one source:destination, never forced, never a pattern
+        if (
+            len(words) != _EXPLICIT
+            or words[0].startswith("-")
+            or ":" not in words[1]
+            or words[1].startswith(("-", "+"))
+            or "*" in words[1]  # a pattern refspec sends every matching branch, not the one destination it names
+        ):
+            return f"its push ({' '.join(push)}) names no single remote and branch to check", ()
+        remote, ref = words[0], words[1].split(":", 1)[1]
+        lands = bool(ref)
+    else:  # Git's own resolution of where this branch pushes, as a remote-tracking branch like its upstream
+        ref = _run(repo, until, "rev-parse", "--symbolic-full-name", "@{push}").strip()
+        lands = remote == up_remote and ref == _run(repo, until, "rev-parse", "--symbolic-full-name", _UPSTREAM).strip()
+    if not (lands and (words or (up_remote and up_ref))):
+        goes = f"{remote or 'no remote'} ({ref or 'no branch'})"
+        return f"would be pushed to {goes}, not to its upstream {up_remote} {up_ref} where it was checked", ()
+    fetched = _lines(_run(repo, until, "remote", "get-url", remote), "remote address")
+    pushed = _lines(_run(repo, until, "remote", "get-url", "--push", "--all", remote), "push address")
+    if len(fetched) != 1 or not fetched[0] or pushed != fetched:  # whole values, compared exactly: one address
+        return f"the push address of {remote} is not exactly the one address its state was read from", ()
+    return "", tuple(push) if words else ("push", "-q", up_remote, f"HEAD:{up_ref}")
+
+
+def _pushing(repo: DataRepo, push: tuple[str, ...], until: float | None) -> tuple[str, tuple[str, ...]]:
+    """The checked push to the upstream or the explicit destination; a cut-short curation apply prevents either."""
+    if why := curation_apply.cut_short(repo, until):
+        return f"nothing was pushed from {repo.root}: {why}", ()
+    try:
+        why, run = _target(repo, push, until)
+    except _UnknownError as exc:
+        why, run = f"its destination cannot be told: {exc}", ()
+    return (f"nothing was pushed from {repo.root}: this push {why}", ()) if why else ("", run)
 
 
 class DataRepoError(ValueError):
@@ -98,20 +167,15 @@ class DataRepo:
     ) -> subprocess.CompletedProcess[str]:
         """One git command in the checkout; a timeout or a missing folder is a failed command.
 
-        Pushes use one checked, non-forced refspec: the upstream, or an explicit captured destination when unheld.
-        Unproved destinations or changed holds send nothing (`publication_hold.pushing`).
+        Pushes use one checked, non-forced refspec: the upstream, or an explicit captured destination.
         *lossless* preserves undecodable UTF-8 bytes for a caller's per-record validation.
         """
-        pushing = args[:1] == ("push",)
         run = args
-        if pushing:
-            held, run = publication_hold.pushing(self, args, until)
-            if held:
-                return subprocess.CompletedProcess(["git", *args], 1, "", held)
-        done = _git(self.root, *run, until=until, lossless=True) if lossless else _git(self.root, *run, until=until)
-        if pushing and done.returncode == 0:
-            publication_hold.settled(self, until)
-        return done
+        if args[:1] == ("push",):
+            refusal, run = _pushing(self, args, until)
+            if refusal:
+                return subprocess.CompletedProcess(["git", *args], 1, "", refusal)
+        return _git(self.root, *run, until=until, lossless=True) if lossless else _git(self.root, *run, until=until)
 
     def _lock_file(self, until: float | None = None) -> Path:
         found = _git(self.root, "rev-parse", "--absolute-git-dir", until=until)
@@ -231,14 +295,6 @@ class DataRepo:
             _log.warning("publishing %r in %s: %s", message, self.root, said)
         return said
 
-    def hold(self, watch: Path, requires: publication_hold.Requires, until: float | None = None) -> None:
-        """Bind the automatic change about to be written to *watch* to the remote; the caller holds ``locked``."""
-        publication_hold.hold(self, watch, requires, until)
-
-    def held(self, until: float | None = None) -> str:
-        """Why a held automatic change keeps this checkout from pushing or rebasing; nothing when it does not."""
-        return publication_hold.refusal(self, until)
-
     def commit(self, paths: Path | Sequence[Path], message: str, until: float | None = None) -> str:
         """Commit ``paths`` alone if they changed; why that failed, else nothing. The caller holds ``locked``."""
         until = time.monotonic() + SAVE_SECONDS if until is None else until
@@ -273,34 +329,27 @@ class DataRepo:
         return bool(probe.stdout)
 
     def _push(self, until: float) -> str:
-        """Push; once rejected, rebase on the remote and push again.
-
-        A held automatic change is checked, and each push uses one non-forced refspec to the upstream.
-        """
-        held, run = publication_hold.pushing(self, ("push", "-q"), until)
-        if held:
-            return f"saved and committed in {self.root}, but not pushed: {held}"
+        """Push; once rejected, rebase on the remote and push again."""
+        refusal, run = _pushing(self, ("push", "-q"), until)
+        if refusal:
+            return f"saved and committed in {self.root}, but not pushed: {refusal}"
         first = _git(self.root, *run, until=until)
         if first.returncode == 0:
-            publication_hold.settled(self, until)
             return ""
         if pulled := self.pull(until):
             why = f"the push failed: {command_failure.failed(first)}; rebasing on the remote failed: {pulled}"
             return f"saved and committed in {self.root}, but not pushed: {why}"
-        held, run = publication_hold.pushing(self, ("push", "-q"), until)  # the remote may have moved since the rebase
-        if held:
-            return f"saved and committed in {self.root}, but not pushed: {held}"
+        refusal, run = _pushing(self, ("push", "-q"), until)  # the remote may have moved since the rebase
+        if refusal:
+            return f"saved and committed in {self.root}, but not pushed: {refusal}"
         sent = _git(self.root, *run, until=until)
         if sent.returncode:
             return f"saved and committed in {self.root}, but the push failed: {command_failure.failed(sent)}"
-        publication_hold.settled(self, until)
         return ""
 
     def pull(self, until: float | None = None) -> str:
         """Fetch and rebase on the remote. Why it failed, else nothing."""
         until = time.monotonic() + SAVE_SECONDS if until is None else until
-        if publication_hold.recorded(self, until):
-            return self._rebase(until, fetch=True)
         if why := self._rebase_refusal(until):
             return why
         pulled = _git(self.root, "-c", "rebase.autoStash=false", "pull", "-q", "--rebase", until=until, lossless=True)
@@ -308,10 +357,8 @@ class DataRepo:
 
     def rebase(self, until: float | None = None) -> str:
         """Rebase on the upstream as last fetched. Why it failed, else nothing."""
-        return self._rebase(time.monotonic() + SAVE_SECONDS if until is None else until, fetch=False)
-
-    def _rebase(self, until: float, *, fetch: bool) -> str:
-        if why := self._rebase_refusal(until) or publication_hold.check(self, until, fetch=fetch):
+        until = time.monotonic() + SAVE_SECONDS if until is None else until
+        if why := self._rebase_refusal(until):
             return why
         done = _git(
             self.root, "-c", "rebase.autoStash=false", "rebase", "-q", "@{upstream}", until=until, lossless=True
@@ -373,8 +420,6 @@ class DataRepo:
         parts = [f"{len(files)} file(s) not committed"] if files else []
         if unpushed:
             parts.append(f"{unpushed} commit(s) not pushed")
-        if held := publication_hold.refusal(self, until):  # a held change waits for the owner, not for a retry
-            return f"unpublished in {self.root}: {', '.join(parts) or 'nothing'}; an automatic change is held: {held}"
         return f"unpublished in {self.root}: {', '.join(parts)}; the next save retries" if parts else ""
 
     def _unpushed(self, until: float) -> tuple[int, str]:

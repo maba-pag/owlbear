@@ -38,10 +38,7 @@ def store(tmp_path: Path) -> Store:
 
 def polls(store: Store, seconds: int) -> None:
     prefs = Prefs(ci_poll_seconds=seconds)
-    assert (
-        store.save(store.config_path, Layer, lambda layer: layer.model_copy(update={"prefs": prefs}), "t", owner=True)
-        == ""
-    )
+    assert store.save(store.config_path, Layer, lambda layer: layer.model_copy(update={"prefs": prefs}), "t") == ""
 
 
 def hours(**each: int) -> None:

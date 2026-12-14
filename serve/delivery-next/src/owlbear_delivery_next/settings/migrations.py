@@ -8,7 +8,6 @@ from pydantic import TypeAdapter
 
 from owlbear_delivery_next.change_contracts.models import Role
 from owlbear_delivery_next.change_contracts.profile_record import RoleModel
-from owlbear_delivery_next.settings.config import Agent, Layer
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,17 +48,6 @@ def prefs_basis_added(data: dict[str, Any]) -> dict[str, Any]:
 def project_ci_added(data: dict[str, Any]) -> dict[str, Any]:
     """Profile 5 to 6: shared CI intent; old records supply no invented approval or explicit names."""
     return data
-
-
-def with_roles(layer: Layer, found: dict[Role, RoleModel]) -> Layer:
-    """The layer with old role overrides filling only the model and effort fields it leaves empty."""
-    agents = dict(layer.agents)
-    for role, old in found.items():
-        if role in {"updater", "auditor", "spotter", "retro", "retro-review"}:
-            continue
-        own = agents.get(role, Agent())
-        agents[role] = own.model_copy(update={"model": own.model or old.model, "effort": own.effort or old.effort})
-    return layer.model_copy(update={"agents": agents})
 
 
 def seed_dropped(data: dict[str, Any]) -> dict[str, Any]:

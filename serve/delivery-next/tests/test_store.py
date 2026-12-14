@@ -181,7 +181,14 @@ def test_a_current_format_file_that_does_not_validate_was_written_by_another_del
 def test_profile_has_its_own_format_gate(store, monkeypatch):
     assert store.read_profile() is None
     store.write_profile(Profile(version=2, entries={"rules": ProfileEntry(state="unknown", evidence="HTTP 403")}))
+    path = profile_share.path(store)
+    retired = {"prefs_import": "done", "prefs_basis": "basis", "prefs_claim": "claim"}
+    path.write_text(json.dumps(json.loads(path.read_text()) | retired))
     assert store.read_profile().entries["rules"].state == "unknown"
+    assert store.write_profile(store.read_profile()) == ""
+    written = json.loads(path.read_text())
+    assert retired.keys().isdisjoint(written)
+    assert written["entries"]["rules"]["evidence"] == "HTTP 403"
     monkeypatch.setattr(store_mod.profile_share, "PROFILE_FORMAT", PROFILE_FORMAT + 1)
     with pytest.raises(StoreError, match="cannot be migrated"):
         store.read_profile()

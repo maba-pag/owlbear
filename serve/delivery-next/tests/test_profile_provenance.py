@@ -271,7 +271,6 @@ def test_adoption_preserves_an_existing_own_overlay_without_publishing_it(shared
     root = tmp_path / "clone-store"
     local = Store(root)
     local.write_profile(Profile(version=1, entries={profile.PUSH: ProfileEntry(state="known", value="yes")}))
-    (root / profile_share.ROLES_MOVED).write_text("roles already migrated\n")
     adopted = Store(root, DataRepo(shared), "shop-site")
     profile_share.adopt(adopted)
     assert profile.value(adopted.read_profile(), profile.PUSH) == "yes"
@@ -280,13 +279,13 @@ def test_adoption_preserves_an_existing_own_overlay_without_publishing_it(shared
     assert (root / "profile.json.moved").exists()
 
 
-def test_invalid_legacy_adoption_is_not_published_as_an_unparsed_fallback(shared, tmp_path):
+def test_invalid_legacy_adoption_is_not_published_as_an_unparsed_fallback(shared, tmp_path, caplog):
     root = tmp_path / "bad-store"
     root.mkdir()
     (root / profile_share.PROFILE).write_text("{damaged")
-    (root / profile_share.ROLES_MOVED).write_text("roles already migrated\n")
-    with pytest.raises(StoreError):
-        profile_share.adopt(Store(root, DataRepo(shared), "shop-site"))
+    profile_share.adopt(Store(root, DataRepo(shared), "shop-site"))
+    assert str(root / profile_share.PROFILE) in caplog.text
+    assert "state of profile is unreadable: JSONDecodeError:" in caplog.text
     assert not (shared / "shop-site" / profile_share.PROFILE).exists()
     assert (root / profile_share.PROFILE).read_text() == "{damaged"
 

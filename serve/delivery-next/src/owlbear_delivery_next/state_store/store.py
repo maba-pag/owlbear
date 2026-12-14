@@ -24,7 +24,7 @@ from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
 from owlbear_delivery_next.settings.config import Layer, Settings
 from owlbear_delivery_next.settings.migrations import approval_receipts_dropped, decision_pin_dropped
-from owlbear_delivery_next.state_store import config_save, profile_share, project_home, roles_move, step_pids
+from owlbear_delivery_next.state_store import profile_share, project_home, step_pids
 from owlbear_delivery_next.state_store.database import (
     STORE_FORMAT,
     Database,
@@ -123,7 +123,6 @@ class Store:
         self.root, self.shared, self.name = root, shared, name
         self.global_path = shared.global_path if shared else None
         self.db = Database(root)
-        self.deferred_roles: RoleSourceError | None = None  # a repair open keeps the source refusal for its caller
 
     @property
     def config_path(self) -> Path:
@@ -131,13 +130,8 @@ class Store:
         return self.shared.project_path(self.name) if self.shared else self.root / CONFIG
 
     @classmethod
-    def open(cls, cwd: Path, *, repair: bool = False) -> Store:
-        """Open or create the store for the clone containing *cwd* and gate its format.
-
-        A *repair* open keeps an uninspectable old profile in ``deferred_roles`` instead of raising, so the owner's
-        profile repair can replace it; the caller raises it when the profile itself is readable.
-        Any other refusal, such as a failed settings write, always raises.
-        """
+    def open(cls, cwd: Path) -> Store:
+        """Open or create the store for the clone containing *cwd* and gate its format."""
         try:
             shared = data_repo.locate()
             name = data_repo.folder(shared, cwd) if shared else ""
@@ -149,12 +143,6 @@ class Store:
             raise FormatTooNewError(msg)
         try:
             store.adopt(data_repo.identity(cwd) if shared else "")
-            try:
-                roles_move.move_roles(store)
-            except RoleSourceError as exc:
-                if not repair:
-                    raise
-                store.deferred_roles = exc
             profile_share.adopt(store)
         except data_repo.DataRepoError as exc:
             raise StoreError(failure(exc)) from exc
@@ -181,24 +169,24 @@ class Store:
             self.shared.publish(self.config_path, f"settings: {self.name} moved from its clone")
             local.replace(local.with_name(f"{CONFIG}.moved"))  # kept as the recovery copy
 
-    def save[T: Layer](  # noqa: PLR0913 - the layer, its change, what it is for, owner and the write hook
+    def save[T: Layer](
         self,
         path: Path,
         model: type[T],
         change: Callable[[T], T],
         what: str,
         *,
-        owner: bool = False,
         on_written: Callable[[], None] | None = None,
     ) -> str:
         """Change one settings layer and publish it; what the owner should know about the publication, else nothing."""
         if not self.shared:
-            return config_save.unshared_save(self, path, model, change, owner=owner, on_written=on_written)
+            update_layer(path, model, change, on_written)
+            return ""
         try:
-            until = time.monotonic() + data_repo.SAVE_SECONDS  # the lock wait and every git command share it
-            return config_save.locked_save(
-                self, path, model, change, f"settings: {what}", until, owner=owner, on_written=on_written
-            )
+            until = time.monotonic() + data_repo.SAVE_SECONDS
+            with self.shared.locked():
+                update_layer(path, model, change, on_written)
+                return self.shared.publish(path, f"settings: {what}", until)
         except data_repo.DataRepoError as exc:
             raise SharedError(failure(exc)) from exc
 
@@ -210,17 +198,6 @@ class Store:
     def machine_path(self) -> Path:
         """This machine's preference layer in ``~/.owlbear``: local, never published (TD-336)."""
         return local_home.root() / MACHINE_SETTINGS
-
-    def update_config(
-        self,
-        change: Callable[[Layer], Layer],
-        what: str = "project layer",
-        on_written: Callable[[], None] | None = None,
-    ) -> str:
-        """Publish the settings layer; preparing basis required for changed automatic writes, else refusal notice."""
-        return self.save(
-            self.config_path, Layer, change, f"{self.name or 'the project'}: {what}", on_written=on_written
-        )
 
     def settings(self) -> Settings:
         """The resolved settings: the project layer over this machine's over the global one; no code defaults (R15)."""
@@ -302,9 +279,6 @@ class Store:
             )
         except data_repo.DataRepoError as exc:
             raise SharedError(failure(exc)) from exc
-
-    mark_prefs_import = profile_share.mark  # a method: profile_share.mark takes the store first
-    retry_prefs_import = profile_share.retry
 
     def write(self, lock: Lock, change: Change) -> None:
         """Write one Change, keeping the previous record as ``prev``."""

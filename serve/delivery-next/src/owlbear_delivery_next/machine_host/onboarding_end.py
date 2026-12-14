@@ -26,7 +26,7 @@ def facts(job: Job) -> dict[str, Any]:
     info, missing = p.info(), []
     if info["state"] != "loaded":  # a host that failed to load serves nothing
         missing.append(f"project: {info['state']}" + (f": {info['reason']}" if info.get("reason") else ""))
-    store = job.context.get("store") or Store.open(Path(plan["folder"]), repair=True)
+    store = job.context.get("store") or Store.open(Path(plan["folder"]))
     prof = store.read_profile()
     if info.get("blocked"):
         missing.append(f"settings: {info['blocked']}")

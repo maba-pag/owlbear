@@ -48,7 +48,6 @@ def test_an_invalid_cross_layer_policy_still_folds_an_owner_abandon(store):
         config.Layer,
         lambda cur: cur.model_copy(update={"agents": {"shaper": bad}}),
         "owner",
-        owner=True,
     )
     assert notice == ""  # the owner's policy is written, so the fold below meets the invalid policy
     with pytest.raises(StoreError) as refused:

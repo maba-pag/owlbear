@@ -329,7 +329,6 @@ def test_the_runner_records_the_before_capture_and_the_page_serves_it(ui, tmp_pa
             Layer,
             lambda layer: layer.model_copy(update={"preparations": [none]}),
             "setup",
-            owner=True,
         )
         == ""
     )
