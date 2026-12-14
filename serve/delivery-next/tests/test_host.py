@@ -1720,7 +1720,7 @@ def test_the_recovery_read_keeps_why_settings_cannot_be_read(store, tmp_path, ma
     save(store, stopped(fake))
     recovery = client(store, fake).get("/api/next/changes/c1").json()["recovery"]
     block = work_block.of_store(store)
-    assert (f"{registry.MACHINE} is unreadable" in block, "state of config is unreadable" in block) == (
+    assert (f"{registry.MACHINE} is unreadable" in block, f"state of {store.config_path} is unreadable" in block) == (
         machine_fault,
         project_fault,
     )

@@ -145,9 +145,9 @@ def read_layer_bytes[T: Layer](path: Path, model: type[T]) -> tuple[T, bytes]:
     except FileNotFoundError:
         return model(), b""
     except (OSError, ValueError) as exc:  # ValueError: bytes that are not UTF-8
-        msg = f"state of {path.stem} is unreadable: {failure(exc)}"
+        msg = f"state of {path} is unreadable: {failure(exc)}"
         raise StoreError(msg) from exc
-    return _parse(text, path.stem, model, CONFIG_FORMAT), raw
+    return _parse(text, str(path), model, CONFIG_FORMAT), raw
 
 
 @contextlib.contextmanager

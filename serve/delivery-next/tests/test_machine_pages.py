@@ -542,12 +542,16 @@ def test_the_brief_offers_a_new_shaping_chat_and_says_how_it_went(tmp_path: Path
         )
         expect(page.locator("#started code")).to_contain_text("code chat -m")
 
-        Store.open(Path(alpha.path)).config_path.write_text("{")
+        layer = Store.open(Path(alpha.path)).config_path
+        layer.write_text("{")
         # the project's work now waits for its settings (#808): the button is held and says why
         expect(again).to_be_disabled(timeout=15000)
         expect(page.locator("#detail section.info p-button", has_text=REVISE)).to_have_attribute(
             "title",
-            re.compile(r"settings can't be read: state of config is unreadable: .*JSONDecodeError", re.DOTALL),
+            re.compile(
+                rf"settings can't be read: state of {re.escape(str(layer))} is unreadable: .*JSONDecodeError",
+                re.DOTALL,
+            ),
         )
         assert len(launched.calls) == 2
 

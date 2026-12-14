@@ -142,7 +142,7 @@ def test_an_accepted_hold_waits_untaken_while_its_settings_cannot_be_read(gated,
     asked = store.read("c1")
     assert loop.open_question(asked) is None
     assert asked.stop.kind.value == "state"
-    assert "state of config is unreadable" in asked.stop.reason
+    assert f"state of {store.config_path} is unreadable" in asked.stop.reason
     assert (store.root / "changes" / "c1" / "held.json").exists()
     assert asked.plan.tasks[0].spans == spans  # no build span was opened
 
