@@ -49,9 +49,8 @@ function scopeSection() {
     <p-text id="storage-note">${loaded.global_location
         ? "Synced to the shared repository: Save commits and pushes this layer; a failed publish shows here."
         : "This Mac only: project settings stay local until a shared repository is set up."}</p-text>
-    ${more("How the layers combine", "A blank project value uses Global's value, then the recommendation in the code. "
-      + "Clear a project value and save to use the inherited value again. Each final review limit with no override "
-      + "follows the builder.")}
+    ${more("How the layers combine", "A blank project value uses Global's. If no layer sets it, OwlBear uses the "
+      + "recommended value in the code. Each final review limit with no override follows the builder.")}
   </section>`;
 }
 
