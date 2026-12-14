@@ -212,7 +212,7 @@ def test_the_demo_serves_example_data_and_never_the_owners(tmp_path, monkeypatch
         )
         backlogs = [_get(f"{base}/p/{p['id']}/api/next/backlog", token) for p in projects]
         decisions = _decisions(base, token)
-        links = [_get(f"{base}/config?layer=machine"), _get(f"{base}/backlog?reviews=open")]  # no token
+        links = [_get(f"{base}/config?layer=global"), _get(f"{base}/backlog?reviews=open")]  # no token
         spent = [p for p in (ran / ".owlbear" / "spend").rglob("*") if p.is_file()]  # no pass ran: no spend
         refused = httpx.post(
             f"{base}/p/{projects[0]['id']}/api/next/config/read", headers={"authorization": f"Bearer {token}"}

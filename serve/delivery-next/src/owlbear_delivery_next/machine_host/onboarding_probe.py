@@ -17,11 +17,11 @@ from owlbear_delivery_next.github import branch_rules, repo_target
 from owlbear_delivery_next.github.account import AccountMissing, Origin, Writer
 from owlbear_delivery_next.github.gh_client import GhClient
 from owlbear_delivery_next.github.provider import ProviderError
-from owlbear_delivery_next.local_system import data_repo, local_home, onboarding_git
+from owlbear_delivery_next.local_system import data_repo, onboarding_git
 from owlbear_delivery_next.runtimes import readiness
 from owlbear_delivery_next.state_store import registry
 from owlbear_delivery_next.state_store.layers import layered
-from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, StoreError
+from owlbear_delivery_next.state_store.store import StoreError
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.github.repo_target import RepoState
@@ -80,12 +80,12 @@ def url(repository: str) -> str:
 
 
 def resolved(repository: str) -> Settings:
-    """*repository*'s settings: Global, this machine and its claimed folder's layer, if any; no store opens."""
+    """*repository*'s settings: Global and its claimed folder's layer, if any; no store opens."""
     shared = data_repo.locate()
     claimed = shared.claimed(f"{HOST}/{repository}") if shared and repository else None
     config = shared.project_path(claimed) if shared and claimed else None
     glob = shared.global_path if shared else None
-    return layered(glob, config, local_home.root() / MACHINE_SETTINGS)
+    return layered(glob, config)
 
 
 def account(repository: str) -> str:

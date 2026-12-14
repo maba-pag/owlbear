@@ -15,14 +15,12 @@ from owlbear_delivery_next.git.command_failure import failed, failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import data_place, data_repo, local_home
 from owlbear_delivery_next.settings.config import RECOMMENDED, GlobalLayer, MachineValues
-from owlbear_delivery_next.state_store import registry
 from owlbear_delivery_next.state_store.store import StoreError, read_layer
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.local_system.data_repo import DataRepo
 
 FIELDS: tuple[str, ...] = tuple(MachineValues.model_fields)
-NO_SHARED = "no shared repository is set up, so there are no global machine settings"
 BASE: MachineValues | None = None  # a test layer between Global and the recommendations
 type Inputs = tuple[bytes | str | None, ...]
 
@@ -75,9 +73,7 @@ def update_check_inputs(sources: tuple[Path, ...] = ()) -> Inputs:
     """Native bytes and identities of base inputs and refresh-discovered dependencies; never run Git."""
     home, view = local_home.root(), os.environ.get(data_repo.VIEW)
     root, record = _location(view)
-    paths = [home / registry.MACHINE]
-    if root is not None:
-        paths.extend((root, root / data_repo.CONFIG))
+    paths = [root, root / data_repo.CONFIG] if root is not None else []
     if view is None:
         paths.extend((home / data_place.POINTER, *_config_roots(root or Path.cwd()), *sources))
         if root is not None:
@@ -232,24 +228,22 @@ def update_check_sources() -> tuple[tuple[Path, ...], str]:
 
 
 class Resolved(MachineValues):
-    """Effective machine settings, their sources, and the lower layers for previewing a clear."""
+    """Effective machine settings, their sources, and the recommendations for previewing a clear."""
 
-    sources: dict[str, Literal["machine", "global", "default"]] = Field(default_factory=dict)
-    shared: dict[str, Any] = Field(default_factory=dict)
+    sources: dict[str, Literal["global", "default"]] = Field(default_factory=dict)
     recommended: MachineValues | None = None
     notice: str = ""  # why Global's could not be read
 
 
-def resolve(local: MachineValues, glob: MachineValues | None, notice: str = "") -> Resolved:
-    """Resolve local, Global and recommended values; only local values survive a read failure."""
-    layers = [("machine", local)]
-    recommended = None
-    if not notice or notice == NO_SHARED:
-        layers.append(("global", glob or MachineValues()))
-        if BASE is not None:
-            layers.append(("default", BASE))
-        recommended = RECOMMENDED.machine
-        layers.append(("default", recommended))
+def resolve(glob: MachineValues | None, notice: str = "") -> Resolved:
+    """Resolve Global over recommendations, unless Global could not be read."""
+    if notice:
+        return Resolved(notice=notice)
+    layers = [("global", glob or MachineValues())]
+    if BASE is not None:
+        layers.append(("default", BASE))
+    recommended = RECOMMENDED.machine
+    layers.append(("default", recommended))
     values: dict[str, Any] = {}
     sources: dict[str, Any] = {}
     for name in FIELDS:
@@ -257,24 +251,23 @@ def resolve(local: MachineValues, glob: MachineValues | None, notice: str = "") 
         values[name] = value
         if source:
             sources[name] = source
-    shared = (glob or MachineValues()).model_dump()
-    return Resolved(**values, sources=sources, shared=shared, recommended=recommended, notice=notice)
+    return Resolved(**values, sources=sources, recommended=recommended)
 
 
 def shared_values(shared: DataRepo | None) -> tuple[MachineValues | None, str]:
     """Global's machine settings, and why they could not be read; none without a shared repository."""
     if shared is None:
-        return None, NO_SHARED
+        return None, ""
     try:
         return read_layer(shared.global_path, GlobalLayer).machine, ""
     except StoreError as exc:
         return None, f"the global settings are unreadable: {failure(exc)}"
 
 
-def current(local: registry.Settings | None = None) -> Resolved:
-    """The machine settings in force now; this machine's from ``machine.json`` unless given."""
+def current() -> Resolved:
+    """The machine settings in force now, from Global and the recommendations."""
     try:
         glob, notice = shared_values(data_repo.locate())
     except data_repo.DataRepoError as exc:
         glob, notice = None, failure(exc)
-    return resolve(registry.load().settings if local is None else local, glob, notice)
+    return resolve(glob, notice)

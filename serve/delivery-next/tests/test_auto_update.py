@@ -7,11 +7,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.change_contracts import chat_contract
+from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.machine_host import app, auto_update, versions
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.versions import Choice
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.state_store import registry
+from owlbear_delivery_next.settings.config import GlobalLayer, MachineValues
+from owlbear_delivery_next.state_store.layers import update_layer
 
 TOKEN = "t"  # noqa: S105 - a test host's token
 
@@ -42,11 +44,16 @@ def idle(monkeypatch) -> SimpleNamespace:
     return SimpleNamespace(machine=machine, auto=machine.auto, clock=clock, started=started, looks=looks)
 
 
-def settings(**values: bool) -> None:
-    with registry.locked():
-        saved = registry.load()
-        saved.settings = saved.settings.model_copy(update=values)
-        registry.save(saved)
+def settings(shared_repo, monkeypatch, **values: bool) -> None:
+    root = shared_repo[0]
+    monkeypatch.setenv(data_repo.VIEW, str(root))
+    update_layer(
+        root / data_repo.CONFIG,
+        GlobalLayer,
+        lambda layer: layer.model_copy(
+            update={"machine": (layer.machine or MachineValues()).model_copy(update=values)}
+        ),
+    )
 
 
 def test_after_15_minutes_without_use_the_update_is_announced_for_2_minutes_then_runs(idle):
@@ -110,16 +117,17 @@ def test_running_work_keeps_the_machine_from_being_idle(idle, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("paused", "values", "announced"),
+    ("policy", "announced"),
     [
-        (False, {"update_when_idle": False}, False),
-        (True, {"update_while_paused": False}, False),
-        (True, {"update_while_paused": True}, True),
+        ((False, {"update_when_idle": False}), False),
+        ((True, {"update_while_paused": False}), False),
+        ((True, {"update_while_paused": True}), True),
     ],
 )
-def test_the_machine_settings_decide_whether_it_updates_by_itself(idle, paused, values, announced):
+def test_the_machine_settings_decide_whether_it_updates_by_itself(idle, policy, announced, shared_repo, monkeypatch):
     """TD-288: Update when idle and Update while paused; Run updates now is never held by them."""
-    settings(**values)
+    paused, values = policy
+    settings(shared_repo, monkeypatch, **values)
     idle.machine.paused = paused
     idle.clock.step(auto_update.IDLE_FOR)
 
@@ -168,7 +176,9 @@ def test_a_version_that_failed_its_tries_is_not_announced_again(idle):
     assert idle.auto.read() is None
 
 
-def test_an_automatic_update_gives_way_to_use_to_its_settings_and_to_new_work_a_manual_one_does_not(idle):
+def test_an_automatic_update_gives_way_to_use_to_its_settings_and_to_new_work_a_manual_one_does_not(
+    idle, shared_repo, monkeypatch
+):
     """TD-301: the owner's use or his settings end an automatic update; Run updates now waits on (TD-353)."""
     u, m = idle.machine.updater, idle.machine
     u.auto, u.uses = True, m.auto.uses
@@ -177,7 +187,7 @@ def test_an_automatic_update_gives_way_to_use_to_its_settings_and_to_new_work_a_
     m.auto.use()
     assert u._cancelled() == "postponed: you used OwlBear"  # noqa: SLF001
     u.uses = m.auto.uses
-    settings(update_when_idle=False)
+    settings(shared_repo, monkeypatch, update_when_idle=False)
     assert u._cancelled() == "postponed: updating by itself is off now"  # noqa: SLF001
     u.auto = False
     assert u._cancelled(working=True) == ""  # noqa: SLF001

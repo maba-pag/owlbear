@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.local_system import data_repo, local_home
+from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.machine_host import onboarding_end, onboarding_job, onboarding_probe
 from owlbear_delivery_next.machine_host.onboarding_job import Job
 from owlbear_delivery_next.machine_host.onboarding_stages import STAGES
-from owlbear_delivery_next.state_store.layers import layered
-from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, StoreError
+from owlbear_delivery_next.state_store import work_block
+from owlbear_delivery_next.state_store.store import StoreError
 
 if TYPE_CHECKING:
     from owlbear_delivery_next.machine_host.machine import Machine
@@ -164,7 +164,6 @@ def _labels() -> tuple[list[str], str]:
     """Global's labels (C-16), which a new project inherits when its tick is on, and why they could not be read."""
     try:
         shared = data_repo.locate()
-        glob = shared.global_path if shared else None
-        return list(layered(glob, None, local_home.root() / MACHINE_SETTINGS).pr_labels), ""
+        return list(work_block.outside(shared).pr_labels), ""
     except (StoreError, data_repo.DataRepoError) as exc:
         return [], f"Global's labels could not be read: {failure(exc)}"

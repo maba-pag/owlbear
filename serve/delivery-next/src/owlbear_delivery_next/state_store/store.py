@@ -20,7 +20,7 @@ from owlbear_delivery_next.change_contracts.inbox import AnswerItem, InboxItem, 
 from owlbear_delivery_next.change_contracts.models import FORMAT, Change, Record
 from owlbear_delivery_next.change_flow import answer_kinds, loop, quality
 from owlbear_delivery_next.git.command_failure import failure
-from owlbear_delivery_next.local_system import data_repo, local_home
+from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
 from owlbear_delivery_next.settings.config import Layer, Settings, pref
 from owlbear_delivery_next.settings.migrations import approval_receipts_dropped, decision_pin_dropped
@@ -55,7 +55,6 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.settings.migrations import Migrations
 
 CONFIG = "config.json"  # the project's settings layer (TD-52)
-MACHINE_SETTINGS = "settings.json"  # this machine's preference layer in ~/.owlbear (TD-336)
 ACTIVITY_LIMIT = 200
 _INBOX: TypeAdapter[InboxItem] = TypeAdapter(InboxItem)
 HANDLE = re.compile(r"c\d{1,4}")  # the only handle shape the host issues
@@ -194,14 +193,9 @@ class Store:
         """The project's settings layer."""
         return read_layer(self.config_path, Layer)
 
-    @property
-    def machine_path(self) -> Path:
-        """This machine's preference layer in ``~/.owlbear``: local, never published (TD-336)."""
-        return local_home.root() / MACHINE_SETTINGS
-
     def settings(self) -> Settings:
-        """The resolved settings: the project layer over this machine's over the global one; no code defaults (R15)."""
-        return layered(self.global_path, self.config_path, self.machine_path)
+        """The project layer over Global over the recommendations."""
+        return layered(self.global_path, self.config_path)
 
     def _dir(self, slug: str) -> Path:
         """The Change's folder of run locks and artifacts."""

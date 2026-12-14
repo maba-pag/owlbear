@@ -129,9 +129,8 @@ export function numberCell(owner, field, label, id) {
 
 // What a blank final-review value takes: the global one when editing this project, else the builder's as edited.
 function finalBelow(field) {
-  const wide = { project: [state.loaded.machine, state.loaded.global], machine: [state.loaded.global] }[state.layer];
-  const above = (wide ?? []).map((l) => l?.final_review?.[field]).find((v) => v !== null && v !== undefined);
-  if (above !== undefined) return above;
+  const above = state.layer === "project" ? state.loaded.global?.final_review?.[field] : null;
+  if (above != null) return above;
   return own(`builder.${field}`).trim() || inherited().agents.builder[field];
 }
 
@@ -185,7 +184,8 @@ export function sessionsAtOnce() {
 function globalOnly(key, label, inUse, inputmode) {
   if (state.layer !== "global") {
     return cell(typed(label, String(inUse), () => undefined, { inputmode, disabled: true }),
-      source(key, inUse), html`<p-text size="sm" color="contrast-medium">Edit on Global</p-text>`);
+      source(key, inUse), state.loaded.global_location
+        ? html`<p-text size="sm" color="contrast-medium">Edit on Global</p-text>` : nothing);
   }
   return cell(typed(label, own(key), (v) => edit(key, v),
     { key, placeholder: clear(at(inherited(), key)), inputmode, disabled: state.saving }), source(key, inUse));

@@ -4,9 +4,7 @@ import json
 
 import pytest
 
-from owlbear_delivery_next.local_system import local_home
-from owlbear_delivery_next.settings.config import CONFIG_FORMAT, GlobalLayer, Layer, MachineLayer, MachineValues
-from owlbear_delivery_next.state_store import registry
+from owlbear_delivery_next.settings.config import CONFIG_FORMAT, GlobalLayer, Layer, MachineValues
 from owlbear_delivery_next.state_store.store import StoreError, read_layer
 
 
@@ -26,9 +24,8 @@ def test_current_global_keeps_project_and_machine_values_when_parked_spotter_is_
     assert path.read_bytes() == before
 
 
-@pytest.mark.parametrize("model", [Layer, MachineLayer])
-def test_a_project_or_this_machine_s_layer_reads_current_settings_without_parked_keys(tmp_path, model):
-    layer = read_layer(_file(tmp_path, {"spotter": {"switch": "off"}, "sessions": 2}), model)
+def test_a_project_layer_reads_current_settings_without_parked_keys(tmp_path):
+    layer = read_layer(_file(tmp_path, {"spotter": {"switch": "off"}, "sessions": 2}), Layer)
     assert (layer.format, layer.sessions) == (23, 2)
     assert "spotter" not in layer.model_dump()
 
@@ -36,18 +33,3 @@ def test_a_project_or_this_machine_s_layer_reads_current_settings_without_parked
 def test_a_current_layer_naming_a_budget_is_refused(tmp_path):
     with pytest.raises(StoreError, match=r"unknown field machine\.spotter_budget"):
         read_layer(_file(tmp_path, {"machine": {"spotter_budget": 5}}), GlobalLayer)
-
-
-def _machine_json(data: dict) -> None:
-    path = local_home.root() / registry.MACHINE
-    path.write_text(json.dumps(data))
-
-
-def test_a_current_machine_file_or_a_save_naming_a_budget_is_refused():
-    _machine_json({"format": 9, "settings": {"spotter_budget": 5}})
-    with pytest.raises(registry.RegistryError):
-        registry.load()
-    with pytest.raises(ValueError, match="spotter_budget"):
-        registry.Settings.model_validate({"spotter_budget": 5})
-    _machine_json({"format": 9, "settings": {"retro_run_credit_limit": 3, "update_when_idle": True}})
-    assert registry.load().settings == registry.Settings(update_when_idle=True)

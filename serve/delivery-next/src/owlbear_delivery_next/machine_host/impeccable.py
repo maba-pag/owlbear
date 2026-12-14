@@ -20,7 +20,7 @@ from owlbear_delivery_next.git import command_failure
 from owlbear_delivery_next.impeccable import pack_files
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.machine_host import versions
-from owlbear_delivery_next.state_store import machine_settings, registry
+from owlbear_delivery_next.state_store import machine_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,14 +35,6 @@ MOVED = "the update channel changed since the last check"
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
-
-
-def _channel() -> str | None:
-    """This machine's update channel as resolved now; None when its settings cannot be read."""
-    try:
-        return machine_settings.current().channel
-    except registry.RegistryError:
-        return None
 
 
 def found(choice: versions.Choice | None, channel: str | None) -> dict[str, Any]:
@@ -69,7 +61,7 @@ def release(kept: dict[str, Any]) -> dict[str, Any]:
     said = {"state": "unknown", "version": kept.get("version", ""), "pack": "", "running_pack": running["pack"],
             "checked_at": kept.get("checked_at"), "detail": kept.get("detail", "")}  # fmt: skip
     state, pins = kept.get("state"), kept.get("pins")
-    if state in {"none", "found"} and kept.get("channel") != _channel():
+    if state in {"none", "found"} and kept.get("channel") != machine_settings.current().channel:
         return said | {"detail": MOVED}
     if state == "none":
         return said | {"state": "none"}

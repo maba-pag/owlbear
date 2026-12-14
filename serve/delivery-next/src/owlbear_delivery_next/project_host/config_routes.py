@@ -1,10 +1,9 @@
-"""The settings page's API (§3.13 item 5, TD-52): read the layers and the resolved values, save one layer.
+"""The Settings page API: read the layers and the resolved values, save one layer.
 
 A save names the revision it was based on, so a page opened earlier never overwrites a newer save. The global and
-project layers live where the store says: in the shared repository once its pointer exists (TD-57), where each save
-is committed and pushed (TD-64); without it, only the project layer, in the clone. This machine's layer lives in
-``~/.owlbear`` and is never published (TD-336). The project's folder in the shared repository can be renamed (TD-98)
-while none of its runners runs and no memory curation works in it (#678).
+project layers live in the shared repository, where each save is committed and pushed. Without sharing, only the
+project layer is editable, in the project's OwlBear store. Its shared folder can be renamed while no runner or
+memory curation works in it.
 """
 
 from __future__ import annotations
@@ -25,8 +24,8 @@ from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.local_system.data_repo import DataRepoError
 from owlbear_delivery_next.project_host import memory_routes
 from owlbear_delivery_next.runtimes import settings_read
-from owlbear_delivery_next.settings.config import GlobalLayer, Layer, MachineLayer, resolve
-from owlbear_delivery_next.state_store.store import StoreError, read_layer_bytes, update_layer
+from owlbear_delivery_next.settings.config import GlobalLayer, Layer, resolve
+from owlbear_delivery_next.state_store.store import StoreError, read_layer_bytes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -107,20 +106,19 @@ def _state(store: Store, notice: str = "") -> dict[str, Any]:
     global_path = store.global_path
     try:
         glob, glob_raw = read_layer_bytes(global_path, GlobalLayer) if global_path else (None, b"")
-        machine, machine_raw = read_layer_bytes(store.machine_path, MachineLayer)
         project, project_raw = read_layer_bytes(store.config_path, Layer)
     except StoreError as exc:
         raise HTTPException(409, failure(exc)) from exc
     here, alone = list[str](), list[str]()
-    settings, below = resolved(glob, project, machine, here), resolved(glob, Layer(), machine, alone)
+    settings, below = resolved(glob, project, here), resolved(glob, Layer(), alone)
     if here:
         notice = (
             f"The challenge-round values in use here do not fit together ({here[0]}); steps stop until you fix them"
         )
     elif alone:
         notice = (
-            f"The challenge-round values of the global layer and this machine do not fit together on their own "
-            f"({alone[0]}); a project without its own values stops until you fix them there"
+            f"The challenge-round values of Global do not fit together ({alone[0]}); "
+            "a project without its own values stops until you fix them"
         )
     try:
         store.read_profile()
@@ -130,8 +128,7 @@ def _state(store: Store, notice: str = "") -> dict[str, Any]:
     return {
         "project": project.model_dump(mode="json"),
         "project_rev": hashlib.sha256(project_raw).hexdigest(),
-        "machine": machine.model_dump(mode="json"),
-        "machine_rev": hashlib.sha256(machine_raw).hexdigest(),
+        "machine": {"agents": {}},  # The v2.58 Settings page clones this layer on a poll-triggered refresh.
         "global": glob.model_dump(mode="json") if glob else None,
         "global_rev": hashlib.sha256(glob_raw).hexdigest(),
         "global_location": global_path is not None,
@@ -141,7 +138,8 @@ def _state(store: Store, notice: str = "") -> dict[str, Any]:
         "settings": settings.model_dump(mode="json"),
         "inherited": {
             "project": below.model_dump(mode="json"),
-            "machine": resolved(glob, Layer(), None, []).model_dump(mode="json"),
+            # The v2.58 Settings page indexes sources and roles on a poll-triggered refresh.
+            "machine": {"sources": {}, "agents": {role: {} for role in settings.agents}},
             "global": resolve(None, Layer()).model_dump(mode="json"),
         },
         "applied": APPLIED,
@@ -162,17 +160,17 @@ def _github_rule(repo: Path, until: float) -> dict[str, str]:
     return {"login": chosen.login, "why": chosen.why}
 
 
-def resolved(glob: GlobalLayer | None, project: Layer, machine: MachineLayer | None, misfit: list[str]) -> Settings:
+def resolved(glob: GlobalLayer | None, project: Layer, misfit: list[str]) -> Settings:
     """The settings; when stored round values do not fit together, those without them, the problem in *misfit*.
 
     A hand edit, two saves at once or another machine's save can store such a combination; the page shows it so the
     owner can fix it, while runners stop on it.
     """
     try:
-        return resolve(glob, project, machine)
+        return resolve(glob, project)
     except ValidationError as exc:
         misfit.append("; ".join(e["msg"] for e in exc.errors(include_url=False)))
-        return resolve(_unrounded(glob), _unrounded(project), _unrounded(machine))
+        return resolve(_unrounded(glob), _unrounded(project))
 
 
 def _unrounded[T: Layer](layer: T | None) -> T | None:
@@ -192,63 +190,31 @@ def _others(store: Store) -> list[Layer]:
     return layers
 
 
-def _combined(store: Store, new: Layer, host: Host) -> None:
-    """Resolve *new* with the other layers wherever it applies; a ValidationError says it does not fit (TD-209).
-
-    The global layer applies to every project in the shared repository and to a project without values of its own,
-    with this machine's layer for this machine's projects; this machine's layer to every project on this machine.
-
-    Raises:
-        HTTPException: This machine's layer does not fit one of its projects, which is named.
-    """
+def _combined(store: Store, new: Layer) -> None:
+    """Resolve *new* wherever it applies; a ValidationError says the settings do not fit."""
     glob = read_layer_bytes(store.global_path, GlobalLayer)[0] if store.global_path else None
-    machine = read_layer_bytes(store.machine_path, MachineLayer)[0]
-    here = [store, *(s for s in getattr(host, "machine", list)() if s is not store)]  # no host: this one
     if isinstance(new, GlobalLayer):
         for layer in [store.read_config(), *_others(store), Layer()]:
-            resolve(new, layer)  # on a machine without its own values
-        for layer in [*_layers(here), Layer()]:
-            resolve(new, layer, machine)
-    elif isinstance(new, MachineLayer):
-        resolve(glob, Layer(), new)
-        for s in here:
-            with contextlib.suppress(StoreError):  # a project whose layer does not read is that project's to fix
-                try:
-                    resolve(glob, s.read_config(), new)
-                except ValidationError as exc:
-                    why = "; ".join(e["msg"] for e in exc.errors(include_url=False))
-                    raise HTTPException(422, f"it does not fit the project {s.name or s.root}: {why}") from exc
+            resolve(new, layer)
     else:
-        resolve(glob, new, machine)
+        resolve(glob, new)
 
 
-def _layers(stores: list[Store]) -> list[Layer]:
-    """The project layers of *stores*; one that does not read is that project's to fix."""
-    layers = []
-    for s in stores:
-        with contextlib.suppress(StoreError):
-            layers.append(s.read_config())
-    return layers
-
-
-def _save[T: Layer](  # noqa: PLR0913, PLR0917 - the host names this machine's projects for its layer
+def _save[T: Layer](
     store: Store,
     path: Path,
     model: type[T],
     body: Save,
-    what: str,
-    host: Host,
     *,
     written: Callable[[T, T], None] | None = None,
 ) -> str:
     """Validate the edited layer, write it if its file is still at ``body.rev``, publish it; return the notice.
 
-    This machine's layer is written in place and never published.
     *written* gets the layer before and after, right after the write and before anything is pulled.
     """
     try:
         new = model.model_validate(body.layer)
-        _combined(store, new, host)
+        _combined(store, new)
     except ValidationError as exc:
         raise HTTPException(422, exc.errors(include_url=False, include_context=False)) from exc
     except StoreError as exc:
@@ -264,10 +230,8 @@ def _save[T: Layer](  # noqa: PLR0913, PLR0917 - the host names this machine's p
 
     hook = (lambda: written(*pair)) if written else None
     try:
-        if isinstance(new, MachineLayer):
-            update_layer(path, model, change)
-            return ""
-        return store.save(path, model, change, what, on_written=hook)
+        label = "global" if isinstance(new, GlobalLayer) else store.name or "the project"
+        return store.save(path, model, change, f"{label}: from the settings page", on_written=hook)
     except StoreError as exc:
         raise HTTPException(409, failure(exc)) from exc
     except OSError as exc:
@@ -323,8 +287,8 @@ def _rename(store: Store, host: Host, name: str) -> str:
 
 def _reader(store: Store, host: Host) -> Callable[[], settings_read.Reader]:
     """The machine's reader; a host without a machine (tests, a lone project host) builds its own once."""
-    say, machine = getattr(host, "say", lambda _text: None), getattr(host, "machine", lambda: [store])
-    own = functools.cache(lambda: settings_read.Reader(say, machine))
+    say = getattr(host, "say", lambda _text: None)
+    own = functools.cache(lambda: settings_read.Reader(say, lambda: [store]))
     return lambda: getattr(host, "reads", None) or own()
 
 
@@ -345,7 +309,7 @@ def _read_routes(routes: APIRouter, reads: Callable[[], settings_read.Reader]) -
         return {"reads": reads().shown()}
 
 
-def _save_global(store: Store, path: Path, host: Host, body: Save, reads: settings_read.Reader) -> tuple[str, str]:
+def _save_global(store: Store, path: Path, body: Save, reads: settings_read.Reader) -> tuple[str, str]:
     """Return the publication failure, if any, separately from the full notice shown on the page."""
     unrecorded: list[str] = []
 
@@ -353,7 +317,7 @@ def _save_global(store: Store, path: Path, host: Host, body: Save, reads: settin
         # this machine's change of Global is never noticed as one from elsewhere; if it was not recorded, say so
         unrecorded.append(reads.ledger.own(before, after))
 
-    notice = _save(store, path, GlobalLayer, body, "global: from the settings page", host, written=own)
+    notice = _save(store, path, GlobalLayer, body, written=own)
     return notice, "; ".join(filter(None, [notice, *unrecorded]))
 
 
@@ -372,20 +336,15 @@ def router(store: Store, host: Host) -> APIRouter:
 
     @routes.put("/config/project")
     def put_project(body: Save) -> dict[str, Any]:
-        what = f"{store.name or 'the project'}: from the settings page"
-        notice = _save(store, store.config_path, Layer, body, what, host)
+        notice = _save(store, store.config_path, Layer, body)
         return state(notice) | {"unpublished": notice}
 
     @routes.put("/config/global")
     def put_global(body: Save) -> dict[str, Any]:
         if store.global_path is None:
             raise HTTPException(409, "no shared settings location is set up; run `owlbear-next data PATH`")
-        unpublished, notice = _save_global(store, store.global_path, host, body, reads())
+        unpublished, notice = _save_global(store, store.global_path, body, reads())
         return state(notice) | {"unpublished": unpublished}
-
-    @routes.put("/config/machine")
-    def put_machine(body: Save) -> dict[str, Any]:
-        return state(_save(store, store.machine_path, MachineLayer, body, "this machine", host))
 
     @routes.put("/config/folder")
     def put_folder(body: Folder) -> dict[str, Any]:

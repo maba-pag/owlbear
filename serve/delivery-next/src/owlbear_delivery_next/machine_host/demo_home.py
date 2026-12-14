@@ -4,7 +4,7 @@
 temporary folder becomes HOME, ``OWLBEAR_DATA``, ``COPILOT_HOME``, ``XDG_CONFIG_HOME`` (Git reads its settings there
 too) and ``GIT_CONFIG_*`` are dropped, Git resolves every ``https://github.com/`` address to a missing path, and a
 ``gh`` that only fails comes first on PATH. ``seed`` then writes, in that home, the shared data checkout with a complete
-Global layer, this machine's settings, the two registered example projects, each with its chat server entry, and their
+Global layer, the two registered example projects, each with its chat server entry, and their
 six example Changes. Their GitHub-shaped origins never reach GitHub: the data checkout pushes to a local bare repository
 and the write account is chosen offline.
 """

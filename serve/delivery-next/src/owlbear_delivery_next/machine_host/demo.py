@@ -108,7 +108,6 @@ def _load(machine: Machine) -> None:
 
         def bind(h: Host, p: Project = p) -> None:
             h.peers = lambda: machine.sharing(p)
-            h.machine = machine.reads.stores
             h.reads = machine.reads
             h.draining = lambda: machine.ending
             h.closed = lambda: machine.stopping.is_set() or not p.gate.open

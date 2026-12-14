@@ -95,24 +95,12 @@ def machine(tmp_path: Path, shared: Path) -> tuple[Starlette, dict[str, Launch]]
         return JSONResponse({"paused": False, "waiting": 0, "projects": listed})
 
     def values(_request):
-        saved = registry.load()
-        rev = registry.revision(saved.settings)
         answer = {"paused": False, "resumed_at": "2026-10-18T08:00:00Z", "login_item": "off"}
         glob, notice = machine_settings.shared_values(DataRepo(shared))
-        resolved = machine_settings.resolve(saved.settings, glob, notice).model_dump(mode="json")
-        mine = {"settings": saved.settings.model_dump(), "settings_rev": rev, "resolved": resolved}
-        return JSONResponse(answer | mine)
-
-    async def configure(request):
-        body = await request.json()
-        try:
-            registry.configure(registry.Settings.model_validate(body["settings"]), body["rev"])
-        except registry.RegistryError as exc:
-            return JSONResponse({"detail": str(exc)}, status_code=409)
-        return values(request)
+        resolved = machine_settings.resolve(glob, notice).model_dump(mode="json")
+        return JSONResponse(answer | {"resolved": resolved})
 
     routes = [Route("/api/next/projects", projects), Route("/api/next/machine", values)]
-    routes += [Route("/api/next/machine/settings", configure, methods=["PUT"])]
     routes += [Mount(f"/p/{pid}", app) for pid, app in apps.items()]
     return Starlette(routes=[*routes, Mount("/", apps[SHOP])]), launches
 
@@ -487,113 +475,30 @@ def test_an_older_scope_label_without_its_project_label_means_the_project_it_was
     )  # fmt: skip
 
 
-def machine_settings_are_saved_and_a_stale_save_is_refused(page, pds, shared: DataRepo) -> None:
-    """TD-288, TD-300: the machine section edits the machine's own settings against the revision it read."""
-    region = page.get_by_role("region", name="This machine")
-    expect(pds.select(page, "Versions this machine takes")).to_have_attribute("disabled", "")  # #809: on a project
-    expect(region).to_contain_text("set on This machine or Global")
-    save = region.get_by_role("button", name="Save machine settings")
-    expect(save).to_have_count(0)
-    pds.pick(page, "Layer", "machine")  # this machine's own values are set with it chosen
-    expect(save).to_be_disabled()
-    pds.pick(page, "Versions this machine takes", "major")
-    expect(region).to_contain_text("in use: Major versions only (v1, v2 …), from this machine")  # before the save
-    pds.pick(page, "Update itself while paused", "false")
-    pds.pick(page, "Curate memory after a merge", "paused")  # on, not while paused, by default (owner, 2026-10-23)
-    pds.pick(page, "Curate memory when idle (the Maintenance button always runs)", "off")
-    page.get_by_label("Agent sessions at once on this machine, across its projects").fill("3")  # TD-336
-    other = registry.load().settings  # another page saves first
-    registry.configure(other.model_copy(update={"update_when_idle": False}), registry.revision(other))
-    save.click()
-    expect(pds.modal(page)).to_contain_text("Versions this machine takes: no override → Major versions only")
-    pds.answer(page, "Save machine settings")
-    expect(page.locator("#error")).to_contain_text("changed since this page loaded them")
-    expect(pds.select(page, "Versions this machine takes")).to_have_js_property("value", "major")
-    save.click()
-    pds.answer(page, "Save machine settings")
-    expect(page.locator("#status")).to_have_text("Saved this machine's settings.")
-    expected = registry.Settings(
-        channel="major",
-        update_when_idle=False,
-        update_while_paused=False,
-        curate_after_merge="paused",
-        curate_when_idle="off",
-        sessions=3,
-    )
-    assert registry.load().settings == expected  # the other page's change stays; only the edits land on it
-    a_read_begun_during_a_save_never_undoes_it(page, pds)
-    the_update_interval_is_typed_and_saved(page, pds)
-    every_machine_s_settings_are_saved_with_the_global_layer(page, pds, shared)
-
-
-def the_update_interval_is_typed_and_saved(page, pds) -> None:
-    owlbear_hours = "Hours between checks for a newer OwlBear (it also checks at launch)"
-    named = page.locator("#set-machine-update_check_hours_owlbear > p-text").first
-    expect(named).not_to_have_attribute("color", "error")
-    page.get_by_label(owlbear_hours, exact=True).fill("3")
-    page.get_by_role("region", name="This machine").get_by_role("button", name="Save machine settings").click()
-    with page.expect_response(lambda r: r.request.method == "PUT"):  # the status says Saved from before already
-        pds.answer(page, "Save machine settings")
-    expect(page.locator("#status")).to_have_text("Saved this machine's settings.")
-    mine = registry.load().settings
-    assert mine.update_check_hours_owlbear == 3
-    expect(named).not_to_have_attribute("color", "error")
-
-
-def a_read_begun_during_a_save_never_undoes_it(page, pds) -> None:
-    """Sol: a refresh of the machine's values asked for while a save runs never shows the values before it."""
-    held, answered = [], []  # the save waits for the test; a refresh read before it is delivered after it
-
-    def hold(route) -> None:
-        if route.request.method == "GET":
-            answered.append((route, route.fetch()))
-        else:
-            held.append(route)
-
-    page.route("**/api/next/machine**", hold)
-    pds.settled(page)
-    pds.pick(page, "Update itself when idle", "true")
-    page.get_by_role("region", name="This machine").get_by_role("button", name="Save machine settings").click()
-    page.evaluate("document.dispatchEvent(new Event('owlbear-machine'))")  # a refresh begun before the save
-    while not answered:
-        page.wait_for_timeout(50)
-    pds.answer(page, "Save machine settings")
-    while not held:
-        page.wait_for_timeout(50)
-    with page.expect_response(lambda r: r.request.method == "PUT"):  # the status already says Saved from before
-        held[0].continue_()
-    expect(page.locator("#status")).to_have_text("Saved this machine's settings.")
-    for route, before in answered:
-        route.fulfill(response=before)  # the values from before the save, arriving after it
-    page.wait_for_timeout(300)
-    page.unroute("**/api/next/machine**")
-    expect(pds.select(page, "Update itself when idle")).to_have_js_property("value", "true")
-    assert registry.load().settings.update_when_idle
-
-
 def every_machine_s_settings_are_saved_with_the_global_layer(page, pds, shared: DataRepo) -> None:
-    """Global's machine settings (2026-10-23): edited under the global layer, saved with it; this machine inherits."""
-    machine = page.get_by_role("region", name="This machine")
-    expect(machine).to_contain_text("in use: Major versions only (v1, v2 …), from this machine")
-    pds.pick(page, "Versions this machine takes", "inherit")  # this machine follows Global's again
-    machine.get_by_role("button", name="Save machine settings").click()
-    pds.answer(page, "Save machine settings")
+    """Machine settings are edited and saved with Global."""
+    machine = page.get_by_role("region", name="Machine")
     expect(machine).to_contain_text("in use: Every minor version (v0.1, v0.2 …) (recommended)")
     pds.pick(page, "Layer", "global")
     expect(page.locator("#machine-global")).to_be_visible()
     pds.pick(page, "Every machine: Versions this machine takes", "major")
+    pds.pick(page, "Every machine: Update itself when idle", "false")
+    pds.pick(page, "Every machine: Update itself while paused", "false")
+    pds.pick(page, "Every machine: Curate memory after a merge", "paused")
+    pds.pick(page, "Every machine: Curate memory when idle (the Maintenance button always runs)", "off")
     page.get_by_label("Every machine: Agent sessions at once on this machine, across its projects").fill("5")
     page.get_by_label("Every machine: Hours between checks for a newer OwlBear (it also checks at launch)").fill("12")
-    page.locator(".bar").get_by_role("button", name="Save global defaults").click()
+    page.locator(".bar").get_by_role("button", name="Save Global settings").click()
     expect(pds.modal(page)).to_contain_text("Versions this machine takes: no override → major")
-    pds.answer(page, "Save global defaults")
-    expect(page.locator("#status")).to_have_text("Saved the global settings. They apply to the next session.")
+    pds.answer(page, "Save Global settings")
+    expect(page.locator("#status")).to_have_text("Saved Global settings.")
     glob = read_layer(shared.global_path, GlobalLayer).machine
-    assert (glob.channel, glob.sessions, glob.update_when_idle) == ("major", 5, None)
+    assert (glob.channel, glob.sessions, glob.update_when_idle) == ("major", 5, False)
+    assert (glob.update_while_paused, glob.curate_after_merge, glob.curate_when_idle) == (False, "paused", "off")
     assert glob.update_check_hours_owlbear == 12  # a number, not a switch
     pds.pick(page, "Layer", "project")
     expect(machine).to_contain_text("in use: Major versions only (v1, v2 …), from global")
-    expect(machine).to_contain_text("in use: 3, from this machine")  # its own sessions still override
+    expect(machine).to_contain_text("in use: 5, from global")
     a_project_shows_the_machine_s_settings_read_only(page, pds, machine)
 
 
@@ -603,10 +508,19 @@ def a_project_shows_the_machine_s_settings_read_only(page, pds, machine) -> None
     expect(channel).to_have_js_property("value", "major")
     expect(channel).to_have_attribute("disabled", "")
     sessions = page.get_by_label("Agent sessions at once on this machine, across its projects")
-    expect(sessions).to_have_value("3")
+    expect(sessions).to_have_value("5")
     expect(sessions).to_be_disabled()
-    expect(machine.locator("#set-machine-sessions")).to_contain_text("set on This machine or Global")
-    expect(machine.get_by_role("button", name="Save machine settings")).to_have_count(0)
+    expect(machine.locator("#set-machine-sessions")).to_contain_text("Edit on Global")
+    for key, value in {
+        "update_when_idle": "false",
+        "update_while_paused": "false",
+        "curate_after_merge": "paused",
+        "curate_when_idle": "off",
+        "update_check_hours_owlbear": "12",
+    }.items():
+        field = machine.locator(f"#machine-{key}")
+        expect(field).to_have_attribute("disabled", "")
+        expect(field).to_have_js_property("value", value)
 
 
 def open_with_docs_needing_setup(page, base: str, path: str) -> None:
@@ -661,27 +575,12 @@ def a_role_s_subagents_are_switched_off_and_saved(page, store: Store, pds) -> No
     pds.answer(page, "Save project settings")
     expect(page.locator("#pending")).to_have_text("No unsaved edits.")
     assert store.read_config().agents["reviewer"].subagents is False
-    pds.pick(page, "Layer", "machine")  # TD-336: this machine's own preferences, kept local
-    pds.group(page, "agents")
-    page.get_by_label("Minutes per session, builder").fill("55")
-    page.locator(".bar").get_by_role("button", name="Save this machine's preferences").click()
-    expect(pds.modal(page)).to_contain_text("These apply to every project on this machine")
-    pds.answer(page, "Save this machine's preferences")
-    expect(page.locator("#status")).to_have_text("Saved this machine's settings. They apply to the next session.")
-    assert store.settings().sources["agents.builder.minutes"] == "machine"
-    pds.group(page, "overview")
-    across = page.locator("#across-table p-table-row")
-    minutes = across.filter(has_text="Agents and runs · builder · Minutes per session")  # both baselines, apart
-    cells = ["Agents and runs · builder · Minutes per session", "40 (recommended)", "55", "none"]
-    expect(minutes.locator("p-table-cell")).to_have_text(cells)
-    rounds = across.filter(has_text="Agents and runs · Final review · Rounds at most")  # derived from the builder's
-    expect(rounds.locator("p-table-cell").nth(2)).to_have_text("same")
-    pds.pick(page, "Layer", "project")
 
 
 def the_overview_shows_what_projects_set_apart(page) -> Any:
     """TD-243, TD-295: the overview's table of what each project sets apart; returns it."""
     across = page.locator("#across-table")
+    expect(across.locator("p-table-head-cell")).to_have_text(["Setting", "Global", "Projects"])
     expect(across).to_contain_text("Checks and merge · Screenshot widths")
     expect(across).to_contain_text("(recommended)")
     expect(across).to_contain_text("shop-site: 1600")  # once, though two clones of it are registered
@@ -715,11 +614,11 @@ def test_settings_show_what_each_project_sets_apart_and_ask_where_an_edit_goes(
         across = the_overview_shows_what_projects_set_apart(page)
         pds.group(page, "this-machine")
         expect(page.locator("#machine-login")).to_contain_text("Start at login: off")
-        machine_settings_are_saved_and_a_stale_save_is_refused(page, pds, DataRepo(shared_repo[0]))
+        every_machine_s_settings_are_saved_with_the_global_layer(page, pds, DataRepo(shared_repo[0]))
         scope = pds.select(page, "Layer")
         expect(scope.locator("p-select-option")).to_have_text(
-            ["Project docs-site (synced to shared repository)", "This machine (its projects; this Mac only)",
-             "Global (every project; synced to shared repository)", "Project shop-site (/s)",
+            ["Project docs-site (synced to shared repository)",
+             "Global (every project and machine; synced to shared repository)", "Project shop-site (/s)",
              "Project shop-site (/s2)"]
         )  # fmt: skip
         pds.group(page, "agents")
@@ -746,46 +645,6 @@ def test_settings_show_what_each_project_sets_apart_and_ask_where_an_edit_goes(
         pds.pick(page, "Layer", f"go:{SHOP}")
         expect(page).to_have_url(f"{base}/config?project={SHOP}")
         browser.close()
-
-
-def a_machine_s_draft_never_shows_on_global(page, pds, region) -> None:
-    """#809: This machine's edit shows on its own line, and Global's line counts only Global's edits."""
-    line = region.locator("#set-machine-update_when_idle p-text[size='xs']")
-    pds.pick(page, "Layer", "machine")
-    pds.pick(page, "Update itself when idle", "true")
-    expect(line).to_have_text("in use: On, from this machine")
-    pds.pick(page, "Update itself when idle", "inherit")
-    expect(line).to_have_text("in use: On (recommended)")
-    pds.pick(page, "Update itself when idle", "true")  # left unsaved
-    expect(line).to_have_text("in use: On, from this machine")
-    pds.pick(page, "Layer", "global")
-    pds.pick(page, "Every machine: Update itself when idle", "false")
-    expect(line).to_have_text("in use: Off, from global")
-    pds.pick(page, "Layer", "machine")
-    expect(line).to_have_text("in use: On, from this machine")
-    pds.pick(page, "Update itself when idle", "inherit")
-    pds.pick(page, "Layer", "global")
-    pds.pick(page, "Every machine: Update itself when idle", "inherit")
-    expect(line).to_have_text("in use: On (recommended)")
-
-
-def a_machine_s_clear_shows_global_s_saved_value_and_global_ignores_its_draft(page, pds, region) -> None:
-    """#809: the in-use line follows the shown layer's unsaved edit only, over the other layers as saved."""
-    channel = "Every machine: Versions this machine takes"
-    line = region.locator("#set-machine-channel p-text[size='xs']")
-    pds.pick(page, channel, "major")
-    expect(line).to_have_text("in use: Every minor version (v0.1, v0.2 …), from this machine")  # its own stays
-    page.locator(".bar").get_by_role("button", name="Save global defaults").click()
-    pds.answer(page, "Save global defaults")
-    expect(page.locator("#status")).to_have_text("Saved the global settings. They apply to the next session.")
-    pds.pick(page, "Layer", "machine")
-    pds.pick(page, "Versions this machine takes", "inherit")
-    expect(line).to_have_text("in use: Major versions only (v1, v2 …), from global")
-    pds.pick(page, "Layer", "global")
-    expect(line).to_have_text("in use: Every minor version (v0.1, v0.2 …), from this machine")
-    pds.pick(page, "Layer", "machine")
-    pds.pick(page, "Versions this machine takes", "minor")
-    expect(line).to_have_text("in use: Every minor version (v0.1, v0.2 …), from this machine")
 
 
 # The page's modules, imported as the page does, so the probes read the page's own state and name table.
@@ -895,28 +754,28 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each(
         page.goto(f"{base}/config?project={DOCS}#token=t")
         every_name_is_what_its_row_shows(page, pds)
         pds.group(page, "this-machine")
-        region = page.get_by_role("region", name="This machine")
+        region = page.get_by_role("region", name="Machine")
         sources = region.locator(".field > p-text[size='xs']").filter(has_text="(recommended)")
         expect(sources).to_have_count(7)
         expect(region.locator("p-select[disabled], p-input-text[disabled]")).to_have_count(7)  # #809: a project
-        expect(region.get_by_role("button", name="Save machine settings")).to_have_count(0)
-        pds.pick(page, "Layer", "machine")
-        pds.pick(page, "Versions this machine takes", "minor")  # explicitly pins the recommendation
-        region.get_by_role("button", name="Save machine settings").click()
-        pds.answer(page, "Save machine settings")
-        expect(region).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from this machine")
-        expect(sources).to_have_count(6)
-        pds.pick(page, "Layer", "global")  # D-01M61SEXPFT9MXZGQHYVYFQ77C: Global sets none of them
+        pds.pick(page, "Layer", "global")
         channel = "Every machine: Versions this machine takes"
+        pds.pick(page, channel, "minor")  # explicitly pins the recommendation
+        page.locator(".bar").get_by_role("button", name="Save Global settings").click()
+        pds.answer(page, "Save Global settings")
+        expect(page.locator("#status")).to_have_text("Saved Global settings.")
+        expect(region).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from global")
+        expect(sources).to_have_count(6)
         expect(pds.select(page, channel).locator('p-select-option[value="inherit"]')).to_have_text(
             "recommended (Every minor version (v0.1, v0.2 …))"
         )
         pds.pick(page, channel, "major")
-        expect(region).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from this machine")
+        expect(region).to_contain_text("in use: Major versions only (v1, v2 …), from global")
         pds.pick(page, channel, "inherit")
-        expect(sources).to_have_count(6)
-        a_machine_s_draft_never_shows_on_global(page, pds, region)
-        a_machine_s_clear_shows_global_s_saved_value_and_global_ignores_its_draft(page, pds, region)
+        expect(sources).to_have_count(7)
+        pds.pick(page, "Layer", "project")
+        expect(pds.select(page, "Versions this machine takes")).to_have_js_property("value", "minor")
+        expect(region).to_contain_text("in use: Every minor version (v0.1, v0.2 …), from global")
         browser.close()
 
 

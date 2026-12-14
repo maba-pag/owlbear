@@ -1432,7 +1432,9 @@ def test_updates_say_update_checks_that_started_afresh_whole(monkeypatch, capsys
         page.goto(f"{base}/updates/owlbear#token=t")
         shown = page.locator("#check-settings")
         expect(shown).to_be_visible()
-        told = r"It looks [^\n]*\.\s+How often is set in Settings → This machine\. Earlier check results were lost: "
+        told = (
+            r"It looks [^\n]*\.\s+How often is set on Global in Settings: Machine\. Earlier check results were lost: "
+        )
         assert re.fullmatch(told + re.escape(f"{unrestored}."), shown.text_content())
         assert said == []
     line = r"^\d\d:\d\d:\d\dZ update checks: (.*?)\n(?=\d\d:\d\d:\d\dZ |\Z)"  # up to the host log's next line
@@ -1513,7 +1515,7 @@ def test_updates_say_update_checks_that_could_not_be_kept_set_or_looked_at_whole
         finally:
             released.set()
     frequency = r"The check interval could not be read\." if failing == "unsettled" else r"It looks [^\n]*\."
-    lead = frequency + r"\s+How often is set in Settings → This machine\. "
+    lead = frequency + r"\s+How often is set on Global in Settings: Machine\. "
     assert re.fullmatch(lead + re.escape(told), text)
     assert said == []
     line = r"^\d\d:\d\d:\d\dZ (update checks.*?)\n(?=\d\d:\d\d:\d\dZ |\Z)"
@@ -2387,7 +2389,9 @@ def test_updates_owlbear_marks_the_menu_refuses_start_while_work_runs_and_the_ma
         expect(page.locator("#owlbear-steps > li")).to_have_count(10)
         expect(page.locator("#owlbear-log-box summary")).to_have_text("Log of the update (1 line)")
         expect(page.locator("#owlbear-log")).to_be_hidden()  # folded
-        expect(page.locator("#check-settings").get_by_role("link")).to_have_text("Settings → This machine")
+        link = page.locator("#check-settings").get_by_role("link")
+        expect(link).to_have_text("Settings: Machine")
+        expect(link).to_have_attribute("href", re.compile(r"/config\?[^#]*layer=global[^#]*#machine-title$"))
         page.get_by_role("button", name="Search for updates").click()
         until(page, lambda: searched == ["owlbear"])
         assert targets(page.locator("#page p-button, #page a, #page summary")) == []

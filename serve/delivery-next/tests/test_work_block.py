@@ -62,9 +62,7 @@ def test_the_rerun_refusal_reports_the_full_settings_error(store):
     )
 
 
-def test_an_unreadable_global_blocks_with_its_reason_though_this_machine_sets_all(
-    tmp_path: Path, shared_repo, monkeypatch
-):
+def test_an_unreadable_global_blocks_with_its_reason(tmp_path: Path, shared_repo, monkeypatch):
     shared = DataRepo(shared_repo[0])
     monkeypatch.setattr(data_repo, "locate", lambda: shared)
     registered = Store(tmp_path / "shop", shared, "shop-site")
@@ -75,5 +73,7 @@ def test_an_unreadable_global_blocks_with_its_reason_though_this_machine_sets_al
     said = unreadable("{ not json", shared.global_path.stem)
     assert resolved.notice == f"the global settings are unreadable: StoreError: {said}"
     assert resolved.recommended is None
+    assert resolved.model_dump(include=set(machine_settings.FIELDS)) == dict.fromkeys(machine_settings.FIELDS)
+    assert resolved.sources == {}
     assert work_block.machine() == resolved.notice
     assert work_block.of_store(registered) == f"{said}; {resolved.notice}"

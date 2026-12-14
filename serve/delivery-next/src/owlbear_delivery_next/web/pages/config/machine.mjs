@@ -1,13 +1,12 @@
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { live } from "/assets/lit-html/3.3.3/directives/live.js";
 import { call, displayName, here, loaded as clones, project as current } from "/assets/ui.mjs";
-import { INHERIT, SOURCES, WRITE, state, show, notify, typedNumber, turns } from "./state.mjs";
-import { button, renewed } from "./cells.mjs";
+import { INHERIT, SOURCES, WRITE, state, show, notify, turns } from "./state.mjs";
+import { button } from "./cells.mjs";
 import { edit, own, layerValue } from "./layers.mjs";
 import { MACHINE_LABELS } from "./names.mjs";
 
-// The machine settings: Global's for every machine, each machine may set its own (D-01M5MZKEPPVMFC9HK795MMG91B);
-// changed only here or in a terminal, never in a project's layer (TD-243).
+// The machine settings belong to Global.
 const CHANNELS = [["minor", "Every minor version (v0.1, v0.2 …)"], ["major", "Major versions only (v1, v2 …)"]];
 // Each automatic curation trigger: off, on, or on even while paused; the Maintenance button always runs (2026-10-23).
 const CURATE = [["off", "Off"], ["on", "On, not while paused"], ["paused", "On, even while paused"]];
@@ -22,47 +21,21 @@ function said(key, v) {
   return (CHOICES[key] ?? []).find(([c]) => c === String(v))?.[1] ?? String(v);
 }
 
-// The machine's settings as shown: each edited one as edited, the others as saved (TD-288, TD-300); a save after
-// another page's lands only the edited ones on top of that page's. ``null`` inherits Global's.
-function machineValue(key) {
-  return state.machineDraft && key in state.machineDraft ? state.machineDraft[key] : state.machine.settings[key];
-}
-
-// A typed number is kept as typed until the save; this is what is sent.
-function sent(key, value) {
-  return typeof value === "string" && TYPED.includes(key) ? typedNumber(key, value) : value;
-}
-
-// A typed number compares by what it sends.
-function machineEdit(key, value) {
-  const draft = { ...(state.machineDraft ?? {}), [key]: value };
-  if (JSON.stringify(sent(key, value)) === JSON.stringify(state.machine.settings[key] ?? null)) delete draft[key];
-  state.machineDraft = Object.keys(draft).length ? draft : null;
-  show();
-}
-
-// Whether the edited layer has an unsaved edit of *key*: Global's value for every machine, else this machine's own.
-function moved(key) {
-  if (state.layer === "machine") return Boolean(state.machineDraft && key in state.machineDraft);
-  if (state.layer !== "global") return false;  // a project holds no machine setting
-  return JSON.stringify(layerValue("global", `machine.${key}`)) !== JSON.stringify(state.loaded.global?.machine?.[key]
-    ?? null);
-}
-
-// Preview the edited layer, keeping the other layer's saved values.
 function machineInUse(key) {
-  const global = state.layer === "global", mine = global ? state.machine.settings[key] : machineValue(key);
-  if (mine !== null && mine !== undefined) return { value: sent(key, mine), from: "machine" };
-  const resolved = state.machine.resolved;
-  if (!resolved?.recommended) return {};
-  const shared = global ? layerValue("global", `machine.${key}`) : resolved.shared?.[key];
-  return shared == null ? { value: resolved.recommended[key], from: "default" }
-    : { value: shared, from: "global" };
+  const resolved = state.machine.resolved ?? {};
+  if (state.layer === "global") {
+    const draft = layerValue("global", `machine.${key}`);
+    const saved = state.loaded.global?.machine?.[key] ?? null;
+    if (draft !== saved) {
+      if (draft != null) return { value: draft, from: "global" };
+      if (resolved.recommended?.[key] != null) return { value: resolved.recommended[key], from: "default" };
+    }
+  }
+  return { value: resolved[key], from: resolved.sources?.[key] };
 }
 
 function machineSource(key) {
-  const r = state.machine.resolved ?? {}, edited = moved(key);
-  const { value, from } = edited ? machineInUse(key) : { value: r[key], from: r.sources?.[key] };
+  const { value, from } = machineInUse(key);
   const source = from === "default" ? " (recommended)" : `, from ${SOURCES[from]}`;
   const line = SOURCES[from] ? `in use: ${said(key, value)}${source}` : "";
   return line ? html`<p-text size="xs" color="contrast-medium">${line}</p-text>` : nothing;
@@ -73,43 +46,6 @@ function machineRow(key, label, control, note = nothing) {
     aria-hidden="true">${label}</p-text>${control}${note}</div>`;
 }
 
-// This machine's own value of one setting: inherit Global's, or its own. A project holds none: it shows the value in
-// use read-only, with where it is set (#809).
-function ownControl(key) {
-  const r = state.machine.resolved, inherited = r?.shared?.[key] ?? r?.recommended?.[key];
-  const below = inherited == null ? "no override" : `inherit (${said(key, inherited)})`, value = machineValue(key);
-  const common = { disabled: state.machineSaving };
-  let control;
-  if (TYPED.includes(key)) {
-    // The text stays as typed until saved, whether or not it changes the value.
-    const count = (e) => {
-      const raw = e.target.value ?? "", v = raw.trim();
-      state.machineText = { ...(state.machineText ?? {}), [key]: raw };
-      machineEdit(key, v === "" ? null : v);
-    };
-    const typedText = state.machineText?.[key];  // as typed, shown only while it still means the field's value now
-    const same = (t) => JSON.stringify(sent(key, t.trim())) === JSON.stringify(sent(key, value));
-    const fresh = String(value ?? "");
-    const shown = typedText !== undefined && (typedText.trim() === "" ? value === null : same(typedText))
-      ? typedText : fresh;
-    control = html`<p-input-text id=${`machine-${key}`} label=${MACHINE_LABELS[key]} hide-label="true"
-      inputmode="numeric" placeholder=${below}
-      .value=${live(shown)}
-      ?disabled=${common.disabled} @input=${count} @change=${count}></p-input-text>`;
-  } else {
-    const pick = (e) => {
-      const v = e.target.value;
-      machineEdit(key, v === INHERIT ? null : CHOICES[key] === SWITCH ? v === "true" : v);
-    };
-    control = renewed([[INHERIT, below], ...CHOICES[key]], (options) => html`<p-select id=${`machine-${key}`}
-      label=${MACHINE_LABELS[key]} hide-label="true"
-      .value=${live(value === null || value === undefined ? INHERIT : String(value))} ?disabled=${common.disabled}
-      @change=${pick}>${options.map(([v, text]) => html`<p-select-option value=${v}>${text}</p-select-option>`)}
-      </p-select>`);
-  }
-  return machineRow(key, MACHINE_LABELS[key], control, machineSource(key));
-}
-
 function heldElsewhere(key) {
   const value = state.machine.resolved?.[key], unavailable = value == null;
   const control = TYPED.includes(key)
@@ -118,8 +54,8 @@ function heldElsewhere(key) {
     : html`<p-select id=${`machine-${key}`} label=${MACHINE_LABELS[key]} hide-label="true"
       .value=${live(unavailable ? INHERIT : String(value))} disabled>${[[INHERIT, "not available"], ...CHOICES[key]]
         .map(([v, text]) => html`<p-select-option value=${v}>${text}</p-select-option>`)}</p-select>`;
-  return machineRow(key, MACHINE_LABELS[key], control, html`${machineSource(key)}<p-text size="sm"
-    color="contrast-medium">set on This machine or Global</p-text>`);
+  return machineRow(key, MACHINE_LABELS[key], control, html`${machineSource(key)}${state.loaded.global_location
+    ? html`<p-text size="sm" color="contrast-medium">Edit on Global</p-text>` : nothing}`);
 }
 
 // Global's override of a machine setting, saved with the Global layer.
@@ -143,67 +79,32 @@ function machineControls() {
   const notice = state.machine.resolved?.notice;
   const error = notice ? html`<p-text id="machine-notice" size="xs" color="error">${notice}</p-text>` : nothing;
   if (state.layer === "global") {
-    return html`${error}<p-text id="machine-global">Every machine uses these choices unless it sets its own.
-      Blank values use the recommendations in the code.</p-text>${keys.map(sharedControl)}`;
+    return html`${error}<p-text id="machine-global">Every machine uses these Global settings.
+      Clear a value to use the recommendation.</p-text>${keys.map(sharedControl)}`;
   }
-  return html`${error}
-    ${keys.map((key) => (state.layer === "machine" ? ownControl : heldElsewhere)(key))}
-    ${state.layer === "machine" ? html`<div class="row">${button("Save machine settings", saveMachine, {
-      busy: state.machineSaving, variant: state.machineDraft ? "primary" : "secondary",
-      disabled: !state.machineDraft })}</div>` : nothing}`;
+  return html`${error}${keys.map(heldElsewhere)}`;
 }
 
-const machineReads = turns(), acrossReads = turns();  // reads overlap: two refreshes, a save's and a refresh's
-
-async function saveMachine() {
-  if (!state.machineDraft || state.machineSaving) return;
-  const shown = (key, v) => v == null ? "no override" : said(key, v);
-  if (!(await ask({
-    title: "Change this machine's settings?", yes: "Save machine settings", no: "Keep editing",
-    now: "These apply to this machine only:", items: Object.entries(state.machineDraft).map(([key, v]) =>
-      `${MACHINE_LABELS[key] ?? key}: ${shown(key, state.machine.settings[key])} → ${shown(key, v)}`),
-    then: "Delivery here follows them from now on; other machines keep theirs.",
-    after: "Change them back here at any time.",
-    instead: "Your edits stay unsaved on this page.",
-  }))) return;
-  state.machineSaving = true;  // the controls stay disabled until it ends, so no edit is made and lost meanwhile
-  show();
-  try {
-    accept(await call("/machine/settings", { method: "PUT", machine: true, timeout: WRITE,
-      body: { rev: state.machine.settings_rev, settings: { ...state.machine.settings, ...Object.fromEntries(
-        Object.entries(state.machineDraft).map(([key, v]) => [key, sent(key, v)])) } } }));
-    state.machineDraft = null;
-    state.machineText = null;
-    state.status = "Saved this machine's settings.";
-  } catch (e) {
-    if (e.status === 409) await call("/machine", { machine: true }).then(accept, () => undefined);
-    notify(e.status === 409 ? `${e.message}. The page loaded them again and kept your edits; check them and save `
-      + "again." : e.message);
-  } finally {
-    state.machineSaving = false;
-    machineReads.shown();
-    show();
-  }
-}
+const machineReads = turns(), acrossReads = turns();
 
 // One template whether or not the machine is read yet, so a heading an address focused keeps the focus once it is. A
 // read that fails after one succeeded leaves the values read before, saying so.
 export function machineSection() {
   return html`<section class="panel" aria-labelledby="machine-title">
-    <p-heading size="lg"><h2 id="machine-title" tabindex="-1">This machine</h2></p-heading>
-    ${state.machine && state.machineUnread ? html`<p-text id="machine-stale" role="status">Could not read this
-      machine's settings again: ${state.machineUnread}. These are the ones read before; the page tries again when the
-      machine's state changes.</p-text>` : nothing}
+    <p-heading size="lg"><h2 id="machine-title" tabindex="-1">Machine</h2></p-heading>
+    ${state.machine && state.machineUnread ? html`<p-text id="machine-stale" role="status">Could not read machine state
+      again: ${state.machineUnread}. Showing the last values read; the page tries again when machine state changes.
+      </p-text>` : nothing}
     ${state.machine ? machineBody(state.machine) : html`<p-text id="machine-unread" role="status">${!clones()
-      ? "Only the machine host's Settings page shows this machine's settings." : state.machineUnread
-        ? `Could not read this machine's settings: ${state.machineUnread}. The page tries again when the machine's `
-          + "state changes." : "Reading this machine's settings…"}</p-text>`}
+      ? "Only the machine host's Settings page shows machine state." : state.machineUnread
+        ? `Could not read machine state: ${state.machineUnread}. The page tries again when machine state changes.`
+        : "Reading machine state…"}</p-text>`}
   </section>`;
 }
 
 function machineBody(m) {
   const since = m.resumed_at ? `, resumed ${new Date(m.resumed_at).toLocaleString()}` : "";
-  return html`<p-text id="machine-run">Delivery ${m.paused ? "is paused: press Resume above"
+  return html`<p-text id="machine-run">On this Mac: Delivery ${m.paused ? "is paused: press Resume above"
       : `runs${since}`}.</p-text>
     <p-text id="machine-login">Start at login: ${m.login_item}. Change it in a terminal with
       <code>owlbear autostart on</code> or <code>owlbear autostart off</code>.</p-text>
@@ -234,23 +135,20 @@ async function removeLegacy() {
   show();
 }
 
-// The machine's values, or why they could not be read, unless a machine save ran during this read or a newer read has
-// answered; then that answer stands.
+// The machine's values, or why they could not be read. An older reply cannot overwrite a newer one.
 export async function readMachine() {
   const n = machineReads.ask();
-  if (state.machineSaving) return;
   let failed = "";
   const read = await call("/machine", { machine: true }).catch((e) => {
     failed = e.message;
     return undefined;
   });
-  if (state.machineSaving) return;
   const says = machineReads.says(n);
   if (read === undefined) {
     if (says) state.machineUnread = failed;
     return;
   }
-  if (machineReads.take(n)) state.machine = read;  // typed text stays: it shows only while its items are its own
+  if (machineReads.take(n)) state.machine = read;
   if (says) state.machineUnread = "";
 }
 

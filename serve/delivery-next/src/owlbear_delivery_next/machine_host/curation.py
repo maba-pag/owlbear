@@ -47,9 +47,8 @@ from owlbear_delivery_next.machine_host.curation_reads import folders
 from owlbear_delivery_next.machine_host.curation_reads import pending as _pending
 from owlbear_delivery_next.runtimes import loop_owner, maintained, sdk_adapter, session_result
 from owlbear_delivery_next.settings import roles
-from owlbear_delivery_next.state_store import machine_settings, registry, spend_ledger, work_block
+from owlbear_delivery_next.state_store import machine_settings, spend_ledger, work_block
 from owlbear_delivery_next.state_store.curation_runs import STATE, FolderRun, Runs
-from owlbear_delivery_next.workflow_steps import lookup
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -276,19 +275,13 @@ class Curation:
 
     def allowed(self, trigger: Trigger) -> bool:
         """Whether a merge or idle time may start a run now: its machine setting on, and while paused set so."""
-        try:
-            settings = machine_settings.current()
-        except registry.RegistryError:
-            return False
+        settings = machine_settings.current()
         said = settings.curate_after_merge if trigger == "merge" else settings.curate_when_idle
         return said == "paused" or (said == "on" and not self.paused())
 
     def _refusal(self, trigger: Trigger) -> str:
         """Why an automatic *trigger* was refused: PAUSED only when its own switch is on and the machine is paused."""
-        try:
-            settings = machine_settings.current()
-        except registry.RegistryError:
-            return OFF
+        settings = machine_settings.current()
         said = settings.curate_after_merge if trigger == "merge" else settings.curate_when_idle
         return PAUSED if said == "on" and self.paused() else OFF
 
@@ -435,7 +428,7 @@ class Curation:
         self, shared: data_repo.DataRepo, folder: str, started: datetime, key: str, prior: FolderRun
     ) -> FolderRun:
         """Fetch and stage the source, then run and record what the curator checked."""
-        settings = lookup.machine(shared)
+        settings = work_block.outside(shared)
         if (source := self.source(folder)) is None:
             return _source_refusal(prior, curation_block.NO_PROJECT, started)
         try:

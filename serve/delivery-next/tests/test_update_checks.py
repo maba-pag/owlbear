@@ -17,7 +17,9 @@ from owlbear_delivery_next.machine_host import app, update_checks, versions
 from owlbear_delivery_next.machine_host.machine import Machine
 from owlbear_delivery_next.machine_host.update_checks import CHECKS, Checks, Failed
 from owlbear_delivery_next.project_host.host import HostRecord
-from owlbear_delivery_next.state_store import machine_settings, registry
+from owlbear_delivery_next.settings.config import GlobalLayer, MachineValues
+from owlbear_delivery_next.state_store import machine_settings
+from owlbear_delivery_next.state_store.layers import update_layer
 
 AUTH = {"authorization": "Bearer " + "t"}  # the token of the record below
 FOUND = {"newer": False, "current": "v1", "latest": "v1", "detail": "", "channel": "minor"}
@@ -39,12 +41,16 @@ def stub() -> SimpleNamespace:
     return SimpleNamespace(say=lambda _line: None, stopping=threading.Event())
 
 
-def hours(**each: int) -> None:
-    """This machine's own interval settings."""
-    with registry.locked():
-        saved = registry.load()
-        saved.settings = saved.settings.model_copy(update={f"update_check_hours_{n}": h for n, h in each.items()})
-        registry.save(saved)
+def hours(shared: DataRepo, **each: int) -> None:
+    """Set Global's update intervals."""
+    values = {f"update_check_hours_{n}": h for n, h in each.items()}
+    update_layer(
+        shared.global_path,
+        GlobalLayer,
+        lambda layer: layer.model_copy(
+            update={"machine": (layer.machine or MachineValues()).model_copy(update=values)}
+        ),
+    )
 
 
 def shown(checks: Checks, name: str) -> dict:
@@ -137,7 +143,9 @@ def test_a_newer_version_stays_available_through_failures_until_withdrawn_or_app
 
 
 @pytest.mark.usefixtures("intervals_unset")
-def test_owlbear_is_checked_at_start_and_then_only_at_its_configured_interval(monkeypatch):
+def test_owlbear_is_checked_at_start_and_then_only_at_its_configured_interval(monkeypatch, shared_repo):
+    shared = DataRepo(shared_repo[0])
+    monkeypatch.setenv(data_repo.VIEW, str(shared.root))
     ran: list[str] = []
     monkeypatch.setitem(CHECKS, "owlbear", lambda: ran.append("owlbear") or FOUND)
     clock, machine = Clock(), stub()
@@ -153,7 +161,7 @@ def test_owlbear_is_checked_at_start_and_then_only_at_its_configured_interval(mo
     checks.tick()
     assert ran == ["owlbear"] * 2
 
-    hours(owlbear=6)
+    hours(shared, owlbear=6)
     checks.tick()
     assert ran == ["owlbear"] * 2
     clock.passes(5)
@@ -169,36 +177,12 @@ def test_owlbear_is_checked_at_start_and_then_only_at_its_configured_interval(mo
         raise UNREACHED
 
     monkeypatch.setitem(CHECKS, "owlbear", unreached)
-    hours(owlbear=24)
+    hours(shared, owlbear=24)
     clock.passes(24)
     checks.tick()
     clock.passes(1)  # after a failure: again within the hour, not the interval
     checks.tick()
     assert ran == ["owlbear"] * 3 + ["owlbear failed"] * 2
-
-
-def channel(name: str) -> None:
-    with registry.locked():
-        saved = registry.load()
-        saved.settings = saved.settings.model_copy(update={"channel": name})
-        registry.save(saved)
-
-
-def test_an_owlbear_version_found_on_another_channel_is_unknown_until_checked_again(monkeypatch):
-    """A channel change withdraws a result before the next timed check."""
-    channel("minor")
-    minor = {"newer": True, "current": "v1", "latest": "v1.1", "detail": "", "channel": "minor"}
-    outcomes(monkeypatch, "owlbear", minor, minor | {"newer": False, "latest": "v1", "channel": "major"})
-    checks = Checks(stub(), Clock(), lambda work: work())
-    checks.start("owlbear")
-    assert (shown(checks, "owlbear")["state"], checks.read()["available"]) == ("newer", 1)
-    channel("major")
-    said = shown(checks, "owlbear")
-    assert (said["state"], said["latest"], said["detail"], checks.read()["available"]) == (
-        "unknown", "v1", "the update channel changed since the last check", 0,
-    )  # fmt: skip
-    checks.start("owlbear")
-    assert (shown(checks, "owlbear")["state"], checks.read()["available"]) == ("current", 0)
 
 
 def test_the_owlbear_check_reports_an_unreadable_channel_before_fetch(monkeypatch, shared_repo):

@@ -749,3 +749,19 @@ Read the tag for the old code in `settings/config.py`, `state_store/{work_block,
 `commands/runner.py`, `project_host/{config_routes,stop_routes}.py`, `machine_host/curation_block.py`,
 `workflow_steps/queue.py`, `web/pages/`, the Memory server and the tests. The table moved to
 `settings/config.py`; the old readers and callers go together.
+
+## settings-machine
+
+The local preference layer between a project and Global, and the seven machine overrides in the
+registry. Projects now inherit Global directly; machine settings belong to Global alone. The code
+supplies the recommendations.
+
+Tag: `parked/settings-machine`, the last commit on `main` containing the subsystem before it was parked.
+
+No whole files were removed. To restore files from the repository root, run
+`git checkout parked/settings-machine -- <paths>` with their full repository-relative paths. Read the
+tag for the old code in surviving callers and mixed test files rather than overwriting them.
+
+Read the tag for Delivery's `settings/config.py`, `state_store/{layers,store,registry,machine_settings,work_block}.py`,
+`project_host/{config_routes,host}.py`, `runtimes/settings_read.py`, `workflow_steps/lookup.py`,
+`machine_host/`, `web/pages/config/`, Updates, the guides and tests.

@@ -5,7 +5,6 @@ import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { here, machineState } from "/assets/ui.mjs";
 import { checks, listen, readChecks, search, update } from "./checks.mjs";
 
-export const SETTINGS = "/config#machine-title";  // Settings ▸ This machine, where every update setting is
 const STATES = { newer: ["newer version", "info"], current: ["up to date", "success"],
   unknown: ["not known", "secondary"], failed: ["check failed", "error"] };
 const own = { busy: false, error: "", show: () => {} };
@@ -38,8 +37,8 @@ async function searching(name) {
   own.show();
 }
 
-export function settingsLink(label = "Settings → This machine") {
-  return html`<a href=${here({}, SETTINGS)}>${label}</a>`;
+export function settingsLink() {
+  return html`<a href=${here({layer: "global"}, "/config#machine-title")}>Settings: Machine</a>`;
 }
 
 function often(u) {
@@ -52,7 +51,7 @@ function often(u) {
     + `${all.unsettled}.` : "";
   const unticked = all.unticked ? ` The last look whether a check is due failed: ${all.unticked}.` : "";
   return html`<p-text id="check-settings" size="sm">${timing}
-    How often is set in ${settingsLink()}.${lost}${unkept}${unsettled}${unticked}</p-text>`;
+    How often is set on Global in ${settingsLink()}.${lost}${unkept}${unsettled}${unticked}</p-text>`;
 }
 
 // The state the page shows: once two failed checks are shown, the check could not answer, so it is never current

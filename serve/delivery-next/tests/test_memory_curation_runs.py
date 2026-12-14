@@ -16,7 +16,7 @@ from playwright.sync_api import Error, expect, sync_playwright
 from owlbear_delivery_next.change_contracts import memory_curation_tools, tools
 from owlbear_delivery_next.change_contracts.memory_curation_tools import Judged, MemoryCurationResult
 from owlbear_delivery_next.change_flow import worktree
-from owlbear_delivery_next.local_system import local_home, maintenance, processes
+from owlbear_delivery_next.local_system import data_repo, local_home, maintenance, processes
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.local_system.processes import Termination
 from owlbear_delivery_next.local_system.slots import Slots
@@ -24,8 +24,8 @@ from owlbear_delivery_next.machine_host import curation, curation_block, curatio
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.runtimes.session_result import Run
 from owlbear_delivery_next.settings import carried, config
-from owlbear_delivery_next.settings.config import GlobalLayer
-from owlbear_delivery_next.state_store import layers, registry, spend_ledger
+from owlbear_delivery_next.settings.config import GlobalLayer, MachineValues
+from owlbear_delivery_next.state_store import layers, spend_ledger
 from owlbear_delivery_next.state_store.curation_runs import FolderRun, Runs
 from owlbear_delivery_next.state_store.store import Store, update_layer
 
@@ -238,7 +238,8 @@ def test_source_checks_take_twenty_at_a_time_and_keep_the_backlog_across_failure
     assert (second.source, second.backlog) == (worktree.head(clone), ids[-1:])
 
 
-def test_a_merge_triggers_curation_only_if_a_lesson_names_a_changed_path(repo, curation_source) -> None:
+def test_a_merge_triggers_curation_only_if_a_lesson_names_a_changed_path(repo, curation_source, monkeypatch) -> None:
+    monkeypatch.setenv(data_repo.VIEW, str(repo))
     clone = curation_source.repo
     store = repo / "shop" / "memory"
     lesson = pending(store, "Read changed.txt")
@@ -248,7 +249,7 @@ def test_a_merge_triggers_curation_only_if_a_lesson_names_a_changed_path(repo, c
     worktree.git(clone, "add", ".")
     worktree.git(clone, "commit", "-qm", "add files")
     base = worktree.head(clone)
-    configure_machine(curate_after_merge="on")
+    configure_machine(repo, curate_after_merge="on")
     paused = [True]
     job = curation.Curation(Slots(lambda: 1), shared=lambda: DataRepo(repo), paused=lambda: paused[0])
     prior = FolderRun(state="done", seen={lesson.id: lesson.revision}, source=base)
@@ -299,10 +300,11 @@ def test_a_report_whose_model_is_unproven_fails_publishes_nothing_and_leaves_its
 
 
 def test_a_trigger_starts_only_folders_with_pending_entries_no_run_saw_and_as_its_own_setting_says(
-    repo, curation_source
+    repo, curation_source, monkeypatch
 ) -> None:
     """The merge and idle triggers: a skipped entry starts no run until it changes; each trigger's machine setting
     is off, on (not while paused, the default) or on even while paused (the owner, 2026-10-23)."""
+    monkeypatch.setenv(data_repo.VIEW, str(repo))
     left = pending(repo / "shop" / "memory", "Unsure lesson")
     report = MemoryCurationResult(
         summary="1 skipped", entries=[Judged(entry_id=left.id, action="skipped", confidence=50)]
@@ -325,9 +327,7 @@ def test_a_trigger_starts_only_folders_with_pending_entries_no_run_saw_and_as_it
     MemoryEngine(repo / "shop" / "memory").edit(
         left.id, {"content": "Unsure lesson: now with evidence"}, left.updated_at
     )
-    saved = registry.load()
-    chosen = {"curate_after_merge": "paused", "curate_when_idle": "off"}
-    registry.configure(saved.settings.model_copy(update=chosen), registry.revision(saved.settings))
+    configure_machine(repo, curate_after_merge="paused", curate_when_idle="off")
     assert job.nudge(["shop"], "idle") == []  # idle curation off
     paused[0] = True
     assert job.nudge(["shop"], "merge", curation_source.repo) == ["shop"]  # changed, allowed while paused
@@ -336,7 +336,7 @@ def test_a_trigger_starts_only_folders_with_pending_entries_no_run_saw_and_as_it
 
     runs.clear()
     paused[0] = False
-    configure_machine(curate_when_idle="on", curate_after_merge="on")
+    configure_machine(repo, curate_when_idle="on", curate_after_merge="on")
     pending(repo / "shop" / "memory", "First lesson")
 
     def run(cfg) -> Run:
@@ -1184,9 +1184,12 @@ def folder_run(job: curation.Curation, name: str) -> dict:
     return {f["folder"]: f for f in job.read()["folders"]}[name]
 
 
-def configure_machine(**chosen) -> None:
-    saved = registry.load()
-    registry.configure(saved.settings.model_copy(update=chosen), registry.revision(saved.settings))
+def configure_machine(root: Path, **chosen) -> None:
+    def change(glob: GlobalLayer) -> GlobalLayer:
+        machine = (glob.machine or MachineValues()).model_copy(update=chosen)
+        return glob.model_copy(update={"machine": machine})
+
+    update_layer(DataRepo(root).global_path, GlobalLayer, change)
 
 
 def curator(root: Path, **changes) -> None:
@@ -1206,6 +1209,7 @@ def curator(root: Path, **changes) -> None:
 
 
 def test_grant_reads_current_settings_and_manual_takeover_bypasses_pause_and_off_not_fences(repo, monkeypatch) -> None:
+    monkeypatch.setenv(data_repo.VIEW, str(repo))
     DataRepo(repo).global_path.write_text(carried.layer().model_dump_json())
     written = []
     real = layers.atomic_write
@@ -1242,7 +1246,7 @@ def test_grant_reads_current_settings_and_manual_takeover_bypasses_pause_and_off
     finished(job)
     assert (len(ran), folder_run(job, "shop")["state"]) == (1, "done")
 
-    configure_machine(curate_when_idle="off", curate_after_merge="off")
+    configure_machine(repo, curate_when_idle="off", curate_after_merge="off")
     job.start("shop")
     finished(job)
     assert (len(ran), folder_run(job, "shop")["state"]) == (2, "done")

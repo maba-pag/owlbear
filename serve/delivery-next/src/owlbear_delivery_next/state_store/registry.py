@@ -8,7 +8,6 @@ same path shows as replaced (Remove or Adopt) and never inherits the old registr
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import os
 import shutil
@@ -17,24 +16,21 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pydantic import ConfigDict, Field, ValidationError, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from owlbear_delivery_next.change_contracts.models import Record
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.local_system import local_home
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
-from owlbear_delivery_next.settings.config import MachineValues
 from owlbear_delivery_next.state_store import fd_tree, project_home
 from owlbear_delivery_next.state_store.database import MARKER, STORE_FORMAT, StoreError
 from owlbear_delivery_next.state_store.git_images import GitImages
-from owlbear_delivery_next.state_store.layers import PARKED_MACHINE_KEYS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 MACHINE, LOCK = project_home.MACHINE, "machine.lock"
 MACHINE_FORMAT = 9
-STALE = "the machine settings changed since this page loaded them"
 
 
 class RegistryError(Exception):
@@ -49,32 +45,23 @@ class Project(Record):
     added_at: datetime
 
 
-class Settings(MachineValues):
-    """This machine's own settings, each overriding Global's; changed only in Settings → This machine."""
-
-    model_config = ConfigDict(extra="forbid", strict=False)
-
-
 class Machine(Record):
-    """``machine.json``: the registered projects, the last Resume and the machine's settings."""
+    """``machine.json``: the registered projects, the last Resume and the highest active version."""
 
     format: int = MACHINE_FORMAT
     projects: list[Project] = Field(default_factory=list)
     resumed_at: datetime | None = None
-    settings: Settings = Field(default_factory=Settings)  # each unset inherits Global's
     active: str = ""  # the highest version ever active here: never backwards (self-update build §4)
 
     @model_validator(mode="before")
     @classmethod
-    def _stored_settings(cls, data: object) -> object:
-        """Ignore parked settings and retired move fields on read."""
+    def _retired(cls, data: object) -> object:
+        """Ignore retired fields on read."""
         if not isinstance(data, dict):
             return data
         data = dict(data)
-        for key in ("settings_moved", "settings_moving", "settings_pending", "global_written"):
+        for key in ("settings", "settings_moved", "settings_moving", "settings_pending", "global_written"):
             data.pop(key, None)
-        if isinstance(values := data.get("settings"), dict):
-            data["settings"] = {key: value for key, value in values.items() if key not in PARKED_MACHINE_KEYS}
         return data
 
 
@@ -134,22 +121,6 @@ def save(machine: Machine, *, before_replace: Callable[[], None] | None = None) 
     machine.format = MACHINE_FORMAT
     atomic_write(path, machine.model_dump_json(indent=2) + "\n", before_replace=before_replace)
     path.chmod(0o600)
-
-
-def revision(settings: Settings) -> str:
-    """What the page names when it saves: any other save since then refuses the page's."""
-    return hashlib.sha256(settings.model_dump_json().encode()).hexdigest()
-
-
-def configure(settings: Settings, rev: str) -> Settings:
-    """Replace the machine's settings, refused when they changed since *rev* was read."""
-    with locked():
-        machine = load()
-        if revision(machine.settings) != rev:
-            raise RegistryError(STALE)
-        machine.settings = settings
-        save(machine)
-    return settings
 
 
 def _git(cwd: Path, *args: str) -> Path:

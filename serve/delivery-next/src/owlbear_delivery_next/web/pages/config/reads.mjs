@@ -1,5 +1,5 @@
-// Outside data (#810): one read of the shared settings, the offered models and this machine's
-// settings, run when the page opens, when the host starts, every hour and by Read again; and the Global settings
+// Outside data: one read of settings, the offered models and the machine registry,
+// run when the page opens, when the host starts, every hour and by Read again; and the Global settings
 // changed elsewhere, each kept until dismissed here or on Changes.
 import { html, nothing } from "/assets/lit-html/3.3.3/lit-html.js";
 import { call, here, reread, loaded as clones, project as current } from "/assets/ui.mjs";
@@ -90,7 +90,7 @@ export async function readAgain() {
 // The machine's poll: a read the page did not start (the hourly one, another page's) or a dismissal elsewhere.
 export function followPolled(event) {
   const polled = event.detail?.reads;
-  if (!polled || state.reading || state.saving || state.machineSaving) return;
+  if (!polled || state.reading || state.saving) return;
   if (seen(polled.read_at, polled.notices) !== state.readsSeen) refresh();
 }
 
@@ -134,12 +134,12 @@ function rowLink(key, layer, label) {
   return html`<a href=${here({ project: layer.slice(3) }, `/config#${row}`)} @click=${leave}>${label}</a>`;
 }
 
-// Where this machine sets the key apart from Global: this machine, this project or another one, each a link.
+// The projects that set the key apart from Global, linked when registered.
 function overrides(n) {
   if (!n.overridden?.length) return nothing;
   const links = n.overridden.map((where, i) => {
     const p = clones()?.find((o) => o.name === where);
-    const layer = where === "this machine" ? "machine" : !p ? "" : p.id === current ? "project" : `go:${p.id}`;
+    const layer = !p ? "" : p.id === current ? "project" : `go:${p.id}`;
     return html`${i ? ", " : ""}${layer ? rowLink(n.key, layer, where) : where}`;
   });
   return html`<br>Set apart by ${links}, so it does not apply there.`;
@@ -172,8 +172,8 @@ export function readsView() {
   const notices = reads?.notices ?? [];
   return html`<section class="panel" id="reads" aria-labelledby="reads-title">
     <p-heading size="lg"><h2 id="reads-title" tabindex="-1">Outside data</h2></p-heading>
-    <p-text>The shared settings, the models this machine's Copilot offers and this machine's
-      settings are read when this page opens, when OwlBear starts and every hour.</p-text>
+    <p-text>Global, shared and local project settings, the models offered here and the machine registry
+      are read when this page opens, when OwlBear starts and every hour.</p-text>
     <div class="row">${button("Read again", readAgain, { id: "read-again", icon: "refresh", busy: state.reading,
       disabled: state.reading })}</div>
     <div aria-live="polite">${status(reads)}

@@ -60,10 +60,10 @@ def test_an_invalid_cross_layer_policy_still_folds_an_owner_abandon(store):
 
 def test_the_execution_boundary_reports_the_settings_fault_after_the_owner_pause_without_paid_work(store, monkeypatch):
     seed(store)
-    store.machine_path.parent.mkdir(parents=True, exist_ok=True)
-    store.machine_path.write_text("{not json")
+    store.config_path.parent.mkdir(parents=True, exist_ok=True)
+    store.config_path.write_text("{not json")
     monkeypatch.setattr(runner, "_run", lambda *_a, **_k: pytest.fail("paid work must not start"))
-    change_after, _ = fold(store, "pause")  # an unreadable machine layer still folds the owner's pause
+    change_after, _ = fold(store, "pause")  # an unreadable project layer still folds the owner's pause
     assert (change_after.intent.paused_at, store.read("c1").intent.paused_at) == (NOW, NOW)
     with store.lock("c1") as lock:
         runner._step(store, lock, change_after, Step(kind=StepKind.BUILD, task="t1"), store.root)  # noqa: SLF001

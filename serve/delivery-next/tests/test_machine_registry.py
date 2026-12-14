@@ -178,20 +178,20 @@ def test_the_registry_refuses_an_old_format_and_drops_retired_fields_on_save(hom
         registry.load()
     assert str(old.value) == f"{path} has format 1, older than 9: OwlBear v2.56 is the last version that reads it"
     retired = {
+        "settings": {"sessions": 3, "channel": "major", "spotter_budget": 5},
         "settings_moved": True,
         "settings_moving": {"sessions": 2},
         "settings_pending": "old notice",
         "global_written": ["old digest"],
     }
-    path.write_text(json.dumps({"format": 9, "settings": {"sessions": 3}} | retired))
+    path.write_text(json.dumps({"format": 9, "projects": [], "active": "v2.58"} | retired))
+    before = path.read_bytes()
     loaded = registry.load()
-    assert (loaded.format, loaded.settings) == (9, registry.Settings(sessions=3))
-    rev = registry.revision(loaded.settings)
-    chosen = registry.Settings(channel="major", update_while_paused=False)
-    registry.configure(chosen, rev)
-    with pytest.raises(RegistryError, match="changed since this page loaded them"):
-        registry.configure(registry.Settings(), rev)
-    assert (registry.load().format, registry.load().settings) == (registry.MACHINE_FORMAT, chosen)
+    assert (loaded.format, loaded.active) == (9, "v2.58")
+    assert path.read_bytes() == before
+    with registry.locked():
+        registry.save(loaded)
+    assert registry.load() == loaded
     assert retired.keys().isdisjoint(json.loads(path.read_text()))
 
 

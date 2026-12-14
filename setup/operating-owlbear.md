@@ -29,7 +29,7 @@ OwlBear keeps everything it runs and records under `~/.owlbear/` on your Mac:
 | `projects/<id>/` | Each registered project's Delivery state |
 | `worktrees/` | The worktrees OwlBear's agents work in |
 | `design-pack/` | Impeccable, the pinned design skills and detector Delivery's design checks use; the folder keeps its name from before the rename |
-| `machine.json` | The registered projects and the machine's settings |
+| `machine.json` | The registered projects, the last Resume and the highest version active on this Mac |
 | `onboarding/<id>.json` | Each Add a project run's receipt: its approved choices and each step's result, so **Resume** never repeats a step |
 | `data/` | The [shared settings repository](#the-shared-settings-repository)'s checkout, unless you set one elsewhere; updates and uninstalling never delete it |
 | `data.json`, `data.lock` | Which shared settings repository OwlBear uses and where it is cloned from, and the lock held while that changes |
@@ -98,7 +98,7 @@ to move the old store or finish the move before opening the project here.
 **Pause Delivery** in the bar stops new automatic agent steps on every project until you press
 **Resume**; your own actions, such as settings, memory and **New Change**, still run. While paused,
 **Pause and stop when idle** stops OwlBear once the running steps end. Automatic memory curation
-after a merge and when idle each has its own setting in **Settings → This machine**: off, on, or on
+after a merge and when idle each has its own setting on **Global** in **Settings: Machine**: off, on, or on
 even while paused; **Curate now** on the Maintenance page also works while paused.
 
 Existing audit findings remain in Backlog. Entries filed by the suppression review still have their own folded
@@ -113,10 +113,11 @@ reported, not treated as absent. These notices do not change which work is admit
 
 ### The shared settings repository
 
-A shared settings repository is a Git repository you choose for project settings, agent memory and
+A shared settings repository is a Git repository you choose for project and Global settings, agent memory and
 the backlog. When one is set, they live in its checkout on this Mac, and OwlBear commits and pushes
-each save, so they follow you across clones and machines. Without one, they stay on this Mac in
-`~/.owlbear/projects/<id>/`.
+each save, so they follow you across clones and machines. Without one, only project settings can be saved
+locally, in `~/.owlbear/projects/<id>/`. Global settings cannot be edited, and shared memory and Backlog
+are unavailable.
 
 - `owlbear data URL` clones it into `~/.owlbear/data`. A checkout already there, or the one this Mac
   already uses, is adopted when it is a checkout of the same repository, and refused otherwise; it is
@@ -149,9 +150,11 @@ A move only renames, so DEST must be on the same disk and must not exist. If the
 worktree fails, the move stops with the reason and nothing reads either copy until you fix it and run
 `owlbear data`, which finishes the move.
 
-OwlBear uses the first value it finds: this project, this machine, Global, then the recommended value in the code.
+For project settings, OwlBear uses the first value it finds: this project, Global, then the recommendation in
+the code. Machine settings use Global, then the recommendation in the code.
 Settings shows `recommended` beside a value from the code. Clear an override and save to use the next value.
-Final review follows the builder for each limit you do not set.
+Final review follows the builder for each limit you do not set. The Settings overview shows only where
+projects set values apart from Global.
 
 If OwlBear cannot read a project's settings, its steps, New Change and curation of its folder wait.
 On the Changes page the buttons that
@@ -172,8 +175,7 @@ curate memory and update itself. To change a value, choose the layer, edit it an
 
 The layer picker labels each layer's storage: Global and project settings are **synced to the shared repository**
 when one is set, with each Save committed and pushed; project settings are **this Mac only** without one.
-Machine preferences and this machine's own settings are always **this Mac only**, in separate local files.
-The latter keep their separate **Save machine settings** button and confirmation.
+Use **Save project settings** or **Save Global settings** to confirm edits to the selected layer.
 The per-project session limit and the machine-wide limit across all projects remain separate.
 
 The **Agents and runs**, **Guardrails**, **Memory** and **Checks and merge** groups have a **Show** menu:
@@ -198,7 +200,7 @@ hand-run chats in that repository, so off is recommended: steps still have OwlBe
 All three switches are off unless a layer turns them on.
 
 **Memory**, in **Settings → Memory**, holds the numbers memory management uses. Each is Global's alone, one value for
-every project and machine, and shows read-only on the other layers. The builder, planner, preparer and shaper vote
+every project and machine, and shows read-only with a project selected. The builder, planner, preparer and shaper vote
 on lessons they read. An outstanding vote raises a lesson's score by the **outstanding rating boost**; an adequate
 use raises it by a tenth of the boost, and an unused read lowers it by a fiftieth. Changing the boost can reorder
 the next list without rewriting any entry. Votes do not make lessons stale. Existing stale lessons wait for your
@@ -220,26 +222,32 @@ Without a Global override, the rating boost is 0.1, the read cap is 5 lessons, t
 the purge age is 30 days and the curator's threshold is 95%. **Remove** cannot delete a file if the age cannot
 be read.
 
-The machine settings in **Settings → This machine** (versions, updating itself, curation per
-trigger, sessions at once) work the same way: each machine follows the global ones, which you
-edit there with the Global layer chosen, unless it sets its own, which you set with the This
-machine layer chosen; with a project chosen they show read-only, as in use. Each start of OwlBear first
-brings the shared repository up to date, so a machine follows what another one saved. Without overrides, the machine
-checks for minor versions every three hours, installs updates when idle including while paused, curates memory
-after a merge and when idle while unpaused, and runs up to four sessions at once across projects.
+**Settings: Machine** shows seven values: the update channel, the time between update checks, whether to
+update when idle, whether to update while paused, whether to curate after a merge, whether to curate when idle,
+and the total number of simultaneous agent sessions across projects. Edit them on **Global** with shared
+settings set up. With a project selected, the values in use are read-only. OwlBear tries to sync the shared
+repository at startup; each machine follows the checkout it reads.
+
+Without Global overrides, OwlBear checks for minor versions every three hours, updates when idle including
+while paused, curates after a merge and when idle while unpaused, and runs up to four sessions at once across
+projects. Without shared settings, these values cannot be changed and there is no memory to curate.
 
 ## Upgrading OwlBear
 
 OwlBear's versions are Git tags such as `v1.0`. OwlBear installs a new version beside the running
 one, checks it, and switches only while nothing runs; it never moves to an older version.
 
-Version 2 does not read or convert the Changes of version 1, finished or not. Settings, profiles, decisions,
-memory and the spend history carry over. A settings layer, a project profile or `machine.json` in an older
+Version 2 does not read or convert the Changes of version 1, finished or not. Global and project settings,
+profiles, decisions, memory and the spend history carry over. An active settings layer, a project profile or `machine.json` in an older
 format is refused: OwlBear v2.56 is the last version that reads those, and it writes the current format when
 it saves them.
 
+OwlBear ignores `~/.owlbear/settings.json` and the `settings` member of `~/.owlbear/machine.json` without
+importing their values. It leaves the old file alone and drops the member on the next normal registry save.
+Reload Settings before relying on its values or editing after an update.
+
 - By default it takes every new minor version after 15 minutes without use, announced on open
-  pages 2 minutes ahead. **Settings → This machine** chooses major versions only, and whether it
+  pages 2 minutes ahead. **Global** in **Settings: Machine** chooses major versions only, and whether it
   updates when idle or while paused.
 - **Run updates now** on a paused page, or `owlbear update`, updates at once.
 - After an update, the pages say once which version OwlBear now runs. The host serves only the chat
@@ -426,7 +434,7 @@ The other pages serve the same projects:
 | --- | --- |
 | Backlog | Improvement ideas and findings, kept as issues in the shared settings repository |
 | Memory | Agent memory per project and Global memory that every project's agents read |
-| Settings | Settings for this project, this machine, and all projects |
+| Settings | Project settings and Global settings for every project and machine |
 | Maintenance | Maintenance actions and their runs, and agent use |
 
 ---
