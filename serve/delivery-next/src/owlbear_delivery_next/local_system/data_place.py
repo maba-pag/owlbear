@@ -127,8 +127,8 @@ def configured_root() -> Path | None:
 def protected() -> list[Path]:
     """Every folder that holds or may hold the shared data: the pointer's checkout and a move's ends, and the default.
 
-    Read from the pointer files directly, the old one included, so a check before any migration still sees them; an
-    unreadable pointer is an error, never an empty answer. A checkout's Git folder counts too, wherever it lies.
+    Read from the pointer file directly; an unreadable pointer is an error, never an empty answer. A checkout's Git
+    folder counts too, wherever it lies.
     """
     record = stored() or {}
     named = [record.get(key, "") for key in ("repository", "moving_from", "moving_to")]

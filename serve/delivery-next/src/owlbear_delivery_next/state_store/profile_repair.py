@@ -129,7 +129,7 @@ def _receipt(raw: bytes, receipt: Path) -> Receipt:
 
 
 def _embedded(raw: dict[str, Any]) -> Profile:
-    """The profile a receipt embeds, read as a saved profile is: migrated forward; newer or malformed is refused."""
+    """The profile a receipt embeds, read as a saved profile is: an older, newer or malformed one is refused."""
     return _parse(json.dumps(raw), "the embedded profile", Profile, PROFILE_FORMAT)
 
 

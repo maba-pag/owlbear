@@ -213,7 +213,7 @@ def _update_while_paused() -> bool:
 
 def _shared_notice(machine: Machine) -> str:
     if machine.unshared:
-        place = data_place.describe()  # may migrate the legacy pointer; never rebinds loaded Stores
+        place = data_place.describe()  # never rebinds loaded Stores
         if place.root is not None and place.kind in {"default", "override"} and not place.problem:
             machine.unshared = ""
     return machine.unshared

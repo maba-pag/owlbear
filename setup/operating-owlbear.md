@@ -242,9 +242,10 @@ includes the hours between checks for OwlBear updates.
 OwlBear's versions are Git tags such as `v1.0`. OwlBear installs a new version beside the running
 one, checks it, and switches only while nothing runs; it never moves to an older version.
 
-Version 2 does not read or convert the Changes of version 1, finished or not. Decisions, memory and the
-spend history carry over. If a settings layer, project profile or `machine.json` has an older format,
-bring it up to date with OwlBear v2.56 before installing a newer version.
+Version 2 does not read or convert the Changes of version 1, finished or not. Settings, profiles, decisions,
+memory and the spend history carry over. A settings layer, a project profile or `machine.json` in an older
+format is refused: OwlBear v2.56 is the last version that reads those, and it writes the current format when
+it saves them.
 
 - By default it takes every new minor version after 15 minutes without use, announced on open
   pages 2 minutes ahead. **Settings → This machine** chooses major versions only, and whether it

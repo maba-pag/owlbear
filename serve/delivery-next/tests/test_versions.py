@@ -567,7 +567,7 @@ def registered(tmp_path: Path, marker: int | None = None) -> Path:
     return clone
 
 
-def test_selfcheck_reads_registered_formats_then_refuses_newer_store_and_settings(tmp_path):
+def test_selfcheck_reads_registered_formats_then_refuses_formats_it_does_not_read(tmp_path):
     clone = registered(tmp_path, marker=STORE_FORMAT)
 
     assert selfcheck.problems() == []
@@ -579,6 +579,11 @@ def test_selfcheck_reads_registered_formats_then_refuses_newer_store_and_setting
 
     assert f"{clone}: its store has format 99, newer than this version's {STORE_FORMAT}" in found
     assert any("have format 99, newer" in line for line in found)
+
+    (store / "format").write_text(f"{STORE_FORMAT}\n")
+    (store / "config.json").write_text(json.dumps({"format": CONFIG_FORMAT - 1}))
+    older = f"have format {CONFIG_FORMAT - 1}, older than this version's {CONFIG_FORMAT}: OwlBear v2.56 is the last"
+    assert [line for line in selfcheck.problems() if older in line]
 
 
 @pytest.mark.parametrize("fails", ["import", "machine", "marker", "settings"])
