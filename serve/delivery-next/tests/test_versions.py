@@ -134,7 +134,7 @@ def test_a_legacy_runtime_ahead_of_the_newest_version_waits(origin):
 
 
 def test_legacy_registry_mark_prevents_taking_an_older_release(origin):
-    (local_home.root() / registry.MACHINE).write_text(json.dumps({"format": 3, "projects": []}))
+    (local_home.root() / registry.MACHINE).write_text(json.dumps({"format": registry.MACHINE_FORMAT, "projects": []}))
     assert registry.load().active == ""
 
     runtime_at(origin, git(origin, "rev-parse", "v0.1^{commit}"))

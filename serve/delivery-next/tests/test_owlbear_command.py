@@ -19,6 +19,7 @@ from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.local_system import data_repo, local_home
 from owlbear_delivery_next.machine_host import app, command, control, install
 from owlbear_delivery_next.runtimes import settings_read
+from owlbear_delivery_next.settings import carried
 from owlbear_delivery_next.state_store import registry
 from owlbear_delivery_next.state_store.store import Store, StoreError
 
@@ -506,7 +507,7 @@ def git(cwd: Path, *args: str) -> None:
 
 
 def flip_channel(other: Path) -> tuple[str | None, str]:
-    """Change Global's channel from another clone, on top of what this host's start carried into Global."""
+    """Change Global's channel from another clone."""
     git(other, "pull", "-q")
     glob = json.loads((other / data_repo.CONFIG).read_text())
     was = glob.setdefault("machine", {}).get("channel")
@@ -521,6 +522,12 @@ def test_the_host_reads_at_start_and_every_hour_and_both_pages_see_it(monkeypatc
     """#810: the real ``serve`` reads once at its start and then waits an hour; a Global change from elsewhere that
     the next read finds is shown to the machine's pages and the project's Settings until dismissed."""
     root, remote = shared_repo
+    (root / data_repo.CONFIG).write_text(
+        carried.layer().model_copy(update={"machine": carried.MACHINE}).model_dump_json()
+    )
+    git(root, "add", data_repo.CONFIG)
+    git(root, "commit", "-qm", "seed Global settings")
+    git(root, "push", "-q")
     other = tmp_path / "other"
     git(tmp_path, "clone", "-q", str(remote), str(other))
     monkeypatch.setenv(data_repo.VIEW, str(root))
