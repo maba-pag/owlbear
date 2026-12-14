@@ -134,6 +134,7 @@ def _disputed(now: datetime) -> Change:
         ordinary_case="A shopper enters an expired code and sees an untranslated payment provider error.",
         raised=1,
         state="escalated",
+        owner=True,
     )
     c.brief.specified = ["AC-1"]
     c.brief_read = brief_review.BriefRead(

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 def roles_of(data: bytes, old: Path) -> dict[Role, RoleModel]:
-    """The role overrides of the old profile's *data*, judged as the move judges them (see ``_old_roles``)."""
+    """The role overrides of the old profile's *data*; a profile the staged repair cannot inspect raises."""
     from owlbear_delivery_next.state_store.store import (  # noqa: PLC0415 - the store imports this module
         RoleSourceError,
         StoreError,
