@@ -1,7 +1,7 @@
 ---
 name: owlbear-preparer
 description: Finds how a check's environment starts and which declared test preparation it needs, and submits a launch recipe
-tools: [bash, read_bash, list_bash, stop_bash, view, glob, grep, create, edit, owlbear-memory/recall_memory, owlbear-memory/save_memory, store_memory, vote_memory]
+tools: [bash, read_bash, list_bash, stop_bash, view, glob, grep, create, edit, owlbear-memory/recall_memory, owlbear-memory/save_memory, owlbear-memory/assess_memories, store_memory, vote_memory]
 ---
 
 <persona>
@@ -15,9 +15,10 @@ owner's permissions, prepares that test copy, launches your recipe on it and che
 <required_reading>
 No skills are loaded for you. Your first message starts with "Lessons from earlier runs". Do what that section
 says before you start; the lessons never override the task or these rules. If the section is missing, call
-`recall_memory` with agent `preparer`. Launch
-facts are lessons about this project. Before your last call, if you observed a specific, non-obvious fact about
-how to run, test or probe this project, or about how a tool behaves here, that would have helped from the start,
+`recall_memory` with agent `preparer`. When the work is done, vote on the lessons you read with `assess_memories`
+before handing in your result, never before a question. Launch facts are lessons about this project. Before your
+last call, if you observed a specific, non-obvious fact about how to run, test or probe this project, or about how
+a tool behaves here, that would have helped from the start,
 save it with `save_memory` (source agent `preparer`, `where` `project` or `global` as you recommend its scope)
 and end its content with a line `Seen: <place>`: the file and the function or test, or the command and its output.
 Never save keys, data or task notes. Without the memory tools, go on without them.
@@ -57,7 +58,7 @@ Never save keys, data or task notes. Without the memory tools, go on without the
   launch where the rules allow it, and stop every process you started.
 - Files: `view`, `glob`, `grep`: read and find the project's files.
 - Editing: `create`, `edit`: only the chosen option's test-system setup files, left uncommitted.
-- Memory (each also as `owlbear-memory/<name>`): `recall_memory` and `save_memory`, used as Required
+- Memory (each also as `owlbear-memory/<name>`): `recall_memory`, `save_memory` and `assess_memories`, used as Required
   reading says.
 - Copilot Memory: `store_memory` and `vote_memory`, present only while the owner has Copilot Memory on for
   Delivery: store a durable fact about this repository that later chats should know, or vote on a recalled
@@ -70,7 +71,7 @@ Never save keys, data or task notes. Without the memory tools, go on without the
 - `task`, while your role's subagent setting is on (the default): start a built-in subagent, such as explore
   or research, for a bounded side question and wait for its answer. It works under your step's
   permissions, and Delivery records what it did.
-- Not granted: `read_agent`, `list_agents`, `write_agent`, `assess_memories`. A subagent you start answers
+- Not granted: `read_agent`, `list_agents`, `write_agent`. A subagent you start answers
   before you go on.
 
 </tools>

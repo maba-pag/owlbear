@@ -30,27 +30,32 @@ def test_backward_compat_no_new_fields_owlbear_memory() -> None:
 
 
 @pytest.mark.parametrize(
-    ("confidence", "outstanding", "unremarkable", "boost", "expected"),
+    ("confidence", "ratings", "boost", "expected"),
     [
-        (0.8, 2, 3, 0.1, 1.0),
-        (0.9, 0, 0, 0.1, 0.9),
-        (0.8, 0, 0, 0.1, 0.8),
-        (0.8, 4, 7, 0.1, 1.2),
-        (0.8, 4, 7, 0.2, 1.6),
-        (0.8, 4, 0, 0.1, 1.2),
-        (0.8, 2, 2, 0.1, 1.0),
-        (0.8, 2, 2, 0.3, 1.4),
+        (0.8, (2, 3, 0), 0.1, 1.03),
+        (0.9, (0, 0, 0), 0.1, 0.9),
+        (0.8, (0, 0, 6), 0.1, 0.788),
+        (0.8, (4, 7, 20), 0.1, 1.23),
+        (0.8, (4, 7, 20), 0.2, 1.66),
+        (0.8, (4, 0, 0), 0.1, 1.2),
+        (0.8, (2, 2, 10), 0.1, 1.0),
+        (0.8, (2, 2, 10), 0.3, 1.4),
     ],
 )
 def test_current_boost_score_contract(
-    confidence: float, outstanding: int, unremarkable: int, boost: float, expected: float
+    confidence: float, ratings: tuple[int, int, int], boost: float, expected: float
 ) -> None:
+    outstanding, unremarkable, unused = ratings
     entry = MemoryEntry(
         **_min_entry_data(
-            confidence=confidence, outstanding_count=outstanding, unremarkable_count=unremarkable, score=9.0
+            confidence=confidence,
+            outstanding_count=outstanding,
+            unremarkable_count=unremarkable,
+            didnt_use_count=unused,
+            score=9.0,
         )
     )
-    computed = compute_score(confidence, outstanding, boost)
+    computed = compute_score(confidence, outstanding, unremarkable, unused, boost)
     assert isinstance(computed, float)
     assert computed == pytest.approx(expected)
     assert entry_score(entry, boost) == pytest.approx(expected)

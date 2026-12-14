@@ -174,6 +174,29 @@ async def test_challenges_replay_and_dispute_without_changing_ratings(tmp_path: 
         ) == (3, 1, 2, 0.95)
 
 
+@pytest.mark.asyncio
+async def test_the_bound_voter_names_the_work_not_the_submitted_task(tmp_path: Path) -> None:
+    entry = _make_entry(MemoryState.APPROVED, approved_at=_TS_APPROVED)
+    path = _write_entry(tmp_path, entry)
+    context = AppContext(MemoryEngine(tmp_path), tmp_path, voter="my-change-plan")
+    ctx = SimpleNamespace(request_context=SimpleNamespace(lifespan_context=context))
+    item = {"entry_id": entry.id, "revision": entry.revision, "bucket": "factually_wrong"}
+
+    [first] = (await assess_memories(ctx, assessments=[item], task_id=_TASK_A))["results"]
+    assert (first["success"], first["already_applied"], first["state"]) == (True, False, "contested")
+    before = path.read_bytes()
+    [replay] = (await assess_memories(ctx, assessments=[item], task_id=_TASK_B))["results"]
+    assert replay == {**first, "already_applied": True}
+    assert path.read_bytes() == before
+
+    context.voter = "my-change-build-t1"
+    [second] = (await assess_memories(ctx, assessments=[item], task_id=_TASK_A))["results"]
+    assert (second["success"], second["already_applied"], second["state"]) == (True, False, "disputed")
+    persisted = MemoryEngine(tmp_path).get_entry(entry.id)
+    assert {r.task_id for r in persisted.assessment_receipts} == {"my-change-plan", "my-change-build-t1"}
+    assert [c.task_id for c in persisted.challenges] == ["my-change-plan", "my-change-build-t1"]
+
+
 class TestConfirmationCycle:
     def test_curated_entry_transitions_to_contested(self, tmp_path: Path) -> None:
         entry = _make_entry(MemoryState.CURATED)

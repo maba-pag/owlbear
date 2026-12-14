@@ -97,9 +97,10 @@ export function memoryGroup() {
   return html`
     <section class="panel" aria-labelledby="memory-title">
       <p-heading size="lg"><h2 id="memory-title" tabindex="-1">Ratings</h2></p-heading>
-      <p-text>The builder rates lessons it reads. A lesson's score is its confidence plus the boost for each
-        outstanding rating. Changing the boost can reorder the next list without rewriting any lesson. It has no
-        default: until it is set, recall refuses and a project's work waits.</p-text>
+      <p-text>The builder, planner, preparer and shaper vote on lessons they read. An outstanding vote raises a
+        lesson's score by the boost, an adequate use by a tenth of the boost, and an unused read lowers it by a
+        fiftieth of the boost. Changing the boost can reorder the next list without rewriting any lesson. It has
+        no default: until it is set, recall refuses and a project's work waits.</p-text>
       ${table("Rating boost", ["Setting", "Value"], "memory-ratings", rows(RATINGS))}
       <p-text color="contrast-medium">The boost is 0 or more and may be a fraction. One value for every project
         and machine.</p-text>

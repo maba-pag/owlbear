@@ -6,9 +6,9 @@ of a project's memory folder and of Global memory, deduplicated by ID with the p
 
 1. scope specificity: entries scoped to the agent itself before those only for every agent (``*``); within each,
    the project's before Global memory's;
-2. score, higher first: the saver's confidence plus its outstanding ratings times the owner's current boost
+2. score, higher first: confidence plus the current boost weighted by outstanding, adequate and unused ratings
    (the stored ``score`` is not read);
-3. recency, the latest ``updated_at`` first;
+3. creation date, the latest ``created_at`` first;
 4. the entry ID, so equal entries always come in the same order.
 
 The list gives titles and IDs so the agent can choose which lessons to read. A startup line that does not fit
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from pathlib import Path
 
-VERSION = "preflight-3"  # 3: list titles for reading by ID, rank by confidence and outstanding ratings
+VERSION = "preflight-4"  # Weight all usefulness ratings and break ties by creation date.
 RECALLED = frozenset({MemoryState.APPROVED, MemoryState.CURATED, MemoryState.CONTESTED})
 EVERY = "*"  # the scope of a memory for every agent
 PREFIX_LENGTH = 8
@@ -109,14 +109,14 @@ class Selection:
     omitted: tuple[Candidate, ...]
 
 
-def _updated(entry: MemoryEntry) -> float:
-    return datetime.fromisoformat(entry.updated_at).timestamp()
+def _created(entry: MemoryEntry) -> float:
+    return datetime.fromisoformat(entry.created_at).timestamp()
 
 
 def ranked(
     entries: Iterable[tuple[MemoryEntry, Where]], agent: str | None, *, outstanding_boost: float
 ) -> list[Candidate]:
-    """The entries *agent* may recall, most specific first, then by live score, recency and ID."""
+    """The entries *agent* may recall, most specific first, then by live score, creation date and ID."""
     found = [
         Candidate(entry, where, specific=agent is not None and agent in entry.scope_agents)
         for entry, where in entries
@@ -128,7 +128,7 @@ def ranked(
             not c.specific,
             c.where != "project",
             -entry_score(c.entry, outstanding_boost),
-            -_updated(c.entry),
+            -_created(c.entry),
             c.entry.id,
         ),
     )

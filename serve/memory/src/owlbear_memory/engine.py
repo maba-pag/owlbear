@@ -274,14 +274,23 @@ def repair_duplicate_ids(memory_dir: Path | str) -> None:
     _delete_duplicate_sources(directory, plans)
 
 
-def compute_score(confidence: float, outstanding_count: int, outstanding_boost: float) -> float:
-    """An entry's confidence plus the boost for its outstanding ratings."""
-    return confidence + outstanding_count * outstanding_boost
+_UNREMARKABLE_DIVISOR = 10
+_DIDNT_USE_DIVISOR = 50
+
+
+def compute_score(
+    confidence: float, outstanding_count: int, unremarkable_count: int, didnt_use_count: int, outstanding_boost: float
+) -> float:
+    """Combine confidence with the weighted ratings at the current boost."""
+    ratings = outstanding_count + (unremarkable_count / _UNREMARKABLE_DIVISOR - didnt_use_count / _DIDNT_USE_DIVISOR)
+    return confidence + outstanding_boost * ratings
 
 
 def entry_score(entry: MemoryEntry, outstanding_boost: float) -> float:
     """The current score for ranking *entry*, independent of its stored ``score``."""
-    return compute_score(entry.confidence, entry.outstanding_count, outstanding_boost)
+    return compute_score(
+        entry.confidence, entry.outstanding_count, entry.unremarkable_count, entry.didnt_use_count, outstanding_boost
+    )
 
 
 class EditPayload(TypedDict, total=False):

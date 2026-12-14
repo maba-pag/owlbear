@@ -58,6 +58,7 @@ VOCABULARY |= {
 ALIASES = (f"{preload.MEMORY}/", f"{setup.SERVER}/")  # a server's tool is named bare or as <server>/<tool>
 SHAPER_TOOLS = [  # the names a window chat's agent file grants, each verified live (TD-109)
     *("view", "glob", "grep", "web_fetch", "ask_user", "owlbear-memory/recall_memory", "owlbear-memory/save_memory"),
+    "owlbear-memory/assess_memories",
     *(f"{setup.SERVER}/{name}" for name in ("save_brief", "save_visual_check", "await_capture", "challenge_brief")),
     f"{setup.SERVER}/await_challenge",
     *(f"{setup.SERVER}/{name}" for name in ("show_status", "answer_question", "record_decision", "find_decisions")),
@@ -296,7 +297,9 @@ def test_check_preparation_runs_as_the_preparer() -> None:
         "owlbear-preparer",
         [],
     )
-    assert {"create", "edit", "owlbear-memory/save_memory"} <= set(opts["agents"]["definitions"][0]["tools"])
+    assert {"create", "edit", "owlbear-memory/save_memory", "owlbear-memory/assess_memories"} <= set(
+        opts["agents"]["definitions"][0]["tools"]
+    )
     assert roles.SESSIONS[StepKind.CHECK] == role  # its model is the preparer's (TD-80)
 
 

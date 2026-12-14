@@ -49,6 +49,7 @@ MEMORY_MODULE = "owlbear_memory_mcp"  # the memory server's package
 MEMORY_DIR = "OWLBEAR_MEMORY_DIR"  # the memory server's store folder
 MEMORY_GLOBAL = "OWLBEAR_MEMORY_GLOBAL_DIR"  # the shared repository's Global memory, read beside it (TD-241)
 MEMORY_AGENTS = "OWLBEAR_MEMORY_AGENTS"  # the agents a curated memory may be scoped to without a reviewed witness
+MEMORY_VOTER = "OWLBEAR_MEMORY_VOTER"  # the work a step's lesson votes count under
 COPILOT_HOME = "COPILOT_HOME"  # the Copilot runtime's user folder, when not ~/.copilot
 
 
@@ -83,10 +84,11 @@ def tools(role: str, job: str = "") -> list[str]:
     return [t for t in named if t in HOSTED] if role == "shaper" and job not in AGENT_JOBS else named
 
 
-def memory(store: Path | None) -> dict[str, Any] | None:
+def memory(store: Path | None, voter: str = "") -> dict[str, Any] | None:
     """The memory server for the project's memory folder *store* in the shared repository (TD-72).
 
-    The agents read the repository's Global memory beside it, ``<shared>/memory/`` (TD-241), and write only to it.
+    The agents read Global memory beside the project's store but write only to the project's store.
+    When present, *voter* names the Delivery step's work for assessments.
     None without a shared repository or when the server is not installed: the agents then go on without memory.
     """
     if store is None or find_spec(MEMORY_MODULE) is None:
@@ -94,6 +96,8 @@ def memory(store: Path | None) -> dict[str, Any] | None:
     serve = ["-m", "owlbear_delivery_next", "serve", "memory"]  # as .mcp.json runs it: 2025 handshake only (#906)
     command = {"command": sys.executable, "args": serve}
     env = {MEMORY_DIR: str(store), MEMORY_GLOBAL: str(global_memory(store)), MEMORY_AGENTS: memory_agents()}
+    if voter:
+        env[MEMORY_VOTER] = voter
     return command | {"env": env, "tools": ["*"]}
 
 

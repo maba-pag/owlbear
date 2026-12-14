@@ -4,7 +4,7 @@ MCP server for agent institutional memory. Agents save observed procedural or to
 `Seen: <place>` line (see [lesson content rules](../../share/skills/h-memory-structure/SKILL.md)). The curator checks
 entries against the project's source before scoping and promoting them; the human operator approves. Approved,
 curated and contested lesson titles appear in the first message of a Delivery step or in `recall_memory` without
-`ids`. The shared ranking policy uses confidence plus the outstanding rating boost for each outstanding rating.
+`ids`. Recall and Delivery's lesson lists use the same [recall score](../memory/README.md#recall-score).
 Agents choose from the list and read full lessons with `recall_memory(ids=...)`.
 
 Storage is file-based: each entry is a markdown file with YAML frontmatter in the memory store that
@@ -120,15 +120,8 @@ an error naming the current revision. Re-recall changed content before
 submitting feedback about it; do not resubmit stale feedback against content
 not yet seen. Valid batches may return mixed per-entry results.
 
-The engine stores the first bucket for each task, entry, and revision with the
-entry. A repeat of the same tuple returns `success: true`,
-`already_applied: true`, and the first `recorded_bucket`, without applying the
-assessment again. A different task ID is independent. Receipts are retained
-only for the current revision, up to 20. Oldest receipts are evicted first as
-needed to keep the serialized entry within 8192 bytes while always retaining
-the newest. If the newest receipt cannot fit, the assessment fails without
-changing the entry, counters, or receipts. Content edits preserve counters but
-remove receipts for the previous revision.
+The [engine's receipt rules](../memory/README.md#revision-bound-assessment-receipts) define voter identity,
+replays and receipt retention. Project sessions cannot vote on Global lessons.
 
 ## Entry Schema
 

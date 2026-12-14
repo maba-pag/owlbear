@@ -299,7 +299,7 @@ def test_role_tool_grants_match_recall_eligibility_and_judges_never_assess(memor
     for role in (*RECALLING, *NEVER):
         meta, _ = preload.agent_file(role)
         assert (f"{preload.MEMORY}/recall_memory" in meta["tools"]) == (role in RECALLING), role
-        assert (f"{preload.MEMORY}/assess_memories" in meta["tools"]) == (role == "builder"), role
+        assert (f"{preload.MEMORY}/assess_memories" in meta["tools"]) == (role in PRODUCING), role
 
 
 # --- once per newly created conversation: the SDK's fresh and replacement sessions, never its resumes ---

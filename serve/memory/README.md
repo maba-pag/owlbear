@@ -123,11 +123,14 @@ ASCII characters without whitespace and items with exactly
 entry the caller recalled.
 
 `record_assessment` and `record_factually_wrong` return `AssessmentResult` with
-`entry`, `already_applied`, and `recorded_bucket`. The first receipt for a task,
-entry, and revision determines the bucket; a repeat returns it without another
-counter or state update. Different task IDs are assessed separately. Receipts
-are stored with the entry for its current revision only, keeping at most 20 and
-evicting the oldest first as needed to remain within 8192 bytes. The newest
+`entry`, `already_applied`, and `recorded_bucket`. The voter is the piece of
+work Delivery names for a step, or the passed `task_id` outside a Delivery step.
+The first receipt for a voter, entry, and revision determines the bucket; a
+repeat returns `already_applied: true` and that first `recorded_bucket` without
+another counter or state update, even after a dispute. Different voters are
+assessed separately. Receipts are stored with the entry for its current
+revision only, keeping at most 20 and evicting the oldest first as needed to
+remain within 8,192 bytes. The newest
 receipt is retained; if it cannot fit, the assessment is refused without
 changing counters, state, or receipts. A revision mismatch is refused before
 mutation and reports the current revision. Re-recall before submitting
@@ -212,17 +215,18 @@ for consumers that need to read or mutate memory entries.
 engine = MemoryEngine(memory_dir)  # memory_dir created if absent
 ```
 
-#### `compute_score(confidence, outstanding_count, outstanding_boost) → float`
+#### Recall score
 
-Computes a memory entry score:
+`compute_score(confidence, outstanding_count, unremarkable_count, didnt_use_count, outstanding_boost)` returns:
 
 ```text
-score = confidence + (outstanding_count × outstanding_boost)
+score = confidence + outstanding_boost × (outstanding_count + unremarkable_count / 10 − didnt_use_count / 50)
 ```
 
 `entry_score(entry, outstanding_boost)` applies the formula to an entry. Both functions take the boost from
 Global settings and are exported from the `owlbear_memory` package. The shared ranking uses this score to
-order lesson lists; agents choose which lessons to read by ID.
+order lesson lists, with the newest creation date first on a tie, then entry ID. Agents choose which lessons to
+read by ID.
 
 #### `validate_scope_agents(value: list[str]) → list[str]`
 

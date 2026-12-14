@@ -814,7 +814,7 @@ async def assess_memories(
     assessments: list[AssessmentItem],
     task_id: str,
 ) -> dict[str, Any]:
-    """Process batch assessment submissions with per-entry success/failure results."""
+    """Apply each assessment as the bound voter or, in a chat, the supplied task ID."""
     try:
         batch = _AssessmentBatch.model_validate({"assessments": assessments, "task_id": task_id})
     except ValidationError as exc:
@@ -826,13 +826,12 @@ async def assess_memories(
         raise ToolError(msg) from exc
 
     engine = _engine_from_ctx(ctx)
+    voter = getattr(ctx.request_context.lifespan_context, "voter", "") or batch.task_id
     results: list[dict[str, object]] = []
     root = _shared_root(ctx)
     ids = [assessment.entry_id for assessment in batch.assessments]
     read_errors: dict[str, str] = {}
-    with receipts.committed(
-        root, _memory_dir_from_ctx(ctx) if root else None, ids, batch.task_id, read_errors=read_errors
-    ):
+    with receipts.committed(root, _memory_dir_from_ctx(ctx) if root else None, ids, voter, read_errors=read_errors):
         for assessment in batch.assessments:
             entry_id = assessment.entry_id
             bucket = assessment.bucket
@@ -840,14 +839,14 @@ async def assess_memories(
                 if bucket == "factually_wrong":
                     outcome = engine.record_factually_wrong(
                         entry_id,
-                        batch.task_id,
+                        voter,
                         expected_revision=assessment.revision,
                     )
                 else:
                     outcome = engine.record_assessment(
                         entry_id,
                         bucket,
-                        task_id=batch.task_id,
+                        task_id=voter,
                         expected_revision=assessment.revision,
                     )
                 results.append(
@@ -860,8 +859,10 @@ async def assess_memories(
                         **_challenges(outcome.entry),
                     }
                 )
+            except NotFoundError as exc:
+                error = _missing_assessment(ctx, entry_id) or str(exc)
+                results.append({"entry_id": entry_id, "success": False, "error": error})
             except (
-                NotFoundError,
                 TransitionError,
                 ConcurrencyError,
                 DuplicateEntryError,
@@ -873,6 +874,18 @@ async def assess_memories(
                 collect(engine, read_errors)
 
     return with_read_errors({"results": results}, read_errors)
+
+
+def _missing_assessment(ctx: Context, entry_id: str) -> str:
+    """Explain a project-store miss when Global memory holds the lesson."""
+    if shared := _global_engine(ctx):
+        try:
+            shared.get_entry(entry_id)
+        except NotFoundError:
+            pass
+        else:
+            return "A Global lesson takes no vote from a project's session. This vote was not counted."
+    return ""
 
 
 def _unmoved(root: Path, entry_id: str) -> None:

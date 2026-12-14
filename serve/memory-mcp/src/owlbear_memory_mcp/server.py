@@ -81,6 +81,7 @@ _WORKSPACE_MARKER = Path(".owlbear")
 MEMORY_DIR_ENV = "OWLBEAR_MEMORY_DIR"  # an explicit store, such as a project's folder in the shared repository
 MEMORY_GLOBAL_ENV = "OWLBEAR_MEMORY_GLOBAL_DIR"  # the shared repository's Global memory, read only (TD-241)
 MEMORY_AGENTS_ENV = "OWLBEAR_MEMORY_AGENTS"  # comma-separated agents a curated scope may name without a reviewed entry
+MEMORY_VOTER_ENV = "OWLBEAR_MEMORY_VOTER"  # the work a Delivery step's votes count under, as Delivery names it
 _Title = Annotated[str, Field(min_length=1)]
 _Content = Annotated[str, Field(max_length=1024)]
 _Confidence = Annotated[float, Field(ge=0.7, le=1.0)]
@@ -116,6 +117,7 @@ class AppContext:
     global_dir: Path | None = None  # the shared repository's Global memory, read beside the store and never written
     global_engine: MemoryEngine | None = None  # opened once ``global_dir`` exists; Make global may create it later
     agents: frozenset[str] = frozenset()  # agents curate_memory may scope to without another reviewed entry
+    voter: str = ""  # the bound voter of assess_memories; without it, as in a chat, the passed task ID counts
 
 
 def memory_dir() -> Path:
@@ -150,10 +152,16 @@ def known_agents() -> frozenset[str]:
 async def app_lifespan(
     _server: MCPServer,
 ) -> AsyncGenerator[AppContext]:  # pragma: no cover
-    """Construct and expose memory runtime context for this MCP session."""
+    """Open the store and bind the voter, if supplied, for this MCP session."""
     store, shared = memory_dir(), global_dir()
     common = shared if shared != store else None
-    yield AppContext(engine=MemoryEngine(memory_dir=store), memory_dir=store, global_dir=common, agents=known_agents())
+    yield AppContext(
+        engine=MemoryEngine(memory_dir=store),
+        memory_dir=store,
+        global_dir=common,
+        agents=known_agents(),
+        voter=os.environ.get(MEMORY_VOTER_ENV, ""),
+    )
 
 
 mcp = MCPServer("owlbear-memory", lifespan=app_lifespan)
@@ -317,5 +325,13 @@ async def assess_memories(
     assessments: Annotated[list[AssessmentItem], Field(min_length=1)],
     task_id: AssessmentTaskId,
 ) -> dict[str, Any]:  # pragma: no cover
-    """Assess memories in batch and return per-entry outcomes."""
+    """Vote on each lesson you read in full, with the id and revision from its block.
+
+    A lesson you saw only as a title gets no vote. An item that is refused needs no second try.
+
+    outstanding: The guidance was genuinely great for this task.
+    unremarkable: It was applied or referenced and was adequate. Confirming your approach counts as a reference.
+    didnt_use: It was not applied or referenced.
+    factually_wrong: It contains incorrect information.
+    """
     return await assess_memories_impl(ctx, assessments=assessments, task_id=task_id)

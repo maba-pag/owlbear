@@ -20,6 +20,7 @@ def _no_shared_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OWLBEAR_MEMORY_DIR", raising=False)
     monkeypatch.delenv("OWLBEAR_MEMORY_GLOBAL_DIR", raising=False)
     monkeypatch.delenv("OWLBEAR_MEMORY_AGENTS", raising=False)
+    monkeypatch.delenv("OWLBEAR_MEMORY_VOTER", raising=False)
 
 
 @pytest.fixture
