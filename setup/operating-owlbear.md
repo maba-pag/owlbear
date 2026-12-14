@@ -149,32 +149,26 @@ A move only renames, so DEST must be on the same disk and must not exist. If the
 worktree fails, the move stops with the reason and nothing reads either copy until you fix it and run
 `owlbear data`, which finishes the move.
 
-OwlBear's code ships no settings defaults: every model, effort, limit and switch comes from the
-global settings in the shared repository, this machine's, or the project's. A setting no layer
-sets shows as unset on the Settings page.
-While one of a project's settings is unset, or its settings can't be read, nothing starts for that project:
-no Change step runs, and New Change and curation of its memory folder wait. On the Changes page the buttons that
+OwlBear uses the first value it finds: this project, this machine, Global, then the recommended value in the code.
+Settings shows `recommended` beside a value from the code. Clear an override and save to use the next value.
+Final review follows the builder for each limit you do not set.
+
+If OwlBear cannot read a project's settings, its steps, New Change and curation of its folder wait.
+On the Changes page the buttons that
 would start its work, such as Resume, Answer and the approvals, are disabled; Pause, Withdraw and
-Pull still work, and a draft answer stays. The page names each project that waits, with how many of its
-settings are unset (or why they can't be read) and a link to its settings, and shows an error once no
-project can start work. Maintenance's curation folders say the same for their own block and for their last
-refused run. The Unset settings list, Across projects, the changed-elsewhere notices and the pending line and
+Pull still work, and a draft answer stays. The page names each project that waits, why it waits and where to open
+its settings. It shows an error if no project can start work. Maintenance shows a current read failure separately
+from the last refusal. A folder still needs readable settings and a source.
+
+Across projects, the changed-elsewhere notices and the pending line and
 save dialogs of Settings name a setting by the words its row on the Settings page shows, such as
 "planner · Model", so you can find it there; a setting the page has no row for is named by its key, and the
-technical keys stay in the CLI, logs and agent errors. A step that already runs when one turns unset stops
-until you fill it in and run the step again. Automatic memory curation also waits until its role and threshold are set; a memory folder
-with no project settings of its own waits only for those and this machine's. A new machine that uses your
-shared repository takes its global settings; one without starts with every setting unset. Nothing
-lies under the global settings, so with the Global layer chosen the page names the choice that
-clears a value Unset and warns while a needed one is unset.
+technical keys stay in the CLI, logs and agent errors. A new machine takes Global where available and uses the
+recommendations without it.
 
-**Use recommended** on Settings, with the Global layer chosen, fills Global's blank values, across all groups and
-including Global's machine settings, as unsaved drafts. It is disabled on This machine and on a project, where
-filling would turn values inherited from Global into overrides. The values are a copy of the OwlBear owner's own
-Global, kept in the code and offered only here; settings never resolve from them. The button never changes saved
-values or existing drafts, including a value you just cleared. Review the suggestions, especially model
-availability, spending limits and automatic actions, then use the normal **Save** and its layer confirmation; the
-button itself writes nothing. Code still supplies no automatic defaults.
+Before starting work, check that the selected models are available to you and review costs and automatic actions.
+Unless you override them, OwlBear can start paid sessions, merge by squash without a separate merge question,
+curate memory and update itself. To change a value, choose the layer, edit it and confirm **Save**.
 
 The layer picker labels each layer's storage: Global and project settings are **synced to the shared repository**
 when one is set, with each Save committed and pushed; project settings are **this Mac only** without one.
@@ -182,9 +176,9 @@ Machine preferences and this machine's own settings are always **this Mac only**
 The latter keep their separate **Save machine settings** button and confirmation.
 The per-project session limit and the machine-wide limit across all projects remain separate.
 
-The **Agents and runs**, **Guardrails**, **Memory** and **Checks and merge** groups have a **Show** menu: all
-settings, only the **unset** ones, only those the chosen layer **sets** (as saved), or only those with **unsaved**
-edits. It hides the other rows and any panel left without one, and stays across those groups and layers until you
+The **Agents and runs**, **Guardrails**, **Memory** and **Checks and merge** groups have a **Show** menu:
+**All settings**, **Set on this layer** (saved overrides), and **Unsaved**. It hides the other rows and any
+panel left without one, and stays across those groups and layers until you
 follow a link to a setting. A group's long explanations sit behind disclosures, closed until opened.
 
 Three of them, in **Settings → Your instructions, skills and memory**, decide whether Delivery's agent steps
@@ -201,9 +195,7 @@ repository, and lets the planner, preparer and builder save a new one or vote on
 roles are refused a save. A memory a step saves this way skips OwlBear's memory curation and reaches your later
 hand-run chats in that repository, so off is recommended: steps still have OwlBear's own memory either way.
 
-None of the three has a default: while one is unset, the project's work waits as described above, and
-automatic memory curation ends without starting one. Right after the first install of a version that adds one,
-choose the Global layer, set it (off for Copilot Memory, as recommended), and save.
+All three switches are off unless a layer turns them on.
 
 **Memory**, in **Settings → Memory**, holds the numbers memory management uses. Each is Global's alone, one value for
 every project and machine, and shows read-only on the other layers. The builder, planner, preparer and shaper vote
@@ -224,18 +216,17 @@ pending entry waits until the source supports it. At or above your threshold the
 or prune stored entries, including ones you approved. The Maintenance page shows its report. Use **Curate now**
 there to start a run without waiting for a trigger.
 
-The four values have no default. **Use recommended** on the Global layer drafts 0.1 for the boost, 5 lessons for
-the read cap, 8,000 characters for the list budget and 30 days for the purge age. Review and save the draft:
-recommendations do not take effect until saved. Recall and the first-message list name the values they need
-when those values are unset. **Remove** stays disabled while the purge age is unset.
+Without a Global override, the rating boost is 0.1, the read cap is 5 lessons, the list budget is 8,000 characters,
+the purge age is 30 days and the curator's threshold is 95%. **Remove** cannot delete a file if the age cannot
+be read.
 
 The machine settings in **Settings → This machine** (versions, updating itself, curation per
 trigger, sessions at once) work the same way: each machine follows the global ones, which you
 edit there with the Global layer chosen, unless it sets its own, which you set with the This
 machine layer chosen; with a project chosen they show read-only, as in use. Each start of OwlBear first
-brings the shared repository up to date, so a machine follows what another one saved. With one unset in both, the
-machine does not update by itself, curate automatically or start agent sessions, and no project's work starts. That
-includes the hours between checks for OwlBear updates.
+brings the shared repository up to date, so a machine follows what another one saved. Without overrides, the machine
+checks for minor versions every three hours, installs updates when idle including while paused, curates memory
+after a merge and when idle while unpaused, and runs up to four sessions at once across projects.
 
 ## Upgrading OwlBear
 
@@ -395,10 +386,8 @@ and branch, never for a Change. Before editing, pass `proposed` (up to 20 items:
 for advice with no ledger write. A running answer gives a `run_id` for `await_exceptions`. Chats still ask you before
 adding a suppression, even when the judge accepts it.
 
-Set **quality judge** in **Settings** before starting work. Its model, effort, context, minutes and subagent switch
-start unset, like every new role's. Unset settings disable work-starting controls and automatic steps until set.
-To set or change these values, open **Settings**, choose the layer you want to edit, and find the **quality judge**
-row under **Agents and runs**.
+To change the quality judge's model, effort, context, minutes or subagent switch, open **Settings**, choose the
+layer and find **quality judge** under **Agents and runs**.
 
 Run `owlbear quality lint [--base REF]` by hand without the host. It includes committed, staged, working and
 untracked changes against the merge-base with `REF`, defaulting to the profile's target branch. It prints each

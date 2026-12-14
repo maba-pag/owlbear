@@ -727,3 +727,24 @@ Under `serve/delivery-next/tests/`:
 Read the tag for the old code in `state_store/{profile_share,roles_move,settings_carry,registry}.py`,
 `settings/migrations.py`, `local_system/data_repo.py` and `project_host/config_routes.py`;
 `profile_repair` still writes `roles-moved`, which no runtime code reads.
+
+## settings-unset
+
+The refusal to start work while a setting had no value, the stop when a step needed it, the warnings,
+list and filter of unset settings, and Use recommended. A setting that no layer sets now takes its
+recommended value from the code. A final review still follows the builder where it has no override.
+
+Tag: `parked/settings-unset`, the last commit on `main` containing the subsystem before it was parked.
+
+Removed paths are listed below. To restore files from the repository root, run
+`git checkout parked/settings-unset -- <paths>` with their full repository-relative paths.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`:
+
+- `settings/recommendations.py`
+- `workflow_steps/unset_settings.py`
+
+Read the tag for the old code in `settings/config.py`, `state_store/{work_block,machine_settings}.py`,
+`commands/runner.py`, `project_host/{config_routes,stop_routes}.py`, `machine_host/curation_block.py`,
+`workflow_steps/queue.py`, `web/pages/`, the Memory server and the tests. The table moved to
+`settings/config.py`; the old readers and callers go together.
