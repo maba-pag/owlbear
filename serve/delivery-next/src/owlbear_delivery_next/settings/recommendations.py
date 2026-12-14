@@ -87,4 +87,4 @@ def page() -> dict[str, object]:
             sessions=4,
             update_check_hours_owlbear=3,
         ),
-    ).model_dump(mode="json", exclude_none=True, exclude={"format", "machine_moved"})
+    ).model_dump(mode="json", exclude_none=True, exclude={"format"})

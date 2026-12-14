@@ -618,19 +618,18 @@ def test_a_project_that_fails_to_load_says_why_whole_in_its_reason(  # noqa: PLR
     assert (shown["state"], shown["reason"]) == ("failed", f"{said}: {whole}")
 
 
-def test_a_settings_carry_that_fails_is_kept_and_said_whole(machine, monkeypatch, whole_error, capsys) -> None:
-    """#971: a failed settings carry is kept whole for the Settings page and said whole in the log."""
+def test_failed_settings_catch_up_is_logged_whole(machine, monkeypatch, whole_error, capsys, shared_repo) -> None:
     error = RuntimeError(whole_error)
     error.add_note("a note on the failure")
 
-    def raising(_say):
+    def raising(_shared):
         raise error
 
-    monkeypatch.setattr(machine_module, "_switched", raising)
-    machine.carry()
-    why = f"the settings carry failed: RuntimeError: {whole_error}\na note on the failure"
-    assert registry.load().settings_pending == why
-    said = re.escape(f"settings: {why}; tried again at the next start\n")
+    monkeypatch.setattr(machine_module.data_repo, "locate", lambda: DataRepo(shared_repo[0]))
+    monkeypatch.setattr(machine_module.settings_carry, "sync", raising)
+    machine.catch_up_settings()
+    why = f"RuntimeError: {whole_error}\na note on the failure"
+    said = re.escape(f"settings: the shared repository could not be brought current: {why}\n")
     assert re.fullmatch(rf"\d\d:\d\d:\d\dZ {said}", capsys.readouterr().out)
 
 

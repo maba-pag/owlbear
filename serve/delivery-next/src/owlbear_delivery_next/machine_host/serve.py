@@ -276,7 +276,7 @@ def _cloning(machine: Machine) -> None:
             machine.unshared = ""
             if done:
                 machine.say(f"shared data: {done}")
-            machine.carry()
+            machine.catch_up_settings()
             machine.retry()
             return
         if machine.stopping.wait(PROVISION_RETRY):

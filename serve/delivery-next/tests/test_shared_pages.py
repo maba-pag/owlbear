@@ -102,7 +102,7 @@ def machine(tmp_path: Path, shared: Path) -> tuple[Starlette, dict[str, Launch]]
         glob, notice = machine_settings.shared_values(DataRepo(shared))
         resolved = machine_settings.resolve(saved.settings, glob, notice).model_dump(mode="json")
         mine = {"settings": saved.settings.model_dump(), "settings_rev": rev, "resolved": resolved}
-        return JSONResponse(answer | mine | {"pending": saved.settings_pending})
+        return JSONResponse(answer | mine)
 
     async def configure(request):
         body = await request.json()
@@ -910,18 +910,12 @@ def grouped_unset_overview(page, pds, base: str) -> None:
 
 
 @pytest.mark.browser
-def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_move(
-    tmp_path: Path, shared_repo, pds, monkeypatch, whole_error
+def test_with_no_machine_setting_set_anywhere_the_page_names_each(
+    tmp_path: Path, shared_repo, pds, monkeypatch
 ) -> None:
     """Code ships no defaults (2026-10-23): with no built-in layer, every unset machine setting is an error."""
     monkeypatch.setattr(machine_settings, "BASE", None)
     monkeypatch.setattr(config, "BASE", None)
-    with registry.locked():
-        registry.save(  # #971: a failed carry's whole error
-            registry.Machine(
-                settings_pending=(pending := f"the settings carry failed: RuntimeError: {whole_error}\na note on it")
-            )
-        )
     with serving(machine(tmp_path, shared_repo[0])[0]) as (_server, base), sync_playwright() as pw:
         try:
             browser = pw.chromium.launch()
@@ -939,11 +933,6 @@ def test_with_no_machine_setting_set_anywhere_the_page_names_each_and_a_pending_
         every_name_is_what_its_row_shows(page, pds)
         pds.group(page, "this-machine")
         region = page.get_by_role("region", name="This machine")
-        assert page.locator("#machine-pending").text_content() == (
-            "Moving this machine's settings into the global ones\n      is not done: "
-            f"{pending}. OwlBear tries again at its next start (owlbear restart); until then\n"
-            "      this machine keeps its own values."
-        )
         red = region.locator(".field > p-text[color='error']")  # GW8RT6: each unset setting's name is red
         expect(red).to_have_count(7)
         expect(region.locator("p-select[disabled], p-input-text[disabled]")).to_have_count(7)  # #809: a project

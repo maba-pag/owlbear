@@ -23,9 +23,9 @@ from owlbear_delivery_next.local_system.slots import Slots
 from owlbear_delivery_next.machine_host import curation, curation_block, curation_snapshots, curation_tree
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.settings import config
+from owlbear_delivery_next.settings import carried, config
 from owlbear_delivery_next.settings.config import GlobalLayer
-from owlbear_delivery_next.state_store import layers, registry, settings_carry, spend_ledger
+from owlbear_delivery_next.state_store import layers, registry, spend_ledger
 from owlbear_delivery_next.state_store.curation_runs import FolderRun, Runs
 from owlbear_delivery_next.state_store.store import Store, update_layer
 
@@ -1194,7 +1194,7 @@ def curator(root: Path, **changes) -> None:
     """
     shared = DataRepo(root)
     if not shared.global_path.exists():
-        settings_carry.carry(shared)
+        shared.global_path.write_text(carried.layer().model_dump_json())
 
     def change(glob: GlobalLayer) -> GlobalLayer:
         agent = glob.agents.get("curator", config.Agent()).model_copy(update=changes)
@@ -1204,7 +1204,7 @@ def curator(root: Path, **changes) -> None:
 
 
 def test_grant_reads_current_settings_and_manual_takeover_bypasses_pause_and_off_not_fences(repo, monkeypatch) -> None:
-    settings_carry.carry(DataRepo(repo))
+    DataRepo(repo).global_path.write_text(carried.layer().model_dump_json())
     written = []
     real = layers.atomic_write
     monkeypatch.setattr(layers, "atomic_write", lambda path, text: (written.append(path), real(path, text)))
@@ -1283,7 +1283,7 @@ def test_the_curator_session_starts_subagents_only_as_its_role_setting_allows(re
 
 
 def test_a_curator_whose_subagent_setting_is_unset_never_starts(repo, monkeypatch) -> None:
-    settings_carry.carry(DataRepo(repo))
+    DataRepo(repo).global_path.write_text(carried.layer().model_dump_json())
     monkeypatch.setattr(config, "BASE", None)  # no built-in value may fill the unset setting
     curator(repo, subagents=None)
     job = curation.Curation(Slots(lambda: 1), shared=lambda: DataRepo(repo),

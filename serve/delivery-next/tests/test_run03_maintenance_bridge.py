@@ -21,9 +21,8 @@ from owlbear_delivery_next.local_system.slots import Slots
 from owlbear_delivery_next.machine_host import curation
 from owlbear_delivery_next.runtimes import loop_owner, maintained, sdk_adapter, sdk_teardown
 from owlbear_delivery_next.runtimes.session_result import Run
-from owlbear_delivery_next.settings import config
+from owlbear_delivery_next.settings import carried, config
 from owlbear_delivery_next.settings.config import GlobalLayer
-from owlbear_delivery_next.state_store import settings_carry
 from owlbear_delivery_next.state_store.store import update_layer
 
 OWNER = contextvars.ContextVar("owner", default="none")
@@ -284,7 +283,7 @@ def test_a_late_pid_from_a_delivered_in_bs_context_updates_only_a(tmp_path):
 def curator(root, **changes):
     """The curator role in Global, written by the production layer writer; a run's settings are never guessed."""
     if not DataRepo(root).global_path.exists():
-        settings_carry.carry(DataRepo(root))
+        DataRepo(root).global_path.write_text(carried.layer().model_dump_json())
 
     def change(glob: GlobalLayer) -> GlobalLayer:
         agent = glob.agents.get("curator", config.Agent()).model_copy(update=changes)

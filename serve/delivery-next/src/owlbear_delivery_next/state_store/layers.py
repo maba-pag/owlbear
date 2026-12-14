@@ -65,7 +65,7 @@ def parked(key: str) -> bool:
 
 def _validate[T: Record](model: type[T], data: dict) -> T:
     if issubclass(model, Layer):
-        for key in (*_PARKED_KEYS, "prefs_imported", "roles_moved"):
+        for key in (*_PARKED_KEYS, "prefs_imported", "roles_moved", "machine_moved"):
             section, dot, field = key.partition(".")
             if not dot:
                 data.pop(section, None)

@@ -276,7 +276,7 @@ def test_the_global_layer_is_saved_only_where_a_location_is_configured(store, tm
     path = tmp_path / "global" / "config.json"
     c = client(store, path, headers=AUTH)
     path.parent.mkdir()
-    path.write_text(json.dumps({"format": F, "prefs_imported": True, "roles_moved": True}))
+    path.write_text(json.dumps({"format": F, "prefs_imported": True, "roles_moved": True, "machine_moved": True}))
     got = c.get("/api/next/config").json()
     assert (got["global"], got["global_location"]) == ({"format": F, "prefs": None,
                                                          "agents": {}, "widths": None,
@@ -287,8 +287,7 @@ def test_the_global_layer_is_saved_only_where_a_location_is_configured(store, tm
                                                          "github_account": None,
                                                          "sessions": None,
                                                          "curator_threshold": None, "memory": None,
-                                                         "machine": None,
-                                                         "machine_moved": None},
+                                                         "machine": None},
                                                         True)  # fmt: skip
     data = c.put("/api/next/config/global", json={"rev": got["global_rev"], "layer": {"format": F, "data": {}}})
     assert data.status_code == 422  # test preparation is a project setting (TD-96)
@@ -297,7 +296,7 @@ def test_the_global_layer_is_saved_only_where_a_location_is_configured(store, tm
     assert r.status_code == 200
     stored = json.loads(path.read_text())
     assert stored["pr_marker"] is False
-    assert not {"prefs_imported", "roles_moved"} & stored.keys()
+    assert not {"prefs_imported", "roles_moved", "machine_moved"} & stored.keys()
     s = r.json()["settings"]
     assert (s["pr_marker"], s["agents"]["builder"]["model"], s["sources"]["agents.builder.model"]) == (
         False, "g-1", "global"

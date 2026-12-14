@@ -93,11 +93,6 @@ class Machine(Record):
     resumed_at: datetime | None = None
     settings: Settings = Field(default_factory=Settings)  # each unset inherits Global's
     active: str = ""  # the highest version ever active here: never backwards (self-update build §4)
-    settings_moved: bool = False  # its settings were moved into Global once, so it follows Global (2026-10-23)
-    settings_moving: Settings | None = None  # the values a move took, kept across its retries until it is done
-    settings_pending: str = ""  # why the carry or the move is not done yet; shown on the Settings page
-    global_written: list[str] = Field(default_factory=list)  # the digest of the last carry or move write to Global,
-    # kept until both are published
 
     @model_validator(mode="before")
     @classmethod
@@ -109,11 +104,12 @@ class Machine(Record):
         if not isinstance(data, dict):
             return data
         data = dict(data)
+        for key in ("settings_moved", "settings_moving", "settings_pending", "global_written"):
+            data.pop(key, None)
         old = isinstance(found := data.get("format", 1), int) and found < BUDGETS_GONE
-        for section in ("settings", "settings_moving"):
-            if isinstance(values := data.get(section), dict):
-                kept = {key: value for key, value in values.items() if key not in PARKED_MACHINE_KEYS}
-                data[section] = _budgets_dropped(kept) if old else kept
+        if isinstance(values := data.get("settings"), dict):
+            kept = {key: value for key, value in values.items() if key not in PARKED_MACHINE_KEYS}
+            data["settings"] = _budgets_dropped(kept) if old else kept
         return data
 
 

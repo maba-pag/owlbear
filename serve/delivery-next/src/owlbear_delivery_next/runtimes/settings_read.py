@@ -132,8 +132,8 @@ class Reader:
         glob = None
         if shared is not None:
             try:
-                refused = settings_carry.sync(shared, registry.load().global_written)
-            except (data_repo.DataRepoError, registry.RegistryError) as exc:
+                refused = settings_carry.sync(shared)
+            except data_repo.DataRepoError as exc:
                 refused = failure(exc)
             missed += [(str(shared.root), refused)] if refused else []
             self.ledger.begin()  # a save from here on is taken over the snapshot; one pulled beside it shows next read

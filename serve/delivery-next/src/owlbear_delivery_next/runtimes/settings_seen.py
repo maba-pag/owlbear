@@ -68,7 +68,7 @@ def flatten(layer: Layer | None) -> dict[str, str]:
     """A layer's set values, keyed as the Settings page names them (``agents.builder.model``, ``machine.channel``)."""
     out: dict[str, str] = {}
     for key, value in (layer.model_dump(mode="json", exclude_none=True) if layer else {}).items():
-        if key in {"format", "machine_moved"}:  # receipts, not settings
+        if key == "format":
             continue
         if key == "agents":
             out |= {f"agents.{role}.{field}": _text(v) for role, agent in value.items() for field, v in agent.items()}

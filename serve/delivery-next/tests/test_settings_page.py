@@ -21,7 +21,7 @@ from owlbear_delivery_next.machine_host import versions
 from owlbear_delivery_next.runtimes import model_choices, settings_read, settings_seen
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
-from owlbear_delivery_next.state_store import machine_settings, registry, settings_carry
+from owlbear_delivery_next.state_store import machine_settings, registry
 from owlbear_delivery_next.state_store.store import MACHINE_SETTINGS, Store, read_layer
 
 from .test_config_api import offered_model, prices
@@ -144,15 +144,9 @@ def local_store(tmp_path: Path, monkeypatch) -> Store:
 @pytest.fixture
 def store(tmp_path: Path, shared_repo, monkeypatch) -> Store:
     monkeypatch.setenv(data_repo.VIEW, str(shared_repo[0]))
-    _git(shared_repo[0], "commit", "--allow-empty", "-m", settings_carry.MESSAGE)
-    _git(shared_repo[0], "push")
     settings_sources(monkeypatch)
     repo = clone(tmp_path / "this-project", origin="https://github.com/acme/this-project.git")
     registry.register(repo)
-    with registry.locked():
-        machine = registry.load()
-        machine.settings_moved = True
-        registry.save(machine)
     return Store.open(repo)
 
 

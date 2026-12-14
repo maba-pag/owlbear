@@ -119,26 +119,15 @@ class Machine:
             self.total = machine_settings.current().sessions or 0
         return self.total
 
-    def carry(self) -> None:
-        """Carry today's built-in settings into Global once, then move this machine's own settings and clear them here.
-
-        The first machine's move fills Global's machine settings; so every machine follows Global (the owner,
-        2026-10-23). Both run on a current checkout. Until they are done, why is kept for the Settings page and the
-        next start tries again; this machine keeps its own values meanwhile.
-        """
+    def catch_up_settings(self) -> None:
+        """Bring the shared repository current at startup and log any refusal."""
         try:
-            why = _switched(self.say)
-        except Exception as exc:  # noqa: BLE001 - the projects load either way; their steps say what is unset
-            why = f"the settings carry failed: {failure(exc)}"
+            shared = data_repo.locate()
+            why = settings_carry.sync(shared) if shared is not None else ""
+        except Exception as exc:  # noqa: BLE001 - projects load even if settings catch-up fails
+            why = failure(exc)
         if why:
-            self._pending(why)
-        else:
-            _pending("")
-
-    def _pending(self, why: str) -> None:
-        """Keep why the carry or the move is not done, and say it; tried again at the next start."""
-        _pending(why)
-        self.say(f"settings: {why}; tried again at the next start")
+            self.say(f"settings: the shared repository could not be brought current: {why}")
 
     def say(self, text: str) -> None:
         """Write one line to the machine host's log."""
@@ -186,9 +175,9 @@ class Machine:
     def load_all(self) -> None:
         """Load every registered project; one that fails is listed with its reason.
 
-        First, once, today's built-in settings go into the shared repository's Global layer (2026-10-23).
+        First bring the shared repository current.
         """
-        self.carry()
+        self.catch_up_settings()
         with self.lock:
             for entry in registry.load().projects:
                 self._load(entry)
@@ -388,68 +377,3 @@ class Machine:
         self.checks.drain()  # says itself when a check did not end
         self.reads.drain()  # a running read ends first; the stop is already set
         self.say("stopped: every project closed")
-
-
-def _moving() -> registry.Settings:
-    """The values this machine's move takes: chosen at its first try, kept until it is done."""
-    with registry.locked():
-        machine = registry.load()
-        if machine.settings_moving is None:
-            machine.settings_moving = machine.settings
-            registry.save(machine)
-        return machine.settings_moving
-
-
-def _switched(say: Callable[[str], None]) -> str:
-    """The carry and this machine's move, each once and silently; why not, else ''.
-
-    D-01M5MZKEPWNASF6X3CNF4FEWZH for the carry and the move.
-    """
-    shared, state = data_repo.locate(), registry.load()
-    if shared is None:
-        return ""  # without Global this machine keeps its own values
-    why = settings_carry.sync(shared, state.global_written)  # every start: Global as the other machines left it
-    settled = state.settings_moved and not state.global_written  # no write of this machine's waits to be reconciled
-    if settled and not settings_carry.due(shared):
-        if why:
-            say(f"settings: the shared repository could not be brought current: {why}")
-        return ""
-    if why:
-        return f"the shared repository could not be brought current: {why}"
-    if settings_carry.due(shared) and (notice := settings_carry.carry(shared, _written)):
-        return f"carrying the built-in values into Global: {notice}"
-    if not state.settings_moved and (notice := _move(shared, say)):
-        return notice
-    return ""
-
-
-def _move(shared: data_repo.DataRepo, say: Callable[[str], None]) -> str:
-    """Move this machine's settings into Global, then clear those still as they were; why not, else ''."""
-    local = _moving()
-    if notice := settings_carry.move(shared, local, _written):
-        return f"moving this machine's settings into Global: {notice}"
-    with registry.locked():
-        machine = registry.load()
-        since = {k: v for k, v in machine.settings.model_dump().items() if v != getattr(local, k)}
-        machine.settings = registry.Settings.model_validate(since)  # what the owner saved since stays
-        machine.settings_moved, machine.settings_moving = True, None
-        registry.save(machine)
-    say("settings: this machine's settings moved into Global; it follows Global's from now on")
-    return ""
-
-
-def _pending(why: str) -> None:
-    """Keep why the carry or the move is not done for the Settings page; empty once both are."""
-    with registry.locked():
-        machine = registry.load()
-        if machine.settings_pending != why or (not why and machine.global_written):
-            machine.settings_pending, machine.global_written = why, machine.global_written if why else []
-            registry.save(machine)
-
-
-def _written(digest: str) -> None:
-    """Keep the digest of what the carry or the move wrote to Global, so a later start knows that write as its own."""
-    with registry.locked():
-        machine = registry.load()
-        machine.global_written = [digest]  # the last write: what an unsaved Global may hold as this machine's own
-        registry.save(machine)
