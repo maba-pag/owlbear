@@ -1176,7 +1176,7 @@ def rates(page: Page):
 
 @pytest.mark.browser
 @pytest.mark.timeout(120)
-def test_a_layer_that_does_not_read_still_shows_the_read(store, monkeypatch, pds) -> None:
+def test_an_unread_layer_names_its_file_and_failed_models_keep_the_last_list(store, monkeypatch, pds) -> None:
     _layered(store, monkeypatch, {"agents": {"builder": {"model": "m1"}}}, {})
     monkeypatch.setattr(
         model_choices, "_read", lambda: [offered_model("m1", ["low", "medium"], tiers=prices(200_000, 7, 15))]
@@ -1372,7 +1372,7 @@ def test_settings_say_why_the_old_runtime_stays_whole(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.browser
-def test_settings_show_a_failed_source_the_models_and_global_s_machine_settings_whole(
+def test_settings_show_failed_models_and_global_s_machine_settings_whole(
     tmp_path: Path, monkeypatch, pds, whole_error
 ) -> None:
     a = registry.register(clone(tmp_path / "alpha"))

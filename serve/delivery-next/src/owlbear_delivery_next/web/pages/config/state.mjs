@@ -137,10 +137,10 @@ async function reveal(target) {
   owner.abort();
 }
 
-// Apply arrived models only after the save and once no setting holds the focus.
+// Render, applying arrived models only once no setting holds the focus, so they never replace the control in use.
 export function showIdle() {
   const using = document.activeElement?.closest?.("main [data-key]");
-  if (!using && !state.saving && page.arrived) {
+  if (!using && page.arrived) {
     [state.offered, state.modelsNote, page.arrived] = [page.arrived.offered, page.arrived.note, null];
   }
   show();

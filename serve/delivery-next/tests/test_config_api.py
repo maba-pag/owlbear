@@ -575,7 +575,7 @@ def test_a_failed_model_read_keeps_the_last_list_and_says_why(store, monkeypatch
     assert ([m["id"] for m in got["models"]], got["error"], len(calls)) == (["m2"], "", 4)
 
 
-def test_a_read_whose_layer_does_not_read_still_says_what_it_read(store, monkeypatch):
+def test_the_models_are_listed_while_a_layer_does_not_read(store, monkeypatch):
     counted(monkeypatch, "m1")
     c = client(store, headers=AUTH)
     assert [m["id"] for m in c.get("/api/next/config/models").json()["models"]] == ["m1"]

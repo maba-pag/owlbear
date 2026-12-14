@@ -92,7 +92,7 @@ def publish(clone: Path, rel: str, text: str) -> None:
     git(clone, "push", "-q")
 
 
-def test_a_settings_save_is_not_noticed_but_a_key_pulled_during_it_is(shared, tmp_path):
+def test_a_global_save_takes_in_a_key_another_machine_pushed_meanwhile(shared, tmp_path):
     def written(**fields: object) -> str:  # as every machine writes Global: one line per field
         return GlobalLayer.model_validate({"format": CONFIG_FORMAT, **fields}).model_dump_json(indent=1)
 
