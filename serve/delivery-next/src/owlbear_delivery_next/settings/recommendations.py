@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from owlbear_memory.recommended import CURATOR_THRESHOLD, OUTSTANDING_BOOST, PREFLIGHT_CAP
+
 from owlbear_delivery_next.change_contracts.round_records import RoundPolicy
 from owlbear_delivery_next.github import account
 from owlbear_delivery_next.github.provider import MergeMethod
@@ -64,11 +66,11 @@ def page() -> dict[str, object]:
         load_user_memory=False,
         github_account=account.REPOSITORY_OWNER,
         sessions=2,
-        curator_threshold=95,
+        curator_threshold=CURATOR_THRESHOLD,
         memory=MemoryValues(  # what the code held before these became settings; the budget fits a list of titles
-            outstanding_boost=0.1,
+            outstanding_boost=OUTSTANDING_BOOST,
             purge_days=30,
-            preflight_cap=5,
+            preflight_cap=PREFLIGHT_CAP,
             preflight_budget=8000,
         ),
         prefs=Prefs(

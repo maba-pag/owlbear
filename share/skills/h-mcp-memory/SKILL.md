@@ -41,7 +41,7 @@ deduplicates and assigns relevance scope. Reviewers stay mutation-free and retur
 | `approve_memory` | `curated -> approved`; the Memory page's action, not an agent's |
 | `commit_memory_batch` | Commit reviewed non-pending entries for one `curation` or `review` session |
 | `make_global` | Move a curated or approved entry into Global memory, record its project as `origin` (TD-292), and commit both paths |
-| `curation_threshold` | The confidence in percent at or above which the curator acts alone (TD-400); `null` with an `error` when the global settings hold none, and then it acts on nothing alone |
+| `curation_threshold` | The confidence in percent at or above which the curator acts alone: Global's value or 95. On a read or validation failure, `threshold` is `null` and the curator skips each entry with the error |
 
 ### Curator folders
 
@@ -176,7 +176,7 @@ content not yet seen.
 - Delivery's `owlbear-curator` role runs curation from the Maintenance page's Curate now, after a
   merge and when OwlBear is idle, one memory folder per session, and reports each entry there; the
   user reviews pending entries on the Memory page.
-  At or above `curation_threshold()` the curator acts alone, Make global
+  The curator reads `curation_threshold()` once. At or above it the curator acts alone, Make global
   included; below it, it skips the entry and leaves it pending.
 - The machine's run record keeps the pending revisions seen, the last successful source commit and the stored
   lesson IDs still to check. Those IDs wait for the next run; they do not start one.
@@ -263,6 +263,8 @@ tombstone of one) in either tool carries `challenges`, each with the challenging
   `Revision: {revision}`, then the body. Contested blocks add
   `State: contested` and one `Challenge task:` line per challenge. No other metadata is shown.
 - A blank, omitted, `*` or unknown `agent` is not an error: it gets universal-only guidance.
+- Recall uses Global's outstanding boost and read cap, or 0.1 and 5 lessons without overrides. The read cap
+  guides how many lesson bodies to read; it does not limit the list.
 
 Delivery's new step conversations start with "Lessons from earlier runs", a list of titles and IDs under the
 same eligibility and ranking rules. The read cap tells the agent how many bodies to read; the character budget
