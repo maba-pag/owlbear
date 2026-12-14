@@ -52,14 +52,14 @@ def test_global_memory_adds_only_the_ids_the_project_does_not_hold() -> None:
     assert [(e.title, where) for e, where in found] == [("mine", "project"), ("Lesson 2", "global")]
 
 
-def test_the_ranking_is_specificity_then_score_then_recency_then_id() -> None:
+def test_the_ranking_is_specificity_then_score_then_creation_date_then_id() -> None:
     late = "2026-10-05T10:00:00+02:00"
     found = [
         (entry(1, scope_agents=["*"], confidence=1.0), "project"),  # every agent's: after all of the role's own
         (entry(2, confidence=0.7), "global"),  # the role's own in Global memory: after the project's
-        (entry(3, confidence=0.8), "project"),
+        (entry(3, confidence=0.8, updated_at="2026-10-06T10:00:00Z"), "project"),
         (entry(4, confidence=0.9), "project"),  # higher score first
-        (entry(5, confidence=0.8, updated_at=late), "project"),  # same score: the more recent first
+        (entry(5, confidence=0.8, created_at=late, updated_at=late), "project"),  # the newest lesson first
         (entry(6, scope_agents=["*", "builder"]), "project"),  # names the role: specific
         (entry(7, scope_agents=["*"]), "global"),
     ]
@@ -68,14 +68,15 @@ def test_the_ranking_is_specificity_then_score_then_recency_then_id() -> None:
     assert ids(selection.ranked(list(reversed(found)), "builder", outstanding_boost=BOOST)) == expected
 
 
-def test_the_ranking_uses_the_boost_and_ignores_the_stored_score_and_unremarkable_count() -> None:
+def test_the_ranking_uses_weighted_votes_and_ignores_the_stored_score() -> None:
     found = [
-        (entry(1, unremarkable_count=5, score=9.0), "project"),
+        (entry(1, didnt_use_count=5, score=9.0), "project"),
         (entry(2, score=5.0), "project"),
         (entry(3, outstanding_count=2, score=0.0), "project"),
-    ]  # the stored scores say 1, 2, 3
-    assert ids(selection.ranked(found, "builder", outstanding_boost=BOOST)) == [3, 1, 2]
-    assert ids(selection.ranked(found, "builder", outstanding_boost=0.0)) == [1, 2, 3]
+        (entry(4, unremarkable_count=5, score=0.0), "project"),
+    ]
+    assert ids(selection.ranked(found, "builder", outstanding_boost=BOOST)) == [3, 4, 2, 1]
+    assert ids(selection.ranked(found, "builder", outstanding_boost=0.0)) == [1, 2, 3, 4]
 
 
 def test_whole_lines_skip_what_does_not_fit_and_leave_nothing_unaccounted_for() -> None:

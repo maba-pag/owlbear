@@ -212,17 +212,18 @@ for consumers that need to read or mutate memory entries.
 engine = MemoryEngine(memory_dir)  # memory_dir created if absent
 ```
 
-#### `compute_score(confidence, outstanding_count, outstanding_boost) → float`
+#### Recall score
 
-Computes a memory entry score:
+`compute_score(confidence, outstanding_count, unremarkable_count, didnt_use_count, outstanding_boost)` returns:
 
 ```text
-score = confidence + (outstanding_count × outstanding_boost)
+score = confidence + outstanding_boost × (outstanding_count + unremarkable_count / 10 − didnt_use_count / 50)
 ```
 
 `entry_score(entry, outstanding_boost)` applies the formula to an entry. Both functions take the boost from
 Global settings and are exported from the `owlbear_memory` package. The shared ranking uses this score to
-order lesson lists; agents choose which lessons to read by ID.
+order lesson lists, with the newest creation date first on a tie, then entry ID. Agents choose which lessons to
+read by ID.
 
 #### `validate_scope_agents(value: list[str]) → list[str]`
 

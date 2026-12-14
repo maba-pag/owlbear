@@ -682,8 +682,8 @@ and for the old instructions, agent files, release analysis skill and surviving 
 A step's first message held the bodies of the highest-ranked lessons up to the cap, and `recall_memory` returned
 ranked lesson bodies with explore and challenge slots and a default limit. An unremarkable rating lowered the
 score and a lesson went stale once its unused ratings passed a factor. The five settings for the penalty, stale
-factor, default limit and two kinds of slots were parked. Lesson lists and reading by ID replace body selection,
-and ranking uses a score without the penalty or a stale rule.
+factor, default limit and two kinds of slots were parked. At that cut, lesson lists and reading by ID replaced
+body selection, and ranking stopped using the old penalty and stale rule.
 
 Tag: `parked/memory-ranked-recall`, the last commit on `main` containing the subsystem before it was parked.
 

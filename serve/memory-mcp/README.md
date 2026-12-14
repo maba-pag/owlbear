@@ -4,7 +4,7 @@ MCP server for agent institutional memory. Agents save observed procedural or to
 `Seen: <place>` line (see [lesson content rules](../../share/skills/h-memory-structure/SKILL.md)). The curator checks
 entries against the project's source before scoping and promoting them; the human operator approves. Approved,
 curated and contested lesson titles appear in the first message of a Delivery step or in `recall_memory` without
-`ids`. The shared ranking policy uses confidence plus the outstanding rating boost for each outstanding rating.
+`ids`. Recall and Delivery's lesson lists use the same [recall score](../memory/README.md#recall-score).
 Agents choose from the list and read full lessons with `recall_memory(ids=...)`.
 
 Storage is file-based: each entry is a markdown file with YAML frontmatter in the memory store that

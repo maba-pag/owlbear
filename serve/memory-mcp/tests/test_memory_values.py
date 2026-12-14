@@ -212,9 +212,9 @@ async def test_a_changed_setting_applies_to_the_next_request_of_the_same_server(
 
 
 def competing(folder: Path) -> None:
-    """Two candidates whose order changes when the boost exceeds 0.2."""
-    seed(folder, 5, "rated", confidence=0.8, score=9.0, outstanding_count=2)
-    seed(folder, 6, "confident", confidence=1.0, score=0.1, outstanding_count=1)
+    """Two candidates whose order changes between boosts of 0.1 and 0.15."""
+    seed(folder, 5, "rated", confidence=0.8, score=9.0, outstanding_count=2, unremarkable_count=3)
+    seed(folder, 6, "confident", confidence=1.0, score=0.1, outstanding_count=1, didnt_use_count=10)
 
 
 @pytest.mark.asyncio
@@ -222,6 +222,7 @@ def competing(folder: Path) -> None:
     ("boost", "order"),
     [
         (0.1, ["confident", "rated"]),
+        (0.15, ["rated", "confident"]),
         (0.3, ["rated", "confident"]),
     ],
 )

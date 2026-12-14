@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 from owlbear_memory import MemoryEngine, MemoryEntry, MemoryState, entry_score, storage
-from owlbear_memory.engine import compute_score
 from owlbear_memory.errors import ConcurrencyError
 from owlbear_memory.models import ChallengeRecord
 
@@ -57,7 +56,6 @@ def _make_approved_entry(  # noqa: PLR0913, PLR0917
     challenge_task_ids: list[str] | None = None,
 ) -> MemoryEntry:
     agents = scope_agents if scope_agents is not None else [_AGENT]
-    score = compute_score(confidence, outstanding_count, _BOOST)
     approved_at = _TS_APPROVED if state == MemoryState.APPROVED else None
     entry = MemoryEntry(
         id=entry_id,
@@ -74,7 +72,7 @@ def _make_approved_entry(  # noqa: PLR0913, PLR0917
         outstanding_count=outstanding_count,
         unremarkable_count=unremarkable_count,
         didnt_use_count=didnt_use_count,
-        score=score,
+        score=confidence,
     )
     if challenge_task_ids:
         entry.challenges = [
@@ -127,7 +125,7 @@ class TestMemoryVotingLifecycle:
     async def test_ratings_persist_reorder_replay_and_follow_content_revision(self, tmp_path: Path) -> None:
         # Rated lesson has the larger ID and lower confidence: neither ID nor legacy score can rank it first.
         rated = _make_approved_entry(_ID_SCORE_B, "Rated lesson", confidence=0.7)
-        competitor = _make_approved_entry(_ID_SCORE_A, "Competitor", confidence=0.8)
+        competitor = _make_approved_entry(_ID_SCORE_A, "Competitor", confidence=0.905)
         for entry in (rated, competitor):
             _write_entry(tmp_path, entry)
         engine = MemoryEngine(tmp_path)
@@ -147,7 +145,7 @@ class TestMemoryVotingLifecycle:
             }
         persisted = MemoryEngine(tmp_path).get_entry(rated.id)
         assert (persisted.outstanding_count, persisted.unremarkable_count, persisted.didnt_use_count) == (2, 1, 1)
-        assert entry_score(persisted, _BOOST) == pytest.approx(0.7 + 2 * 0.1)
+        assert entry_score(persisted, _BOOST) == pytest.approx(0.908)
         assert persisted.score == rated.score == 0.7
         assert persisted.updated_at != rated.updated_at
         assert persisted.revision == rated.revision
