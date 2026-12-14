@@ -81,8 +81,9 @@ address; `owlbear status` prints it again. OwlBear listens only on this Mac's lo
 free port it picks at start. If the login item already started it, it runs paused: the bar at the top
 says **Delivery is paused**; press **Resume** so your Changes advance.
 
-If you keep project settings, agent memory and the backlog in a shared settings repository, set it
-now, before adding projects; skip this otherwise:
+To share project and Global settings, agent memory and the backlog, set up a shared settings repository
+before adding projects. If you skip this, you can still edit local project settings, but the seven
+[machine settings](operating-owlbear.md#the-shared-settings-repository) use the recommendations and cannot be changed.
 
 ```shell
 owlbear data https://github.com/OWNER/SETTINGS.git

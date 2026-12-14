@@ -8,7 +8,7 @@ OwlBear installs once per Mac. Each teammate installs it on their own Mac and ad
 of the project on its pages; there is no packaging step, cloning OwlBear is the installation.
 
 Teammates and machines share one thing: a **shared settings repository**, a Git repository that
-holds project settings, agent memory and the backlog. Each machine keeps its own clone of it in
+holds project and Global settings, agent memory and the backlog. Each machine keeps its own clone of it in
 `~/.owlbear/data`, made by `owlbear data URL`; OwlBear commits and pushes every save there.
 
 ## Prerequisites
@@ -39,7 +39,8 @@ Follow the setup guide's [Quick Start](setup-guide.md#quick-start) steps 1 to 3.
 
 ### 3. Point OwlBear at the shared settings repository
 
-Skip this step if your team does not use one.
+Skip this step if your team does not use one. You can still edit local project settings, but the seven
+[machine settings](operating-owlbear.md#the-shared-settings-repository) use the recommendations and cannot be changed.
 
 ```shell
 owlbear data https://github.com/OWNER/SETTINGS.git
@@ -57,8 +58,9 @@ Follow the setup guide's [Quick Start](setup-guide.md#quick-start) steps 4 and 5
 `~/Dev/my-project`.
 
 **Expected result:** the project is listed as `loaded` by `owlbear status`, and its Changes page
-shows no **Setup required** note. Setup finds the project's folder in the shared settings
-repository by the repository's identity, so every teammate's clone uses the same settings.
+shows no **Setup required** note. When sharing is set up, setup finds the project's folder by the repository's
+identity, so every teammate's clone uses the same project settings. The memory server is offered only when the
+shared settings repository holds a folder for the project.
 
 ---
 
