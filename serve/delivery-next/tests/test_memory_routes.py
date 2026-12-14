@@ -155,7 +155,7 @@ def deleted_days_ago(folder: Path, title: str, days: int, *, category: MemoryCat
 
 def owner_holds(root: Path, **values: object) -> None:
     """The owner's memory values in the shared repository's global settings."""
-    (root / "config.json").write_text(json.dumps({"format": 21, "memory": values}))
+    (root / "config.json").write_text(json.dumps({"format": config.CONFIG_FORMAT, "memory": values}))
 
 
 def test_purge_applies_the_owners_age_unless_one_is_sent_and_the_page_is_told_it(shared):

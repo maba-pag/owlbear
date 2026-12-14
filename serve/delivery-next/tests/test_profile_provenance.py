@@ -389,7 +389,6 @@ def _legacy_named_recheck(shared, tmp_path, monkeypatch, raw, pr):
     observed = raw.entries[profile.DECLARED]
     binding = hashlib.sha256(json.dumps([observed.state, observed.value, observed.evidence]).encode()).hexdigest()
     payload = raw.model_dump(mode="json")
-    payload["format"] = 5
     payload["entries"][profile.DECLARED] = {
         "state": "known",
         "value": "lint",
@@ -399,7 +398,7 @@ def _legacy_named_recheck(shared, tmp_path, monkeypatch, raw, pr):
     target = shared / "shop-site" / profile_share.PROFILE
     target.parent.mkdir()
     target.write_text(json.dumps(payload))
-    assert DataRepo(shared).publish(target, "fixture format-5 profile") == ""
+    assert DataRepo(shared).publish(target, "fixture profile with legacy CI evidence") == ""
     repo = clone(tmp_path, "fresh-shop")
     store = Store.open(repo)
     saved = store.read_profile()
@@ -461,7 +460,6 @@ def _legacy_exact_recheck(shared, tmp_path, monkeypatch, pr):
     raw = profile.detect(repo, gh, None)
     assert raw.entries[profile.DECLARED].ci_checks == (exact,)
     payload = raw.model_dump(mode="json")
-    payload["format"] = 5
     for key in (profile.DECLARED, profile.REQUIRED):
         observed = raw.entries[key]
         legacy = ", ".join(observed.ci_checks) or "none"
@@ -473,7 +471,7 @@ def _legacy_exact_recheck(shared, tmp_path, monkeypatch, pr):
         }
     target = shared / "shop-site" / profile_share.PROFILE
     target.write_text(json.dumps(payload))
-    assert DataRepo(shared).publish(target, "fixture matching format-5 names") == ""
+    assert DataRepo(shared).publish(target, "fixture matching legacy CI names") == ""
     fresh_repo = tmp_path / "exact-fresh"
     git(tmp_path, "clone", "-q", str(repo), str(fresh_repo))
     git(fresh_repo, "remote", "set-url", "origin", "git@github.com:acme/shop-site.git")

@@ -19,7 +19,7 @@ from owlbear_delivery_next.github.provider import ProviderError
 from owlbear_delivery_next.impeccable.detector import DetectorError
 from owlbear_delivery_next.local_system.data_repo import DataRepoError
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
-from owlbear_delivery_next.settings import migrations, profile
+from owlbear_delivery_next.settings import profile
 from owlbear_delivery_next.state_store import github_writer, profile_authority
 from owlbear_delivery_next.state_store.database import StoreError
 from owlbear_delivery_next.state_store.layers import _parse
@@ -219,7 +219,7 @@ def _keep_local(store: Store, prof: Profile) -> None:
 def _read(source: Path) -> Profile:
     from owlbear_delivery_next.state_store.store import _load  # noqa: PLC0415 - the store imports this module
 
-    return _load(source, Profile, PROFILE_FORMAT, migrations.PROFILE)
+    return _load(source, Profile, PROFILE_FORMAT)
 
 
 def _local(store: Store) -> dict[str, ProfileEntry]:
@@ -233,7 +233,7 @@ def _local(store: Store) -> dict[str, ProfileEntry]:
         raise StoreError(msg) from exc
     try:
         with os.fdopen(fd, encoding="utf-8") as source:
-            local = _parse(source.read(), "profile.local", Profile, PROFILE_FORMAT, migrations.PROFILE)
+            local = _parse(source.read(), "profile.local", Profile, PROFILE_FORMAT)
     except (OSError, UnicodeError) as exc:
         msg = f"this clone's profile facts are unreadable: {overlay}: {failure(exc)}"
         raise StoreError(msg) from exc
@@ -244,7 +244,7 @@ def _local(store: Store) -> dict[str, ProfileEntry]:
 
 
 def _stage(store: Store, prof: Profile) -> Path:
-    prof = _parse(prof.model_dump_json(), "profile", Profile, PROFILE_FORMAT, migrations.PROFILE)
+    prof = _parse(prof.model_dump_json(), "profile", Profile, PROFILE_FORMAT)
     target = path(store)
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(target, _shared_part(prof).model_dump_json(indent=1))

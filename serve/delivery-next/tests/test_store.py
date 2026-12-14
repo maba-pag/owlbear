@@ -189,9 +189,14 @@ def test_profile_has_its_own_format_gate(store, monkeypatch):
     written = json.loads(path.read_text())
     assert retired.keys().isdisjoint(written)
     assert written["entries"]["rules"]["evidence"] == "HTTP 403"
-    monkeypatch.setattr(store_mod.profile_share, "PROFILE_FORMAT", PROFILE_FORMAT + 1)
-    with pytest.raises(StoreError, match="cannot be migrated"):
+    path.write_text(json.dumps(written | {"format": 5}))
+    with pytest.raises(StoreError) as old:
         store.read_profile()
+    assert str(old.value) == (
+        "state of profile cannot be migrated to format 6: unsupported format 5; "
+        "OwlBear v2.56 is the last version that reads it"
+    )
+    path.write_text(json.dumps(written))
     monkeypatch.setattr(store_mod.profile_share, "PROFILE_FORMAT", PROFILE_FORMAT - 1)
     with pytest.raises(FormatTooNewError):
         store.read_profile()
@@ -209,15 +214,6 @@ def test_a_saved_profile_whose_format_is_not_an_integer_is_unreadable_and_kept(s
     with pytest.raises(StoreError, match="state of profile is unreadable"):
         store.read_profile()
     assert path.read_bytes() == before
-
-
-def test_a_saved_format_4_profile_migrates_to_the_current_format(store):
-    store.write_profile(Profile(version=2, entries={"rules": ProfileEntry(state="unknown", evidence="HTTP 403")}))
-    path = profile_share.path(store)
-    path.write_text(json.dumps(json.loads(path.read_text()) | {"format": 4, "runtime": "vscode"}))
-    migrated = store.read_profile()
-    assert (migrated.format, migrated.entries["rules"].state) == (PROFILE_FORMAT, "unknown")
-    assert "runtime" not in migrated.model_dump()
 
 
 @pytest.mark.parametrize("fmt", NON_INTEGER_FORMATS)

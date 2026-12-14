@@ -12,11 +12,12 @@ from owlbear_delivery_next.commands import cli
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github.provider import MergeMethod
 from owlbear_delivery_next.local_system.data_repo import DataRepo
-from owlbear_delivery_next.settings import migrations, profile, roles
-from owlbear_delivery_next.settings.config import CONFIG_FORMAT, Layer, Prefs
+from owlbear_delivery_next.settings import profile, roles
+from owlbear_delivery_next.settings.config import Layer, Prefs
 from owlbear_delivery_next.state_store.store import (
     FormatTooNewError,
     Store,
+    StoreError,
     _parse,
     read_layer,
     update_layer,
@@ -60,25 +61,30 @@ def test_the_profile_command_refuses_a_moved_preference_cleanly_and_records_noth
 
 
 @pytest.mark.parametrize(
-    ("model", "producer", "reader", "forward"),
+    ("model", "producer", "reader"),
     [
-        (Layer, 24, 23, migrations.CONFIG),
-        (Layer, 23, 22, migrations.CONFIG),
-        (Profile, 6, 5, migrations.PROFILE),
-        (Profile, 5, 4, migrations.PROFILE),
+        (Layer, 24, 23),
+        (Layer, 23, 22),
+        (Profile, 6, 5),
+        (Profile, 5, 4),
     ],
     ids=["config-24-reader-23", "config-23-reader-22", "profile-6-reader-5", "profile-5-reader-4"],
 )
-def test_newer_config_or_profile_payload_is_refused_by_version_gate(model, producer, reader, forward):
+def test_newer_config_or_profile_payload_is_refused_by_version_gate(model, producer, reader):
     data = Layer(prefs=Prefs(ci_poll_seconds=20)) if model is Layer else Profile()
     raw = data.model_copy(update={"format": producer}).model_dump_json()
     with pytest.raises(FormatTooNewError):
-        _parse(raw, model.__name__, model, reader, forward)
+        _parse(raw, model.__name__, model, reader)
 
 
-def test_an_older_settings_file_keeps_its_data_when_it_migrates_forward():
-    old = json.dumps({"format": CONFIG_FORMAT - 1, "widths": [1280, 1600]})
-    got = _parse(old, "config", Layer, CONFIG_FORMAT, migrations.CONFIG)
-    assert got.format == CONFIG_FORMAT
-    assert got.widths == [1280, 1600]
-    assert got.prefs is None
+def test_an_older_settings_file_names_the_last_reader(tmp_path):
+    path = tmp_path / "config.json"
+    old = json.dumps({"format": 22, "widths": [1280, 1600]})
+    path.write_text(old)
+    with pytest.raises(StoreError) as refused:
+        read_layer(path, Layer)
+    assert str(refused.value) == (
+        "state of config cannot be migrated to format 23: unsupported format 22; "
+        "OwlBear v2.56 is the last version that reads it"
+    )
+    assert path.read_text() == old

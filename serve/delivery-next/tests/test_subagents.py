@@ -1,7 +1,6 @@
 """Built-in subagents (TD-129, TD-374..TD-377): monitoring per subagent and each role's switch, by event replay."""
 
 import dataclasses
-import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -179,17 +178,6 @@ def test_every_role_s_switch_is_on_by_default_and_a_project_off_overrides_a_glob
         False, "project"
     )  # fmt: skip
     assert roles.subagents(resolved, StepKind.PLAN)  # another role keeps its own value
-
-
-def test_the_experiment_switch_of_format_5_is_dropped_on_read(tmp_path):
-    store = Store(tmp_path / "store")
-    path = store.config_path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"format": 5, "explore": True, "agents": {"planner": {"effort": "low"}}}))
-    layer = store.read_config()
-    assert (layer.format, layer.agents["planner"].effort, "explore" in layer.model_dump()) == (
-        config.CONFIG_FORMAT, "low", False
-    )  # fmt: skip
 
 
 def test_the_breakdown_rides_on_the_step_event_and_never_adds_to_the_spend(tmp_path):

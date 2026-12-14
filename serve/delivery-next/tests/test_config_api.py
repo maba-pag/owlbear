@@ -352,7 +352,7 @@ def test_global_round_values_are_valid_on_their_own_whatever_this_project_overri
 def test_round_values_stored_out_of_fit_show_on_the_page_to_be_fixed(store, tmp_path):
     path = tmp_path / "global" / "config.json"
     path.parent.mkdir()
-    path.write_text(json.dumps({"format": 4, "agents": {"builder": {"last_round_at": 8}}}))  # e.g. edited by hand
+    path.write_text(json.dumps({"format": F, "agents": {"builder": {"last_round_at": 8}}}))  # e.g. edited by hand
     c = client(store, path, headers=AUTH)
     got = c.get("/api/next/config").json()
     assert got["notice"].startswith("The challenge-round values in use here do not fit together (Value error, last")
@@ -368,7 +368,7 @@ def test_a_global_save_must_suit_every_project_sharing_it(tmp_path):
     for name, last in (("a", None), ("b", 6)):
         (root / name).mkdir(parents=True)
         (root / name / "config.json").write_text(
-            json.dumps({"format": 4, "agents": {"builder": {"last_round_at": last}}})
+            json.dumps({"format": F, "agents": {"builder": {"last_round_at": last}}})
         )
     (root / "broken").mkdir()
     (root / "broken" / "config.json").write_text("{")  # another project's problem, never this save's

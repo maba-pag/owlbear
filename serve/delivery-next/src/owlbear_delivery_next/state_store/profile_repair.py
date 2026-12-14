@@ -20,7 +20,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from owlbear_delivery_next.change_contracts.profile_record import PROFILE_FORMAT, Profile
 from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.local_system.storage_io import atomic_write, open_lock
-from owlbear_delivery_next.settings import migrations
 from owlbear_delivery_next.state_store import profile_share, roles_move
 from owlbear_delivery_next.state_store.database import StoreError
 from owlbear_delivery_next.state_store.layers import _parse
@@ -131,7 +130,7 @@ def _receipt(raw: bytes, receipt: Path) -> Receipt:
 
 def _embedded(raw: dict[str, Any]) -> Profile:
     """The profile a receipt embeds, read as a saved profile is: migrated forward; newer or malformed is refused."""
-    return _parse(json.dumps(raw), "the embedded profile", Profile, PROFILE_FORMAT, migrations.PROFILE)
+    return _parse(json.dumps(raw), "the embedded profile", Profile, PROFILE_FORMAT)
 
 
 @dataclasses.dataclass

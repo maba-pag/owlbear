@@ -187,7 +187,7 @@ def test_no_eligible_lessons_are_said_as_such(memory: Path) -> None:
 
 def owner_holds(memory: Path, **values: object) -> None:
     """The owner's memory values in the global file of the shared repository beside *memory*."""
-    (memory.parent.parent / "config.json").write_text(json.dumps({"format": 21, "memory": values}))
+    (memory.parent.parent / "config.json").write_text(json.dumps({"format": config.CONFIG_FORMAT, "memory": values}))
 
 
 def test_the_owners_points_decide_the_order_and_the_stored_score_ranks_nothing(memory: Path) -> None:
@@ -215,7 +215,9 @@ def test_an_unset_value_is_told_to_the_agent_and_never_stops_the_step(memory: Pa
 def test_challenge_rounds_that_do_not_combine_are_told_to_the_agent_and_never_stop_the_step(memory: Path) -> None:
     keep(memory, entry(1))
     misfit = {"max_rounds": 5, "max_findings": 10, "last_round_at": 8, "ask_owner_at": 7}  # last must be below ask
-    (memory.parent.parent / "config.json").write_text(json.dumps({"format": 21, "agents": {"builder": misfit}}))
+    (memory.parent.parent / "config.json").write_text(
+        json.dumps({"format": config.CONFIG_FORMAT, "agents": {"builder": misfit}})
+    )
     text, log = told("builder", memory)
     with pytest.raises(ValidationError) as misfits:
         config.resolve(read_layer(memory.parent.parent / "config.json", config.GlobalLayer), config.Layer())

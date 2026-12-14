@@ -230,7 +230,7 @@ def test_changed_private_source_during_repair_confirmation_is_not_overwritten(re
     newer = (
         '{"format": 1, "roles": {"planner": {"model": "p-2", "effort": "bogus"}}}'
         if store.shared
-        else '{"format": 1, "roles": {"reviewer": {"model": "r-9", "effort": "max"}}}'
+        else Profile(version=2).model_dump_json()
     )
 
     def changed_then_yes(_question: str) -> str:
@@ -1008,17 +1008,19 @@ def pending_receipt(store: Store, profile: dict) -> Path:
     return receipt
 
 
-def test_a_pending_repair_receipt_written_at_format_4_with_runtime_resumes(
-    repo: Path, shared_repo, monkeypatch
-) -> None:
+def test_a_pending_repair_receipt_with_an_old_profile_is_refused_and_kept(repo: Path, shared_repo, monkeypatch) -> None:
     store = shared_project(repo, shared_repo, monkeypatch)
-    (store.root / profile_share.PROFILE).write_text(BAD_EFFORT)
+    source = store.root / profile_share.PROFILE
+    source.write_text(BAD_EFFORT)
     receipt = pending_receipt(store, confirmed_profile(format=4, runtime="vscode"))
+    before = receipt.read_bytes()
 
-    assert setup.run(repo, [], yes=False, local_files="no") == 0  # the owner's confirmation stands: no new ask
-    assert not receipt.exists()
-    published = Store.open(repo).read_profile()
-    assert (published.format, published.version, published.confirmed_at) == (profile_repair.PROFILE_FORMAT, 1, NOW)
+    with pytest.raises(StoreError, match="malformed or from another version") as refused:
+        profile_repair.pending(store)
+    assert "unsupported format 4; OwlBear v2.56 is the last version that reads it" in str(refused.value.__cause__)
+    assert receipt.read_bytes() == before
+    assert source.read_text() == BAD_EFFORT
+    assert not profile_share.path(store).exists()
 
 
 @pytest.mark.parametrize(

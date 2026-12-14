@@ -133,7 +133,7 @@ def test_settings_live_in_the_shared_repository_and_each_save_is_committed_and_p
 def test_a_clones_own_settings_move_into_the_shared_repository_once(shared, repo) -> None:
     root, remote = shared
     local = located(repo) / "config.json"
-    local.write_text(json.dumps({"format": 1, "widths": [1600]}))
+    local.write_text(Layer(widths=[1600]).model_dump_json())
 
     store = Store.open(repo)
     assert store.settings().widths == [1600]

@@ -9,7 +9,7 @@ from owlbear_delivery_next.change_contracts.models import StepKind
 from owlbear_delivery_next.change_contracts.profile_record import PROFILE_FORMAT, Profile, ProfileEntry, RoleModel
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.settings import carried, roles
-from owlbear_delivery_next.settings.config import CONFIG_FORMAT, Agent, GlobalLayer, Layer, resolve
+from owlbear_delivery_next.settings.config import Agent, GlobalLayer, Layer, resolve
 from owlbear_delivery_next.state_store import profile_share, project_home, roles_move
 from owlbear_delivery_next.state_store import store as store_mod
 from owlbear_delivery_next.state_store.store import Store, StoreError, read_layer, update_layer
@@ -167,41 +167,6 @@ def test_the_global_layer_is_read_and_saved_where_the_caller_says(tmp_path):
     assert read_layer(path, GlobalLayer).pr_marker is False
     path.write_text(json.dumps({"format": 99}))
     with pytest.raises(StoreError, match="newer"):
-        read_layer(path, GlobalLayer)
-
-
-def test_a_stored_layer_from_before_the_window_runtime_loads_without_its_settings(tmp_path):
-    path = tmp_path / "global" / "config.json"
-    path.parent.mkdir(parents=True)
-    old = {
-        "format": 12,
-        "widths": [1600],
-        "runtimes": {"sdk": True, "window": False},
-        "visible": True,
-        "agents": {"builder": {"model": "g-1", "runtime": "window", "visible": False, "categories": ["browser"]}},
-    }
-    path.write_text(json.dumps(old))
-
-    layer = read_layer(path, GlobalLayer)
-    assert (layer.format, layer.widths, layer.agents["builder"]) == (CONFIG_FORMAT, [1600], Agent(model="g-1"))
-    assert not {"runtimes", "visible"} & set(layer.model_dump())
-
-
-@pytest.mark.parametrize(
-    "retired",
-    [
-        {"runtimes": {"cloud": True}},
-        {"visible": "yes"},
-        {"agents": {"builder": {"runtime": "vscode"}}},
-        {"agents": {"builder": {"categories": ["teleport"]}}},
-    ],
-)
-def test_a_retired_window_setting_the_format_never_allowed_is_refused_not_dropped(tmp_path, retired):
-    path = tmp_path / "global" / "config.json"
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({"format": 14, "widths": [1600]} | retired))
-
-    with pytest.raises(StoreError, match=f"cannot be migrated to format {CONFIG_FORMAT}"):
         read_layer(path, GlobalLayer)
 
 

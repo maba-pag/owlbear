@@ -1,5 +1,4 @@
 import dataclasses
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,7 +18,7 @@ from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.runtimes import sdk_adapter
 from owlbear_delivery_next.settings import carried, profile, roles
 from owlbear_delivery_next.settings.config import Agent, GlobalLayer, Layer, resolve
-from owlbear_delivery_next.state_store.store import Store, StoreError
+from owlbear_delivery_next.state_store.store import Store
 
 NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
 
@@ -94,20 +93,10 @@ def test_an_invalid_override_is_refused(text, capsys):
     ("model", "effort"),
     [(" ", "high"), ("auto", "high"), ("AUTO", "low"), ("m", "extreme")],
 )
-def test_a_role_model_is_refused_everywhere_it_is_built(tmp_path, model, effort):
+def test_an_invalid_role_model_is_refused(model, effort):
     refused = r"model must not be empty|must be named|literal_error|Input"
     with pytest.raises(ValueError, match=refused):
         RoleModel(model=model, effort=effort)
-    raw = Profile().model_dump(mode="json") | {"format": 1, "roles": {"builder": {"model": model, "effort": effort}}}
-    (tmp_path / "profile.json").write_text(json.dumps(raw))
-    with pytest.raises(StoreError, match="cannot be migrated"):
-        Store(tmp_path).read_profile()
-
-
-def test_a_profile_stored_with_the_retired_runtime_switch_loads_without_it(tmp_path):
-    raw = Profile().model_dump(mode="json") | {"format": 2, "runtime": "vscode"}
-    (tmp_path / "profile.json").write_text(json.dumps(raw))
-    assert Store(tmp_path).read_profile() == Profile()
 
 
 def test_luna_low_and_haiku_medium_load_and_the_defaults_are_valid():

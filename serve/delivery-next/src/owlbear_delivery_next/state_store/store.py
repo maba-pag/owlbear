@@ -100,8 +100,8 @@ class Lock:
             raise RuntimeError(msg)
 
 
-def _load[T: Record](path: Path, model: type[T], current: int, forward: Migrations) -> T:
-    """Read one versioned record, refusing a newer format and migrating an older one forward."""
+def _load[T: Record](path: Path, model: type[T], current: int, forward: Migrations | None = None) -> T:
+    """Read one versioned record, migrating an older format only if a conversion is supplied."""
     name = path.parent.name if path.name == "change.json" else path.stem
     try:
         raw = path.read_text()

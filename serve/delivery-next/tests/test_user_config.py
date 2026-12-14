@@ -50,36 +50,18 @@ def test_each_layer_sets_or_inherits_and_the_project_wins(key, layers, value, so
     assert got.page()[key] is value
 
 
-def test_a_format_16_layer_loads_with_every_switch_unset(tmp_path):
+def test_a_layer_keeps_its_boolean_switches_and_leaves_memory_unset(tmp_path):
     path = tmp_path / "config.json"
-    path.write_text(json.dumps({"format": 16, "pr_marker": False, "sessions": 2}))
-    for model in (Layer, MachineLayer, GlobalLayer):
-        layer = read_layer(path, model)
-        assert (layer.format, layer.pr_marker, layer.sessions) == (config.CONFIG_FORMAT, False, 2)
-        assert [getattr(layer, key) for key in KEYS] == [None, None, None]
-
-
-@pytest.mark.parametrize("version", [17, 18])
-def test_a_format_17_or_18_layer_keeps_its_switches_leaves_memory_unset_and_refuses_anything_but_a_boolean(
-    tmp_path, version
-):
-    path = tmp_path / "config.json"
-    path.write_text(json.dumps({"format": version, "load_user_instructions": True, "load_user_skills": False}))
+    path.write_text(
+        json.dumps({"format": config.CONFIG_FORMAT, "load_user_instructions": True, "load_user_skills": False})
+    )
     for model in (Layer, MachineLayer, GlobalLayer):
         layer = read_layer(path, model)
         assert layer.format == config.CONFIG_FORMAT
         assert [getattr(layer, key) for key in KEYS] == [True, False, None]
-    path.write_text(json.dumps({"format": version, "load_user_skills": "yes"}))
+    path.write_text(json.dumps({"format": config.CONFIG_FORMAT, "load_user_skills": "yes"}))
     with pytest.raises(StoreError):
         read_layer(path, Layer)
-
-
-def test_a_format_19_layer_migrates_and_keeps_the_memory_switch(tmp_path):
-    path = tmp_path / "config.json"
-    path.write_text(json.dumps({"format": 19, "load_user_memory": True}))
-    for model in (Layer, MachineLayer, GlobalLayer):
-        layer = read_layer(path, model)
-        assert (layer.format, layer.load_user_memory) == (config.CONFIG_FORMAT, True)
 
 
 @pytest.mark.usefixtures("no_base")
@@ -97,14 +79,6 @@ def test_the_github_account_is_unset_until_a_layer_sets_it_and_the_project_wins(
 @pytest.mark.parametrize("value", ["", "-boecht", "boecht!", "a" * 40, "maba pag", "Repository-Owner "])
 def test_a_github_account_that_is_neither_a_login_nor_the_rule_is_refused(tmp_path, value):
     path = tmp_path / "config.json"
-    path.write_text(json.dumps({"format": 20, "github_account": value}))
+    path.write_text(json.dumps({"format": config.CONFIG_FORMAT, "github_account": value}))
     with pytest.raises(StoreError):
         read_layer(path, Layer)
-
-
-def test_a_format_20_layer_loads_with_the_github_account_unset(tmp_path):
-    path = tmp_path / "config.json"
-    path.write_text(json.dumps({"format": 20}))
-    for model in (Layer, MachineLayer, GlobalLayer):
-        layer = read_layer(path, model)
-        assert (layer.format, layer.github_account) == (config.CONFIG_FORMAT, None)

@@ -41,7 +41,7 @@ def roles_of(data: bytes, old: Path) -> dict[Role, RoleModel]:
             msg = f"the old profile's role overrides are invalid: {exc}; repair {old}, then reopen"
             raise RoleSourceError(msg) from exc
     try:
-        _parse(raw, PROFILE, Profile, PROFILE_FORMAT, migrations.PROFILE)  # the whole profile must be this build's
+        _parse(raw, PROFILE, Profile, PROFILE_FORMAT)  # the whole profile must be this build's
     except StoreError as exc:
         raise RoleSourceError(str(exc)) from exc
     return roles
