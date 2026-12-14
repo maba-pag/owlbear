@@ -71,7 +71,7 @@ def test_the_sdk_agent_is_offered_its_own_tools_and_the_result_tools() -> None:
     assert "submit_result" in curator
 
 
-def test_the_projects_memory_folder_and_global_memory_are_given_to_the_memory_server(tmp_path, monkeypatch) -> None:
+def test_memory_server_receives_both_folders_and_the_voter_when_set(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)  # the agent list comes from the package, not the folder the host runs in
     mine = tmp_path / "shop-site" / "memory"
     server = options(memory=mine)["mcp"]["servers"][preload.MEMORY]
@@ -85,6 +85,10 @@ def test_the_projects_memory_folder_and_global_memory_are_given_to_the_memory_se
         "shaper",
     } <= agents
     assert not any(name.startswith("owlbear-") for name in agents)
+    voter = "shop-change-build-t1"
+    assert options(memory=mine, memory_voter=voter)["mcp"]["servers"][preload.MEMORY]["env"] == (
+        server["env"] | {preload.MEMORY_AGENTS: preload.memory_agents(), preload.MEMORY_VOTER: voter}
+    )
 
 
 def test_without_a_memory_folder_or_the_memory_server_the_agents_go_on_without_memory(tmp_path, monkeypatch) -> None:
@@ -105,6 +109,9 @@ def test_the_sdk_approves_only_the_mcp_tools_the_role_is_offered(tmp_path) -> No
     assert asked(StepKind.BUILD, preload.MEMORY, "save_memory") == "PermissionDecisionApproveOnce"
     assert asked(StepKind.PLAN, preload.MEMORY, "save_memory") == "PermissionDecisionApproveOnce"
     assert asked(StepKind.REVIEW, preload.MEMORY, "save_memory") == "PermissionDecisionReject"
+    for kind in (StepKind.BUILD, StepKind.PLAN, StepKind.CHECK):
+        assert asked(kind, preload.MEMORY, "assess_memories") == "PermissionDecisionApproveOnce"
+    assert asked(StepKind.REVIEW, preload.MEMORY, "assess_memories") == "PermissionDecisionReject"
     assert asked(StepKind.BUILD, preload.MEMORY, "curate_memories") == "PermissionDecisionReject"
     assert asked(StepKind.BUILD, "uv", "uv-init") == "PermissionDecisionReject"
 

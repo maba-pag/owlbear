@@ -288,6 +288,7 @@ class _Step(StepTools):
                 "Never pass your own role name or another custom role to task. "
                 "Give each built-in worker a bounded brief with the evidence it needs and your permission boundaries."
             )
+        memory = preload.memory(cfg.memory, cfg.memory_voter)
         return {
             "permissions": {"on_request": self.permission},
             "hooks": {
@@ -313,9 +314,7 @@ class _Step(StepTools):
                 ),
                 "included_builtin_skills": [],  # nor the runtime's bundled skills: only the role's own (TD-134)
             },
-            "mcp": {
-                "servers": {preload.MEMORY: {"type": "local", **m}} if (m := preload.memory(self.cfg.memory)) else {}
-            },
+            "mcp": {"servers": {preload.MEMORY: {"type": "local", **memory}} if memory else {}},
             # D-01M69EBRBBW97001KZ43C0BJM1: never the runtime's default
             "state": {"memory": {"enabled": self.cfg.user.memory}},
             "inference": {

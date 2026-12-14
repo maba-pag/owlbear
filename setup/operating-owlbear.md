@@ -206,10 +206,11 @@ automatic memory curation ends without starting one. Right after the first insta
 choose the Global layer, set it (off for Copilot Memory, as recommended), and save.
 
 **Memory**, in **Settings → Memory**, holds the numbers memory management uses. Each is Global's alone, one value for
-every project and machine, and shows read-only on the other layers. A lesson's **score** is its confidence plus the
-**outstanding rating boost** for each outstanding rating. Changing the boost can reorder the next list without
-rewriting any entry. Unremarkable and unused ratings still count, but there is no rating penalty or rule that makes
-lessons stale. Existing stale lessons wait for your review on the Memory page.
+every project and machine, and shows read-only on the other layers. The builder, planner, preparer and shaper vote
+on lessons they read. An outstanding vote raises a lesson's score by the **outstanding rating boost**; an adequate
+use raises it by a tenth of the boost, and an unused read lowers it by a fiftieth. Changing the boost can reorder
+the next list without rewriting any entry. Votes do not make lessons stale. Existing stale lessons wait for your
+review on the Memory page.
 
 The **read cap** tells a session how many lessons to read at most. The **character budget** limits the list of
 lesson titles in a step's first message, not the number of lessons an agent can list with `recall_memory`.

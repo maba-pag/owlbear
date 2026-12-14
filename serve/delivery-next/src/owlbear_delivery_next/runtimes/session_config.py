@@ -69,6 +69,7 @@ class Session:
     journal: Journal = field(default_factory=Journal)
     attachments: tuple[dict[str, str], ...] = ()  # blob attachments sent with the first message
     memory: Path | None = None  # the project's memory folder in the shared repository (TD-70, TD-72)
+    memory_voter: str = ""
     ui: bool = False  # the Change has a user interface, so the role's design skills load too (TD-76)
     role: str = ""  # the agent role when not the step kind's, such as the design judge's
     job: str = ""  # a judge's label, when its job needs other skills than its role's (TD-166)

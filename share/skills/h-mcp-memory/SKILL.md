@@ -16,7 +16,7 @@ repeat them. Delivery's `owlbear-curator` role ships its own curation workflow.
 
 | Role | Agents | Available Tools |
 | --- | --- | --- |
-| Outcome owners | the Delivery engine's builder, planner, preparer, shaper | `recall_memory`, `save_memory` (`builder` also assesses) |
+| Outcome owners | the Delivery engine's builder, planner, preparer, shaper | `recall_memory`, `save_memory`, `assess_memories` |
 | Read-only reviewers | the Delivery engine's reviewer, challenger, design-judge | `recall_memory`; return candidates to their parent |
 | Memory curator | Delivery's `owlbear-curator` | `list_memories`, `read_memory`, `curate_memory`, `delete_memory`, `commit_memory_batch`, `make_global`, `curation_threshold`; each run is bound to one folder, so it never passes `folder` |
 
@@ -147,9 +147,8 @@ assessment totals show past use, not role coverage or effectiveness, and the
 observed pending entries do not establish starvation. Existing role/tool
 matrices and workflow cadence are the evidence boundary for this policy.
 
-- `builder` is the only assessment consumer. It is the feedback sample owner,
-  not a Delivery completion gate. Other outcome owners and specialist
-  producers may recall and save candidates but do not assess recalled entries.
+- The builder, planner, preparer and shaper assess lessons they read; this is not a Delivery completion gate.
+  Judging roles and the curator do not assess.
 - Read-only reviewers remain mutation-free. Their optional `memory_candidate`
   is new-lesson capture: the reviewer returns it to its task-owning parent, and
   the parent validates and may call `save_memory`. It is not an assessment
@@ -159,18 +158,10 @@ matrices and workflow cadence are the evidence boundary for this policy.
 
 ### Assessment boundary
 
-When Builder performs the sample, it submits one complete batch at the end of
-the substantive task attempt while the entry IDs are still available. The
-entries to assess are the full lessons read by passing `ids` to `recall_memory`, not titles in a list:
-
-- The assessment boundary is the end of substantive work, not proof of a
-  successful Delivery completion.
-- An ordinary `advance` attempt is eligible after the task work reaches its
-  terminal boundary.
-- A `retry`, `return`, or `block` after substantive work is also an eligible
-  partial/failed observation. Classify each recalled entry by what actually
-  happened, not by the Delivery transition.
-- A pre-execution `dispatch_failure` or an attempt that read no lesson bodies has no assessment obligation.
+- The builder, planner and preparer vote at the end of substantive work, before handing in the result and never
+  before a question.
+- The shaper votes once in a chat, after its first `save_brief`.
+- Only lessons read in full count, not titles. A session that read none has no assessment to submit.
 
 Include every lesson read in the batch. This is a best-effort
 sample and its absence must not alter a transition, trigger a recovery route,
@@ -232,9 +223,8 @@ signals into a new scheduler or mandatory step.
 
 ### Rejected alternatives and deferred work
 
-- **Universal post-task assessment:** rejected because only Builder currently
-  has the mutation boundary, reviewer read-only contracts do not support it,
-  and historical aggregates do not establish that every role needs feedback.
+- **Universal post-task assessment:** judging roles stay read-only; historical aggregates do not establish that
+  every role needs feedback.
 - **Reviewer-owned assessment or direct reviewer writes:** rejected; reviewers
   return only optional new-lesson candidates through their parent.
 - **Durable age/size scheduler or curation SLA:** rejected until pending-age
@@ -290,20 +280,15 @@ the block's `Revision:` line) and `bucket`:
 | `didnt_use` | The entry was not applied or referenced |
 | `factually_wrong` | The entry contains incorrect information |
 
-Only outstanding ratings boost the score. Unremarkable and unused ratings count without changing score or state.
+Outstanding and unremarkable votes raise the score; unused reads lower it. These votes leave the state unchanged.
 
 - A malformed item or invalid bucket rejects the whole batch before any entry is updated. Valid items are processed
   one by one: a missing entry, invalid state or stale `revision` fails that item (`success: false` with `error`)
   and leaves the entry unchanged; the others may succeed.
 - Results carry `entry_id` and `success`; successful items add `already_applied` and `recorded_bucket`, and a
   challenged entry adds its `state` and `challenges`, so a second `factually_wrong` shows both reports.
-- The engine stores the first recorded bucket as a receipt keyed by task, entry, and revision. Repeating the same
-  task, entry and revision is not applied again and returns `success: true`, `already_applied: true` and the first
-  `recorded_bucket`; so does replaying `factually_wrong` after another task made the entry disputed. A different
-  task ID is assessed independently.
-- Only receipts for the current revision are kept, up to the 20 newest, evicting the oldest to keep the entry file
-  at or below 8,192 bytes. If the newest receipt cannot fit, that item fails without changing the entry. Content
-  edits drop the old revision's receipts; counters persist.
+- See the [engine's receipt rules](../../../serve/memory/README.md#revision-bound-assessment-receipts) for voter
+  identity, replays and receipt retention.
 
 ### delete_memory and approve_memory
 

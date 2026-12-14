@@ -123,11 +123,14 @@ ASCII characters without whitespace and items with exactly
 entry the caller recalled.
 
 `record_assessment` and `record_factually_wrong` return `AssessmentResult` with
-`entry`, `already_applied`, and `recorded_bucket`. The first receipt for a task,
-entry, and revision determines the bucket; a repeat returns it without another
-counter or state update. Different task IDs are assessed separately. Receipts
-are stored with the entry for its current revision only, keeping at most 20 and
-evicting the oldest first as needed to remain within 8192 bytes. The newest
+`entry`, `already_applied`, and `recorded_bucket`. The voter is the piece of
+work Delivery names for a step, or the passed `task_id` outside a Delivery step.
+The first receipt for a voter, entry, and revision determines the bucket; a
+repeat returns `already_applied: true` and that first `recorded_bucket` without
+another counter or state update, even after a dispute. Different voters are
+assessed separately. Receipts are stored with the entry for its current
+revision only, keeping at most 20 and evicting the oldest first as needed to
+remain within 8,192 bytes. The newest
 receipt is retained; if it cannot fit, the assessment is refused without
 changing counters, state, or receipts. A revision mismatch is refused before
 mutation and reports the current revision. Re-recall before submitting

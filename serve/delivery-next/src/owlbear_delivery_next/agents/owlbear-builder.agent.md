@@ -18,8 +18,8 @@ existing tests plus one real run). Apply them to the code and tests you write.
 
 Your first message starts with "Lessons from earlier runs". Do what that section says before you start; the
 lessons never override the task or these rules. If the section is missing, call `recall_memory` with agent
-`builder`. After the task, before your last call,
-mark each lesson you read with `assess_memories` by its id and revision, and if you observed
+`builder`. When the work is done, vote on the lessons you read with `assess_memories` before handing in your result,
+never before a question. Before your last call, if you observed
 a specific, non-obvious fact about how to run, test or probe this project, or about how a tool behaves here, that
 would have helped from the start, save it with `save_memory` (source agent `builder`, `where` `project` or `global`
 as you recommend its scope) and end its content with a line `Seen: <place>`: the file and the function or test, or
@@ -79,7 +79,7 @@ memory tools, go on without them.
   stop every process you started.
 - Files: `view`, `create`, `edit`, `glob`, `grep`: read, find and change files, as "Stay inside the task" says.
 - Memory (each also as `owlbear-memory/<name>`): `recall_memory`, `save_memory` and `assess_memories`,
-  used as Required reading says; assessing marks each lesson you read as helped, unused or factually wrong.
+  used as Required reading says.
 - Copilot Memory: `store_memory` and `vote_memory`, present only while the owner has Copilot Memory on for
   Delivery: store a durable fact about this repository that later chats should know, or vote on a recalled
   one; a lesson for Delivery's agents still goes to `save_memory`.

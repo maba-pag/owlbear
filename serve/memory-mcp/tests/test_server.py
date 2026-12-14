@@ -823,6 +823,23 @@ async def test_live_project_store_reads_late_global_memory_without_writing_it(
         )
         assert refused.is_error
         assert "not found" in _text(refused)
+        assert _payload(
+            await client.call_tool(
+                "assess_memories",
+                {
+                    "assessments": [
+                        {"entry_id": common.id, "revision": _recall_revision(full, common.id), "bucket": "outstanding"}
+                    ],
+                    "task_id": "project-task",
+                },
+            )
+        )["results"] == [
+            {
+                "entry_id": common.id,
+                "success": False,
+                "error": "A Global lesson takes no vote from a project's session. This vote was not counted.",
+            }
+        ]
         saved = _payload(await client.call_tool("save_memory", args))
         recommendation = _payload(
             await client.call_tool(

@@ -107,6 +107,13 @@ _out = sessions.out
 _kept = held.kept_session
 
 
+def _memory_voter(slug: str, step: Step) -> str:
+    """Name a voting step's work independently of its mode and session."""
+    if step.kind not in {StepKind.PLAN, StepKind.BUILD, StepKind.CHECK}:
+        return ""
+    return "-".join(part for part in (slug, step.kind, step.task) if part)
+
+
 def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noqa: C901, PLR0915 - session lifecycle
     now, s, slug = datetime.now(UTC), change.step, change.slug
     if held.settled(store, lock, change) or (profile := project_checks.profile_for(store, lock, change, repo)) is None:
@@ -191,6 +198,7 @@ def _agent(store: Store, lock: Lock, change: Change, repo: Path) -> None:  # noq
             subagents=roles.subagents(settings, session),  # TD-374, TD-376: the role's setting
             user=roles.user_config(settings),  # D-01M5YE4P5317N1HWD0QN6N05E0: the owner's own instructions and skills
             memory=sessions.memory(store),
+            memory_voter=_memory_voter(slug, s),
             ui=change.brief.ui,
             helpers=worker_input.helpers(change, at, asked, judged),
             preparing=ctx,

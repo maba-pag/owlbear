@@ -96,15 +96,8 @@ Each full lesson read with `recall_memory(ids=...)` places `Revision: {revision}
 characters without whitespace; each item has exactly `entry_id`, `revision`,
 and `bucket`.
 
-The engine stores one receipt with the entry for each task, entry, and current
-revision. Repeating that tuple does not apply feedback again and returns
-`already_applied: true` with the first `recorded_bucket`; a different task ID
-is a distinct assessment. Receipts are current-revision-only and bounded to 20
-entries and 8192 serialized bytes. Oldest receipts are evicted first as needed,
-while retaining the newest; if the newest cannot fit, the assessment is refused
-without effect. Stale feedback is refused with the current revision and must
-not be re-submitted until the caller re-recalls the entry. Content edits keep
-assessment counters but remove receipts for the previous revision.
+See the [engine's receipt rules](../../../serve/memory/README.md#revision-bound-assessment-receipts)
+for voter identity, replays and receipt retention.
 
 ## Candidate Production
 
