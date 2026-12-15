@@ -4,7 +4,7 @@ import { displayName, here, moved, loaded as clones, project as current } from "
 import { loading } from "/assets/page/loading/loading.mjs";
 import { SOURCES, state, drafts, page, show, notify, shown } from "./state.mjs";
 import { cell, row, table, button, more } from "./cells.mjs";
-import { pendingLine, save, rename, hasEdits, anyEdits, pendingIn } from "./layers.mjs";
+import { pendingLine, save, hasEdits, anyEdits, pendingIn } from "./layers.mjs";
 import { machineSection } from "./machine.mjs";
 import { agentsGroup, guardrailsGroup, memoryGroup, checksGroup } from "./panels.mjs";
 import { GROUPS, groupOf, renamed, rowOf } from "./groups.mjs";
@@ -53,11 +53,9 @@ function scopeSection() {
   </section>`;
 }
 
-// Why this page may not be left now (another page or project): edits of either layer or a folder name typed and not
-// saved.
+// Why this page may not be left now (another page or project): unsaved edits of either layer.
 export function unsaved() {
-  const folder = state.folder !== null && state.folder.trim() !== (state.loaded?.folder ?? "");
-  return Object.values(drafts).some((d) => Object.keys(d).length) || folder
+  return Object.values(drafts).some((d) => Object.keys(d).length)
     ? "Save or discard your edits before you leave this page." : "";
 }
 
@@ -111,21 +109,12 @@ function acrossSection() {
   </section>`;
 }
 
-// Rename is the panel's primary once a different name is typed, the one thing it then asks.
 function folderSection() {
-  const loaded = state.loaded, off = !loaded.folder || state.saving, value = state.folder ?? loaded.folder ?? "";
-  const renaming = !off && value.trim() !== "" && value.trim() !== loaded.folder;
-  const keep = (e) => { state.folder = e.target.value ?? ""; show(); };
-  const label = "Folder in the shared settings repository";
-  const input = html`<p-input-text id="folder" label=${label} ?disabled=${off} .value=${live(value)} @input=${keep}
-    @change=${keep}></p-input-text>`;
   return html`<section class="panel" aria-labelledby="folder-title">
     <p-heading size="lg"><h2 id="folder-title" tabindex="-1">Project folder</h2></p-heading>
-    <div class="row">${input}${button("Rename folder", rename, { id: "rename", icon: "edit",
-      variant: renaming ? "primary" : "secondary", disabled: off })}</div>
-    <p-text id="folder-note">${loaded.folder ? "Named after the repository unless renamed. Renaming moves the folder "
-      + "with its settings, memory and visual decisions, then commits and pushes the move; it is refused while a "
-      + "step of this project or its memory curation runs."
+    <p-text id="folder-note">${state.loaded.folder
+      ? html`The shared repository keeps this project's settings, profile, decisions and memory in
+        ${state.loaded.folder}. The folder keeps the name chosen at setup.`
       : "No shared settings location is set up, so this project has no folder there."}
     </p-text>
   </section>`;

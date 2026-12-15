@@ -234,24 +234,6 @@ def _relocate(
         raise HTTPException(409, f"{entry.title} could not move: {failure(exc)}; try again") from exc
 
 
-def reorigin(shared: data_repo.DataRepo, old: str, new: str, until: float) -> str:
-    """After a project folder's rename, Global entries made global from it name its new name (TD-292).
-
-    The caller holds the shared repository's lock. What the owner should know about the publication, else nothing.
-    """
-    common = shared.root / "memory"
-    if not common.is_dir():
-        return ""
-    changed, unread = [], {}
-    with writer_lock(common):
-        for path in sorted(common.glob("*.md")):
-            if (entry := storage.read_entry(path, read_errors=unread)) is not None and entry.origin == old:
-                storage.write_entry(path, entry.model_copy(update={"origin": new}), memory_dir=common)
-                changed.append(path)
-    notice = shared.publish(changed, f"memory global: {old} is now {new}", until) if changed else ""
-    return "\n".join(filter(None, (notice, _read_notice(unread))))
-
-
 def _purge(store: Store, age: int | None, where: Where) -> dict[str, Any]:
     """Remove the files of entries deleted ``age`` days ago or earlier, else the owner's purge age, and publish it."""
     days, why = (age, "") if age is not None else _purge_age(store)

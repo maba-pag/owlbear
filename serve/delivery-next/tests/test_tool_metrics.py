@@ -45,13 +45,13 @@ def test_only_measured_runs_count_and_sparse_or_repeated_lines_add_none() -> Non
     assert found[("c", "empty")] == tool_metrics.ToolUse()
 
 
-def test_a_changes_tool_use_includes_stopped_runs_and_renames() -> None:
+def test_a_changes_tool_use_includes_stopped_runs_across_project_keys() -> None:
     checkpoint = {"id": "log:k", "type": "end", "run": "k", "at": "2026-10-01T14:00:00+00:00", "session": "s-k",
                   "usage": {"credits": 1.0, "models": {}}, "source": "import:runtime-log"}  # fmt: skip
     later = {"id": "log:k2", "at": "2026-10-01T15:00:00+00:00", "usage": {"credits": 2.0, "models": {}}}
     lines = [
         *ran("r1", "2026-10-01T10:00:00+00:00", {"submit_result": {"calls": 8, "rejected": 7, "checks": 7}},
-             clone="c", change="ch"),
+             project="c", clone="c", change="ch"),
         *ran("r2", "2026-10-01T11:00:00+00:00", {"bash": {"calls": 2}}, {"denied": 1}, ending="interrupted",
              clone="c", change="ch"),
         start("open", "2026-10-01T13:00:00+00:00", clone="c", change="ch"),  # never measured
@@ -67,7 +67,7 @@ def test_a_changes_tool_use_includes_stopped_runs_and_renames() -> None:
     }
     assert mine.wrong == {"denied": 1}
     lines += [
-        *ran("r3", "2026-10-02T10:00:00+00:00", {"bash": {"calls": 4}}, project="renamed", clone="c", change="ch"),
+        *ran("r3", "2026-10-02T10:00:00+00:00", {"bash": {"calls": 4}}, clone="c", change="ch"),
         *ran("r4", "2026-10-02T11:00:00+00:00", {"bash": {"calls": 5}}, clone="other", change="ch"),
     ]  # fmt: skip
     changes = tool_metrics.by_change(spend_shares.runs(lines))

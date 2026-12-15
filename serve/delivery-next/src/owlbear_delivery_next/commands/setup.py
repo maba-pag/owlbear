@@ -238,7 +238,7 @@ def project_folder(repo: Path, chosen: str, ask: Ask, say: Callable[[str], objec
     """Claim the project's folder in the shared repository; on a collision the owner names it (TD-98).
 
     The repository's name is the default; ``chosen`` (``--folder``) replaces it and is never asked again. False when
-    no usable name was given; a folder the repository already claims is kept, renamed only on the settings page.
+    no usable name was given; a folder the repository already claims is kept.
     """
     ident = data_repo.identity(repo)
     try:
@@ -248,7 +248,10 @@ def project_folder(repo: Path, chosen: str, ask: Ask, say: Callable[[str], objec
         return True  # opening the store reports it
     if shared is None or held:
         if held and chosen and chosen != held:
-            say(f"This project's shared settings folder is {held}; rename it on the settings page.")
+            say(
+                f"This project's shared settings folder is {held}. Setup keeps that name. "
+                "Use --folder only for the first claim."
+            )
         return True
     name, asked = chosen or data_repo.project_name(repo), 0
     while True:

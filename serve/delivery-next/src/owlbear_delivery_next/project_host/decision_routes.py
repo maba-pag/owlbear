@@ -284,7 +284,7 @@ type At = Callable[[str], str]  # the folder a call acts in: OwlBear's for ``whe
 
 def project(store: Store) -> APIRouter:
     """A project host's routes over its store's folder."""
-    return router(lambda: store.shared, lambda: store.name, store)  # Settings may rename the folder
+    return router(lambda: store.shared, lambda: store.name, store)  # A tick can find the folder under another name.
 
 
 def router(shared: Shared, folder: Callable[[], str], store: Store | None = None) -> APIRouter:

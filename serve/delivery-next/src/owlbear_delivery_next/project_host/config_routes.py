@@ -2,8 +2,7 @@
 
 A save names the revision it was based on, so a page opened earlier never overwrites a newer save. The global and
 project layers live in the shared repository, where each save is committed and pushed. Without sharing, only the
-project layer is editable, in the project's OwlBear store. Its shared folder can be renamed while no runner or
-memory curation works in it.
+project layer is editable, in the project's OwlBear store.
 """
 
 from __future__ import annotations
@@ -20,8 +19,6 @@ from owlbear_delivery_next.change_contracts.round_records import RoundPolicy
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.github import account
 from owlbear_delivery_next.local_system import data_repo
-from owlbear_delivery_next.local_system.data_repo import DataRepoError
-from owlbear_delivery_next.project_host import memory_routes
 from owlbear_delivery_next.runtimes import model_choices
 from owlbear_delivery_next.settings.config import GlobalLayer, Layer, resolve
 from owlbear_delivery_next.state_store.store import StoreError, read_layer_bytes
@@ -75,7 +72,6 @@ APPLIED = [
     "agents.quality-judge.subagents",
     "sessions",  # TD-336
 ]  # the settings Delivery uses today
-STARTING = 5.0  # seconds a folder rename waits for a runner launch or the host's folder check to end
 RULE_SECONDS = 3.0  # the GitHub account row waits this long for gh, inside the page's 5 s; past it, the row shows why
 
 
@@ -84,12 +80,6 @@ class Save(BaseModel):
 
     rev: str
     layer: dict[str, Any]
-
-
-class Folder(BaseModel):
-    """The new name of the project's folder in the shared repository."""
-
-    name: str
 
 
 def _rev(path: Path | None) -> str:
@@ -222,53 +212,6 @@ def _save[T: Layer](store: Store, path: Path, model: type[T], body: Save) -> str
         raise HTTPException(503, f"the settings could not be saved: {failure(exc)}") from exc
 
 
-def _working(store: Store, host: Host) -> list[str]:
-    """The Changes whose runner may still run, or whose lock another process holds: they may use the old folder."""
-    out = []
-    for slug in store.slugs():
-        rec, holder = host.runner(slug), store.holder(slug)
-        if (rec and host.alive(rec.pid, rec.created) is not False) or (holder and holder.pid != host.record.pid):
-            out.append(slug)
-    return out
-
-
-def _rename(store: Store, host: Host, name: str) -> str:
-    """Move the project's folder while no runner of any clone using it can start or run; the publication notice.
-
-    The machine's other clones of the project share the folder (TD-242): each one's launch mutex is held too. The
-    machine's memory curation holds the folder too, so no curator works in it while it moves.
-    """
-    if store.shared is None:
-        raise HTTPException(409, "no shared settings location is set up; run `owlbear-next data PATH`")
-    held: list[Host] = []
-    try:
-        for h in sorted([host, *host.peers()], key=id):  # one order, so two renames never wait for each other
-            if not h.launching.acquire(timeout=STARTING):
-                raise HTTPException(409, "a runner is starting; try again")
-            held.append(h)
-        if busy := [s for h in held for s in _working(h.store, h)]:
-            raise HTTPException(409, f"steps of {', '.join(busy)} are running; rename once they have finished")
-        with host.curating(store.name) as curating:  # no curation runs in it, nor starts while it moves
-            if curating:
-                raise HTTPException(409, curating)
-            until = time.monotonic() + data_repo.SAVE_SECONDS
-            with store.shared.locked():
-                memory_routes.unmoved(store.shared, f"the folder {store.name}")
-                old = store.name
-                notice = store.shared.rename(old, name, until)
-                for h in held:
-                    h.store.name = name
-                notice = notice or memory_routes.reorigin(store.shared, old, name, until)  # Global keeps its way home
-    except DataRepoError as exc:
-        raise HTTPException(409, failure(exc)) from exc
-    except OSError as exc:
-        raise HTTPException(503, f"the folder could not be renamed: {failure(exc)}") from exc
-    finally:
-        for h in held:
-            h.launching.release()
-    return notice
-
-
 def router(store: Store, host: Host) -> APIRouter:
     """The settings routes; the caller adds the token check."""
     routes = APIRouter()
@@ -297,9 +240,5 @@ def router(store: Store, host: Host) -> APIRouter:
             raise HTTPException(409, "no shared settings location is set up; run `owlbear-next data PATH`")
         notice = _save(store, store.global_path, GlobalLayer, body)
         return state(notice) | {"unpublished": notice}
-
-    @routes.put("/config/folder")
-    def put_folder(body: Folder) -> dict[str, Any]:
-        return state("" if body.name == store.name else _rename(store, host, body.name))
 
     return routes

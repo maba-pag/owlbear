@@ -35,7 +35,7 @@ def _measured(run: dict[str, Any]) -> bool:
 def by_change(found: list[dict[str, Any]]) -> dict[tuple[str, str], ToolUse]:
     """Each Change's tool use, by its clone's id and its slug: the measured runs' tallies and wrong choices summed.
 
-    The clone's id is where the Change lives and never changes; its project's key changes with a rename.
+    The Change lives in the clone, whose ID stays the same when the project starts sharing.
     """
     out: dict[tuple[str, str], ToolUse] = {}
     for r in found:
