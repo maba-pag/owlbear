@@ -94,6 +94,11 @@
       "automerge": false
     },
     {
+      "description": "The vendored Porsche Design System copy: its manifests are the package's own, never updated here",
+      "matchFileNames": ["serve/delivery-next/src/owlbear_delivery_next/pds/**"],
+      "enabled": false
+    },
+    {
       "description": "Open major version updates on Sunday",
       "matchUpdateTypes": ["major"],
       "schedule": ["* 12-15 * * 0"],
