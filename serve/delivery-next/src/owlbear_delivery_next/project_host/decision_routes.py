@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.store import Store
 
 _log = logging.getLogger(__name__)
-NO_SHARED = "No shared repository is set up, so there are no decisions; set one with `owlbear-next data PATH`"
+NO_SHARED = "No shared repository is set up, so there are no decisions; run `owlbear data URL`, then `owlbear restart`"
 OWNER_ONLY = "Only the owner does this, on the Decisions page; a chat proposes with record_decision"
 UNCONFIRMED = "only the owner retires a decision: read the retirement back to him, then pass confirmed=true"
 Revision = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]

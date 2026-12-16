@@ -169,11 +169,11 @@ async function resolve(m) {
 
 async function globalize(m) {
   const sure = await ask({
-    title: `Make “${m.title}” global?`, yes: "Make global", no: `Keep it in ${m.place.label}`,
-    now: `It moves from the memory of ${m.place.label} to Global memory, as it reads now.`,
+    title: `Make “${m.title}” global?`, yes: "Make global", no: `Keep it in ${m.place.name}`,
+    now: `It moves from the memory of ${m.place.name} to Global memory, as it reads now.`,
     then: "The agents of every project in this shared repository read it beside their own memory.",
-    after: `Edit or delete it in Global memory, or move it back to ${m.place.label}.`,
-    instead: `It stays in the memory of ${m.place.label}.`,
+    after: `Edit or delete it in Global memory, or move it back to ${m.place.name}.`,
+    instead: `It stays in the memory of ${m.place.name}.`,
   });
   if (sure) act(m, "make-global");
 }
@@ -187,9 +187,9 @@ function home(m) {
 
 async function moveBack(m, to) {
   const sure = await ask({
-    title: `Move “${m.title}” back to ${to.label}?`, yes: "Move back", no: "Keep it global",
-    now: `It moves from Global memory back to the memory of ${to.label}, the project it came from, as it reads now.`,
-    then: `Only the agents of ${to.label} read it; other projects no longer do.`,
+    title: `Move “${m.title}” back to ${to.name}?`, yes: "Move back", no: "Keep it global",
+    now: `It moves from Global memory back to the memory of ${to.name}, the project it came from, as it reads now.`,
+    then: `Only the agents of ${to.name} read it; other projects no longer do.`,
     after: "Make it global again at any time.",
     instead: "It stays in Global memory.",
   });
@@ -214,7 +214,7 @@ function purgeable(deleted) {
 async function purge(old) {
   const place = old[0].place;
   const sure = await ask({
-    title: `Remove ${many(old.length)} from ${place.label}?`, yes: "Remove them", no: "Keep them", destructive: true,
+    title: `Remove ${many(old.length)} from ${place.name}?`, yes: "Remove them", no: "Keep them", destructive: true,
     now: `The files of entries deleted ${place.purge_days} days ago or earlier leave the folder; later ones stay.`,
     after: "The shared repository's Git history keeps them; this page cannot bring them back.",
     instead: "They stay listed as deleted.",
@@ -226,7 +226,7 @@ async function purge(old) {
     const r = await call(`/memory/purge${place.where === "global" ? "?where=global" : ""}`,
       { body: { min_age_days: place.purge_days }, timeout: 60000, of: place.of });  // the age the dialog confirmed
     state.error = r.failed ? `${many(r.failed)} could not be removed; try again.` : "";
-    state.status = `Removed ${many(r.purged)} from ${place.label}.${r.notice ? ` ${r.notice}` : ""}`;
+    state.status = `Removed ${many(r.purged)} from ${place.name}.${r.notice ? ` ${r.notice}` : ""}`;
     state.pending = null;
     await refresh();
   } catch (e) {
@@ -242,11 +242,11 @@ function purges() {
   const unread = [...new Map(deleted.filter((m) => m.place.purge_days === null).map((m) => [m.place.key, m.place]))
     .values()];
   return groups.length || unread.length ? html`<div class="row">${groups.map((old) => button(
-    `Remove ${many(old.length)} older than ${old[0].place.purge_days} days from ${old[0].place.label}`,
+    `Remove ${many(old.length)} older than ${old[0].place.purge_days} days from ${old[0].place.name}`,
     () => purge(old), { variant: "secondary", icon: "delete", aria: DIALOG,
       busy: state.pending === `${old[0].place.key}:purge` }))}
     ${unread.map((place) => html`<p-button type="button" compact="true" variant="secondary" icon="delete"
-      disabled="true">Remove old deleted entries from ${place.label}</p-button>
+      disabled="true">Remove old deleted entries from ${place.name}</p-button>
       <div><p-text color="contrast-medium">${place.purge_why.charAt(0).toUpperCase()}${
         place.purge_why.slice(1)}.</p-text><p-link-pure icon="arrow-right"><a href=${here({ layer: "global" },
         "/config#memory")}>Open Settings</a></p-link-pure></div>`)}
@@ -306,7 +306,7 @@ function actions(m, lead) {
   }
   const back = m.state !== "deleted" && home(m);
   if (back) {
-    parts.push(button(`Move back to ${back.label}`, () => moveBack(m, back), { variant: "secondary",
+    parts.push(button(`Move back to ${back.name}`, () => moveBack(m, back), { variant: "secondary",
       icon: "arrow-left", aria: DIALOG, busy: busy(m, "move-back") }));
   }
   return parts.length ? html`<div class="row">${parts}</div>` : nothing;
@@ -321,7 +321,7 @@ function card(m, lead) {
   return html`<li class="entry">
     <div class="title"><p-text weight="semibold">${m.title}</p-text>
       <p-tag variant=${TAGS[m.state]} compact="true">${m.state}</p-tag>
-      <p-tag class="place" compact="true">${m.place.label}</p-tag>
+      <p-tag class="place" compact="true">${m.place.name}</p-tag>
       ${m.categories.map((c) => html`<p-tag compact="true">${c}</p-tag>`)}</div>
     <p-text size="xs" color="contrast-medium" class="meta">${meta}${advice}</p-text>
     ${state.editing?.id === m.key ? editor(m)
@@ -344,7 +344,7 @@ function choices() {
     ["state", "State", [[ACTIVE, "All but deleted"], [ANY, "All"], ...loaded.states.map((s) => [s, s])]],
     ["category", "Category", [[ANY, "Any"], ...loaded.categories.map((c) => [c, c])]],
     ["agent", "Agent", [[ANY, "Any"], ...agents.map((a) => [a, a])]],
-    ["place", "Kept in", [[ANY, "Anywhere"], ...loaded.places.map((p) => [p.key, p.label])]],
+    ["place", "Kept in", [[ANY, "Anywhere"], ...loaded.places.map((p) => [p.key, p.name])]],
   ];
   for (const [key, , options] of parts) if (!options.some(([v]) => v === filter[key])) filter[key] = ANY;
   return parts;
@@ -423,8 +423,6 @@ function gather(wanted, fresher) {
   });
   const shape = said.find((a) => a?.available), first = said.find(Boolean);
   if (!first) return null;
-  const several = new Set([...places.values()].map((p) => p.repository)).size > 1;
-  for (const p of places.values()) p.label = several ? `${p.name} (${p.repository.split("/").pop()})` : p.name;
   return { available: Boolean(shape), reason: first.reason, entries, parse_errors: errors, read_errors: readErrors,
     states: shape?.states ?? [], categories: shape?.categories ?? [], places: [...places.values()] };
 }

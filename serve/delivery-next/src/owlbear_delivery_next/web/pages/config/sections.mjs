@@ -44,7 +44,7 @@ function scopeSection() {
     <p-text id="scope-note" color="contrast-medium">${loaded.global_location ? ""
       : "No shared settings location is set up. Only this project's settings can be saved here. "
         + "Machine settings use the recommendations and cannot be changed. "
-        + "Set up sharing with owlbear data PATH, then restart OwlBear."}</p-text></div>
+        + "Set up sharing with owlbear data URL, then restart OwlBear."}</p-text></div>
     <p-text id="storage-note">${loaded.global_location
         ? "Synced to the shared repository: Save commits and pushes this layer; a failed publish shows here."
         : "This Mac only: project settings stay local until a shared repository is set up."}</p-text>

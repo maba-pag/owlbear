@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
     from owlbear_delivery_next.local_system.data_repo import DataRepo
 
-SET_UP = "Set the shared data repository: `owlbear-next data PATH`"
+SET_UP = "Set the shared data repository: `owlbear data URL`, then `owlbear restart`"
 SET_UP_PROJECT = "Set up the project so the shared data repository holds its folder: `owlbear-next setup`"
 REPAIR = "Repair the shared data repository's checkout so Git can read it"
 READ = "Make the decision folders and files in the shared data repository readable and valid"

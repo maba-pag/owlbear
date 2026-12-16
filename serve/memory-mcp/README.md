@@ -167,11 +167,11 @@ Global memory in `OWLBEAR_MEMORY_GLOBAL_DIR`, read beside it and never written; 
 initialized workspace. They also pass `OWLBEAR_MEMORY_AGENTS`, Delivery's roles and OwlBear's agent files
 comma-separated; without it, as in a chat, the server knows no agents.
 
-Without them, as in a chat, the server finds the shared data repository as Delivery does: `OWLBEAR_DATA` when set
-(empty means none), else the machine's pointer `~/.owlbear/data.json`, else `~/.owlbear/data` when it exists. The folder whose `repository` file holds the
-workspace's identity (its origin without scheme, user and `.git`) keeps its memory in `memory`, and the repository's
-own `memory` is Global memory (TD-72, TD-241). A pointer or claim that cannot tell the folder stops the server with
-the reason. A workspace no folder claims keeps its memory at `.owlbear/memory` in the initialized workspace.
+In a chat, the server uses the Git checkout at `~/.owlbear/data`. The folder whose `repository` file holds the
+workspace's identity (its origin without scheme, user and `.git`) keeps project memory in `memory`; the checkout's
+own `memory` is Global memory. A place that is not a Git top folder or a claim shared by multiple folders stops
+the server with the reason. An unfinished clone with no checkout also stops it before it can fall back.
+Otherwise, an initialized workspace no folder claims keeps its memory at `.owlbear/memory`.
 
 ## Writer Model and Freshness
 
