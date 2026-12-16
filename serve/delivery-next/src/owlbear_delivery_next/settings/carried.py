@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 MODELS: dict[Role, RoleModel] = {
     "planner": RoleModel(model="claude-opus-5.5", effort="high"),
-    "builder": RoleModel(model="claude-opus-5.5", effort="medium"),
+    "builder": RoleModel(model="gpt-6.3-astra", effort="xhigh"),
     "reviewer": RoleModel(model="gpt-6.1-sol", effort="xhigh"),
     "challenger": RoleModel(model="gpt-6.1-sol", effort="high"),
     "design-judge": RoleModel(model="claude-opus-5.5", effort="high"),
