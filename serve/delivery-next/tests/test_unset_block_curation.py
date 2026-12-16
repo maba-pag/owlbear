@@ -106,7 +106,6 @@ def test_only_the_unblocked_folder_curates_until_the_other_s_settings_can_be_rea
     assert job.due("a")
     listed = {f["folder"]: f for f in job.read()["folders"]}
     assert (listed["a"]["blocked"], listed["b"]["blocked"]) == (a.reason, "")
-    assert all(f["unset"] == [] for f in listed.values())  # the open v2.57 page still polls this field
     assert (curation_snapshots.refused(a), curation.legacy_uncertain(a)) == (True, False)
     after_restart = Curator()
     restarted = curation.Curation(Slots(lambda: 1), shared=lambda: shared, run=after_restart)

@@ -333,7 +333,6 @@ def machine_values(machine: Machine) -> dict[str, Any]:
     saved = registry.load()
     return {
         "paused": machine.paused, "resumed_at": saved.resumed_at, "login_item": login,
-        "settings": {},  # The v2.58 Settings page indexes this on a poll-triggered refresh.
         "resolved": machine_settings.current().model_dump(),
         "legacy": [str(p) for p in versions.legacy()],
     }  # fmt: skip

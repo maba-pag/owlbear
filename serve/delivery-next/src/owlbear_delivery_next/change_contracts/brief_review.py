@@ -114,7 +114,8 @@ class Answer(Args):
     )
     owner_choice: str = Field(
         default="",
-        description="The exact saved question the owner decided. Required for a finding marked as the owner's.",
+        description="The exact saved question of a decision the owner decided or left to the agent. "
+        "Required for a finding marked as the owner's.",
     )
 
 

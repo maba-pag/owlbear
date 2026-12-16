@@ -156,7 +156,7 @@ class Asked:
         self.store, self.lock, self.current = store, lock, current
         self.answer = answer or (lambda: (worker(store, current()), None))
         self.label = LABEL
-        self.turn, self.state = threading.Lock(), threading.Condition()
+        self.state = threading.Condition()
         self.open, self.admitted = True, 0
         self.runs: list[tuple[Run, str]] = []
 
@@ -169,8 +169,7 @@ class Asked:
                 return json.dumps({"failed": BUSY})
             self.admitted += 1
         try:
-            with self.turn:
-                return json.dumps(self._answer())
+            return json.dumps(self._answer())
         finally:
             with self.state:
                 self.admitted -= 1
@@ -178,7 +177,7 @@ class Asked:
 
     def _answer(self) -> dict[str, Any]:
         with self.state:
-            if not self.open:  # the step settled while this call waited its turn
+            if not self.open:  # the step settled since this call was admitted
                 return {"failed": ENDED}
         try:
             said, done = self.answer()

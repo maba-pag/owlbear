@@ -209,8 +209,7 @@ class Curation:
             _pending(shared.root / f / "memory", read_errors=unread)
             if unread:
                 row["read_errors"] = unread
-            # Maintenance from v2.57 reads unset.length on every poll.
-            listed.append(row | {"blocked": work_block.text(why), "unset": []})
+            listed.append(row | {"blocked": work_block.text(why)})
         return {"available": True, "folders": listed, "queue": list(self.queue)}
 
     def _pids(self, event: dict[str, Any]) -> None:
