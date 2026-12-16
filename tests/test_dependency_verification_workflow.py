@@ -579,4 +579,5 @@ def test_renovate_updates_the_lint_toolchain_in_one_pull_request() -> None:
     assert lint[1]["matchPackageNames"] == ["ruff", "@biomejs/biome"]
     assert all("matchUpdateTypes" not in rule for rule in lint)
     assert all(weekly < rules.index(rule) < majors for rule in lint)
-    assert all(rule.get("enabled", True) for rule in rules)
+    off = [rule.get("matchFileNames") for rule in rules if not rule.get("enabled", True)]
+    assert off == [["serve/delivery-next/src/owlbear_delivery_next/pds/**"]]  # only the vendored copy
