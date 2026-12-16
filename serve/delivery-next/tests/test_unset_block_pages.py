@@ -283,7 +283,7 @@ def test_maintenance_holds_curation_only_where_work_may_not_start(host) -> None:
 
     # a past run refused while no folder waits now: its reason, not a current block, shows at the next poll
     unreadable = "settings can't be read: state of config is unreadable"
-    folder = {"entries": [], "blocked": "", "unset": []}
+    folder = {"entries": [], "blocked": ""}
     stub = {"available": True, "queue": [], "folders": [
         {"folder": "alpha", "state": "never", **folder},
         {"folder": "beta", "state": "failed", "reason": unreadable, **folder},

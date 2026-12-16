@@ -140,10 +140,7 @@ def test_effective_recommendations_do_not_fill_any_saved_layer(store, monkeypatc
     assert "recommendations" not in got
     assert effective["agents"]["builder"]["model"] == "claude-opus-5.5"
     assert effective["sources"]["agents.builder.model"] == "default"
-    assert got["inherited"] == dict.fromkeys(("global", "project"), effective) | {
-        "machine": {"sources": {}, "agents": {role: {} for role in config.ROLES}},
-    }
-    assert got["machine"] == {"agents": {}}
+    assert got["inherited"] == dict.fromkeys(("global", "project"), effective)
     assert "machine_rev" not in got
     assert not store.config_path.exists()
     assert not (local_home.root() / "settings.json").exists()

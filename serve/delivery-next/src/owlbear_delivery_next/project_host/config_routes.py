@@ -116,7 +116,6 @@ def _state(store: Store, notice: str = "") -> dict[str, Any]:
     return {
         "project": project.model_dump(mode="json"),
         "project_rev": hashlib.sha256(project_raw).hexdigest(),
-        "machine": {"agents": {}},  # The v2.58 Settings page clones this layer on a poll-triggered refresh.
         "global": glob.model_dump(mode="json") if glob else None,
         "global_rev": hashlib.sha256(glob_raw).hexdigest(),
         "global_location": global_path is not None,
@@ -126,8 +125,6 @@ def _state(store: Store, notice: str = "") -> dict[str, Any]:
         "settings": settings.model_dump(mode="json"),
         "inherited": {
             "project": below.model_dump(mode="json"),
-            # The v2.58 Settings page indexes sources and roles on a poll-triggered refresh.
-            "machine": {"sources": {}, "agents": {role: {} for role in settings.agents}},
             "global": resolve(None, Layer()).model_dump(mode="json"),
         },
         "applied": APPLIED,
