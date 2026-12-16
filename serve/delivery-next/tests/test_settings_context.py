@@ -34,6 +34,7 @@ def store(local_store, monkeypatch):
         "_read",
         lambda: [
             offered_model("claude-opus-5.5", ["low", "medium", "high"], tiers=opus),
+            offered_model("gpt-6.3-astra", ["low", "medium", "high", "xhigh"], tiers=opus),
             offered_model("gpt-6.1-sol", [], tiers=sol),
         ],
     )
@@ -87,6 +88,7 @@ def test_a_one_size_model_shows_its_size_and_rates_with_no_switch_or_select(stor
             "low",
             "medium",
             "high",
+            "xhigh",
         ]
         expect(effort).to_have_js_property("value", "inherit")
         expect(layer).to_be_focused()
@@ -119,19 +121,19 @@ def test_a_two_size_model_switches_between_exactly_its_sizes_and_the_rates_follo
         pds.pick(page, "Effort for builder", "low")
         shows(page, "builder", DEFAULT, caption("low"))
         pds.pick(page, "Effort for builder", "inherit")
-        shows(page, "builder", DEFAULT, caption("medium"))
+        shows(page, "builder", DEFAULT, caption("xhigh"))
         expect(page.locator("#pending")).to_contain_text("builder · Effort: high \u2192 no override")
-        items = switch(page, "builder").locator("p-segmented-control-item")  # inherits claude-opus-5.5, medium
+        items = switch(page, "builder").locator("p-segmented-control-item")  # inherits gpt-6.3-astra, xhigh
         expect(switch(page, "builder")).to_have_count(1)
         expect(items).to_have_count(2)
         assert [items.nth(i).get_attribute("value") for i in range(2)] == ["default", "long"]
         expect(items.nth(0).get_by_role("button")).to_have_accessible_name("200k, default context")
         expect(items.nth(1).get_by_role("button")).to_have_accessible_name("1M, long context, higher rates per token")
         items.nth(1).click()
-        shows(page, "builder", LONG, caption("medium"))
+        shows(page, "builder", LONG, caption("xhigh"))
         expect(page.locator("#pending")).to_contain_text("builder · Context: no override \u2192 long")
         items.nth(0).click()
-        shows(page, "builder", DEFAULT, caption("medium"))
+        shows(page, "builder", DEFAULT, caption("xhigh"))
         expect(page.locator("#pending")).to_contain_text("builder · Context: no override \u2192 default")
         shows(page, "preparer", LONG, caption("high"))  # inherits the long tier
         expect(switch(page, "preparer")).to_have_count(1)

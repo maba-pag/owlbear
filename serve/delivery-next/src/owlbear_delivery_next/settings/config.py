@@ -236,7 +236,7 @@ class Effective(Record):
 LOOPED: tuple[Role, ...] = ("shaper", "planner", "builder")
 _AGENTS: dict[Role, tuple[str, Effort, int]] = {
     "planner": ("claude-opus-5.5", "high", 30),
-    "builder": ("claude-opus-5.5", "medium", 40),
+    "builder": ("gpt-6.3-astra", "xhigh", 40),
     "reviewer": ("gpt-6.1-sol", "xhigh", 20),
     "challenger": ("gpt-6.1-sol", "high", 20),
     "design-judge": ("claude-opus-5.5", "high", 20),

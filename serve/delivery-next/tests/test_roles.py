@@ -27,7 +27,7 @@ NOW = datetime(2026, 10, 10, 12, tzinfo=UTC)
     ("session", "model", "effort"),
     [
         (StepKind.PLAN, "claude-opus-5.5", "high"),
-        (StepKind.BUILD, "claude-opus-5.5", "medium"),
+        (StepKind.BUILD, "gpt-6.3-astra", "xhigh"),
         (StepKind.CHECK, "claude-haiku-5.5", "low"),
         (StepKind.REVIEW, "gpt-6.1-sol", "xhigh"),
         ("visual-review", "gpt-6.1-sol", "xhigh"),
@@ -114,8 +114,8 @@ def test_sdk_options_carry_the_model_reasoning_effort_and_context_tier():
     opts = sdk_adapter._Step(cfg, SimpleNamespace(call_soon_threadsafe=lambda *_: None)).options()  # noqa: SLF001
     inference = opts["inference"]
     assert (opts["model"], inference["reasoning_effort"], inference["context_tier"]) == (
-        "claude-opus-5.5",
-        "medium",
+        "gpt-6.3-astra",
+        "xhigh",
         None,
     )
     long = roles.chosen(resolve(None, Layer(agents={"builder": Agent(context="long")})), StepKind.BUILD)

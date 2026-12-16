@@ -40,14 +40,14 @@ def test_code_recommendations_resolve_below_saved_values_with_no_test_base():
     assert {getattr(empty, key) for key in SWITCHES} == {False}
     inactive = {"agents.picker.max_rounds", "agents.planner.challenge_wait"}
     assert not inactive & empty.sources.keys()
-    assert empty.model_dump()["agents"]["builder"]["model"] == "claude-opus-5.5"
+    assert empty.model_dump()["agents"]["builder"]["model"] == "gpt-6.3-astra"
     assert empty.final_review.model_dump() == empty.agent("builder").model_dump(
         include=set(config.RoundPolicy.model_fields)
     )
 
     builder = carried.layer().agents["builder"]
     some = resolve(GlobalLayer(agents={"builder": builder}, sessions=3), Layer())
-    assert (some.agent("builder").model, some.sessions, some.sources["sessions"]) == ("claude-opus-5.5", 3, "global")
+    assert (some.agent("builder").model, some.sessions, some.sources["sessions"]) == ("gpt-6.3-astra", 3, "global")
     assert some.sources["agents.builder.model"] == "global"
     assert {some.sources[f"final_review.{field}"] for field in config.RoundPolicy.model_fields} == {"builder"}
     assert roles.chosen(some, StepKind.REVIEW).model == "gpt-6.1-sol"
