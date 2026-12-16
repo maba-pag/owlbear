@@ -67,7 +67,7 @@ def test_get_shows_each_layer_the_resolved_values_their_source_and_what_is_appli
         "github_account": None, "sessions": None,
     }  # fmt: skip
     assert (got["global"], got["global_location"]) == (None, False)
-    assert got["settings"]["agents"]["builder"]["model"] == "claude-opus-5.5"
+    assert got["settings"]["agents"]["builder"]["model"] == "gpt-6.3-astra"
     assert got["settings"]["sources"]["agents.builder.model"] == "default"
     assert (got["settings"]["preparations"], got["settings"]["sources"]["preparations"]) == ([], "default")
     assert got["settings"]["data"] == {
@@ -108,7 +108,7 @@ def test_a_project_save_needs_the_revision_it_was_based_on(store):
     stale = c.put("/api/next/config/project", json={"rev": first["project_rev"], "layer": first["project"]})
     assert stale.status_code == 409
     assert store.read_config().agents["builder"].effort == "low"
-    assert saved.json()["inherited"]["project"]["agents"]["builder"]["effort"] == "medium"
+    assert saved.json()["inherited"]["project"]["agents"]["builder"]["effort"] == "xhigh"
 
 
 def test_effective_recommendations_do_not_fill_any_saved_layer(store, monkeypatch):
@@ -140,7 +140,7 @@ def test_effective_recommendations_do_not_fill_any_saved_layer(store, monkeypatc
     assert not effective["data"]["keys"]
     assert {"format", "prefs_imported", "roles_moved", "machine_moved", "missing"}.isdisjoint(effective)
     assert "recommendations" not in got
-    assert effective["agents"]["builder"]["model"] == "claude-opus-5.5"
+    assert effective["agents"]["builder"]["model"] == "gpt-6.3-astra"
     assert effective["sources"]["agents.builder.model"] == "default"
     assert got["inherited"] == dict.fromkeys(("global", "project"), effective) | {
         "machine": {"sources": {}, "agents": {role: {} for role in config.ROLES}},

@@ -388,7 +388,7 @@ def test_status_reads_the_host_lock_and_shows_host_down(store):
         f"  next: Start Delivery ({cli.START})",
         "Models",
         "  planner: claude-opus-5.5 effort high",
-        "  builder: claude-opus-5.5 effort medium",
+        "  builder: gpt-6.3-astra effort xhigh",
         "  reviewer: gpt-6.1-sol effort xhigh",
         "  challenger: gpt-6.1-sol effort high",
         "  design-judge: claude-opus-5.5 effort high",

@@ -55,6 +55,10 @@ def settings_sources(monkeypatch) -> None:
             offered_model(
                 "claude-opus-5.5", ["low", "medium", "high"], tiers=prices(200_000, 3, 15, prices(1_000_000, 6, 30))
             ),
+            offered_model(
+                "gpt-6.3-astra", ["low", "medium", "high", "xhigh"],
+                tiers=prices(200_000, 3, 15, prices(1_000_000, 6, 30)),
+            ),
             offered_model("gpt-6.1-sol", ["low", "medium", "high", "xhigh"]),
             offered_model("tiny", None),
         ],
@@ -794,8 +798,8 @@ def test_preview_and_clear_controls_follow_the_shown_layer(store, pds, monkeypat
         expect(sessions).to_have_attribute("placeholder", "recommended (2)")
         sessions.fill("2")
         expect(page.locator("#set-sessions p-text[color='warning']")).to_have_count(0)
-        expect(_option(page, pds, "Model for builder")).to_have_text("recommended (claude-opus-5.5)")
-        expect(_option(page, pds, "Effort for builder")).to_have_text("recommended (medium)")
+        expect(_option(page, pds, "Model for builder")).to_have_text("recommended (gpt-6.3-astra)")
+        expect(_option(page, pds, "Effort for builder")).to_have_text("recommended (xhigh)")
         expect(page.locator("#set-agents-builder").get_by_role("button", name="Clear override")).to_be_visible()
         expect(page.get_by_label("Rounds at most, final review")).to_have_attribute("placeholder", "builder (3)")
         pds.group(page, "checks")
