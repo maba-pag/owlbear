@@ -56,7 +56,8 @@ def settings_sources(monkeypatch) -> None:
                 "claude-opus-5.5", ["low", "medium", "high"], tiers=prices(200_000, 3, 15, prices(1_000_000, 6, 30))
             ),
             offered_model(
-                "gpt-6.3-astra", ["low", "medium", "high", "xhigh"],
+                "gpt-6.3-astra",
+                ["low", "medium", "high", "xhigh"],
                 tiers=prices(200_000, 3, 15, prices(1_000_000, 6, 30)),
             ),
             offered_model("gpt-6.1-sol", ["low", "medium", "high", "xhigh"]),
