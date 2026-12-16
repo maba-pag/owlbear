@@ -19,7 +19,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.impeccable import pack_files
-from owlbear_delivery_next.local_system import data_place, data_repo, leases, local_home, processes
+from owlbear_delivery_next.local_system import leases, local_home, processes
 from owlbear_delivery_next.machine_host import alias, app, control, handover, impeccable, serve, update, versions
 from owlbear_delivery_next.machine_host.machine import Machine, MachineError
 from owlbear_delivery_next.machine_host.versions import Choice
@@ -70,18 +70,6 @@ def test_alias_migrates_legacy_then_advances_without_lowering_the_mark():
     assert registry.load().active == "v0.3"
 
 
-def test_the_first_update_refuses_to_put_away_a_legacy_runtime_holding_the_shared_data():
-    runtime, folder = legacy(), version("v0.2")
-    inside = runtime / "data"
-    git(runtime, "init", "-q", str(inside))
-    (local_home.root() / "data.json").write_text(json.dumps({"repository": str(inside)}))
-
-    with pytest.raises(versions.VersionError, match="holds the shared data"):
-        alias.activate(folder, "v0.2")
-    assert (runtime.is_symlink(), (inside / ".git").is_dir()) == (False, True)
-    assert not (local_home.root() / alias.NEW).exists()
-
-
 def test_every_start_completes_a_first_migration_a_crash_interrupted():
     runtime, folder = legacy(), version("v0.2")
     new = local_home.root() / alias.NEW
@@ -94,65 +82,6 @@ def test_every_start_completes_a_first_migration_a_crash_interrupted():
     assert not new.exists()
     assert len(list((local_home.root() / local_home.VERSIONS).glob("legacy-*"))) == 1
     assert registry.load().active == "v0.2"
-
-
-def test_a_start_leaves_an_interrupted_legacy_runtime_holding_the_shared_data_in_place(caplog):
-    runtime, folder = legacy(), version("v0.2")
-    new = local_home.root() / alias.NEW
-    new.symlink_to(folder)
-    alias._swap(new, runtime)  # noqa: SLF001 - an older update crashed right after the rename
-    inside = new / "data"
-    git(new, "init", "-q", str(inside))
-    said = json.dumps({"repository": str(inside)})  # an older `owlbear data` accepted any checkout
-    (local_home.root() / "data.json").write_text(said)
-
-    alias.complete()
-
-    assert ((inside / ".git").is_dir(), (local_home.root() / "data.json").read_text()) == (True, said)
-    assert list((local_home.root() / local_home.VERSIONS).glob("legacy-*")) == []
-    assert "holds the shared data" in caplog.text
-    assert registry.load().active == "v0.2"
-
-
-def test_a_start_keeps_the_legacy_runtime_when_the_pointer_names_the_data_through_the_old_runtime(caplog):
-    runtime, folder = legacy(), version("v0.2")
-    git(runtime, "init", "-q", str(runtime / "data"))
-    said = json.dumps({"repository": str(runtime / "data")})  # written before the update, by an older `owlbear data`
-    (local_home.root() / "data.json").write_text(said)
-    new = local_home.root() / alias.NEW
-    new.symlink_to(folder)
-    alias._swap(new, runtime)  # noqa: SLF001 - an older update crashed right after the rename
-
-    alias.complete()
-
-    assert ((new / "data" / ".git").is_dir(), (local_home.root() / "data.json").read_text()) == (True, said)
-    assert list((local_home.root() / local_home.VERSIONS).glob("legacy-*")) == []
-    assert f"it holds the shared data at {new / 'data'}" in caplog.text
-
-
-def test_a_start_logs_a_shared_data_pointer_it_could_not_read_whole(caplog, monkeypatch, whole_error):
-    """#971: a legacy runtime left in place because the pointer could not be read is logged with the whole reason, and
-    the start gets that reason for its page."""
-    runtime, folder = legacy(), version("v0.2")
-    new = local_home.root() / alias.NEW
-    new.symlink_to(folder)
-    alias._swap(new, runtime)  # noqa: SLF001 - an older update crashed right after the rename
-    error = data_repo.DataRepoError(whole_error)
-    error.add_note("a note on the failure")
-
-    def unreadable(_folder):
-        raise error
-
-    monkeypatch.setattr(data_place, "holds_data", unreadable)
-
-    left = alias.complete()
-
-    assert new.is_dir()
-    assert list((local_home.root() / local_home.VERSIONS).glob("legacy-*")) == []
-    reason = "nothing is removed while the shared data's pointer cannot be read: DataRepoError: "
-    whole = f"VersionError: {reason}{whole_error}\na note on the failure"
-    said = [r.getMessage() for r in caplog.records if r.name == alias.__name__]
-    assert (left, said) == (whole, [whole])  # the start carries it to Updates ▸ OwlBear
 
 
 def test_a_link_made_but_never_renamed_is_removed_and_the_old_runtime_stays():
@@ -603,65 +532,27 @@ def test_a_version_goes_once_two_newer_ones_were_active_and_no_lease_holds_it(mo
     assert not (local_home.root() / local_home.VERSIONS / "v0.1").exists()
 
 
-def test_a_version_holding_the_shared_data_is_never_removed_and_data_beside_the_versions_survives():
+def test_pruning_removes_old_versions_and_leaves_the_fixed_checkout_untouched():
     home = local_home.root()
     pointer = local_home.POINTER
     for tag in ("v0.1", "v0.2", "v0.3", "v0.4"):
         (version(tag) / versions.ACTIVATED).touch()
     (home / local_home.RUNTIME).symlink_to(home / local_home.VERSIONS / "v0.4")
-    inside, beside = home / local_home.VERSIONS / "v0.1" / "data", home / local_home.DATA
-    for checkout in (inside, beside):
-        git(home, "init", "-q", str(checkout))
-        (checkout / "note.md").write_text("kept\n")
-    said = json.dumps({"repository": str(inside)})  # an older `owlbear data` accepted any checkout
+    beside = home / local_home.DATA
+    git(home, "init", "-q", str(beside))
+    (beside / "note.md").write_text("kept\n")
+    said = json.dumps({"repository": str(beside)})
     (home / pointer).write_text(said)
 
-    assert versions.prune() == ["v0.2"]
-    assert ((inside / "note.md").read_text(), (beside / "note.md").read_text()) == ("kept\n", "kept\n")
-    assert sorted(p.name for p in (home / local_home.VERSIONS).iterdir()) == ["v0.1", "v0.3", "v0.4"]  # never renamed
+    assert versions.prune() == ["v0.1", "v0.2"]
+    assert (beside / "note.md").read_text() == "kept\n"
+    assert sorted(p.name for p in (home / local_home.VERSIONS).iterdir()) == ["v0.3", "v0.4"]
     assert sorted(p.name for p in home.glob("*.json")) == [pointer]
     assert (home / pointer).read_text() == said
-    with pytest.raises(versions.VersionError, match="holds the shared data"):
-        versions.remove(home / local_home.VERSIONS / "v0.1")
-    assert (inside / "note.md").exists()
+    assert (beside / ".git").is_dir()
 
 
-def test_a_version_holding_the_git_folder_of_a_linked_shared_checkout_is_never_removed(tmp_path):
-    home = local_home.root()
-    main = version("v0.1") / "data"
-    git(home, "init", "-q", "-b", "main", str(main))
-    git(main, "commit", "-q", "--allow-empty", "-m", "start")
-    linked = tmp_path / "shared"
-    git(main, "worktree", "add", "-q", str(linked))
-    (home / "data.json").write_text(json.dumps({"repository": str(linked)}))
-
-    with pytest.raises(versions.VersionError, match="holds the shared data"):
-        versions.remove(home / local_home.VERSIONS / "v0.1")
-    assert (main / ".git").is_dir()
-
-
-def test_the_bare_clone_is_never_made_again_over_the_shared_data():
-    home = local_home.root()
-    inside = home / versions.REPO / "data"
-    git(home, "init", "-q", str(inside))
-    (home / "data.json").write_text(json.dumps({"repository": str(inside)}))
-
-    with pytest.raises(versions.VersionError, match="holds the shared data"):
-        versions.repo()
-    assert (inside / ".git").is_dir()
-
-
-def test_an_unreadable_pointer_removes_nothing():
-    home = local_home.root()
-    version("v0.1")
-    (home / "data.json").write_text("{")
-
-    with pytest.raises(versions.VersionError, match="pointer cannot be read"):
-        versions.remove(home / local_home.VERSIONS / "v0.1")
-    assert (home / local_home.VERSIONS / "v0.1").is_dir()
-
-
-def test_legacy_cleanup_preserves_refusals_until_owner_removes_it(monkeypatch, whole_error):
+def test_legacy_cleanup_preserves_refusals_until_owner_removes_it(monkeypatch):
     runtime = legacy()
     alias.activate(version("v0.3"), "v0.3")
     record = HostRecord(url="http://127.0.0.1:4321/", token=TOKEN, pid=1, started_at=datetime.now(UTC), code="c")
@@ -670,18 +561,6 @@ def test_legacy_cleanup_preserves_refusals_until_owner_removes_it(monkeypatch, w
     kept = versions.legacy()
     assert len(kept) == 1
     assert client.get("/api/next/machine", headers=auth).json()["legacy"] == [str(kept[0])]
-    error = versions.VersionError(whole_error)
-    error.add_note("a note on the failure")
-
-    def refusing(_path):
-        raise error
-
-    with monkeypatch.context() as patch:
-        patch.setattr(leases, "unpinned", list)
-        patch.setattr(versions, "keep_data", refusing)
-        said = client.post("/api/next/machine/legacy/remove", headers=auth)
-    assert (said.status_code, said.json()) == (409, {"detail": f"VersionError: {whole_error}\na note on the failure"})
-    assert versions.legacy() == kept
     with monkeypatch.context() as patch:
         patch.setattr(leases, "unpinned", lambda: [4242])
         said = client.post("/api/next/machine/legacy/remove", headers=auth)

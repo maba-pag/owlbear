@@ -11,7 +11,7 @@ from owlbear_delivery_next.commands import cli
 from owlbear_delivery_next.git.command_failure import failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github.provider import FailureCode, ProviderError
-from owlbear_delivery_next.local_system import local_home
+from owlbear_delivery_next.local_system import data_repo
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.project_host import backlog_routes
 from owlbear_delivery_next.state_store import backlog as backlog_module
@@ -34,11 +34,8 @@ def git(cwd: Path, *args: str) -> str:
 
 
 @pytest.fixture
-def shared(shared_repo, tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / "data.json").write_text(json.dumps({"repository": str(shared_repo[0])}))
-    monkeypatch.setattr(local_home, "root", lambda: home)
+def shared(shared_repo, monkeypatch) -> tuple[Path, Path]:
+    monkeypatch.setenv(data_repo.VIEW, str(shared_repo[0]))
     return shared_repo
 
 

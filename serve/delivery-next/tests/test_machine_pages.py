@@ -89,7 +89,7 @@ from owlbear_delivery_next.local_system import (
     maintenance,
     processes,
 )
-from owlbear_delivery_next.machine_host import alias, app, project, update_checks, update_steps, versions
+from owlbear_delivery_next.machine_host import app, project, update_checks, update_steps, versions
 from owlbear_delivery_next.machine_host import impeccable as machine_impeccable
 from owlbear_delivery_next.machine_host import serve as host_start
 from owlbear_delivery_next.machine_host.machine import Machine
@@ -1561,12 +1561,11 @@ def test_updates_owlbear_logs_update_steps_that_could_not_be_kept_whole(monkeypa
 
 
 @pytest.mark.browser
-@pytest.mark.parametrize("failing", ["prune", "migration", "both"])
+@pytest.mark.parametrize("failing", ["prune", "both"])
 def test_updates_owlbear_says_old_versions_it_could_not_remove_at_the_start_whole(
     monkeypatch, pds, whole_error, failing
 ) -> None:
-    """#971: old versions the host's start could not remove, and the runtime from before the first update it could not
-    put away, say why whole on Updates ▸ OwlBear's update line."""
+    """#971: Updates shows the full reason old versions could not be removed at startup."""
     from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
 
     error = OSError(whole_error)
@@ -1575,24 +1574,12 @@ def test_updates_owlbear_says_old_versions_it_could_not_remove_at_the_start_whol
     def raising(*_args):
         raise error
 
-    refused = versions.VersionError(whole_error)
-    refused.add_note("a note on the refusal")
-
-    def refusing(_path):
-        raise refused
-
-    left = unpruned = ""
-    if failing != "migration":
-        monkeypatch.setattr(versions, "prune", raising)
-        unpruned = f"OSError: {whole_error}\na note on the failure"
-        assert host_start._pruned() == ([], unpruned)  # noqa: SLF001 - the start's own step
-    if failing != "prune":
-        (local_home.root() / alias.NEW).mkdir(parents=True)  # a first migration a crash interrupted
-        monkeypatch.setattr(versions, "keep_data", refusing)
-        left = alias.complete()
+    monkeypatch.setattr(versions, "prune", raising)
+    unpruned = f"OSError: {whole_error}\na note on the failure"
+    assert host_start._pruned() == ([], unpruned)  # noqa: SLF001 - the start's own step
     monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
     with serve() as (machine, _server, base):
-        machine.updater.unpruned, machine.updater.unmigrated = unpruned, left  # as the host's start sets them
+        machine.updater.unpruned = unpruned  # as the host's start sets it
         if failing == "both":  # an update that failed after the start: its error ends before the start's notes
             machine.updater.state |= {"phase": "failed", "detail": f"OSError: {whole_error}", "version": "v0.3"}
         with page_at(base, pds) as page:
@@ -1604,11 +1591,7 @@ def test_updates_owlbear_says_old_versions_it_could_not_remove_at_the_start_whol
     told = "No update has run since OwlBear started."
     if failing == "both":
         told = f"The update to v0.3 failed: OSError: {whole_error}."
-    if failing != "prune":
-        told += (" The runtime from before the first update could not be put away at this start: "
-                 f"VersionError: {whole_error}\na note on the refusal.")  # fmt: skip
-    if failing != "migration":
-        told += f" Old versions could not be removed at this start: {unpruned}."
+    told += f" Old versions could not be removed at this start: {unpruned}."
     assert (text, said) == (told, [])
 
 
@@ -1662,7 +1645,7 @@ def test_projects_says_why_the_shared_data_and_a_pass_loading_projects_again_fai
 
 
 @pytest.mark.browser
-def test_projects_refresh_after_the_data_command_repairs_the_pointer_without_restarting(
+def test_projects_refresh_after_the_data_command_clones_the_checkout_without_restarting(
     tmp_path: Path, monkeypatch, pds
 ) -> None:
     from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
@@ -1671,14 +1654,12 @@ def test_projects_refresh_after_the_data_command_repairs_the_pointer_without_res
     monkeypatch.setattr(Host, "_launch", lambda *_args: False)
     entry = registry.register(clone(tmp_path / "shop"))
     source, dest = clone(tmp_path / "old-data"), data_place.default()
-    subprocess.run(  # noqa: S603 - Fixture Git clone argv with dest/source operands; no shell.
-        [resolve_git_executable(), "clone", "-q", str(source), str(dest)], check=True
-    )
-    data_place.pointer().write_text(json.dumps({"moving_from": str(source), "moving_to": str(dest)}))
+    dest.write_text("not a checkout")
     with serve() as (machine, _server, base):
         host_start._provisioned(machine)  # noqa: SLF001 - the real startup failure, not a supplied UI notice
         original = machine.unshared
-        assert original
+        why = f"DataRepoError: {dest} is not a git repository's top folder; move it away, then try again"
+        assert original == f"at this start, {why}; `owlbear restart` looks again"
         with page_at(base, pds, (1280, 800), required=True) as page:
             said = errors(page)
             page.goto(f"{base}/projects#token=t")
@@ -1687,13 +1668,13 @@ def test_projects_refresh_after_the_data_command_repairs_the_pointer_without_res
             assert cli.main(["data"]) == 1
             page.reload()
             expect(page.locator("#unshared")).to_have_text(f"Shared data: {original}")
-            shutil.rmtree(source)
-            assert cli.main(["data"]) == 0
+            dest.unlink()
+            assert cli.main(["data", source.as_uri()]) == 0
             machine.retry()
             loaded = machine.projects[entry.id].store
             assert loaded is not None
             assert loaded.shared.root == dest
-            page.reload()  # the same server and Machine reread the actual repaired pointer
+            page.reload()  # the same server and Machine find the checkout
             row = page.locator("#projects > li", has_text="shop")
             expect(row.get_by_role("heading", name="shop", exact=True)).to_be_visible()
             expect(row.locator("p-tag", has_text="failed")).to_have_count(0)
@@ -1854,54 +1835,6 @@ def test_projects_shows_each_clone_s_state_and_setup_and_adopting_the_shown_one_
         adopted = next(p for p in registry.load().projects if p.path == old.path and p.id != old.id)
         expect(page).to_have_url(f"{base}/projects?project={adopted.id}")
         expect(page.get_by_role("listitem", name="delta").locator("p-tag")).to_have_text("shown now")
-
-
-@pytest.mark.browser
-def test_projects_says_why_a_move_of_the_shared_repository_stopped_whole(
-    tmp_path: Path, monkeypatch, pds, whole_error
-) -> None:
-    """#921: a move whose `git worktree repair` failed at host start shows that failure whole in the project's reason,
-    its paths kept, at 390 pixels."""
-    from playwright.sync_api import expect  # noqa: PLC0415 - the optional browser runtime
-
-    registry.register(clone(tmp_path / "shop"))
-    remote, source, dest = tmp_path / "data.git", tmp_path / "old-data", data_place.default()
-    for args in (["init", "-q", "--bare", str(remote)], ["clone", "-q", str(remote), str(source)],
-                 ["-C", str(source), "commit", "-q", "--allow-empty", "-m", "i"],
-                 ["-C", str(source), "worktree", "add", "-q", str(tmp_path / "linked")]):  # fmt: skip
-        subprocess.run(  # noqa: S603 - Inline fixture Git init/clone/commit/worktree/add loop owns argv and temporary repository paths; no shell.
-            [resolve_git_executable(), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True
-        )
-    local_home.root().mkdir(parents=True, exist_ok=True)
-    data_place.pointer().write_text(json.dumps({"moving_from": str(source), "moving_to": str(dest)}))
-    source.rename(dest)
-    real = data_place._git  # noqa: SLF001 - the checkout's own Git calls are the boundary
-    stderr = f"error: {tmp_path / 'linked' / '.git'} is not a worktree\n{whole_error}"
-
-    def git(cwd, *args, until=None):
-        if args == ("worktree", "repair"):
-            return subprocess.CompletedProcess(["git", *args], 1, "OUT begins\nOUT ends\n", stderr)
-        return real(cwd, *args, until=until)
-
-    monkeypatch.setattr(data_place, "_git", git)
-    unshared = SimpleNamespace(shared=lambda: None)  # no cut-short curation apply to finish
-    host_start._provisioned(SimpleNamespace(say=lambda _line: None, curation=unshared))  # noqa: SLF001
-    failed = (
-        "CalledProcessError: Command '['git', 'worktree', 'repair']' returned non-zero exit status 1."
-        f"\nstderr:\n{stderr}\nstdout:\nOUT begins\nOUT ends"
-    )
-    unfinished = f"moving the shared repository from {source} to {dest} is not finished: {failed}"
-    with browsing(monkeypatch, pds, width=390) as (page, base):
-        broke = errors(page)
-        page.goto(f"{base}/projects#token=t")
-        shop = page.get_by_role("listitem", name="shop")
-        expect(shop.locator("p-tag")).to_have_text("failed")
-        said = shop.locator("p-text").filter(has_text="is not finished")
-        expect(said).to_have_count(1)
-        opened = f"its Delivery state cannot be opened: StoreError: DataRepoError: {unfinished}"
-        assert said.text_content() == f"{opened}; `owlbear data` finishes it"
-        assert page.evaluate("document.documentElement.scrollWidth") <= 390
-        assert broke == []
 
 
 @pytest.mark.browser

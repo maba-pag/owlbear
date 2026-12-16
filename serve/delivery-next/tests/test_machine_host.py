@@ -624,20 +624,17 @@ def test_a_start_s_shared_data_notice_clears_after_owlbear_data_sets_it_right(tm
     """#1007: the same host verifies the actual data command's repair without restarting or rebinding Stores."""
     registry.register(clone(tmp_path / "shop"))
     source, dest = clone(tmp_path / "old-data"), data_place.default()
-    subprocess.run(  # noqa: S603 - Fixture Git clone argv with dest/source operands; no shell.
-        [resolve_git_executable(), "clone", "-q", str(source), str(dest)], check=True
-    )
-    data_place.pointer().write_text(json.dumps({"moving_from": str(source), "moving_to": str(dest)}))
+    dest.write_text("not a checkout")
     serve._provisioned(machine)  # noqa: SLF001
     machine.load_all()
-    both = f"an unfinished move left both {source} and {dest}; check which holds your data, remove the other, then run"
-    noticed = f"at this start, DataRepoError: {both} `owlbear data`; `owlbear restart` looks again"
+    why = f"DataRepoError: {dest} is not a git repository's top folder; move it away, then try again"
+    noticed = f"at this start, {why}; `owlbear restart` looks again"
     read = http.get("/api/next/projects").json()
     assert (read["unshared"], read["projects"][0]["state"]) == (noticed, "failed")
-    assert cli.main(["data"]) == 1  # both checkouts still exist: neither the command nor an HTTP read repairs it
+    assert cli.main(["data"]) == 1
     assert http.get("/api/next/projects").json()["unshared"] == noticed
-    shutil.rmtree(source)
-    assert cli.main(["data"]) == 0  # the owner finishes the move while the host runs
+    dest.unlink()
+    assert cli.main(["data", source.as_uri()]) == 0
     machine.retry()
     read = http.get("/api/next/projects").json()
     assert (read["unshared"], read["projects"][0]["state"]) == ("", "loaded")
@@ -647,21 +644,22 @@ def test_a_start_s_shared_data_notice_clears_after_owlbear_data_sets_it_right(tm
     assert next(iter(machine.projects.values())).store is loaded
 
 
-def test_shared_data_notice_needs_a_usable_configured_checkout_not_absence_or_a_problem(
-    tmp_path, http, machine
-) -> None:
+def test_shared_data_notice_needs_a_usable_configured_checkout_not_absence_or_a_problem(http, machine) -> None:
     data_place.pointer().write_text("{")
     serve._provisioned(machine)  # noqa: SLF001
     noticed = machine.unshared
     assert noticed
     assert http.get("/api/next/projects").json()["unshared"] == noticed
     data_place.pointer().unlink()
-    assert data_place.describe().kind == "none"
+    shown = data_place.describe()
+    assert (shown.root, shown.problem) == (None, "")
     assert http.get("/api/next/projects").json()["unshared"] == noticed
-    data_place.pointer().write_text(json.dumps({"repository": str(tmp_path / "missing")}))
-    assert data_place.describe().kind == "problem"
+    data_place.pointer().write_text(json.dumps({"remote": "file:///missing"}))
+    shown = data_place.describe()
+    assert shown.root is None
+    assert shown.problem
     assert http.get("/api/next/projects").json()["unshared"] == noticed
-    data_place.pointer().write_text(json.dumps({"repository": str(clone(tmp_path / "data"))}))
+    clone(data_place.default())
     assert http.get("/api/next/projects").json()["unshared"] == ""
     assert data_place.pointer().is_file()
 

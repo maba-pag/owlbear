@@ -13,7 +13,7 @@ from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.commands import cli, setup
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github.provider import FailureCode, ProviderError
-from owlbear_delivery_next.local_system import data_place, data_repo, local_home
+from owlbear_delivery_next.local_system import data_place, data_repo
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host import host as host_module
@@ -51,18 +51,14 @@ def git(cwd: Path, *args: str) -> str:
 
 
 @pytest.fixture
-def shared(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
-    remote, root = tmp_path / "remote.git", tmp_path / "owlbear-data"
+def shared(tmp_path: Path) -> tuple[Path, Path]:
+    remote, root = tmp_path / "remote.git", data_place.default()
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
     git(tmp_path, "clone", "-q", str(remote), str(root))
     for key, value in (("user.name", "t"), ("user.email", "t@example.com")):
         git(root, "config", key, value)
     git(root, "commit", "-q", "--allow-empty", "-m", "start")
     git(root, "push", "-q", "origin", "HEAD")
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / "data.json").write_text(json.dumps({"repository": str(root)}))
-    monkeypatch.setattr(local_home, "root", lambda: home)
     return root, remote
 
 
@@ -322,26 +318,19 @@ def test_a_refused_rebase_with_a_staged_index_touches_nothing(shared) -> None:
     assert git(root, "diff", "--cached", "--name-only") == "owner.txt"
 
 
-def test_a_pointer_to_no_repository_stops_delivery(tmp_path: Path, repo, monkeypatch) -> None:
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / "data.json").write_text(json.dumps({"repository": str(tmp_path / "missing")}))
-    monkeypatch.setattr(local_home, "root", lambda: home)
+def test_an_unusable_shared_checkout_stops_delivery(repo) -> None:
+    data_place.default().mkdir()
     with pytest.raises(StoreError, match="not a git repository"):
         Store.open(repo)
 
 
-def test_the_cli_records_the_shared_repository_and_refuses_a_plain_folder(tmp_path: Path, repo) -> None:
-    plain, local = tmp_path / "plain", tmp_path / "local-data"
+def test_the_cli_refuses_a_path_and_delivery_finds_the_fixed_checkout(tmp_path: Path, repo) -> None:
+    plain, local = tmp_path / "plain", data_place.default()
     plain.mkdir()
-    git(tmp_path, "init", "-q", "-b", "main", str(local))
     assert cli.show_data(None)[0] == 0
     assert "No shared settings repository" in cli.show_data(None)[1]
-    refused = f"Not set: DataRepoError: {plain.resolve()} is not a git repository's top folder"
-    assert cli.show_data(plain) == (1, refused)
-    home = data_place.pointer().parent
-    assert str(local) in cli.show_data(local)[1]
-    assert sorted(p.name for p in home.iterdir()) == ["data.json", "data.lock"]
+    assert cli.show_data(str(plain)) == (2, "owlbear data takes a repository URL or no argument.")
+    git(tmp_path, "init", "-q", "-b", "main", str(local))
     assert data_repo.locate() == data_repo.DataRepo(local.resolve())
     assert Store.open(repo).global_path == local / "config.json"
     assert (local / "shop-site" / "repository").read_text() == "github.com/acme/shop-site\n"
@@ -399,7 +388,7 @@ def test_a_taken_folder_name_is_asked_for_at_setup_and_kept_for_the_repository(s
     assert setup.project_folder(repo, "", lambda _q: pytest.fail("asked again"), said.append)
 
 
-@pytest.mark.usefixtures("shared")  # its machine pointer names the shared repository
+@pytest.mark.usefixtures("shared")  # the fixed place holds the shared checkout
 def test_setup_offers_the_memory_server_only_once_a_shared_folder_holds_the_project(repo, monkeypatch) -> None:
     said: list[str] = []
 

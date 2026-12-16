@@ -46,7 +46,10 @@ type Status = Literal["inbox", "open", "in-change", "done", "dropped"]
 type Folder = Annotated[str, Field(min_length=1, max_length=100)]  # a project's folder in the shared repository
 type Ref = Annotated[str, Field(min_length=1, max_length=500)]
 ORDER = {"inbox": 0, "open": 1, "in-change": 2, "done": 3, "dropped": 4}
-NO_SHARED = "no shared repository is set up (`owlbear-next data PATH`); the backlog lives in its GitHub issues"
+NO_SHARED = (
+    "no shared repository is set up (run `owlbear data URL`, then `owlbear restart`); "
+    "the backlog lives in its GitHub issues"
+)
 _cache: dict[str, tuple[float, dict[str, Entry], dict[str, Json], list[str]]] = {}
 _recent: dict[str, dict[int, tuple[float, Json]]] = {}  # repository -> issue number -> (when, GitHub's answer)
 _cache_guard = threading.Lock()

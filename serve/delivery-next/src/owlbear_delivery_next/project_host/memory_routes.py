@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
     from owlbear_delivery_next.state_store.store import Store
 
-NO_SHARED = "No shared repository is set up, so agents keep no memory; set one with `owlbear-next data PATH`"
+NO_SHARED = "No shared repository is set up, so agents keep no memory; run `owlbear data URL`, then `owlbear restart`"
 ENTRY = r"^[A-Za-z0-9-]{1,64}$"  # the engine's ids are UUIDs
 type Where = Literal["project", "global"]
 

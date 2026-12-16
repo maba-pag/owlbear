@@ -1,4 +1,4 @@
-"""OwlBear's one folder on this machine (TD-198): worktrees, snapshots, shared data and its pointer, Impeccable.
+"""OwlBear's one folder on this machine: worktrees, snapshots, shared data and its clone request, Impeccable.
 
 It is always ``~/.owlbear``, on every system; nothing moves it.
 """

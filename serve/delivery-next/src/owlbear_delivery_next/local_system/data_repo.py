@@ -109,7 +109,7 @@ def _pushing(repo: DataRepo, push: tuple[str, ...], until: float | None) -> tupl
 
 
 class DataRepoError(ValueError):
-    """The pointer names no usable repository, or a project folder belongs to another repository."""
+    """The shared repository is unusable, or a project folder belongs to another repository."""
 
 
 class DataRepoBusyError(DataRepoError):

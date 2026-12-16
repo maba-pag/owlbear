@@ -131,7 +131,7 @@ def _shared(path: Path) -> tuple[list[Path], list[str]]:
     from owlbear_delivery_next.local_system import data_place, data_repo  # noqa: PLC0415
 
     try:
-        if (root := data_place.configured_root()) is not None:
+        if (root := data_place.describe().root) is not None:
             shared = data_repo.DataRepo(root)
             return [shared.global_path, shared.project_path(data_repo.folder(shared, path))], []
     except (OSError, ValueError, subprocess.SubprocessError) as exc:

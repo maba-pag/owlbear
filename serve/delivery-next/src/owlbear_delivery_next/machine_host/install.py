@@ -115,7 +115,7 @@ def uninstall(say: Say) -> int:
         say(f"kept: your shared data at {found.root}; uninstalling never removes it")
         for line in data_place.inventory(data_repo.DataRepo(found.root)):
             say(f"  only there: {line}")
-    elif found.kind == "problem":
+    elif found.problem:
         say(f"shared data: {found.problem}; nothing of it was removed")
     return 0
 
@@ -168,13 +168,11 @@ def _login_item(say: Say) -> int:
 
 
 def _data(say: Say) -> int:
-    """1 when the shared data repository the machine is set to cannot be used; its warning is said either way."""
+    """Report a problem with the shared data checkout and count it once."""
     found = data_place.describe()
-    if found.kind == "problem":
+    if found.problem:
         say(f"{found.line} · fix: `owlbear data` shows it")
-    elif found.warning:
-        say(f"shared data: {found.warning}")
-    return int(found.kind == "problem")
+    return int(bool(found.problem))
 
 
 def doctor(say: Say, dropped: list[str]) -> int:

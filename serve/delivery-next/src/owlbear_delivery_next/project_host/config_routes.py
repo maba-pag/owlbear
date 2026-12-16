@@ -237,7 +237,9 @@ def router(store: Store, host: Host) -> APIRouter:
     @routes.put("/config/global")
     def put_global(body: Save) -> dict[str, Any]:
         if store.global_path is None:
-            raise HTTPException(409, "no shared settings location is set up; run `owlbear-next data PATH`")
+            raise HTTPException(
+                409, "no shared settings location is set up; run `owlbear data URL`, then `owlbear restart`"
+            )
         notice = _save(store, store.global_path, GlobalLayer, body)
         return state(notice) | {"unpublished": notice}
 

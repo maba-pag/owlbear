@@ -207,7 +207,7 @@ def user_on(monkeypatch, _carried_settings):
 
 @pytest.fixture(autouse=True)
 def _no_shared_settings(tmp_path_factory, monkeypatch):
-    """Tests never read the machine's pointer to the shared settings repository (TD-57), nor go online.
+    """Tests never read the machine's shared checkout or clone request, nor go online.
 
     HOME is replaced too, so a child process a test starts resolves the same folder: a patch never reaches it.
     Playwright still finds the machine's browsers.

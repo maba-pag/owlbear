@@ -811,3 +811,63 @@ Under `serve/delivery-next/src/owlbear_delivery_next/`, compare `commands/setup.
 `web/pages/config/{groups,layers,sections,state}.mjs`. Under `serve/delivery-next/tests/`, compare
 `test_config_api.py`, `test_data_repo.py`,
 `test_machine_host.py`, `test_memory_curation_runs.py` and `test_tool_metrics.py`.
+
+## data-place
+
+The `owlbear data PATH` selector, `owlbear data --move`, move repair and writer exclusion, the old-source
+warning, completed location records and the checks that protected data in alternate locations.
+An old `repository` and `moved_from` can remain in `data.json` but select nothing.
+The fixed checkout, URL clone, unfinished request in `data.json`, `data.lock`, staging sweep, host retry
+and local inventory remain.
+
+Tag: `parked/data-place`, the last commit on `main` containing the subsystem before it was parked.
+
+To restore the removed files from the repository root, run `git checkout parked/data-place -- <paths>`
+with these repository-relative paths:
+
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/data_move.py`
+- `serve/delivery-next/tests/test_data_move.py`
+
+Compare mixed files with the tag rather than replacing them:
+
+- `serve/delivery-next/src/owlbear_delivery_next/commands/cli.py`
+- `serve/delivery-next/src/owlbear_delivery_next/commands/project_commands.py`
+- `serve/delivery-next/src/owlbear_delivery_next/commands/setup.py`
+- `serve/delivery-next/src/owlbear_delivery_next/local_system/data_place.py`
+- `serve/delivery-next/src/owlbear_delivery_next/local_system/data_repo.py`
+- `serve/delivery-next/src/owlbear_delivery_next/local_system/local_home.py`
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/alias.py`
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/app.py`
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/command.py`
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/install.py`
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/selfcheck.py`
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/serve.py`
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/update.py`
+- `serve/delivery-next/src/owlbear_delivery_next/machine_host/versions.py`
+- `serve/delivery-next/src/owlbear_delivery_next/project_host/config_routes.py`
+- `serve/delivery-next/src/owlbear_delivery_next/project_host/decision_routes.py`
+- `serve/delivery-next/src/owlbear_delivery_next/project_host/memory_routes.py`
+- `serve/delivery-next/src/owlbear_delivery_next/state_store/backlog.py`
+- `serve/delivery-next/src/owlbear_delivery_next/state_store/decision_errors.py`
+- `serve/delivery-next/src/owlbear_delivery_next/state_store/machine_settings.py`
+- `serve/delivery-next/src/owlbear_delivery_next/web/memory.html`
+- `serve/delivery-next/src/owlbear_delivery_next/web/pages/config/sections.mjs`
+- `serve/delivery-next/src/owlbear_delivery_next/web/pages/updates/owlbear.mjs`
+- `serve/delivery-next/tests/conftest.py`
+- `serve/delivery-next/tests/test_backlog.py`
+- `serve/delivery-next/tests/test_data_place.py`
+- `serve/delivery-next/tests/test_data_repo.py`
+- `serve/delivery-next/tests/test_local_home.py`
+- `serve/delivery-next/tests/test_machine_host.py`
+- `serve/delivery-next/tests/test_machine_pages.py`
+- `serve/delivery-next/tests/test_memory_routes.py`
+- `serve/delivery-next/tests/test_owlbear_command.py`
+- `serve/delivery-next/tests/test_settings_page.py`
+- `serve/delivery-next/tests/test_update.py`
+- `serve/memory-mcp/README.md`
+- `serve/memory-mcp/src/owlbear_memory_mcp/store.py`
+- `serve/memory-mcp/tests/conftest.py`
+- `serve/memory-mcp/tests/test_store.py`
+- `setup/operating-owlbear.md`
+- `setup/setup-guide.md`
+- `setup/sharing-guide.md`

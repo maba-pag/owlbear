@@ -185,7 +185,9 @@ def memory_missing(repo: Path) -> str | None:
     except data_repo.DataRepoError as exc:
         return failure(exc)
     if shared is None:
-        return "no shared repository is set up, so agents keep no memory; set one with `owlbear-next data PATH`"
+        return (
+            "no shared repository is set up, so agents keep no memory; run `owlbear data URL`, then `owlbear restart`"
+        )
     return "no folder in the shared repository holds this project; run setup again to claim one"
 
 

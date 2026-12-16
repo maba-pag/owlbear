@@ -12,8 +12,7 @@ from urllib.parse import quote
 import pytest
 from playwright.sync_api import expect
 
-from owlbear_delivery_next.local_system import data_place, data_repo, leases, local_home
-from owlbear_delivery_next.machine_host import versions
+from owlbear_delivery_next.local_system import data_place, data_repo, local_home
 from owlbear_delivery_next.runtimes import model_choices
 from owlbear_delivery_next.settings import config
 from owlbear_delivery_next.settings.config import CONFIG_FORMAT
@@ -1317,17 +1316,14 @@ def test_settings_say_why_the_old_runtime_stays_whole(tmp_path: Path, monkeypatc
     a = registry.register(clone(tmp_path / "alpha"))
     kept = local_home.root() / local_home.VERSIONS / "legacy-c1c1c1c1c1c1"
     kept.mkdir(parents=True)
-    error = versions.VersionError(whole_error)
-    error.add_note("a note on the failure")
-
-    def refusing(_path):
-        raise error
-
-    monkeypatch.setattr(versions, "legacy", lambda: [kept])
-    monkeypatch.setattr(leases, "unpinned", list)
-    monkeypatch.setattr(versions, "keep_data", refusing)
     with browsing(monkeypatch, pds) as (page, base):
         said = errors(page)
+        page.route(
+            "**/api/next/machine/legacy/remove",
+            lambda route: route.fulfill(
+                status=409, json={"detail": f"VersionError: {whole_error}\na note on the failure"}
+            ),
+        )
         page.goto(f"{base}/config?project={a.id}#token=t")
         page.evaluate("async () => { await import('/assets/page/config/main.mjs'); }")
         notice = page.locator("#error")
