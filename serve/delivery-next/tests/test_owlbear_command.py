@@ -302,7 +302,7 @@ def test_doctor_counts_a_shared_data_repository_it_cannot_use(monkeypatch, tmp_p
     monkeypatch.setattr(install, "_tools", lambda _say: 0)
     monkeypatch.setattr(install, "_login_item", lambda _say: 0)
     monkeypatch.setenv("PATH", str(tmp_path))  # no gh
-    (local_home.root() / "data.json").write_text(f'{{"repository": "{tmp_path / "gone"}"}}')
+    (local_home.root() / "data.json").write_text(f'{{"remote": "{(tmp_path / "gone").as_uri()}"}}')
     said = []
 
     assert install.doctor(said.append, []) == 1
@@ -319,7 +319,7 @@ def test_status_says_the_shared_data_with_the_host_down_and_no_project() -> None
 
     assert said == [
         "OwlBear is not running; `owlbear start` starts it",
-        f"shared data: {data.resolve()} (default)",
+        f"shared data: {data.resolve()}",
         "login item: off",
     ]
 

@@ -118,11 +118,9 @@ export function anyEdits() {
   return Object.keys(drafts).some((layer) => dirty(layer).length);
 }
 
-// A group's unsaved edits: the edited layer's and a typed folder name.
+// A group's unsaved edits in the edited layer.
 export function pendingIn(group) {
-  let n = dirty(state.layer).filter(([key]) => draftGroup(key) === group).length;
-  if (group === "project" && state.folder !== null && state.folder.trim() !== (state.loaded?.folder ?? "")) n += 1;
-  return n;
+  return dirty(state.layer).filter(([key]) => draftGroup(key) === group).length;
 }
 
 function edited(layer) {
@@ -303,39 +301,6 @@ async function saveLayer() {
     state.saving = false;
     state.error = writeNotice(state.error, error);
     state.status = status;
-    showIdle();  // models that arrived during it apply now
-  }
-}
-
-export async function rename() {
-  const loaded = state.loaded, name = (state.folder ?? loaded?.folder ?? "").trim();
-  if (state.saving || !loaded?.folder || !name || name === loaded.folder) return;
-  const sure = await ask({
-    title: `Rename the folder ${loaded.folder} to ${name}?`, yes: "Rename", no: "Keep the name",
-    now: "Delivery moves the folder with this project's settings, memory and visual decisions in the shared "
-      + "settings repository, then commits and pushes the move. It refuses while a step of this project runs.",
-    then: "Other clones of this project use the new name the next time they start.",
-    after: "Rename it again here at any time; your source checkout keeps its name.",
-    instead: "The folder keeps its name.",
-  });
-  if (!sure) return;
-  let error = "";
-  state.saving = true;
-  state.error = "";
-  state.status = "Renaming…";
-  show();
-  try {
-    state.loaded = await call("/config/folder", { method: "PUT", body: { name }, timeout: WRITE });
-    state.layerNotice = standingNotice(state.loaded);
-    state.folder = null;
-    error = state.loaded.write_notice;
-    state.status = `This project's folder is now ${state.loaded.folder}.`;
-  } catch (e) {
-    state.status = "";
-    error = e.message;
-  } finally {
-    state.saving = false;
-    state.error = writeNotice(state.error, error);
     showIdle();  // models that arrived during it apply now
   }
 }

@@ -37,14 +37,12 @@ export function turns() {
   };
 }
 
-// Everything shown comes from here (TD-264): drafts per layer ("role.field" -> as typed), the folder being typed and
-// the offered models once read.
+// Everything shown comes from here (TD-264): drafts per layer ("role.field" -> as typed) and the offered models.
 const asked = new URLSearchParams(location.search);
 export const state = {
   loaded: null, saving: false, offered: null, modelsNote: "", error: "", layerNotice: "", status: "",
   layer: asked.get("layer") === "global" ? "global" : "project",
   group: "overview",  // the group shown; drafts of every group stay meanwhile
-  folder: null,
   machine: null, others: [], unread: [],  // the machine's values and the other projects' settings (TD-243)
   everything: false,  // the overview shows every setting, not only those a project sets apart (TD-295)
   filter: "all",  // all rows, saved overrides on this layer, or unsaved edits

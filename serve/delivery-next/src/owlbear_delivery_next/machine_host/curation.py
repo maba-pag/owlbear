@@ -9,9 +9,8 @@ in ``~/.owlbear/curation.json``, one run at a time, each holding one of the mach
 Maintenance page's button starts it now. A merge starts its project's folder, and idle time every folder, when the
 folder holds a pending entry no run has seen; a merge also when it changes a file that a lesson of the folder
 names; while paused only with "Curate memory while paused" on (the owner, 2026-10-22). An entry a run left pending
-starts no other run until it changes, and the stored lessons still to check start none. A rename of a project's
-folder waits until no curation of it runs or waits, and no run starts in a folder while it moves (#678). A run
-works on its own worktree of the repository; only an accepted run's edits reach the shared checkout (#746).
+starts no other run until it changes, and the stored lessons still to check start none. A run works on its own
+worktree of the repository; only an accepted run's edits reach the shared checkout (#746).
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -51,7 +50,7 @@ from owlbear_delivery_next.state_store import machine_settings, spend_ledger, wo
 from owlbear_delivery_next.state_store.curation_runs import STATE, FolderRun, Runs
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
     from pathlib import Path
 
     from owlbear_delivery_next.local_system.slots import Slots
@@ -70,9 +69,6 @@ OFF = "this automatic trigger is off in the machine settings; it waits until it 
 LEFT = "the last curation's processes may still run; stop them before curating again"
 LINGERING = "memory curation: its last session's processes may still run"
 INTERRUPTED = "interrupted: OwlBear stopped while it ran or waited"
-CURATING = "memory curation of {folder} runs or waits; rename once it has finished"
-LEFT_RENAME = "the last memory curation's processes may still run; rename once they are gone"
-MOVED = "its folder is being renamed or is gone; curate it again under its new name"  # in curation_snapshots.REFUSALS
 UNKNOWN = "its processes could not be identified, so none could be confirmed gone; check for a stray copilot process"
 
 
@@ -118,7 +114,6 @@ class Curation:
         self.asked: dict[str, Asked] = {}  # each queued folder's trigger, read again at its grant
         # a running folder's follow-up, when an automatic trigger asks for one: the trigger and a merge's head
         self.again: dict[str, tuple[Trigger, str]] = {}
-        self.renaming = set[str]()  # folders a rename holds: none of them is admitted
         runs = self.load()
         self.maintenance = ownership or maintenance.Maintenance(slots)
         if runs.left_key and not self.maintenance.records(SLOT, "curation", runs.left_key, runs.left):
@@ -245,25 +240,6 @@ class Curation:
         with self.lock:
             busy = [f"memory curation: {', '.join(self.queue)}"] if self.queue else []
         return busy + ([LINGERING] if self.lingering() else [])
-
-    @contextmanager
-    def fence(self, folder: str) -> Iterator[str]:
-        """Hold *folder* against curation while it moves; yields why it cannot move now instead, else ''.
-
-        It cannot while its run waits or runs, or while a run's processes may still run and none runs: those may be
-        any folder's, while a running one's are its own, since a run starts only once none linger.
-        """
-        with self.lock:
-            why = CURATING.format(folder=folder) if folder in self.queue else ""
-            why = why or (LEFT_RENAME if not self.running and self.lingering() else "")
-            if not why:
-                self.renaming.add(folder)
-        try:
-            yield why
-        finally:
-            if not why:
-                with self.lock:
-                    self.renaming.discard(folder)
 
     def due(self, folder: str, merged: str = "") -> bool:
         """Whether a registered folder has a new pending revision or a lesson affected by a merge."""
@@ -393,8 +369,7 @@ class Curation:
                 refused = None if why else self._blocked(shared, folder, started)
                 with self.lock:  # the automatic switches are read at the grant, not when the request was made
                     asked = self.asked.get(folder, "manual")
-                    # a rename holds it, or moved it after it was queued: the run would curate a folder that is gone
-                    why = why or (MOVED if folder in self.renaming or folder not in folders(shared.root) else "")
+                    why = why or (curation_snapshots.MISSING if folder not in folders(shared.root) else "")
                     admitted = not why and not refused and (asked == "manual" or self.allowed(asked))
                     self.running = folder if admitted else ""
             if why or refused:  # a refused folder stays due

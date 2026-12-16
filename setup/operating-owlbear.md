@@ -31,8 +31,8 @@ OwlBear keeps everything it runs and records under `~/.owlbear/` on your Mac:
 | `design-pack/` | Impeccable, the pinned design skills and detector Delivery's design checks use; the folder keeps its name from before the rename |
 | `machine.json` | The registered projects, the last Resume and the highest version active on this Mac |
 | `onboarding/<id>.json` | Each Add a project run's receipt: its approved choices and each step's result, so **Resume** never repeats a step |
-| `data/` | The [shared settings repository](#the-shared-settings-repository)'s checkout, unless you set one elsewhere; updates and uninstalling never delete it |
-| `data.json`, `data.lock` | Which shared settings repository OwlBear uses and where it is cloned from, and the lock held while that changes |
+| `data/` | The [shared settings repository](#the-shared-settings-repository)'s Git checkout, kept by updates and uninstall |
+| `data.json`, `data.lock` | The request and last failure of an unfinished clone, and the lock held by its writer |
 | `host.log` | The running host's log; `owlbear logs` shows its end. A read by a page or the `owlbear` command that took over 2 s leaves a `slow:` line with its path and time |
 
 Only with your yes at `owlbear install`, OwlBear also adds:
@@ -76,9 +76,7 @@ project's Changes while that project's VS Code window is closed.
 | `owlbear autostart on` or `off` | Starts OwlBear at login, or not; `on` saves this shell's PATH and `COPILOT_CLI_PATH` as they are now, so run it again after adding or removing a tool or Node version |
 | `owlbear setup --repo PATH` | Checks a project's readiness, confirms its profile and registers its chat server; the **Add a project** dialog does the same from the Projects page, and repairs use this command |
 | `owlbear data` | Shows the shared settings repository and what only this Mac's checkout of it holds |
-| `owlbear data URL` | Clones that repository into `~/.owlbear/data`, or adopts the checkout of it already in use or there |
-| `owlbear data PATH` | Uses a checkout you keep elsewhere instead of `~/.owlbear/data` |
-| `owlbear data --move [DEST]` | With OwlBear stopped, moves the checkout to DEST, by default `~/.owlbear/data`; see [Moving it](#moving-the-shared-settings-repository) |
+| `owlbear data URL` | Clones that repository into `~/.owlbear/data`, or confirms that the checkout there has the same origin |
 | `owlbear home` | Shows OwlBear's folder on this Mac |
 | `owlbear install`, `owlbear uninstall` | Adds or removes the command link, the shaping agent links and the login item |
 | `owlbear demo [--port N]` | Serves OwlBear's pages on example data, for browsing only: a fresh temporary home on every start, removed when you stop it with Ctrl-C. Your own data, Copilot and GitHub stay untouched, and nothing starts, answers or saves. Stop your own OwlBear first. It prints its address with the token |
@@ -113,42 +111,23 @@ reported, not treated as absent. These notices do not change which work is admit
 
 ### The shared settings repository
 
-A shared settings repository is a Git repository you choose for project and Global settings, agent memory and
-the backlog. When one is set, they live in its checkout on this Mac, and OwlBear commits and pushes
-each save, so they follow you across clones and machines. Without one, only project settings can be saved
-locally, in `~/.owlbear/projects/<id>/`. Global settings cannot be edited, and shared memory and Backlog
-are unavailable.
+Project and Global settings, decisions and agent memory use the shared Git checkout at `~/.owlbear/data`.
+OwlBear commits and pushes shared saves. Backlog uses the repository's GitHub issues. Without sharing,
+only project settings can be saved locally, in `~/.owlbear/projects/<id>/`. Global settings cannot be edited,
+machine settings use the recommendations, and shared memory and Backlog are unavailable.
 
-- `owlbear data URL` clones it into `~/.owlbear/data`. A checkout already there, or the one this Mac
-  already uses, is adopted when it is a checkout of the same repository, and refused otherwise; it is
-  never cloned twice.
-- `owlbear data PATH` uses a checkout you keep elsewhere instead; that setting wins over
-  `~/.owlbear/data`.
-- Run `owlbear restart` after either. Each start adopts a checkout found at `~/.owlbear/data` when none
-  is set, and when a clone was asked for but did not finish, tries it again in the background every 10 minutes.
-- `owlbear status` names the checkout in use and whether it is the default or your own;
-  `owlbear status`, `owlbear doctor` and `owlbear data` say when it cannot be used, and why.
-- Updates, `owlbear uninstall` and removing an old version never delete it, wherever it is.
+OwlBear uses only `~/.owlbear/data`; you cannot select another disk or a synced folder.
+`owlbear data URL` clones only if the place is absent. If a checkout is there, the command confirms a matching
+origin or refuses a different or missing origin. It also refuses a place that is not a checkout, even an empty
+directory, without modifying it.
 
-#### Moving the shared settings repository
+If the clone fails, `owlbear data` shows why. Until the checkout is there, projects cannot open and a chat's
+Memory server cannot start. Fix the reported problem and repeat `owlbear data URL`, or start or restart OwlBear
+to let it try in the background. A host that starts with a pending request tries immediately, then every 10
+minutes until it succeeds or stops. After the command succeeds, run `owlbear restart`.
 
-`owlbear data --move [DEST]` moves the checkout this Mac uses to DEST, by default `~/.owlbear/data`,
-and points OwlBear at it. It keeps everything the checkout holds: files not committed, commits no
-remote has, stashes, and its linked worktrees elsewhere, which it repairs to point at the new place.
-It lists them before the move and checks them after it.
-
-1. Stop OwlBear with `owlbear stop`, and end the chats whose OwlBear servers use the repository
-   (memory, Delivery). The move refuses while any OwlBear process or a project's recorded runner
-   could still write it, and says which.
-2. Run `owlbear data --move`.
-
-   **Expected result:** `moving ...` with what only this Mac holds, then
-   `moved: the shared repository is now ...`.
-3. Run `owlbear start`.
-
-A move only renames, so DEST must be on the same disk and must not exist. If the repair of a linked
-worktree fails, the move stops with the reason and nothing reads either copy until you fix it and run
-`owlbear data`, which finishes the move.
+Startup uses an existing checkout there. `owlbear data` and `owlbear status` name it; those commands and
+`owlbear doctor` explain any problem. Updates, pruning old versions and uninstall keep the checkout.
 
 For project settings, OwlBear uses the first value it finds: this project, Global, then the recommendation in
 the code. Machine settings use Global, then the recommendation in the code.
@@ -273,11 +252,10 @@ Reload Settings before relying on its values or editing after an update.
 
 What only this Mac holds lives in `~/.owlbear/`:
 
-- The shared settings repository's checkout: `~/.owlbear/data`, or the folder `owlbear data` names.
-  Whatever it pushed is safe on its remote; `owlbear data` lists what only this checkout holds
-  (files not committed, commits no remote has, stashes, linked worktrees elsewhere), so back those up
-  with it.
-- `data.json` and `machine.json`: the shared repository's place and remote, and the registered projects.
+- Back up the entire `~/.owlbear/data` checkout, including `.git`. Run `owlbear data` to identify uncommitted
+  files, local commits, stashes, held curation work and linked worktrees. Back up the linked worktrees
+  separately. A remote contains pushed work, not these local changes.
+- `machine.json`: the registered projects. `data.json` holds no checkout data; an unfinished request can be made again.
 - `projects/<id>/`: each project's Delivery state, which no remote holds.
 
 Before you copy, stop everything that writes there. On the page, press **Pause Delivery**, then
@@ -291,9 +269,7 @@ Before you copy, stop everything that writes there. On the page, press **Pause D
 
 ### Removing OwlBear from your Mac
 
-Before you start, run `owlbear data`. If it names a checkout inside `~/.owlbear` other than
-`~/.owlbear/data` (an older setting), move it there with `owlbear data --move` while OwlBear is still
-installed; step 4 keeps only `~/.owlbear/data`.
+Run `owlbear data` and back up what only this Mac holds before deleting anything.
 
 1. On the page, press **Pause Delivery**, then **Pause and stop when idle**, and wait until
    `owlbear status` reports `OwlBear is not running`. Plain `owlbear stop` stops the host but lets
@@ -305,11 +281,11 @@ installed; step 4 keeps only `~/.owlbear/data`.
    ```
 
    **Expected result:** one `removed ...` line per link, then `kept: your shared data at ...` with
-   what only that checkout holds; the runtime, every project and the shared data stay.
+   what only that checkout holds, if present. The runtime, every project and the shared data stay.
 3. In each project, delete the `owlbear-delivery` and `owlbear-memory` entries from `.mcp.json` and
    `chat.defaultToCopilotHarness` from `.vscode/settings.json` if setup wrote them, and their lines in
    `.git/info/exclude`.
-4. To remove everything else, delete everything in `~/.owlbear` except `data`:
+4. To remove everything else, first put your backups outside `~/.owlbear`, then delete everything there except `data`:
 
    ```shell
    find ~/.owlbear -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} +
@@ -317,8 +293,7 @@ installed; step 4 keeps only `~/.owlbear/data`.
 
    This deletes every project's Delivery state and cannot be undone; your projects' own files,
    branches and pull requests stay. The shared settings repository's checkout in `~/.owlbear/data`
-   is kept on purpose, and one you set elsewhere is not touched. Delete it yourself only after backing
-   up what step 2 listed as only there.
+   is kept on purpose. Delete it yourself only after backing up what step 2 listed as only there.
 
 To stop serving only one project, use **Remove project** on its page. OwlBear forgets the project
 and deletes nothing; its clone keeps its id.

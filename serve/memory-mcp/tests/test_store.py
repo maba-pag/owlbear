@@ -67,17 +67,6 @@ def test_the_claimed_folder_holds_the_memory_and_the_root_global_memory(
     assert (memory_dir(), global_dir()) == (data.resolve() / "store/memory", data.resolve() / "memory")
 
 
-def test_the_machine_pointer_names_the_shared_repository(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    data, work = tmp_path / "data", _workspace(tmp_path / "work", "https://github.com/acme/shop.git")
-    _claim(data, "shop", "github.com/acme/shop")
-    (tmp_path / "home/.owlbear").mkdir(parents=True)
-    (tmp_path / "home/.owlbear/data.json").write_text(json.dumps({"repository": str(data)}), encoding="utf-8")
-    monkeypatch.delenv("OWLBEAR_DATA")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-
-    assert shared_stores(work) == (data.resolve() / "shop/memory", data.resolve() / "memory")
-
-
 def test_an_unclaimed_workspace_keeps_its_own_memory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     data, work = tmp_path / "data", _workspace(tmp_path / "work", "https://github.com/acme/shop.git")
     _claim(data, "other", "github.com/acme/other")
@@ -129,8 +118,8 @@ def test_an_unusable_shared_repository_is_reported_not_bypassed(
         shared_stores(work)
 
 
-@pytest.mark.parametrize("default", ["checkout", "absent", "plain folder", "moving"])
-def test_without_a_pointer_the_default_place_is_the_shared_repository_or_refused(
+@pytest.mark.parametrize("default", ["checkout", "absent", "plain folder", "pending"])
+def test_the_fixed_place_is_used_or_refused_before_falling_back(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, default: str
 ) -> None:
     home, work = tmp_path / "home", _workspace(tmp_path / "work", "https://github.com/acme/shop.git")
@@ -146,11 +135,14 @@ def test_without_a_pointer_the_default_place_is_the_shared_repository_or_refused
     if default == "absent":
         assert memory_dir() == work.resolve() / ".owlbear/memory"  # as before: the workspace keeps its own
         return
-    if default == "moving":  # a move names no repository until it is done: nobody writes either copy
+    if default == "pending":
+        data.parent.mkdir(parents=True)
+        (home / ".owlbear/data.json").write_text(json.dumps({"remote": "u"}), encoding="utf-8")
+        with pytest.raises(StoreError, match="names no shared repository"):
+            memory_dir()
         _claim(data, "shop", "github.com/acme/shop")
-        moving = {"remote": "u", "moving_from": str(data), "moving_to": str(tmp_path / "to")}
-        (home / ".owlbear/data.json").write_text(json.dumps(moving), encoding="utf-8")
-    else:
-        data.mkdir(parents=True)
-    with pytest.raises(StoreError, match="names no shared repository" if default == "moving" else "top folder"):
+        assert memory_dir() == data.resolve() / "shop/memory"
+        return
+    data.mkdir(parents=True)
+    with pytest.raises(StoreError, match="top folder"):
         memory_dir()

@@ -54,7 +54,6 @@ from owlbear_delivery_next.workflow_steps.project_checks import settle as settle
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from contextlib import AbstractContextManager
 
     from owlbear_delivery_next.change_contracts.models import Change, Environment
     from owlbear_delivery_next.change_flow.loop import PrState, Seen
@@ -165,15 +164,12 @@ class Host:
     ) -> None:
         self.store, self.repo, self.members, self.alive = store, repo, members, alive
         self.spawn, self.code, self.reach, self.paused = spawn or self._spawn, code, reach, paused
-        self.peers: Callable[[], list[Host]] = list  # the machine's other clones sharing this folder
         self.draining: Callable[[], bool] = lambda: False  # the owner's stop when idle: environments go too
         self.closed: Callable[[], bool] = lambda: False  # the machine or this project stops: nothing starts at all
         self.updating: Callable[[], str] = lambda: ""  # the machine's update fence: why nothing starts now
         # a Change's pull request merged: the machine may curate memory; it gets the Change's worktree
         self.merged: Callable[[Path], None] = lambda _at: None
         self.merges: set[str] = set()  # Changes whose merge this host has told the machine
-        # the machine's curation holds a folder while it moves; it yields why that folder cannot move now, else ''
-        self.curating: Callable[[str], AbstractContextManager[str]] = lambda _f: contextlib.nullcontext("")
         self.passing: set[str] = set()  # Changes whose next step runs while paused (TD-287, TD-303)
         self.slots, self.wants, self.grants = Slots(lambda: session_slots.ALL), dict[str, int](), dict[str, int]()
         self.maintenance: maintenance.Maintenance | None = None
@@ -225,7 +221,7 @@ class Host:
     def tick(self, now: datetime | None = None) -> list[str]:
         """One observation pass over every Change; return those a runner was launched for."""
         launched = []
-        if self.store.shared:  # a rename on another machine arrives with a pull (TD-98)
+        if self.store.shared:  # Find the folder by repository identity; Finish setup can change an adopted clone's.
             with self.launching:
                 self.store.name = data_repo.folder(self.store.shared, self.repo)
         if not self.paused():
@@ -455,7 +451,7 @@ class Host:
         recent = [t for t in self.launches.get(slug, []) if time.monotonic() - t < BURST[1]]
         if len(recent) >= BURST[0]:
             return False  # A runner that keeps exiting at once is retried after the window, not in a spin.
-        with self.launching:  # a project folder rename or a project's stop waits, so no runner starts during it
+        with self.launching:  # A project's stop waits, so no runner starts during it.
             if self.updating():
                 return False  # an update's fence: nothing starts until it hands over or lifts it
             if (self.paused() and not (slug in self.passing and self.owner_runs())) or launch_gate.blocked(self):

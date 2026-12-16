@@ -166,11 +166,11 @@ def serve(*, run: bool = False, handing: bool = False) -> int:
     # made a 50 ms list read take seconds.
     sys.setswitchinterval(0.0005)
     given = handover.taken() if handing else None
-    unmigrated = alias.complete()  # before any store opens: a half-done first migration, and the mark (§3, §4)
+    alias.complete()  # before any store opens: a half-done first migration, and the mark (§3, §4)
     pruned, unpruned = _pruned()
     sock = _bind(given.port if given else 0)
     machine = _machine(home, sock, given, run=run)
-    machine.updater.unpruned, machine.updater.unmigrated = unpruned, unmigrated
+    machine.updater.unpruned = unpruned
     if pruned or unpruned:
         machine.say(f"removed old versions: {', '.join(pruned) if pruned else f'none: {unpruned}'}")
     _retired_index(machine, home)
@@ -223,37 +223,25 @@ def _fill(machine: Machine, *, cloning: bool) -> None:
 
 
 def _provisioned(machine: Machine) -> bool:
-    """Finish or undo a move and adopt ``~/.owlbear/data``, never cloning; whether a clone is still to be done.
+    """Check ``~/.owlbear/data`` without cloning; return whether a clone is still to be done.
 
     A failure is said and the projects load without the shared data, each saying why; never fatal. Then an accepted
     curation run's apply that a stop cut short is finished (`curation_resume`), unless the checkout is not cloned yet.
     """
-    problems: list[str] = []
+    cloning = False
     try:
+        record = data_place.stored() or {}
+        cloning = bool(record.get("remote")) and not data_place.default().exists()
         _, done = data_place.provision(clone=False)
         if done:
             machine.say(f"shared data: {done}")
     except data_repo.DataRepoError as exc:
-        problems.append(failure(exc))
-    try:
-        record = data_place.stored() or {}
-    except data_repo.DataRepoError as exc:
-        problems.append(failure(exc))
-        _unshared(machine, problems)
-        return False
-    _unshared(machine, problems)
-    cloning = bool(record.get("remote")) and not record.get("repository") and not record.get("moving_to")
+        why = failure(exc)
+        machine.say(f"shared data: {why}")
+        machine.unshared = f"at this start, {why}; `owlbear restart` looks again"
     if not cloning:  # a checkout still to be cloned holds no cut-short apply
         curation_resume.recover(machine.curation)
     return cloning
-
-
-def _unshared(machine: Machine, problems: list[str]) -> None:
-    for why in dict.fromkeys(problems):
-        machine.say(f"shared data: {why}")
-    if problems:
-        why = "\n".join(dict.fromkeys(problems))
-        machine.unshared = f"at this start, {why}; `owlbear restart` looks again"
 
 
 def _cloning(machine: Machine) -> None:

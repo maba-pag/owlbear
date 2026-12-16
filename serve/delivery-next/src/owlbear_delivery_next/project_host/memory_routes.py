@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 
     from owlbear_delivery_next.state_store.store import Store
 
-NO_SHARED = "No shared repository is set up, so agents keep no memory; set one with `owlbear-next data PATH`"
+NO_SHARED = "No shared repository is set up, so agents keep no memory; run `owlbear data URL`, then `owlbear restart`"
 ENTRY = r"^[A-Za-z0-9-]{1,64}$"  # the engine's ids are UUIDs
 type Where = Literal["project", "global"]
 
@@ -232,24 +232,6 @@ def _relocate(
         raise HTTPException(422, f"{entry.title} cannot move: {failure(exc)}") from exc
     except OSError as exc:
         raise HTTPException(409, f"{entry.title} could not move: {failure(exc)}; try again") from exc
-
-
-def reorigin(shared: data_repo.DataRepo, old: str, new: str, until: float) -> str:
-    """After a project folder's rename, Global entries made global from it name its new name (TD-292).
-
-    The caller holds the shared repository's lock. What the owner should know about the publication, else nothing.
-    """
-    common = shared.root / "memory"
-    if not common.is_dir():
-        return ""
-    changed, unread = [], {}
-    with writer_lock(common):
-        for path in sorted(common.glob("*.md")):
-            if (entry := storage.read_entry(path, read_errors=unread)) is not None and entry.origin == old:
-                storage.write_entry(path, entry.model_copy(update={"origin": new}), memory_dir=common)
-                changed.append(path)
-    notice = shared.publish(changed, f"memory global: {old} is now {new}", until) if changed else ""
-    return "\n".join(filter(None, (notice, _read_notice(unread))))
 
 
 def _purge(store: Store, age: int | None, where: Where) -> dict[str, Any]:

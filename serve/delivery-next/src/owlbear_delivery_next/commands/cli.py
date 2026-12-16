@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from owlbear_delivery_next.change_contracts import check_hint
@@ -41,52 +40,40 @@ from owlbear_delivery_next.state_store.store import Store, StoreError
 
 if TYPE_CHECKING:
     import argparse
+    from pathlib import Path
 
 START = "run `owlbear start`, then add this project on its page"
 
 
-def show_data(target: str | Path | None) -> tuple[int, str]:
-    """Use the shared data repository *target* names, then say which one this machine uses; 1 on a problem.
-
-    A clone address is adopted from a checkout of it or cloned into ``~/.owlbear/data``; a folder is recorded as the
-    override. Without one it finishes an interrupted move and shows what only this checkout holds.
-    """
+def show_data(target: str | None) -> tuple[int, str]:
+    """Show the shared checkout and its inventory, or set it up from a repository URL."""
     if target is None:
         return _shown()
+    if not data_place.is_url(target):
+        return 2, "owlbear data takes a repository URL or no argument."
     try:
-        if isinstance(target, str) and data_place.is_url(target):
-            shared, done = data_place.provision(target, show=True)
-        else:
-            shared, done = data_place.point(Path(target)), ""
+        shared, done = data_place.provision(target, show=True)
     except data_repo.DataRepoError as exc:
         return 1, f"Not set: {failure(exc)}"
     root = shared.root if shared else data_place.default()
     said = f"{done[:1].upper()}{done[1:]}. " if done else ""
-    return 0, f"{said}Shared data repository: {root} (pointer {data_place.pointer()}). Run `owlbear restart` to use it."
+    return 0, f"{said}Shared data repository: {root}. Run `owlbear restart` to use it."
 
 
 def _shown() -> tuple[int, str]:
-    finished = ""
-    try:
-        with data_place.pointer_lock():
-            finished = data_place.recover()
-    except data_place.BusyError:
-        pass
-    except data_repo.DataRepoError as exc:
-        return 1, f"Shared data: problem: {failure(exc)}"
     found = data_place.describe()
-    lines = [f"{finished[:1].upper()}{finished[1:]}."] if finished else []
-    if found.kind == "none":
-        lines.append(
+    if found.problem:
+        return 1, f"Shared data repository: problem: {found.problem}"
+    if found.root is None:
+        return 0, (
             "No shared settings repository; settings stay in each clone. Set one: `owlbear data URL` clones it into "
-            f"{data_place.default()}, `owlbear data PATH` uses a checkout you keep elsewhere"
+            f"{data_place.default()}."
         )
-    else:
-        lines.append(found.line.replace("shared data:", "Shared data repository:", 1))
-    if found.root is not None:
-        held = data_place.inventory(data_repo.DataRepo(found.root))
-        lines += ["Only on this machine, so back it up:", *(f"  {line}" for line in held)] if held else []
-    return (1 if found.kind == "problem" else 0), "\n".join(lines)
+    lines = [f"Shared data repository: {found.root}"]
+    held = data_place.inventory(data_repo.DataRepo(found.root))
+    if held:
+        lines += ["Only on this machine, so back it up:", *(f"  {line}" for line in held)]
+    return 0, "\n".join(lines)
 
 
 def show_home() -> str:

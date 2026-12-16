@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from owlbear_delivery_next.state_store.curation_runs import FolderRun, Runs
 
 STATES = frozenset({"never", "waiting", "running", "done", "failed"})  # every state a folder's row is written in
+MISSING = "the project's memory folder is no longer available"
 REFUSALS = frozenset({  # the fixed reasons main's ``_one`` writes when it refuses before any session
     "no shared repository is set up, so there is no memory to curate",
     "the last curation's processes may still run; stop them before curating again",
@@ -30,7 +31,7 @@ REFUSALS = frozenset({  # the fixed reasons main's ``_one`` writes when it refus
     "stopping",
     "OwlBear stops once nothing runs: no memory curation starts",
     "OwlBear is updating; try again in a minute",
-    "its folder is being renamed or is gone; curate it again under its new name",
+    MISSING,
 })  # fmt: skip
 RESUMED = "its accepted edits "  # how `curation_resume` adds to a row what it did; never part of the row's own reason
 

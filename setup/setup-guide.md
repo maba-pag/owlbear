@@ -90,7 +90,8 @@ owlbear data https://github.com/OWNER/SETTINGS.git
 owlbear restart
 ```
 
-OwlBear clones it into `~/.owlbear/data`, or adopts a checkout of it already there. See
+`owlbear data URL` clones into `~/.owlbear/data` or confirms a matching checkout. Run `owlbear restart`
+after it succeeds. See
 [The shared settings repository](operating-owlbear.md#the-shared-settings-repository).
 
 ### 4. Add your project

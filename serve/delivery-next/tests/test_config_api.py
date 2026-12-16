@@ -1,8 +1,6 @@
-import contextlib
 import json
 import logging
 import subprocess
-import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -437,36 +435,6 @@ def test_settings_storage_refusals_keep_their_type_and_notes(store, monkeypatch,
         f"StoreError: {whole_error}\nsettings storage note",
     )
     assert not store.config_path.exists()
-
-
-@pytest.mark.parametrize("kind", ["data-repo", "permission"])
-def test_a_refused_folder_rename_keeps_the_whole_failure_and_releases_the_launch_lock(
-    store, shared_repo, monkeypatch, whole_error, kind
-):
-    store.shared, store.name = data_repo.DataRepo(shared_repo[0]), "shop"
-    lock = threading.Lock()
-    monkeypatch.setattr(Host, "store", store, raising=False)
-    monkeypatch.setattr(Host, "launching", lock, raising=False)
-    monkeypatch.setattr(Host, "peers", lambda _: [], raising=False)
-    monkeypatch.setattr(Host, "curating", lambda _self, _name: contextlib.nullcontext(""), raising=False)
-    refused = (
-        data_repo.DataRepoError(whole_error)
-        if kind == "data-repo"
-        else PermissionError(13, whole_error, str(store.shared.root / "shop"))
-    )
-    refused.add_note("folder rename note")
-
-    def rename(*_args, **_kwargs):
-        raise refused
-
-    monkeypatch.setattr(data_repo.DataRepo, "rename", rename)
-    got = client(store, headers=AUTH).put("/api/next/config/folder", json={"name": "new-shop"})
-    prefix = "" if kind == "data-repo" else "the folder could not be renamed: "
-    assert (got.status_code, got.json()["detail"]) == (
-        409 if kind == "data-repo" else 503,
-        f"{prefix}{type(refused).__name__}: {refused}\nfolder rename note",
-    )
-    assert (store.name, lock.locked()) == ("shop", False)
 
 
 def prices(

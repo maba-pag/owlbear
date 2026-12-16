@@ -107,7 +107,6 @@ def _load(machine: Machine) -> None:
         p = machine.projects[entry.id] = Project(entry)
 
         def bind(h: Host, p: Project = p) -> None:
-            h.peers = lambda: machine.sharing(p)
             h.offered = machine.offered
             h.draining = lambda: machine.ending
             h.closed = lambda: machine.stopping.is_set() or not p.gate.open
@@ -115,7 +114,6 @@ def _load(machine: Machine) -> None:
             h.slots = machine.slots
             h.maintenance = machine.maintenance
             h.merged = lambda at: machine.curation.nudge([h.store.name], "merge", at)
-            h.curating = machine.curation.fence
 
         p.scheduled = False
         p.load(machine.record, lambda: False, bind)

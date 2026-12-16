@@ -51,7 +51,7 @@ def launch(h: Host, lock: Lock, c: Change, now: datetime) -> Change:  # noqa: PL
         h.say(f"{c.slug}: check environment failed: {'; '.join(errors)}")
         return loop.apply(c, check.failed("; ".join(errors)), now)
     log = h.store.root / "changes" / c.slug / "env.log"
-    with h.launching:  # a project's stop or a folder rename waits; once paused or stopping, nothing starts
+    with h.launching:  # A project's stop waits; once paused or stopping, nothing starts.
         if h.paused() or h.updating() or launch_gate.blocked(h):  # an update's fence holds it too
             return c
         launched = {"pids": {}, "pgid": None, "ready_at": None, "launched_at": datetime.now(UTC)}

@@ -208,10 +208,6 @@ def main(argv: list[str] | None = None) -> int:
 
     leases.take()  # the command's own version stays while it runs (§3)
     DROPPED[:] = environment.scrub()  # before anything else, so probes and the host it starts see the same environment
-    if args[:1] == ["data"] and "--move" in args:
-        from owlbear_delivery_next.machine_host import data_move  # noqa: PLC0415
-
-        return data_move.main(args[1:], say)
     if args and args[0] in PROJECT:
         return forward(args)
     return app(args) or 0  # help returns nothing

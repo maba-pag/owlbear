@@ -136,7 +136,6 @@ class Machine:
         p = self.projects[entry.id] = Project(entry)
 
         def bind(h: Host) -> None:  # before its scheduler's first pass
-            h.peers = lambda: self.sharing(p)
             h.offered = self.offered
             h.draining = lambda: self.ending
             h.closed = lambda: self.stopping.is_set() or not p.gate.open
@@ -144,7 +143,6 @@ class Machine:
             h.slots = self.slots
             h.maintenance = self.maintenance
             h.merged = lambda at: self.curation.nudge([h.store.name], "merge", at)
-            h.curating = self.curation.fence
 
         try:
             p.load(self.record, lambda: self.paused or self.stopping.is_set(), bind)
@@ -154,18 +152,6 @@ class Machine:
             self.slots.restore(entry.id, recorded(Path(entry.path)))  # its runners may live on without a host
         self.say(f"{p.name}: {p.state}" + (f": {p.reason}" if p.reason else ""))
         return p
-
-    def sharing(self, p: Project) -> list[Host]:
-        """The schedulers of the machine's other clones whose shared settings folder is *p*'s."""
-        mine = p.store
-        if not (mine and mine.shared):
-            return []
-        return [
-            o.host
-            for o in list(self.projects.values())
-            if o is not p and o.host and o.store and o.store.shared
-            and o.store.shared.root == mine.shared.root and o.store.name == mine.name
-        ]  # fmt: skip
 
     def load_all(self) -> None:
         """Load every registered project; one that fails is listed with its reason.

@@ -16,7 +16,7 @@ from owlbear_memory_mcp.server import AppContext
 @pytest.fixture(autouse=True)
 def _no_shared_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     """No shared repository and no named folders, so no real store is read or written; tests set their own."""
-    monkeypatch.setenv("OWLBEAR_DATA", "")  # empty means none, so the real pointer is never read
+    monkeypatch.setenv("OWLBEAR_DATA", "")  # empty means none, so the real checkout and clone request are never read
     monkeypatch.delenv("OWLBEAR_MEMORY_DIR", raising=False)
     monkeypatch.delenv("OWLBEAR_MEMORY_GLOBAL_DIR", raising=False)
     monkeypatch.delenv("OWLBEAR_MEMORY_AGENTS", raising=False)
