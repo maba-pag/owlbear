@@ -13,7 +13,7 @@ from pydantic import Field
 
 from owlbear_delivery_next.git.command_failure import failed, failure
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
-from owlbear_delivery_next.local_system import data_place, data_repo, local_home
+from owlbear_delivery_next.local_system import data_place, data_repo
 from owlbear_delivery_next.settings.config import RECOMMENDED, GlobalLayer, MachineValues
 from owlbear_delivery_next.state_store.store import StoreError, read_layer
 
@@ -46,20 +46,6 @@ def _identity(path: Path) -> str:
         return failure(exc)
 
 
-def _location(view: str | None) -> tuple[Path | None, dict[str, str] | str | None]:
-    record: dict[str, str] | str | None = None
-    try:
-        if view is not None:
-            root = Path(view) if view else None
-        else:
-            record = data_place.stored()
-            named = record.get("repository") if record else None
-            root = data_place.default() if record is None else Path(named).expanduser().resolve() if named else None
-    except (OSError, ValueError, RuntimeError) as exc:
-        root, record = None, failure(exc)
-    return root, record
-
-
 def _config_roots(root: Path) -> tuple[Path, ...]:
     home = Path.home()
     xdg = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
@@ -71,16 +57,15 @@ def _config_roots(root: Path) -> tuple[Path, ...]:
 
 def update_check_inputs(sources: tuple[Path, ...] = ()) -> Inputs:
     """Native bytes and identities of base inputs and refresh-discovered dependencies; never run Git."""
-    home, view = local_home.root(), os.environ.get(data_repo.VIEW)
-    root, record = _location(view)
+    view = os.environ.get(data_repo.VIEW)
+    root = data_place.default() if view is None else Path(view) if view else None
     paths = [root, root / data_repo.CONFIG] if root is not None else []
     if view is None:
-        paths.extend((home / data_place.POINTER, *_config_roots(root or Path.cwd()), *sources))
+        paths.extend((data_place.pointer(), *_config_roots(root or Path.cwd()), *sources))
         if root is not None:
             paths.extend((root / ".git", root / ".git/config", root / ".git/commondir"))
     return (
         view,
-        repr(record),
         BASE.model_dump_json() if BASE is not None else None,
         *(token for path in dict.fromkeys(paths) for token in (str(path), _identity(path), _input(path))),
     )
@@ -194,9 +179,7 @@ def update_check_sources() -> tuple[tuple[Path, ...], str]:
     """Refresh-only Git dependency discovery; keep partial paths and whole diagnostics on failure."""
     if os.environ.get(data_repo.VIEW) is not None:
         return (), ""
-    root, record = _location(None)
-    if root is None:
-        return (), record if isinstance(record, str) else ""
+    root = data_place.default()
     configs = _config_roots(root)
     paths = dict.fromkeys(configs)
     errors: list[str] = []

@@ -1,8 +1,7 @@
-"""The shared data repository's place, ``~/.owlbear/data``: adopted, cloned, overridden, recovered."""
+"""The shared checkout at ``~/.owlbear/data`` and its clone request."""
 
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from datetime import UTC, datetime
@@ -59,16 +58,15 @@ def clones() -> list[str]:
     return sorted(p.name for p in home().glob(".data-clone-*"))
 
 
-def test_without_a_pointer_a_checkout_at_the_default_place_is_used_and_recorded_at_host_start(url: str) -> None:
+def test_host_start_uses_the_checkout_at_the_fixed_place_without_a_record(url: str) -> None:
     home().mkdir(parents=True, exist_ok=True)
     git(home(), "clone", "-q", url, "data")
     place = data_place.default().resolve()
     assert data_repo.locate() == data_repo.DataRepo(place)
     assert record() is None  # reading never writes
-    adopted = f"adopted {place}, a checkout of {data_repo.remote_identity(url)}"
-    assert data_place.provision(clone=False) == (data_repo.DataRepo(place), adopted)
-    assert record() == {"repository": str(place), "remote": url}
-    assert data_place.describe().line == f"shared data: {place} (default)"
+    assert data_place.provision(clone=False) == (data_repo.DataRepo(place), "")
+    assert record() is None
+    assert data_place.describe().line == f"shared data: {place}"
 
 
 def test_a_default_place_that_is_no_checkout_is_refused_and_left_alone() -> None:
@@ -85,12 +83,12 @@ def test_data_url_clones_into_the_default_place_through_a_hidden_sibling(url: st
     assert cli.main(["data", url]) == 0
     place = data_place.default().resolve()
     assert f"Cloned {url} into {data_place.default()}" in capsys.readouterr().out
-    assert record() == {"repository": str(place), "remote": url}
+    assert record() is None
     assert ((place / "config.json").read_text(), clones()) == ("{}\n", [])
     assert data_repo.locate() == data_repo.DataRepo(place)
 
 
-def test_a_failed_clone_is_kept_in_the_pointer_and_said_everywhere(tmp_path: Path, capsys) -> None:
+def test_a_failed_clone_is_reported_from_its_pending_request(tmp_path: Path, capsys) -> None:
     gone = (tmp_path / "gone.git").as_uri()
     assert cli.main(["data", gone]) == 1
     assert "Not set: DataRepoError: cloning" in capsys.readouterr().out
@@ -104,12 +102,14 @@ def test_a_failed_clone_is_kept_in_the_pointer_and_said_everywhere(tmp_path: Pat
     )
     with pytest.raises(data_repo.DataRepoError, match=f"{gone} is not cloned yet: "):
         data_repo.locate()
-    assert data_place.describe().kind == "problem"
+    assert data_place.describe().problem == (
+        f"DataRepoError: the shared repository {gone} is not cloned yet: {kept['failed']}"
+    )
     assert data_place.provision(clone=False) == (None, f"the shared repository {gone} is not cloned yet")
 
 
 @pytest.mark.parametrize("same", [True, False])
-def test_a_finished_clone_at_the_default_place_is_adopted_only_for_the_same_repository(
+def test_a_finished_clone_at_the_fixed_place_wins_over_the_pending_request(
     tmp_path: Path, url: str, monkeypatch, *, same: bool
 ) -> None:
     other = bare(tmp_path, "other")
@@ -118,61 +118,37 @@ def test_a_finished_clone_at_the_default_place_is_adopted_only_for_the_same_repo
     data_place.pointer().write_text(json.dumps({"remote": url}))  # a clone that ended after its rename
     monkeypatch.setattr(data_place, "_clone", lambda *_a, **_k: pytest.fail("no clone"))
     head = git(data_place.default(), "rev-parse", "HEAD")
-    if same:
-        assert data_place.provision()[0] == data_repo.DataRepo(data_place.default().resolve())
-        assert record() == {"repository": str(data_place.default().resolve()), "remote": url}
-    else:
-        with pytest.raises(data_repo.DataRepoError, match="nothing was changed"):
-            data_place.provision()
-        assert record() == {"remote": url}
+    checkout = data_repo.DataRepo(data_place.default().resolve())
+    assert data_repo.locate() == checkout
+    assert record() == {"remote": url}
+    assert data_place.provision() == (checkout, "")
+    assert record() is None
     assert git(data_place.default(), "rev-parse", "HEAD") == head
 
 
 @pytest.mark.parametrize("same", [True, False])
-def test_data_url_adopts_the_checkout_already_in_use_and_refuses_another_repository(
+def test_data_url_confirms_the_fixed_checkout_and_refuses_another_repository(
     tmp_path: Path, url: str, *, same: bool
 ) -> None:
-    mine = tmp_path / "Projects" / "owlbear-data"
+    mine = data_place.default()
+    mine.parent.mkdir(parents=True, exist_ok=True)
     git(tmp_path, "clone", "-q", url, str(mine))
-    assert data_place.point(mine) == data_repo.DataRepo(mine.resolve())
+    data_place.pointer().write_text(json.dumps({"repository": str(mine.resolve()), "remote": url}))
+    head = git(mine, "rev-parse", "HEAD")
     before = record()
     asked = url if same else bare(tmp_path, "other")
     code, said = cli.show_data(asked)
     assert code == (0 if same else 1)
     assert ("Already uses" if same else "nothing was changed") in said
-    assert (record(), data_place.default().exists()) == (before, False)
+    assert record() == before
+    assert data_repo.locate() == data_repo.DataRepo(mine.resolve())
+    assert git(mine, "remote", "get-url", "origin") == url
+    assert git(mine, "rev-parse", "HEAD") == head
 
 
-def test_a_path_in_or_around_owlbears_folder_is_refused_except_its_data_place(tmp_path: Path, url: str) -> None:
-    for inside in ("versions/v1.70/data", "runtime/data", "projects/x"):
-        (home() / inside).mkdir(parents=True)  # refused as misplaced before any git look, so no clone is needed
-        with pytest.raises(data_repo.DataRepoError, match="updates and uninstalling clear"):
-            data_place.point(home() / inside)
-    for around in (home(), home().parent):
-        with pytest.raises(data_repo.DataRepoError, match="in or around OwlBear's folder"):
-            data_place.point(around)
-    git(tmp_path, "clone", "-q", url, str(data_place.default()))
-    assert data_place.point(data_place.default()).root == data_place.default().resolve()
-
-
-def test_a_pointer_written_while_cloning_wins_and_the_clone_is_dropped(url: str, monkeypatch) -> None:
-    real = subprocess.run
-
-    def run(*args, **kwargs):
-        done = real(*args, **kwargs)
-        data_place.pointer().write_text(json.dumps({"repository": "/elsewhere"}))  # another writer meanwhile
-        return done
-
-    fake = SimpleNamespace(run=run, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired)
-    monkeypatch.setattr(git_run, "subprocess", fake)
-    with pytest.raises(data_repo.DataRepoError, match="changed while cloning"):
-        data_place.provision(url)
-    assert (record(), clones(), data_place.default().exists()) == ({"repository": "/elsewhere"}, [], False)
-
-
-@pytest.mark.parametrize("site", ["parse", "write", "common"])
-def test_a_pointer_or_git_folder_that_cannot_be_read_or_written_says_the_whole_error(
-    tmp_path: Path, monkeypatch, whole_error: str, site: str
+@pytest.mark.parametrize("site", ["parse", "write"])
+def test_a_clone_request_that_cannot_be_read_or_written_says_the_whole_error(
+    monkeypatch, whole_error: str, site: str
 ) -> None:
     def refused(*_args: object, **_kwargs: object) -> None:
         raise OSError(whole_error)
@@ -180,25 +156,17 @@ def test_a_pointer_or_git_folder_that_cannot_be_read_or_written_says_the_whole_e
     monkeypatch.setattr(data_place, "atomic_write", refused)
     path = data_place.pointer()
     path.parent.mkdir(parents=True, exist_ok=True)
-    done = subprocess.CompletedProcess(["git", "rev-parse"], 128, "", whole_error)
-    monkeypatch.setattr(data_place, "_top", lambda root: root)
-    monkeypatch.setattr(data_place, "_git", lambda *_args: done)
     if site == "parse":
         path.write_text("{")
     act = {
         "parse": lambda: data_place._parse(path),  # noqa: SLF001 - the pointer's own read
         "write": lambda: data_place._write({}),  # noqa: SLF001 - the pointer's own write
-        "common": lambda: data_place._common(tmp_path),  # noqa: SLF001 - the Git folder lookup alone
     }[site]
     with pytest.raises(data_repo.DataRepoError) as raised:
         act()
     said = {
         "parse": f"{path} names no repository: JSONDecodeError: {raised.value.__cause__}",
         "write": f"the pointer {path} could not be written: OSError: {whole_error}",
-        "common": (
-            f"the Git folder of {tmp_path.resolve()} cannot be found: CalledProcessError: "
-            f"Command '['git', 'rev-parse']' returned non-zero exit status 128.\n{whole_error}"
-        ),
     }[site]
     assert str(raised.value) == said
 
@@ -255,14 +223,11 @@ def test_a_disk_failure_while_cloning_is_said_kept_and_retried(url: str, monkeyp
     assert (seen, done, machine.unshared) == ([(kept, [], False)], ["catch up", "retry"], "")  # cleared once cloned
 
 
-def test_a_checkout_named_like_a_clone_leftover_is_kept_when_the_pointer_names_it(url: str) -> None:
-    leftover, named = home() / ".data-clone-gone", home() / ".data-clone-owned"
+def test_provision_removes_a_clone_leftover_without_cloning() -> None:
+    leftover = home() / ".data-clone-gone"
     leftover.mkdir(parents=True)
-    git(home(), "clone", "-q", url, str(named))  # an older `owlbear data` accepted any checkout
-    data_place.pointer().write_text(json.dumps({"repository": str(named)}))
-    with data_place.pointer_lock():
-        data_place.settle()
-    assert (leftover.exists(), (named / "config.json").read_text()) == (False, "{}\n")
+    data_place.provision(clone=False)
+    assert not leftover.exists()
 
 
 def test_the_inventory_names_all_that_only_this_checkout_holds(tmp_path: Path, url: str) -> None:
@@ -302,51 +267,7 @@ def test_a_held_pointer_lock_is_refused_at_once_and_nothing_changes(url: str) ->
     assert (record(), data_place.default().exists()) == ({"remote": url}, False)
 
 
-@pytest.mark.parametrize("left", ["source", "destination", "both", "neither"])
-def test_an_unfinished_move_is_finished_undone_or_refused(tmp_path: Path, url: str, left: str) -> None:
-    source, dest = tmp_path / "old-data", data_place.default()
-    git(tmp_path, "clone", "-q", url, str(source))
-    git(source, "worktree", "add", "-q", str(tmp_path / "linked"))
-    home().mkdir(parents=True, exist_ok=True)
-    transition = {"remote": url, "moving_from": str(source), "moving_to": str(dest)}
-    data_place.pointer().write_text(json.dumps(transition))
-    with pytest.raises(data_repo.DataRepoError, match="is not finished; `owlbear data` finishes it"):
-        data_repo.locate()
-    if left in {"destination", "neither"}:
-        source.rename(dest) if left == "destination" else None
-        if left == "neither":
-            shutil.rmtree(source)
-    if left == "both":
-        git(tmp_path, "clone", "-q", url, str(dest))
-    if left in {"both", "neither"}:
-        assert cli.main(["data"]) == 1
-        assert record() == transition
-        return
-    assert cli.main(["data"]) == 0
-    if left == "source":
-        assert record() == {"repository": str(source), "remote": url}
-    else:
-        assert record() == {"repository": str(dest), "remote": url, "moved_from": str(source)}
-        assert git(tmp_path / "linked", "rev-parse", "--path-format=absolute", "--git-common-dir") == str(
-            (dest / ".git").resolve()
-        )
-
-
-def test_an_old_checkout_back_after_a_move_is_warned_about(tmp_path: Path, url: str) -> None:
-    old = tmp_path / "old-data"
-    git(tmp_path, "clone", "-q", url, str(data_place.default()))
-    data_place.pointer().write_text(
-        json.dumps({"repository": str(data_place.default()), "remote": url, "moved_from": str(old)})
-    )
-    assert data_place.describe().warning == ""
-    old.mkdir()
-    assert data_place.describe().warning == f"the old checkout {old} is back; OwlBear doesn't use it"
-    assert "is back" in cli.show_data(None)[1]
-
-
-def test_the_host_clones_a_remote_only_pointer_in_the_background_then_loads_the_projects(
-    tmp_path: Path, url: str
-) -> None:
+def test_the_host_retries_the_pending_clone_then_loads_the_projects(tmp_path: Path, url: str) -> None:
     gone = (tmp_path / "late.git").as_uri()
     home().mkdir(parents=True, exist_ok=True)
     data_place.pointer().write_text(json.dumps({"remote": gone}))
@@ -375,7 +296,7 @@ def test_the_host_clones_a_remote_only_pointer_in_the_background_then_loads_the_
     assert said[1].startswith(f"shared data: DataRepoError: cloning {gone} failed")
     assert said[2:] == [f"shared data: cloned {gone} into {data_place.default()}"]
     assert done == ["catch up", "retry"]
-    assert record() == {"repository": str(data_place.default().resolve()), "remote": gone}
+    assert record() is None
 
 
 OUT = "OUT begins\nwhat git printed on stdout, in the middle\nOUT ends"
@@ -468,85 +389,13 @@ def test_a_failed_clone_says_git_whole_in_the_projects_reason_and_the_host_log(
     )
 
 
-def test_a_linked_worktree_git_cannot_read_says_git_whole(tmp_path: Path, url: str, monkeypatch, whole_error) -> None:
-    root, linked = tmp_path / "data", tmp_path / "linked"
-    git(tmp_path, "clone", "-q", url, str(root))
-    git(root, "worktree", "add", "-q", str(linked))
-    probe = ("rev-parse", "--path-format=absolute", "--git-common-dir")
-    git_fails(monkeypatch, whole_error, lambda args: args == probe)
-
-    why = git_whole(probe, whole_error)
-    assert data_place.relink(root) == f"its linked worktree {linked.resolve()} does not reach it: {why}"
-
-
-def test_a_failed_worktree_repair_says_git_whole_at_owlbear_data_host_start_and_the_projects_reason(
-    tmp_path: Path, url: str, monkeypatch, whole_error, capsys
-) -> None:
-    """#921: relinking after a move says the failed `git worktree repair` whole, and the pointer keeps it until done."""
-    source, dest = tmp_path / "old-data", data_place.default()  # a move that stopped after its rename
-    git(tmp_path, "clone", "-q", url, str(source))
-    git(source, "worktree", "add", "-q", str(tmp_path / "linked"))
-    home().mkdir(parents=True, exist_ok=True)
-    data_place.pointer().write_text(json.dumps({"remote": url, "moving_from": str(source), "moving_to": str(dest)}))
-    source.rename(dest)
-    real = data_place._git  # noqa: SLF001
-    ran = git_fails(monkeypatch, whole_error, lambda args: args == ("worktree", "repair"))
-    why = git_whole(("worktree", "repair"), whole_error)
-    moved = f"the shared repository was moved to {dest}, but {why}; fix it, then run `owlbear data` again"
-
-    assert cli.main(["data"]) == 1
-    assert capsys.readouterr().out == f"Shared data: problem: DataRepoError: {moved}\n"
-    said = []
-    machine = SimpleNamespace(say=said.append, curation=SimpleNamespace(shared=lambda: None))  # no cut-short apply
-    assert serve._provisioned(machine) is False  # noqa: SLF001
-    noticed = f"at this start, DataRepoError: {moved}; `owlbear restart` looks again"
-    assert (said, machine.unshared) == ([f"shared data: DataRepoError: {moved}"], noticed)
-    assert (len(ran), record()["failed"]) == (2, why)
-    unfinished = f"moving the shared repository from {source} to {dest} is not finished: {why}"
-    unfinished += "; `owlbear data` finishes it"
-    opened = f"its Delivery state cannot be opened: StoreError: DataRepoError: {unfinished}"
-    assert reason(tmp_path, monkeypatch) == opened
-
-    monkeypatch.setattr(data_place, "_git", real)  # repaired: the next `owlbear data` finishes the move
-    assert cli.main(["data"]) == 0
-    assert record() == {"repository": str(dest), "remote": url, "moved_from": str(source)}
-
-
-@pytest.mark.parametrize(("clone_address", "words"), [(False, "Shared data: problem:"), (True, "Not set:")])
-def test_owlbear_data_prints_a_failed_move_whole_after_its_own_words(  # noqa: PLR0913, PLR0917 - fixtures
-    tmp_path: Path, url: str, monkeypatch, whole_error, capsys, clone_address, words
-) -> None:
-    """#971: `owlbear data`, with or without a clone address, prints why the move stopped whole: the error's type,
-    Git's streams and a note."""
-    source, dest = tmp_path / "old-data", data_place.default()
-    git(tmp_path, "clone", "-q", url, str(source))
-    home().mkdir(parents=True, exist_ok=True)
-    data_place.pointer().write_text(json.dumps({"remote": url, "moving_from": str(source), "moving_to": str(dest)}))
-    source.rename(dest)
-    git_fails(monkeypatch, whole_error, lambda args: args == ("worktree", "repair"))
-    real, note = data_place.recover, "a note added on the way END"
-
-    def recover() -> str:
-        try:
-            return real()
-        except data_repo.DataRepoError as exc:
-            exc.add_note(note)
-            raise
-
-    monkeypatch.setattr(data_place, "recover", recover)
-    why = git_whole(("worktree", "repair"), whole_error)
-    moved = f"the shared repository was moved to {dest}, but {why}; fix it, then run `owlbear data` again"
-    assert cli.main(["data", url] if clone_address else ["data"]) == 1
-    assert capsys.readouterr().out == f"{words} DataRepoError: {moved}\n{note}\n"
-
-
 def test_an_unreadable_checkout_says_git_whole_in_owlbear_data_s_inventory(
     tmp_path: Path, url: str, monkeypatch, whole_error, capsys
 ) -> None:
     """#921: a failed inventory command arrives whole in what `owlbear data` prints."""
-    root = tmp_path / "data"
+    root = data_place.default()
+    root.parent.mkdir(parents=True, exist_ok=True)
     git(tmp_path, "clone", "-q", url, str(root))
-    assert data_place.point(root) == data_repo.DataRepo(root.resolve())
     ran = git_fails(monkeypatch, whole_error, lambda args: args[:2] == ("status", "--porcelain=v1"))
 
     cli.main(["data"])

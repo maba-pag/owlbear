@@ -45,7 +45,6 @@ class Updater:
         self.state: dict[str, Any] = {"phase": "idle", "detail": "", "version": "", "at": None}
         self.steps = update_steps.Steps(machine.say)
         self.unpruned = ""  # why the old versions could not be removed at this host's start
-        self.unmigrated = ""  # why the runtime from before the first update could not be put away at this start
         self.uninspected = ""
 
     def read(self) -> dict[str, Any]:
@@ -56,11 +55,9 @@ class Updater:
     def report(self) -> dict[str, Any]:
         """The state with its steps and log, and whether Start update now may start one now, or why not.
 
-        ``unpruned`` says why the old versions could not be removed at this host's start, ``unmigrated`` why the runtime
-        from before the first update could not be put away then.
+        ``unpruned`` says why the old versions could not be removed at this host's start.
         """
         why = self.unstartable()
-        start = {"unpruned": self.unpruned, "unmigrated": self.unmigrated}
         return (
             self.read()
             | self.steps.read()
@@ -68,8 +65,8 @@ class Updater:
                 "startable": not why,
                 "reason": why,
                 "automatic_errors": self.machine.auto.problems(),
+                "unpruned": self.unpruned,
             }
-            | start
         )
 
     def unstartable(self) -> str:

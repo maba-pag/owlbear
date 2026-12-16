@@ -67,7 +67,6 @@ function phaseLine(r) {
 
 function stateLine(r) {
   const notes = [
-    r.unmigrated && `The runtime from before the first update could not be put away at this start: ${r.unmigrated}.`,
     r.unpruned && `Old versions could not be removed at this start: ${r.unpruned}.`,
     ...(r.automatic_errors ?? []).map((why) => `Automatic updating: ${why}`),
   ].filter(Boolean);

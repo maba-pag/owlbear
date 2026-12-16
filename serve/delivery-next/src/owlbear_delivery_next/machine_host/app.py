@@ -194,7 +194,7 @@ def create(machine: Machine, ended: Callable[[], None] = lambda: None) -> ASGIAp
 def _shared_notice(machine: Machine) -> str:
     if machine.unshared:
         place = data_place.describe()  # never rebinds loaded Stores
-        if place.root is not None and place.kind in {"default", "override"} and not place.problem:
+        if place.root is not None:
             machine.unshared = ""
     return machine.unshared
 
@@ -369,10 +369,6 @@ def _update_routes(routes: APIRouter, machine: Machine) -> None:
                 pids = ", ".join(map(str, users[:5]))
                 said = f"processes {pids} still run it: stop each one; for a chat's server use {codebase.STOP_START}"
                 raise HTTPException(409, f"{said}, then try again")
-            try:
-                versions.keep_data(path)
-            except versions.VersionError as exc:
-                raise HTTPException(409, failure(exc)) from exc
             shutil.rmtree(path)
         return machine_values(machine)
 

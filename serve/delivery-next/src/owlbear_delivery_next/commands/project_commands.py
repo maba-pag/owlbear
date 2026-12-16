@@ -205,13 +205,13 @@ def show(change: str, /) -> Namespace:
 
 
 @app.command
-def data(target: str | None = None, /) -> Namespace:
-    """Show or set the shared settings repository (TD-57); `owlbear data --move [DEST]` moves it.
+def data(url: str | None = None, /) -> Namespace:
+    """Show the shared data repository and what only this Mac holds, or clone it into ~/.owlbear/data.
 
     Args:
-        target: A clone address to clone or adopt, or a checkout's folder to use.
+        url: A repository URL. If a checkout is there already, confirm it has the same origin.
     """
-    return Namespace(command="data", target=target)
+    return Namespace(command="data", target=url)
 
 
 @app.command

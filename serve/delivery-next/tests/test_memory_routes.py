@@ -49,10 +49,7 @@ def git(cwd: Path, *args: str) -> str:
 def shared(shared_repo, tmp_path: Path, monkeypatch) -> tuple[Path, Path, Path]:
     root, remote = shared_repo
     repo = tmp_path / "shop"
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / "data.json").write_text(json.dumps({"repository": str(root)}))
-    monkeypatch.setattr(local_home, "root", lambda: home)
+    monkeypatch.setenv(data_repo.VIEW, str(root))
     git(tmp_path, "init", "-q", "-b", "main", str(repo))
     git(repo, "commit", "--allow-empty", "-qm", "start")
     return root, remote, repo
