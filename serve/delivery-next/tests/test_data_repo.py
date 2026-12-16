@@ -8,14 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from owlbear_memory import MemoryCategory, MemoryEngine
 
-from owlbear_delivery_next.change_contracts import chat_contract
 from owlbear_delivery_next.change_contracts.profile_record import Profile
 from owlbear_delivery_next.commands import cli, setup
 from owlbear_delivery_next.git.git_executable import resolve_git_executable
 from owlbear_delivery_next.github.provider import FailureCode, ProviderError
-from owlbear_delivery_next.local_system import curation_apply, data_place, data_repo, local_home
+from owlbear_delivery_next.local_system import data_place, data_repo, local_home
 from owlbear_delivery_next.local_system.codebase import CURRENT
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host import host as host_module
@@ -24,7 +22,6 @@ from owlbear_delivery_next.settings.config import CONFIG_FORMAT, GlobalLayer, La
 from owlbear_delivery_next.state_store import (
     profile_share,
 )
-from owlbear_delivery_next.state_store.database import put_record
 from owlbear_delivery_next.state_store.project_home import located
 from owlbear_delivery_next.state_store.store import Store, StoreError
 from owlbear_delivery_next.workflow_steps import sessions
@@ -380,16 +377,12 @@ def test_a_save_waits_for_the_shared_lock_only_so_long(shared, repo, monkeypatch
         store.save(store.config_path, Layer, lambda cur: cur, "unchanged")
 
 
-def claimed_by_another(root: Path, name: str = "shop-site") -> None:
+def claimed_by_another(root: Path) -> None:
+    name = "shop-site"
     (root / name).mkdir()
     (root / name / "repository").write_text("github.com/other/shop-site\n")
     git(root, "add", name)
     git(root, "commit", "-qm", "other")
-
-
-def renamer(store: Store, repo: Path, **kw: object) -> TestClient:
-    found = host_module.Host(store, repo, **kw)
-    return TestClient(api.create_app(store, "t", found), base_url="http://127.0.0.1", headers=AUTH)
 
 
 def test_a_taken_folder_name_is_asked_for_at_setup_and_kept_for_the_repository(shared, repo) -> None:
@@ -442,138 +435,13 @@ def test_without_an_answer_setup_names_the_folder_flag_and_stops(shared, repo, c
     assert Store.open(repo).name == "acme-shop"
 
 
-def test_renaming_moves_the_whole_folder_commits_pushes_and_is_used_from_then_on(shared, repo) -> None:
-    root, remote = shared
-    store = Store.open(repo)
-    assert store.save(store.config_path, Layer, lambda cur: cur.model_copy(update={"widths": [1440]}), "setup") == ""
-    memory = sessions.memory(store)
-    (memory / "kept.md").write_text("kept\n")
-    git(root, "add", "shop-site/memory/kept.md")
-    git(root, "commit", "-qm", "memory")
-    (memory / "pending.md").write_text("not curated\n")
-
-    c = renamer(store, repo)
-    got = c.put("/api/next/config/folder", json={"name": "acme-shop"})
-
-    assert (got.status_code, got.json()["folder"], got.json()["notice"]) == (200, "acme-shop", "")
-    assert not (root / "shop-site").exists()
-    assert (root / "acme-shop" / "memory" / "pending.md").exists()
-    assert git(root, "status", "--porcelain") == "?? acme-shop/memory/pending.md"  # uncurated memory stays so
-    move = "settings: the folder shop-site is now acme-shop"
-    assert pushed(remote, "acme-shop/memory/kept.md").splitlines()[0] == move
-    assert git(remote, "ls-tree", "-r", "--name-only", "main").split() == [
-        "acme-shop/config.json", "acme-shop/memory/kept.md", "acme-shop/repository"
-    ]  # fmt: skip
-    assert store.config_path == root / "acme-shop" / "config.json"
-    reopened = Store.open(repo)
-    assert (reopened.name, reopened.settings().widths) == ("acme-shop", [1440])
-
-    got = c.post(
-        "/api/next/decisions/propose",
-        headers={chat_contract.USE: "chat", chat_contract.HEADER: str(chat_contract.CHAT)},
-        json={"title": "Tags", "statement": "Tags are free text."},
-    ).json()
-
-    made = got["receipts"][0]["id"]
-    assert got["saved"] is True
-    assert (root / "acme-shop" / "decisions" / f"{made}.md").is_file()
-    assert not (root / "shop-site").exists()
-    assert c.get(f"/api/next/decisions/{made}").json()["project"] == "acme-shop"
-
-
-def test_after_a_rename_a_global_entry_still_moves_back_to_its_project(shared, repo) -> None:
-    """TD-292, Copilot on #585: Global entries made global from the folder name its new name."""
-    root, remote = shared
-    store = Store.open(repo)
-    engine = MemoryEngine(sessions.memory(store))
-    entry = engine.save(
-        title="Pin the runtime", content="Pin it", categories=[MemoryCategory.PROCESS], confidence=0.8,
-        source_agent="builder", scope_agents=[],
-    )  # fmt: skip
-    entry = engine.edit(entry.id, {"scope_agents": ["builder"]}, expected_revision=entry.revision)
-    c = renamer(store, repo)
-    made = c.post(f"/api/next/memory/{entry.id}/make-global", json={"updated_at": entry.updated_at}).json()["entry"]
-
-    renamed = c.put("/api/next/config/folder", json={"name": "acme-shop"})
-    back = c.post(f"/api/next/memory/{entry.id}/move-back", json={"updated_at": made["updated_at"]})
-
-    assert (renamed.status_code, renamed.json()["notice"], back.status_code) == (200, "", 200)
-    assert (root / "acme-shop" / "memory" / f"{entry.id}.md").is_file()
-    assert "memory global: shop-site is now acme-shop" in git(remote, "log", "--format=%s", "main")
-
-
-def test_a_rename_to_a_taken_or_unsafe_name_is_refused(shared, repo) -> None:
+def test_a_host_tick_follows_its_folders_claim(shared, repo) -> None:
     root, _ = shared
     store = Store.open(repo)
-    claimed_by_another(root, "other")
-    c = renamer(store, repo)
-    taken = c.put("/api/next/config/folder", json={"name": "other"})
-    unsafe = c.put("/api/next/config/folder", json={"name": "../x"})
-
-    assert (taken.status_code, unsafe.status_code) == (409, 409)
-    assert "belongs to github.com/other/shop-site" in taken.json()["detail"]
-    assert "no folder name" in unsafe.json()["detail"]
-    assert (store.name, Store.open(repo).name) == ("shop-site", "shop-site")
-
-
-def test_a_rename_is_refused_while_a_curation_runs_apply_is_cut_short(shared, repo) -> None:
-    """#875: the cut-short set names its files under the folder's name, so the folder keeps it."""
-    root, _ = shared
-    store = Store.open(repo)
-    curation_apply.write(store.shared, curation_apply.Apply("shop-site", {}))
-    head = git(root, "rev-parse", "HEAD")
-
-    refused = renamer(store, repo).put("/api/next/config/folder", json={"name": "acme-shop"})
-
-    assert refused.status_code == 409
-    assert refused.json()["detail"].startswith("the folder shop-site stays: the memory curation of shop-site was cut")
-    assert ((root / "shop-site").is_dir(), (root / "acme-shop").exists(), git(root, "rev-parse", "HEAD")) == (
-        True, False, head
-    )  # fmt: skip
-    assert Store.open(repo).name == "shop-site"
-
-
-def test_a_rename_waits_for_running_steps_and_a_host_picks_up_a_rename_made_elsewhere(shared, repo) -> None:
-    root, _ = shared
-    store = Store.open(repo)
-    (store.root / "changes" / "c1").mkdir(parents=True)
-    record = host_module.RunnerRecord(pid=4242, created=None, started_at=datetime.now(UTC))
-    (store.root / "changes" / "c1" / "runner.json").write_text(record.model_dump_json())
-    with store.db.write() as db:  # listed; the host reports it unloadable
-        put_record(db, "c1", "{}")
-
-    got = renamer(store, repo, alive=lambda _p, _c: True).put("/api/next/config/folder", json={"name": "acme-shop"})
-
-    assert got.status_code == 409
-    assert "steps of c1 are running" in got.json()["detail"]
-    assert (root / "shop-site").is_dir()
-    with data_repo.DataRepo(root).locked():
-        data_repo.DataRepo(root).rename("shop-site", "acme-shop")  # as a pull of another machine's rename leaves it
+    (root / "shop-site").rename(root / "acme-shop")
     host = host_module.Host(store, repo, alive=lambda _p, _c: True)
     host.tick()
     assert store.name == "acme-shop"
-
-
-@pytest.mark.usefixtures("shared")
-def test_a_rename_waits_for_steps_of_every_clone_sharing_the_folder_and_renames_it_for_all(repo, tmp_path):
-    store = Store.open(repo)
-    other = Store(tmp_path / "other-clone", store.shared, store.name)  # another clone of it on the machine host
-    (other.root / "changes" / "c9").mkdir(parents=True)
-    record = host_module.RunnerRecord(pid=4242, created=None, started_at=datetime.now(UTC))
-    (other.root / "changes" / "c9" / "runner.json").write_text(record.model_dump_json())
-    with other.db.write() as db:  # listed
-        put_record(db, "c9", "{}")
-    live = [True]
-    peer = host_module.Host(other, repo, alive=lambda _p, _c: live[0])
-    mine = host_module.Host(store, repo)
-    mine.peers = lambda: [peer]
-    c = TestClient(api.create_app(store, "t", mine), base_url="http://127.0.0.1", headers=AUTH)
-    got = c.put("/api/next/config/folder", json={"name": "acme-shop"})
-    assert (got.status_code, "steps of c9 are running" in got.json()["detail"]) == (409, True)
-    assert (peer.launching.locked(), mine.launching.locked()) == (False, False)
-    live[0] = False
-    assert c.put("/api/next/config/folder", json={"name": "acme-shop"}).status_code == 200
-    assert (store.name, other.name) == ("acme-shop", "acme-shop")
 
 
 @pytest.mark.parametrize("step", ["git-folder", "tracked", "add", "staged", "commit", "rebase-probe", "rebase"])
@@ -726,19 +594,6 @@ def test_a_failed_push_and_a_failed_rebase_on_the_remote_both_arrive_whole(
     why = f"the push failed: {pushed}; rebasing on the remote failed: {pulled}"
     assert said == f"saved and committed in {root}, but not pushed: {why}"
     assert logged(caplog) == [f"publishing 'notes' in {root}: {said}"]
-
-
-def test_a_failed_folder_rename_commit_says_git_whole_and_logs_it(shared, repo, git_says, whole_error, caplog) -> None:
-    """#921: the rename's commit failure arrives whole at `PUT /config/folder` and in the host log."""
-    store = Store.open(repo)
-    ran = git_says(whole_error, lambda args, _: "commit" in args[:3] and "settings: the folder" in " ".join(args))
-    caplog.set_level("WARNING", data_repo.__name__)
-
-    got = renamer(store, repo).put("/api/next/config/folder", json={"name": "acme-shop"})
-
-    notice = f"renamed, but not committed: {git_whole(ran[-1], whole_error)}"
-    assert (got.status_code, got.json()["notice"]) == (200, notice)
-    assert logged(caplog) == [f"renaming shop-site to acme-shop in {shared[0]}: {notice}"]
 
 
 def test_a_timed_out_git_says_its_type_and_what_it_printed(shared, monkeypatch, whole_error, caplog) -> None:

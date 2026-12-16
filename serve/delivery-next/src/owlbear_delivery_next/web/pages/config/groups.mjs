@@ -12,7 +12,7 @@ const PARTS = {
   guardrails: ["user-config", "load_user"],
   memory: ["memory", "curation", "curator_threshold"],  // the curation section and its threshold moved here
   checks: ["general", "widths", "design_failures", "merge", "prefs", "pr", "github_account"],
-  project: ["folder", "rename"],
+  project: ["folder"],
   "this-machine": ["machine", "global-machine"],
 };
 

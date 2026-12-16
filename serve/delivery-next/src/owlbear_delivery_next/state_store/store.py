@@ -125,7 +125,7 @@ class Store:
 
     @property
     def config_path(self) -> Path:
-        """The project's settings layer: in its shared folder, which a rename moves (TD-98), else in the clone."""
+        """The project's settings layer: in its shared folder, else in the clone."""
         return self.shared.project_path(self.name) if self.shared else self.root / CONFIG
 
     @classmethod

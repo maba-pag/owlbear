@@ -266,28 +266,6 @@ class DataRepo:
         held = _held(self.root / name / CLAIM)
         return f"the shared settings folder {name} belongs to {held}" if held and held != identity else ""
 
-    def rename(self, old: str, new: str, until: float | None = None) -> str:
-        """Move to ``new``, commit and push under ``locked``; uncommitted files stay so. Return publication notice."""
-        until = time.monotonic() + SAVE_SECONDS if until is None else until
-        why = self.refusal(new, _held(self.root / old / CLAIM))
-        if why or (self.root / new).exists():
-            raise DataRepoError(why or f"{new} already exists in {self.root}")
-        if _git(self.root, "diff", "--cached", "--quiet", until=until).returncode:
-            msg = f"{self.root} has staged changes; commit or unstage them, then rename again"
-            raise DataRepoError(msg)
-        _git(self.root, "mv", "-k", "--", old, new, until=until)
-        if (self.root / old).exists():  # nothing in it was ever committed, so git moved nothing
-            (self.root / old).rename(self.root / new)
-        if _git(self.root, "diff", "--cached", "--quiet", until=until).returncode:
-            made = _git(self.root, "commit", "-q", "-m", f"settings: the folder {old} is now {new}", until=until)
-            if made.returncode:
-                said = f"renamed, but not committed: {command_failure.failed(made)}"
-                _log.warning("renaming %s to %s in %s: %s", old, new, self.root, said)
-                return said
-        if said := self._push(until):
-            _log.warning("renaming %s to %s in %s: %s", old, new, self.root, said)
-        return said
-
     def publish(self, paths: Path | Sequence[Path], message: str, until: float | None = None) -> str:
         """Commit ``paths`` and push under ``locked``; return failures. An unchanged save retries earlier pushes."""
         until = time.monotonic() + SAVE_SECONDS if until is None else until

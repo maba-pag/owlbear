@@ -791,3 +791,23 @@ Compare mixed files with the tag rather than replacing them. Under the Delivery 
 Under `serve/delivery-next/tests/`, compare `test_config_api.py`, `test_data_repo.py`, `test_demo.py`,
 `test_owlbear_command.py`, `test_settings_page.py` and `test_shared_pages.py`. The model failure and
 same-file publication cases moved from `test_settings_read.py` to `test_config_api.py` and `test_data_repo.py`.
+
+## settings-folder-rename
+
+The Settings action that moved a project's folder in the shared repository, held steps and curation
+while it moved, and changed the origins of Global lessons. Settings now shows the name chosen at setup.
+A host still finds its folder again at each scheduler tick.
+
+Tag: `parked/settings-folder-rename`, the last commit on `main` containing the subsystem before it was parked.
+
+No whole files were removed. To restore files from the repository root, run
+`git checkout parked/settings-folder-rename -- <paths>` with their full repository-relative paths.
+Compare the mixed files with the tag rather than replacing them.
+
+Under `serve/delivery-next/src/owlbear_delivery_next/`, compare `commands/setup.py`,
+`local_system/data_repo.py`, `machine_host/{curation,curation_snapshots,demo,machine}.py`,
+`project_host/{config_routes,host,memory_routes}.py`,
+`web/config.html` and
+`web/pages/config/{groups,layers,sections,state}.mjs`. Under `serve/delivery-next/tests/`, compare
+`test_config_api.py`, `test_data_repo.py`,
+`test_machine_host.py`, `test_memory_curation_runs.py` and `test_tool_metrics.py`.

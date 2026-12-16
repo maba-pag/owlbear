@@ -13,7 +13,6 @@ import urllib.parse
 import urllib.response
 from datetime import UTC, datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import psutil
 import pytest
@@ -499,18 +498,6 @@ def test_a_reclone_is_shown_replaced_until_adopted(tmp_path, http, machine):
     adopted = http.post(f"/api/next/projects/{pid}/adopt").json()
     assert (adopted["state"], adopted["id"] != pid) == ("loaded", True)
     assert machine.slots.counts(pid)[2] == 0  # Sol: the old id holds nothing once the new clone takes its place
-
-
-def test_clones_sharing_a_settings_folder_are_each_others_peers(machine):
-    def clone_of(folder, root="/shared"):
-        store = SimpleNamespace(shared=SimpleNamespace(root=Path(root)), name=folder)
-        return SimpleNamespace(store=store, host=object())
-
-    a, b, other, elsewhere = clone_of("shop"), clone_of("shop"), clone_of("blog"), clone_of("shop", "/other")
-    machine.projects = {"a": a, "b": b, "c": other, "d": elsewhere}
-    found = (machine.sharing(a), machine.sharing(other))
-    machine.projects = {}  # none of them is a loaded project to stop
-    assert found == ([b.host], [])
 
 
 def test_a_project_whose_lock_cannot_be_taken_fails_alone(tmp_path, http, machine):
@@ -1033,11 +1020,8 @@ def test_a_curation_admitted_before_a_stop_when_idle_stays_pinned_and_finishes(m
     assert (len(ran), waited, shop["state"], machine.idle_stop()) == (1, False, "done", True)
 
 
-def test_a_rename_is_refused_while_memory_curation_works_in_the_folder_and_passes_after(
-    tmp_path, http, machine, curation_runs, monkeypatch
-):
-    """#678: the folder never moves under a curator; the same rename passes once its run has ended."""
-    data = machine.curation.shared()
+@pytest.mark.usefixtures("curation_runs")
+def test_a_merge_nudges_curation_for_its_project(tmp_path, http, machine, monkeypatch):
     url = "https://github.com/acme/shop.git"
     clone_path = origin(clone(tmp_path / "shop"), url)
     worktree.git(clone_path, "config", f"url.{tmp_path / 'curation-source' / 'remote.git'}.insteadOf", url)
@@ -1049,20 +1033,6 @@ def test_a_rename_is_refused_while_memory_curation_works_in_the_folder_and_passe
         changed = clone_path / "change-worktree"
         host.merged(changed)
     assert nudged == [(["shop"], "merge", changed)]
-    gate = threading.Event()
-    ran = curation_runs(gate)
-    machine.curation.start("shop")
-    for _ in range(200):
-        if ran:
-            break
-        time.sleep(0.02)
-    busy = http.put(f"/p/{p['id']}/api/next/config/folder", json={"name": "acme-shop"})
-    still = (data.root / "shop" / "memory").is_dir()
-    gate.set()
-    _curation_finished(machine)
-    moved = http.put(f"/p/{p['id']}/api/next/config/folder", json={"name": "acme-shop"})
-    assert (busy.status_code, "memory curation of shop" in busy.json()["detail"], still) == (409, True, True)
-    assert (moved.status_code, (data.root / "acme-shop" / "memory").is_dir()) == (200, True)
 
 
 CHAT_USE = {chat_contract.HEADER: str(chat_contract.CHAT), "x-owlbear-use": "chat"}
