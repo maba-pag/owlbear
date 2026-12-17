@@ -67,17 +67,43 @@ def _row(
 
 
 def _overlaps(store: Store, c: Change) -> dict[str, list[str]]:
-    """The page's overlap lines, each other Change named by its handle.
+    """The page's overlap lines, each other Change named by its handle, only while both can still collide.
 
-    One recorded by its slug gets the handle its record holds, else its slug, labelled as one. The shared
-    ``overlaps`` keeps what was recorded.
+    A finished or abandoned Change shows none; an overlap is hidden when every Change its recorded other names,
+    by handle or slug, is finished. One recorded by its slug gets the handle its record holds, else its slug,
+    labelled as one. The shared ``overlaps`` keeps what was recorded.
     """
+    if not c.overlaps or _done(c):
+        return {}
+    finished = _finished(store)
 
     def named(other: str) -> str:
         return other if HANDLE.fullmatch(other) else store.raw_handle(other) or f"slug: {other}"
 
-    lines = [f"overlaps with {named(o.other)}: {', '.join(o.paths[:5])}" for o in c.overlaps]
+    lines = [
+        f"overlaps with {named(o.other)}: {', '.join(o.paths[:5])}"
+        for o in c.overlaps
+        if not (states := finished.get(o.other)) or not all(states)
+    ]
     return {"overlaps": lines} if lines else {}
+
+
+def _done(c: Change) -> bool:
+    return bool(c.finished_at or c.intent.abandoned_at)
+
+
+def _finished(store: Store) -> dict[str, list[bool]]:
+    """Whether each Change of the store is finished, under its slug and its handle; one that cannot be read is not."""
+    out: dict[str, list[bool]] = {}
+    for slug in store.slugs():
+        try:
+            o = store.read(slug)
+            handle, done = o.handle, _done(o)
+        except StoreError:
+            handle, done = store.raw_handle(slug), False
+        for name in {slug, handle or slug}:
+            out.setdefault(name, []).append(done)
+    return out
 
 
 def summary(store: Store, slug: str, act: Activity, now: datetime, *, chat: bool = False) -> dict[str, Any]:
