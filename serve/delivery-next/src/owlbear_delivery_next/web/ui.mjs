@@ -136,7 +136,11 @@ async function read() {
 }
 
 const bar = { data: null, busy: "", error: "", packed: "", installing: false };
-await read();
+// The answer a page that recovered from a failed first read loaded itself again with: taken as its first read's.
+const HANDED = "owlbear-machine-answer";
+const handed = sessionStorage.getItem(HANDED);
+if (handed) bar.data = JSON.parse(handed);
+else await read();
 const listed = (id) => bar.data.projects.some((p) => p.id === id);
 if (bar.data && !listed(project) && (project || scope !== "all")) {
   const first = bar.data.projects.find((p) => p.state === "loaded") ?? bar.data.projects[0];
@@ -147,6 +151,7 @@ if (bar.data && !listed(project) && (project || scope !== "all")) {
     await new Promise(() => {});
   }
 }
+sessionStorage.removeItem(HANDED);  // a redirect above leaves it to the page it opens
 
 // The projects a page shows: this one, or under the All filter every loaded one; null when no machine host serves it.
 export function shown() {
@@ -155,9 +160,10 @@ export function shown() {
 }
 
 // What keeps the page from opening another project or page: a page with unsaved edits registers it, saying why.
-let unsaved = () => "";
+let unsaved = () => "", guarded = false;
 export function guard(why) {
   unsaved = why;
+  guarded = true;
 }
 
 // Whether unsaved edits keep the page where it is; the bar says why. Checked before anything changes or opens.
@@ -411,7 +417,8 @@ function showBar() {
   render(notes(), root);
 }
 
-if (bar.data) {
+// The machine's state polled every 5 s once read, with the bar shown and an announced update counted down.
+async function start() {
   await defined(["p-select", "p-select-option", "p-link", "p-button"]);
   showBar();
   const counted = () => { until = bar.data?.announce ? Date.now() + bar.data.announce.left * 1000 : 0; };
@@ -429,7 +436,59 @@ if (bar.data) {
     // never re-rendered under the owner's typing, unless an announcement starts or runs: its countdown stays true
     if (!document.activeElement?.closest?.("#machine, #controls") || before || bar.data?.announce) showBar();
     if (bar.data?.paused !== was) changed();
-    document.dispatchEvent(new CustomEvent("owlbear-polled", { detail: bar.data }));  // what a page shows of it
+    polled();
   }, 5000);
   setInterval(() => { if (bar.data?.announce) showBar(); }, 1000);
+}
+
+function polled() {  // what a page shows of the machine's state
+  document.dispatchEvent(new CustomEvent("owlbear-polled", { detail: bar.data }));
+}
+
+// The controls the owner changed on this page since it loaded, outside the top row and the bar.
+const touched = new Set();
+for (const kind of ["input", "change", "update"]) {
+  document.addEventListener(kind, (e) => {
+    if (e.target instanceof Element && !e.target.closest("#top, #machine")) touched.add(e.target);
+  }, { capture: true });
+}
+
+// Whether a control the owner changed still holds what he entered; a select or switch filters or picks a view.
+function holds(c) {
+  if (!c.isConnected) return false;
+  const tag = c.localName;
+  if (tag === "input" && ["checkbox", "radio"].includes(c.type)) return c.checked;
+  if (tag === "p-checkbox") return Boolean(c.checked);
+  if (["input", "textarea", "p-textarea", "p-radio-group"].includes(tag) || tag.startsWith("p-input-")) {
+    return Boolean(c.value);
+  }
+  return false;
+}
+
+// Whether the page holds unsaved edits now: its guard says, or else what the owner entered and left in place.
+function editing() {
+  return guarded ? Boolean(unsaved()) : [...touched].some(holds);
+}
+
+if (bar.data) await start();
+else if (failed) {  // read again on the poll's rhythm until the host answers; one that says it has no state ends it
+  let recovered = false;
+  const again = setInterval(async () => {
+    await read();
+    if (recovered) return;
+    if (!bar.data) {
+      if (!failed) clearInterval(again);
+      polled();
+      return;
+    }
+    recovered = true;
+    clearInterval(again);
+    if (!editing()) {  // the page loads itself again, starting from this answer as from a first read's
+      sessionStorage.setItem(HANDED, JSON.stringify(bar.data));
+      location.reload();
+      return;
+    }
+    await start();  // what the page fixed at start stays until the owner reloads it; his edits stay
+    polled();
+  }, 5000);
 }

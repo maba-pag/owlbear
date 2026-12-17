@@ -2219,6 +2219,218 @@ def test_a_newer_read_that_fails_keeps_what_an_older_one_read_in_the_meantime(
         expect(page.get_by_role("listitem")).to_have_count(1)
 
 
+SLOW = "Delivery is slow to answer: no reply within 5 s. Try again in a moment."
+DOWN = "Delivery is not running. Start it, then reload this page."
+
+
+class Answers:
+    """``GET /api/next/projects`` as the test says, one request at a time: each takes the next of *said*, else *then*.
+    "slow" never answers, so the page's 5 s run out; "abort" gets no response; "ok" reaches the host; "hold" waits in
+    *held* for the test; "404" says the host has no such state; any other is a 503 with that detail."""
+
+    def __init__(self, then: str) -> None:
+        self.said: list[str] = []
+        self.then, self.asked, self.held, self.dropped = then, 0, [], []
+
+    def __call__(self, route: Any) -> None:
+        if route.request.method != "GET":
+            route.fallback()
+            return
+        self.asked += 1
+        how = self.said.pop(0) if self.said else self.then
+        if how == "ok":
+            route.fallback()
+        elif how == "abort":
+            route.abort()
+        elif how in {"slow", "hold"}:
+            (self.dropped if how == "slow" else self.held).append(route)
+        elif how == "404":
+            route.fulfill(status=404, json={"detail": "Not Found"})
+        else:
+            route.fulfill(status=503, json={"detail": how})
+
+
+def failing_first(page: Page, base: str, then: str) -> Answers:
+    answers = Answers(then)
+    page.route(f"{base}/api/next/projects", answers)
+    return answers
+
+
+def of_ui(page: Page, expression: str) -> Any:
+    """*expression* on the page's own ui.mjs, as ``ui``."""
+    return page.evaluate(f"() => import('/assets/ui.mjs').then((ui) => {expression})")
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(90)  # reads that run out after the page's 5 s, then three polls 5 s apart
+@pytest.mark.parametrize(("first", "said"), [("slow", SLOW), ("busy", "busy"), ("abort", DOWN), ("paused", "busy")])
+def test_a_page_whose_first_read_of_the_machine_failed_shows_the_bar_once_a_poll_is_answered(
+    tmp_path: Path, monkeypatch, pds, first: str, said: str
+) -> None:
+    """Until a read succeeds the page says why, as for a later failed read; the first answered poll shows the bar with
+    Pause Delivery, or Resume when paused, and the projects, without the owner reloading; every later poll is told."""
+    a = registry.register(clone(tmp_path / "alpha"))
+    with browsing(monkeypatch, pds) as (page, base):
+        if first != "paused":
+            page.request.post(f"{base}/api/next/resume", headers={"Authorization": "Bearer t"})
+        answers = failing_first(page, base, "busy" if first == "paused" else first)
+        page.goto(f"{base}/projects#token=t")
+        failed = page.locator("#page p-inline-notification")
+        expect(failed).to_have_attribute("heading", "Projects could not be read")
+        expect(failed).to_contain_text(said, timeout=10_000)
+        assert of_ui(page, "[ui.unread(), ui.shown(), ui.loaded()]") == [said, None, None]
+        if first == "busy":  # a retry that fails otherwise says so
+            answers.then = "still starting"
+            expect(failed).to_contain_text("still starting", timeout=8000)
+            assert of_ui(page, "ui.unread()") == "still starting"
+        answers.said, answers.then = ["ok"], "hold"
+        control, other = ("Resume", "Pause Delivery") if first == "paused" else ("Pause Delivery", "Resume")
+        expect(page.locator("#top, #machine").get_by_role("button", name=control)).to_be_visible(timeout=12_000)
+        expect(page.get_by_role("button", name=other)).to_have_count(0)
+        assert of_ui(page, "[ui.shown(), ui.loaded()].map((ps) => ps.map((p) => p.id))") == [[a.id], [a.id]]
+        expect(page.get_by_role("listitem", name="alpha")).to_be_visible()
+        until(page, lambda: answers.held)  # the next poll's read, the first since the answered one
+        page.evaluate("""() => import('/assets/ui.mjs').then((ui) => {
+          window.polls = [];
+          document.addEventListener('owlbear-polled', () => window.polls.push(ui.unread()));
+        })""")
+        answers.said, answers.then = ["down"], "ok"
+        answers.held.pop().fallback()
+
+        def polls() -> list[str]:  # unread() as each owlbear-polled event found it
+            return page.evaluate("window.polls")
+
+        until(page, lambda: len(polls()) == 2, 12)
+        assert polls() == ["", "down"]
+        alert = page.locator("#page > [role=alert]")
+        expect(alert).to_have_text("This list may be out of date: down")
+        until(page, lambda: len(polls()) == 3, 8)
+        assert polls() == ["", "down", ""]
+        expect(alert).to_have_count(0)
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(90)  # two polls 5 s apart
+def test_changes_whose_first_read_failed_says_its_own_error_then_drops_an_unlisted_project_once_answered(
+    tmp_path: Path, monkeypatch, pds
+) -> None:
+    registry.register(clone(tmp_path / "alpha"))
+    with browsing(monkeypatch, pds) as (page, base):
+        answers = failing_first(page, base, "busy")
+        page.goto(f"{base}/?project=gone#token=t")
+        expect(page.locator("#error")).to_have_text("Not Found")  # its own read of a project no host serves
+        answers.said, answers.then = ["ok"], "hold"
+        expect(page).to_have_url(f"{base}/", timeout=12_000)
+        expect(page.locator("#machine").get_by_role("button", name="Resume")).to_be_visible()
+        expect(page.locator("#changes")).to_contain_text("alpha-1")
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(90)  # a poll 5 s after the failed read, and published decisions
+@pytest.mark.parametrize("view", [
+    ("decisions", "#scopes .scope h3", ["Global", "OwlBear", "alpha"]), ("maintenance", "#projects h3", ["alpha"]),
+])  # fmt: skip
+def test_a_page_that_fixes_all_projects_at_start_shows_its_all_projects_view_once_a_poll_is_answered(
+    tmp_path: Path, monkeypatch, pds, shared_repo, view: tuple[str, str, list[str]]
+) -> None:
+    path, rows, names = view
+    shared = shared_repo[0]
+    monkeypatch.setenv(data_place.VIEW, str(shared))
+    decided(shared, "", "Pages are plain HTML.")
+    decided(shared, "owlbear", "Lint once.")
+    decided(shared, "alpha", "Notes live in SQLite.")
+    publish_decisions(shared)
+    registry.register(clone(tmp_path / "alpha"))
+    with browsing(monkeypatch, pds) as (page, base):
+        answers = failing_first(page, base, "busy")
+        page.goto(f"{base}/{path}#token=t")
+        until(page, lambda: answers.asked)
+        page.wait_for_timeout(500)
+        expect(page.locator(rows)).to_have_count(0)
+        answers.said, answers.then = ["ok"], "hold"
+        expect(page.locator(rows)).to_have_text(names, timeout=12_000)
+        expect(page).to_have_url(f"{base}/{path}")
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(90)  # a poll 5 s after the failed read
+@pytest.mark.parametrize("where", ["settings", "decisions", "projects"])
+def test_an_unsaved_edit_stays_when_a_poll_answers_after_a_failed_first_read(
+    tmp_path: Path, monkeypatch, pds, shared_repo, where: str
+) -> None:
+    """The page does not load itself again under the owner's edit; it shows the bar where it is."""
+    shared = shared_repo[0]
+    monkeypatch.setenv(data_place.VIEW, str(shared))
+    decided(shared, "alpha", "Notes live in SQLite.")
+    publish_decisions(shared)
+    a = registry.register(clone(tmp_path / "alpha"))
+    with browsing(monkeypatch, pds) as (page, base):
+        answers = failing_first(page, base, "busy")
+        address = {"settings": f"/config?project={a.id}", "decisions": f"/decisions?project={a.id}",
+                   "projects": "/projects?add=1"}[where]  # fmt: skip
+        page.goto(f"{base}{address}#token=t")
+        field, value = typed(page, pds, where)
+        page.evaluate("window.unreloaded = true")
+        answers.said, answers.then = ["ok"], "ok"
+        expect(page.locator("#machine").get_by_role("button", name="Resume")).to_be_visible(timeout=12_000)
+        expect(pds.select(page.locator("#top"), "Project")).to_be_visible()
+        assert page.evaluate("window.unreloaded") is True
+        expect(field).to_have_value(value)
+
+
+def typed(page: Page, pds, where: str) -> tuple[Any, str]:
+    """The field the owner typed into on *where*, once he did, and what he typed."""
+    if where == "settings":
+        pds.group(page, "agents")
+        field, value = page.get_by_label("Minutes per session, builder"), "42"
+    elif where == "decisions":
+        card = page.locator(".entry", has_text="Notes live in SQLite")
+        card.locator("summary").click()
+        card.get_by_role("button", name="Replace").click()
+        field, value = page.get_by_label("New rule"), "Notes live in Postgres."
+    else:
+        field, value = pds.modal(page).get_by_role("textbox", name="Name"), "shop"
+    field.fill(value)
+    return field, value
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(90)  # a poll 5 s after the failed read
+def test_settings_whose_owner_only_filtered_show_every_project_once_a_poll_is_answered(
+    tmp_path: Path, monkeypatch, pds
+) -> None:
+    a = registry.register(clone(tmp_path / "alpha"))
+    beta = registry.register(clone(tmp_path / "beta"))
+    Store.open(Path(beta.path)).config_path.write_text(
+        json.dumps({"format": config.CONFIG_FORMAT, "agents": {"builder": {"minutes": 20}}})
+    )
+    with browsing(monkeypatch, pds) as (page, base):
+        answers = failing_first(page, base, "busy")
+        page.goto(f"{base}/config?project={a.id}#token=t")
+        pds.group(page, "agents")
+        pds.pick(page, "Show", "set")
+        answers.said, answers.then = ["ok"], "hold"
+        expect(page.locator("#machine").get_by_role("button", name="Resume")).to_be_visible(timeout=12_000)
+        pds.group(page, "overview")
+        expect(page.locator("#across-table")).to_contain_text("beta: 20")
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(90)  # more than one poll interval
+def test_a_host_that_has_no_machine_state_is_not_asked_again(tmp_path: Path, monkeypatch, pds) -> None:
+    registry.register(clone(tmp_path / "alpha"))
+    with browsing(monkeypatch, pds) as (page, base):
+        answers = failing_first(page, base, "404")
+        page.goto(f"{base}/projects#token=t")
+        expect(page.locator("#page p-inline-notification")).to_have_attribute(
+            "heading", "Projects are the machine host's"
+        )
+        page.wait_for_timeout(6500)
+        assert answers.asked == 1
+        assert of_ui(page, "[ui.shown(), ui.unread()]") == [None, ""]
+        expect(page.locator("#controls")).to_be_empty()
+
+
 @pytest.mark.browser
 def test_focus_goes_to_the_same_place_after_remove_and_stays_where_the_owner_moved_it(
     tmp_path: Path, monkeypatch, pds
