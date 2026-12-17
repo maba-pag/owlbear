@@ -48,7 +48,7 @@ from owlbear_delivery_next.runtimes.step_tools import StepTools
 
 if TYPE_CHECKING:
     from copilot import CopilotSession, PermissionRequest, PreToolUseHookInput, PreToolUseHookOutput
-    from copilot.session_events import SessionEvent
+    from copilot.session_events import SessionEvent, ToolExecutionCompleteData, ToolExecutionStartData
 
     from owlbear_delivery_next.runtimes.session_result import Ending
 
@@ -91,6 +91,7 @@ class _Step(StepTools):
         self.session_errors: list[str] = []
         self.client: CopilotClient | None = None
         self.turn = self.idle = False
+        self.memory_calls: set[str] = set()  # the Memory server's calls in flight, which a result's teardown awaits
         self.billed: dict[str, Any] = {"error": "not read"}  # usage before this invocation's first send
         self.session: CopilotSession | None = None  # kept as soon as it opens, even if the first send fails
         self.sending = False  # a first message was sent or attempted, so a model may have run
@@ -145,7 +146,16 @@ class _Step(StepTools):
             self.turn = False
             step_budget.idled(self)
         elif kind == "tool.execution_start":
+            data = cast("ToolExecutionStartData", ev.data)
+            if getattr(data, "mcp_server_name", None) == preload.MEMORY:
+                self.memory_calls.add(data.tool_call_id)
             self.now(getattr(ev.data, "tool_name", "") or "tool", getattr(ev.data, "arguments", None))
+        elif (
+            kind == "tool.execution_complete"
+            and (call_id := cast("ToolExecutionCompleteData", ev.data).tool_call_id) in self.memory_calls
+        ):
+            self.memory_calls.remove(call_id)
+            self._wake()
         elif kind in {"session.quota_observation", "session.error"}:
             note_quota(self.run, kind, ev.data)
             if kind == "session.error":
