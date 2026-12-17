@@ -310,6 +310,9 @@ class Checks:
     def read(self) -> dict[str, Any]:
         """Each update's state and when it is next checked; ``available`` counts each runnable newer one once.
 
+        While OwlBear's own update runs, ``available`` leaves OwlBear out: its start is refused then. Its entry stays
+        as it is, and other refusals (work running, the host stopping) do not change the count.
+
         ``unrestored`` says why the results kept before the host started were lost, if they were; ``unkept`` why the
         last results could not be written, ``unsettled`` why the machine settings could not be read and ``unticked``
         why the last look whether a check is due failed.
@@ -317,7 +320,9 @@ class Checks:
         (hours, channel), installed = self._settings(), {n: _installed(n) for n in CHECKS}
         with self.lock:
             shown = [self._shown(n, hours[n], installed[n], channel) for n in CHECKS]
-        available = sum(1 for u in shown if u["available"])
+        thread = self.machine.updater.thread
+        refused = "owlbear" if thread is not None and thread.is_alive() else None  # Start says "An update runs now"
+        available = sum(1 for u in shown if u["available"] and u["name"] != refused)
         return {"updates": shown, "available": available, "unrestored": self.unrestored, "unkept": self.unkept,
                 "unsettled": self.unsettled, "unticked": self.unticked}  # fmt: skip
 

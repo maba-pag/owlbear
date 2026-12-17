@@ -2307,7 +2307,13 @@ def test_updates_owlbear_marks_the_menu_refuses_start_while_work_runs_and_the_ma
     steps = [{"key": k, "label": label, "state": "done" if k == "looking" else "pending", "started_at": None,
               "ended_at": None, "line": ""} for k, label in update_steps.STEPS]  # fmt: skip
     log = [{"at": "2026-10-17T04:00:00+00:00", "step": "looking", "line": "v0.3 is the newest"}]
-    monkeypatch.setattr(update_checks.Checks, "read", lambda _self: found)
+    real_read, real_start, host, live = update_checks.Checks.read, update_checks.Checks.start, [], [False]
+
+    def read(self: update_checks.Checks) -> dict:
+        host[:] = [self]  # the host's own checks, read for real while OwlBear's update runs
+        return real_read(self) if live[0] else found
+
+    monkeypatch.setattr(update_checks.Checks, "read", read)
     monkeypatch.setattr(update_checks.Checks, "start", lambda _self, name: searched.append(name) or True)
     monkeypatch.setattr(Updater, "unstartable", lambda _self: work[0])
     monkeypatch.setattr(Updater, "report", lambda _self: {"phase": "current", "detail": "", "version": "", "at": None,
@@ -2369,6 +2375,33 @@ def test_updates_owlbear_marks_the_menu_refuses_start_while_work_runs_and_the_ma
         expect(menu.get_by_role("link", name="OwlBear").locator("p-tag")).to_have_text(["Available"])
         page.keyboard.press("Escape")
         expect(burger).to_be_focused()  # back on the burger
+
+        # OwlBear's own update runs, its entry still offered: its start is refused, so the host's total leaves it out
+        checks, group = host[0], page.locator('p-drilldown-item[identifier="updates"]')
+        monkeypatch.setitem(update_checks.INSTALLED, "owlbear", lambda: "v0.2")
+        offer = {"newer": True, "current": "v0.2", "latest": "v0.3", "detail": ""}
+        monkeypatch.setitem(update_checks.CHECKS, "owlbear", lambda: offer | {"channel": versions.update_channel()})
+        real_start(checks, "owlbear")
+        assert checks.drain(5)
+        live[0] = True
+        updater, ends = checks.machine.updater, threading.Event()
+        updater.thread = threading.Thread(target=ends.wait, daemon=True)
+        updater.thread.start()
+        monkeypatch.setitem(updater.state, "phase", "preparing")
+        expect(page.locator("#menu-dot")).to_have_count(0, timeout=12000)  # the next poll
+        expect(group).to_have_attribute("label", "Updates")
+        page.get_by_role("button", name="Menu", exact=True).click()
+        expect(menu.get_by_role("link", name="OwlBear").locator("p-tag")).to_have_text(["Running"])
+        page.keyboard.press("Escape")
+        expect(page.locator("#check-state")).to_have_text("newer version")  # its entry and page as before
+        expect(page.locator("#check-latest")).to_have_text("v0.3")
+        ends.set()
+        updater.thread.join()
+        updater.state["phase"] = "refused"  # ended without installing it: OwlBear counts again
+        expect(page.locator("#menu-dot")).to_be_visible(timeout=12000)
+        expect(burger).to_be_visible()
+        expect(group).to_have_attribute("label", "Updates, 1 available")
+        live[0] = False
 
         found["updates"][0] = checked("owlbear", "current", "v0.3")  # applied
         found["available"] = 0
