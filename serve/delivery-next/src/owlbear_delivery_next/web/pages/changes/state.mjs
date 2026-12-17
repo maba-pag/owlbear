@@ -15,15 +15,20 @@ export const REVERT = "Reversing the merge needs a revert you make yourself.";
 // per form (drafts: form key -> its fields), which toggles are open (by their summary), and the notes above.
 // unread: the shown projects the last refresh could not read (id -> why), their Changes kept as last read.
 // A detail kept as last read is marked `old`; only a read of its own replaces it.
+// notRead: why the selected Change's own detail read failed the last time, while its project's list was read; it
+// stays on that Change until a read of it succeeds or the selection changes.
 // onCards: why the host refused "Mark done" pressed on a card of the list, by Change; it shows by that release look.
 export const state = {
   changes: null, detail: null, notes: [], selected: null, started: null, error: null, seen: "",
   stale: false, refused: null, drafts: new Map(), opened: new Set(), doneOpen: false, choosing: false,
-  unread: new Map(), onCards: new Map(),
+  unread: new Map(), onCards: new Map(), notRead: null,
 };
 // The page's other mutable values, in an object since a module cannot reassign another's binding. ready: whether a
-// refresh has applied its result yet; until then #page shows only the loading indicator.
-export const page = { busy: false, again: false, lastSeen: null, arrived: false, skipped: false, ready: false };
+// refresh has applied its result yet; until then #page shows only the loading indicator. chosen: counts the changes
+// of selection, so a detail read belongs to the selection that started it, not to a later one of the same Change.
+export const page = {
+  busy: false, again: false, lastSeen: null, arrived: false, skipped: false, ready: false, chosen: 0,
+};
 
 changed(() => show());
 

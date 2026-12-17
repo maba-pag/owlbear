@@ -15,7 +15,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -27,7 +27,7 @@ import pytest
 import uvicorn
 from copilot import JsonRpcError
 from fastapi.testclient import TestClient
-from playwright.sync_api import expect
+from playwright.sync_api import Error, expect
 from websockets.exceptions import InvalidHandshake
 
 from owlbear_decisions import Decision, Origin, Scope, State, new_id, write
@@ -3251,3 +3251,211 @@ def test_a_failed_shot_shows_whole_on_the_changes_page(  # noqa: PLR0913, PLR091
         page.locator("#machine").get_by_role("button", name="Resume").click()
         expect(page.locator("#detail .row.status")).to_contain_text(f"capture failed: Error: {whole_error}")
         assert said == []
+
+
+_UNREADABLE = "alpha's detail is unreadable just now"
+
+
+def _unreadable(route) -> None:
+    route.fulfill(status=503, json={"detail": _UNREADABLE})
+
+
+def _gone(route) -> None:
+    route.abort()
+
+
+def _restarted(route) -> None:
+    route.fulfill(status=401, json={"detail": "x"})
+
+
+def _late_failure(route) -> None:
+    route.fulfill(status=503, json={"detail": "late alpha failure"})
+
+
+class _Held:
+    """Every request of *page* to *url* from now on, held unanswered until released."""
+
+    def __init__(self, page: Page, url: str) -> None:
+        self.page, self.url, self.routes = page, url, []
+        self.handler = self.hold  # one bound method, so that unroute finds it
+        page.route(url, self.handler)
+
+    def hold(self, route) -> None:
+        self.routes.append(route)
+
+
+def _release(*holds: _Held) -> None:
+    for h in holds:
+        h.page.unroute(h.url, h.handler)
+        for route in h.routes:
+            with suppress(Error):  # settled already, or given up by the page
+                route.fallback()
+
+
+class _TwoProjects:
+    """The Changes page over projects alpha and beta, one Change "same" each; alpha's brief says what only its
+    detail shows."""
+
+    def __init__(self, page: Page, base: str, a: registry.Project, b: registry.Project) -> None:
+        self.page, self.base, self.a, self.b = page, base, a, b
+        self.lists = {p.id: f"**/p/{p.id}/api/next/changes" for p in (a, b)}
+        self.detail = {p.id: f"{self.lists[p.id]}/same" for p in (a, b)}
+        self.chosen, self.shown, self.error = page.locator("#chosen"), page.locator("#detail"), page.locator("#error")
+        self.board, self.seen = page.locator("#list"), page.locator("#seen")
+        self.read = page.locator("#detail:not(.stale)")
+
+    def outcome(self, said: str) -> None:
+        brief = Brief(version=1, approved_version=1, title="Alpha brief", outcome=said)
+        shaping(Path(self.a.path), "Alpha brief", brief=brief, step=Step(kind=StepKind.BUILD))
+
+    def card(self, p: registry.Project):
+        return self.page.locator("#changes li.card", has_text=Path(p.path).name)
+
+    def intent(self, p: registry.Project, said: str) -> None:
+        url = f"{self.base}/p/{p.id}/api/next/changes/same/intent"
+        assert self.page.request.post(url, data={"intent": said}, headers={"Authorization": "Bearer t"}).ok
+
+    def live(self, timeout: float | None = None) -> None:
+        expect(self.error).to_be_hidden(timeout=timeout)
+        expect(self.board).not_to_have_class(re.compile(r"\bstale\b"), timeout=timeout)
+        expect(self.seen).not_to_contain_text("last seen", timeout=timeout)
+
+    def down(self, said: str) -> None:
+        expect(self.error).to_contain_text(said)
+        expect(self.board).to_have_class(re.compile(r"\bstale\b"))
+        expect(self.seen).to_contain_text("last seen")
+
+    def left(self, settle: Callable[..., None], *, reopen: bool = False) -> tuple[_Held, list[_Held]]:
+        """Alpha's detail read pending, beta opened (and alpha reopened), then that read settled: the queued refresh's
+        list reads held once they go out, so they cannot erase what the page made of it. Never both details pending."""
+        a, b = self.a, self.b
+        self.card(a).locator("a.open").click()
+        expect(self.read).to_contain_text("Alpha as read again.", timeout=15000)
+        old = _Held(self.page, self.detail[a.id])
+        until(self.page, lambda: old.routes)
+        held = [_Held(self.page, self.lists[p.id]) for p in (a, b)]
+        self.card(b).locator("a.open").click()
+        if reopen:
+            self.card(a).locator("a.open").click()
+        settle(old.routes[0])
+        until(self.page, lambda: all(h.routes for h in held))
+        return old, held
+
+
+def _the_detail_read_fails_on_its_change(t: _TwoProjects) -> None:
+    """AC-1, AC-2, AC-5: slow, then an HTTP error, then read again; reopened while failing; another card opens."""
+    page, a, b = t.page, t.a, t.b
+    page.goto(f"{t.base}/#token=t")
+    t.card(a).locator("a.open").click()
+    expect(t.read).to_contain_text("Alpha as first read.")
+    slow = _Held(page, t.detail[a.id])  # no answer: beta's card goes on, alpha's detail stays as last read
+    t.intent(b, "pause")
+    expect(t.chosen).to_contain_text("Not read just now (Delivery is slow to answer", timeout=15000)
+    expect(t.card(b).locator(".top p-tag")).to_have_text("Paused")
+    t.live()
+    expect(t.shown).to_have_class(re.compile(r"\bstale\b"))
+    expect(t.shown).to_contain_text("Alpha as first read.")
+    expect(t.chosen).to_contain_text("Shown as last read")
+    page.route(t.detail[a.id], _unreadable)  # an HTTP error says the host's words
+    _release(slow)
+    expect(t.chosen).to_contain_text(f"Not read just now ({_UNREADABLE}).", timeout=15000)
+    t.live()
+    expect(t.shown).to_have_class(re.compile(r"\bstale\b"))
+    t.outcome("Alpha as read again.")  # read again: the marker and the reason go
+    page.unroute(t.detail[a.id], _unreadable)
+    expect(t.read).to_contain_text("Alpha as read again.", timeout=15000)
+    expect(t.chosen).not_to_contain_text("Shown as last read")
+    expect(t.chosen).not_to_contain_text("Not read just now")
+    page.route(t.detail[a.id], _unreadable)  # no detail held: reopened, alpha shows its title and the reason
+    page.get_by_role("button", name="All Changes").click()
+    t.card(a).locator("a.open").click()
+    expect(t.shown).to_contain_text(f"Not read just now ({_UNREADABLE}).", timeout=15000)
+    expect(t.shown.locator("h2")).to_have_text("Alpha brief")
+    expect(t.shown.locator("h2")).to_be_focused()
+    t.live()
+    t.card(b).locator("a.open").click()  # and beta opens all the same
+    expect(t.read).to_contain_text("in beta")
+    page.unroute(t.detail[a.id], _unreadable)
+
+
+def _late_reads_of_a_change_left(t: _TwoProjects) -> None:
+    """AC-3: a late failure of a Change left shows nowhere, also when it is reopened; AC-4: unless the host is down or
+    restarted, which the whole page says."""
+    old, held = t.left(_late_failure)
+    expect(t.chosen).not_to_contain_text("late alpha failure")
+    t.live()
+    _release(*held, old)
+    expect(t.read).to_contain_text("in beta")
+    old, held = t.left(_late_failure, reopen=True)
+    expect(t.chosen).not_to_contain_text("late alpha failure")
+    t.live()
+    _release(*held)
+    until(t.page, lambda: len(old.routes) > 1)  # the reopened Change's own read
+    _release(old)
+    expect(t.read).to_contain_text("Alpha as read again.")
+    expect(t.chosen).not_to_contain_text("Not read just now")
+    for settle, said in [(_gone, "Delivery is not running"), (_restarted, "Delivery restarted")]:
+        old, held = t.left(settle)
+        t.down(said)
+        _release(*held, old)
+        expect(t.read).to_contain_text("in beta")
+        t.live()
+
+
+def _the_lists_unread_are_the_whole_page_s(t: _TwoProjects) -> None:
+    """AC-4, the lists: down, restarted, every one slow, and a fresh load that never read them."""
+    page, lists = t.page, t.lists
+    for answer, said in [(_gone, "Delivery is not running"), (_restarted, "Delivery restarted")]:
+        page.route(lists[t.a.id], answer, times=1)
+        t.down(said)
+        expect(t.error).to_be_hidden(timeout=15000)
+    page.route(lists[t.a.id], _gone, times=1)  # the lists read again show at once, beta's detail still unanswered
+    t.intent(t.b, "resume")
+    t.down("Delivery is not running")
+    detail = _Held(page, t.detail[t.b.id])
+    until(page, lambda: detail.routes, seconds=15)
+    expect(t.card(t.b).locator(".top p-tag")).not_to_have_text("Paused", timeout=3000)
+    t.live(timeout=3000)
+    _release(detail)
+    held = [_Held(page, url) for url in lists.values()]
+    expect(t.error).to_contain_text("Delivery is slow to answer", timeout=15000)
+    expect(t.board).to_have_class(re.compile(r"\bstale\b"))
+    _release(*held)
+    expect(t.error).to_be_hidden(timeout=15000)
+    page.route(lists[t.a.id], _gone, times=1)
+    page.goto(f"{t.base}/#token=t")
+    expect(t.error).to_contain_text("Delivery is not running")
+    expect(t.seen).not_to_contain_text("last seen")
+    expect(t.error).to_be_hidden(timeout=15000)
+
+
+def _narrow(t: _TwoProjects) -> None:
+    """AC-1 below 64rem: the list hides beside a Change as ever, and is fresh behind "All Changes"."""
+    t.page.set_viewport_size({"width": 390, "height": 800})
+    t.page.route(t.detail[t.a.id], _unreadable)
+    t.card(t.a).locator("a.open").click()
+    expect(t.shown).to_contain_text(f"Not read just now ({_UNREADABLE}).", timeout=15000)
+    expect(t.board).to_be_hidden()
+    t.intent(t.b, "pause")
+    t.page.get_by_role("button", name="All Changes").click()
+    expect(t.board).to_be_visible()
+    expect(t.card(t.b).locator(".top p-tag")).to_have_text("Paused", timeout=15000)
+    t.live()
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(240)  # its phases wait out the 5 s the page gives a read several times
+def test_a_slow_or_failed_detail_read_stays_on_its_change_and_the_list_stays_live(
+    tmp_path: Path, monkeypatch, pds
+) -> None:
+    """Issue #1436: a selected Change's own detail read that is slow or fails stays on that Change, as last read with
+    the reason, while the lists stay fresh and clickable; a late failure of a Change left shows nowhere unless the host
+    is down or restarted, which the whole page says, as a list read ending so does."""
+    a, b = (registry.register(clone(tmp_path / n, "same")) for n in ("alpha", "beta"))
+    with browsing(monkeypatch, pds, required=True) as (page, base):
+        t = _TwoProjects(page, base, a, b)
+        t.outcome("Alpha as first read.")
+        _the_detail_read_fails_on_its_change(t)
+        _late_reads_of_a_change_left(t)
+        _the_lists_unread_are_the_whole_page_s(t)
+        _narrow(t)
