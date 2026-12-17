@@ -168,7 +168,10 @@ async def _last(st: _Step, problems: list[str]) -> Termination:
 
 
 async def _idle(st: _Step) -> None:
-    """Let the turn a submitted result ended go idle, so the final read counts it whole; one bound for any wake-ups."""
+    """Let the turn a submitted result ended go idle, so the final read counts it whole; one bound for any wake-ups.
+
+    A Memory call sent beside the result keeps that turn running: it gets the longer bound to finish its batch.
+    """
     if st.run.ending != "result" or not st.turn:
         return
     with contextlib.suppress(TimeoutError):

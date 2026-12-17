@@ -91,7 +91,7 @@ class _Step(StepTools):
         self.session_errors: list[str] = []
         self.client: CopilotClient | None = None
         self.turn = self.idle = False
-        self.memory_calls: set[str] = set()
+        self.memory_calls: set[str] = set()  # the Memory server's calls in flight, which a result's teardown awaits
         self.billed: dict[str, Any] = {"error": "not read"}  # usage before this invocation's first send
         self.session: CopilotSession | None = None  # kept as soon as it opens, even if the first send fails
         self.sending = False  # a first message was sent or attempted, so a model may have run
