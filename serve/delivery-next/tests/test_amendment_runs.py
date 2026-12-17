@@ -141,6 +141,7 @@ class Amending:
 
 
 AC1 = {"field": "criterion", "key": "AC-1", "text": TRIMS, "why": "spaces around a name are no part of it"}
+NOTE = "line one\n- item" + " " * 2 + "a\n" + " " * 2 + "- sub b\n"
 
 
 def test_premise_sessions_keep_authority_across_successive_amendments(picking, monkeypatch):
@@ -275,7 +276,7 @@ def test_rejected_finding_is_rechecked_then_reconsidered_once(picking, monkeypat
     assert "there is no AC-2" in q.text
     url = f"/api/next/changes/{picking.slug}/answers"
     assert picking.http.post(url, json={"question": q.id, "option": "reconsider"}).status_code == 422  # no note
-    note = {"question": q.id, "option": "reconsider", "text": "AC-1 itself keeps 'Ada' alone"}
+    note = {"question": q.id, "option": "reconsider", "text": NOTE}
     assert picking.http.post(url, json=note).status_code == 200
     reconsidered = {"finding": "F1", "verdict": said, "reason": "AC-1 keeps it", "text": "only the plain case"}
     picking.verdicts += [dispute_tools.ReconsiderResult(reconsidered=[reconsidered])]
@@ -286,11 +287,12 @@ def test_rejected_finding_is_rechecked_then_reconsidered_once(picking, monkeypat
 
     told, f = picking.told[-1], c.loops[amending.key(amending.current(c) or c.amendments[-1])].findings[0]
     assert (told.role, told.rechecks, told.cap) == ("challenger", ("F1",), 0)
-    assert "AC-1 itself keeps 'Ada' alone" in told.message
+    assert f.note == NOTE  # stored as written: line breaks, inner spaces and indentation
+    assert "  The owner's note:\n    > line one\n    > - item  a\n    >   - sub b\n" in told.message
     assert (f.state, c.amending and c.amending.phase, c.brief.version) == then
     q = loop.open_question(c)
     assert ([o.id for o in q.options] if q else None) == (["fix", "drop"] if said == "unsure" else None)  # asked once
-    assert q is None or ("AC-1 itself keeps 'Ada' alone" in q.text and "only the plain case" not in q.text)
+    assert q is None or (NOTE in q.text and "only the plain case" not in q.text)
 
 
 @pytest.mark.parametrize(("role", "phase"), [("shaper", "prepare"), ("challenger", "challenge")])
