@@ -138,6 +138,8 @@ def test_check_and_local_branch_confirmations_explain_what_can_be_undone(page_ur
                 assert page.evaluate(pds.INSIDE)
             pds.answer(page, decline)
             expect(opener).to_be_focused()
+        pull = page.get_by_role("button", name="Pull", exact=True)
+        expect(page.locator("p-button", has=pull)).to_have_attribute("variant", "secondary")
 
 
 @pytest.mark.browser
