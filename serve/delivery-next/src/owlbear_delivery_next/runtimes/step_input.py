@@ -376,12 +376,25 @@ def visual(
     shots: Sequence[tuple[str, int, str]],
     errors: tuple[Sequence[PageError], Sequence[PageError]] = ((), ()),
     scans: Sequence[DetectorScan] = (),
+    befores: Mapping[str, str] | None = None,
 ) -> str:
-    """Return the first message of the read-only judgement of the attached screenshots (state, width, file)."""
-    states = {v.name: v for v in change.brief.visual}
+    """Return the first message of the read-only judgement of the attached screenshots (state, width, file).
+
+    ``befores`` names, per after file, its attached "before" picture: reference only, never covered or a place.
+    """
+    states, befores = {v.name: v for v in change.brief.visual}, befores or {}
     lines = [
-        f"- {f}: state `{s}` at {w}px, {states[s].path} \u00b7 expect {_flat(states[s].expect)}" for s, w, f in shots
+        f"- {f}: state `{s}` at {w}px, {states[s].path} \u00b7 expect {_flat(states[s].expect)}{_paired(f, befores)}"
+        for s, w, f in shots
     ]
+    places = (
+        (
+            "Place of a finding or doubt: an after file name. covered_paths: every after file name. A before file is "
+            "reference only: never list it in covered_paths and never name it as a place. "
+        )
+        if befores
+        else "Place: the screenshot file name. covered_paths: every screenshot file name you looked at. "
+    )
     return "\n".join(
         [
             f"You judge the rendered UI of the Change `{change.slug}` from the attached screenshots. You only look.",
@@ -409,9 +422,9 @@ def visual(
                 "Findings also for a layout that is "
                 "broken at that width (overlap, cut-off or unreadable content), or one that misses an owner's "
                 "criterion. An owner's criterion that contradicts the brief or a state's expectation is no finding: "
-                "use verdict unsure with a doubt naming both, so the owner decides (TD-340). Place: the screenshot "
-                "file name. "
-                "covered_paths: every screenshot file name you looked at. If only the owner can decide whether a "
+                "use verdict unsure with a doubt naming both, so the owner decides (TD-340). "
+                f"{places}"
+                "If only the owner can decide whether a "
                 "screenshot is right, use verdict unsure with a doubt per screenshot instead of guessing."
             ),
             "",
@@ -445,6 +458,15 @@ WHOLE = (
 
 def _flat(text: str) -> str:
     return " ".join(text.split())
+
+
+def _paired(after: str, befores: Mapping[str, str]) -> str:
+    if (old := befores.get(after)) is None:
+        return ""
+    return (
+        f" \u00b7 {old} is the page before the Change and {after} the page after it: judge the expectation on the "
+        f"after picture, {after}; the before shows what the Change changed"
+    )
 
 
 def _others(others: Mapping[str, Sequence[str]]) -> list[str]:

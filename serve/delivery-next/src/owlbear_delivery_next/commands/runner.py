@@ -320,11 +320,12 @@ def _visual(store: Store, lock: Lock, change: Change, repo: Path) -> None:
                 observe=lambda: tools.Worktree(head, head), checks=(), submit=tools.VISUAL_REVIEW,
                 journal=sdk_adapter.Journal(lambda e: store.log(lock, change.slug, e)), memory=sessions.memory(store),
             )  # fmt: skip
-            images = judges.blind(
-                change, shots, out, store.before_dir(change.slug, change.before.head) if change.before else None
-            )
+            old = store.before_dir(change.slug, change.before.head) if change.before else None
+            images = judges.blind(change, shots, out, old)
             given = {"errors": errors, "scans": scans}
-            mine = [("visual-review", r) for r in judges.reviews(base, change, head, shots, out, **given)]
+            mine = [
+                ("visual-review", r) for r in judges.reviews(base, change, head, shots, out, before_dir=old, **given)
+            ]
             theirs = [("design-review", d) for d in judges.sessions(base, change, head, images, **given)]
             ran = sessions.judges(store, lock, change, path, lambda _at: [*mine, *theirs], settings, hold=True)
             reviewed, designed = ran[: len(mine)], ran[len(mine) :]
