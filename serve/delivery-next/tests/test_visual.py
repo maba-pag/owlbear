@@ -684,9 +684,15 @@ def test_the_correctness_judges_pairs_stay_whole_within_each_sessions_limits(tmp
     monkeypatch.setattr(visual, "MAX_SHOTS", shots_max)
     monkeypatch.setattr(visual, "MAX_BYTES", size)
     base = sdk_adapter.Session(
-        kind=StepKind.REVIEW, worktree=tmp_path, session_id="", message="", resume=False,
-        policy=Policy(tmp_path, write=False), observe=lambda: tools.Worktree("h", "h"), checks=(),
-    )  # fmt: skip
+        kind=StepKind.REVIEW,
+        worktree=tmp_path,
+        session_id="",
+        message="",
+        resume=False,
+        policy=Policy(tmp_path, write=False),
+        observe=lambda: tools.Worktree("h", "h"),
+        checks=(),
+    )
     made = judges.reviews(base, c, "h", shots, out, errors=((), ()), scans=(), before_dir=old)
     attached = [[(a["displayName"], len(base64.b64decode(a["data"]))) for a in m.attachments] for m in made]
     assert len(made) > 1
