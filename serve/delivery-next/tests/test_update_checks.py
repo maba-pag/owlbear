@@ -159,12 +159,13 @@ def test_owlbear_leaves_the_available_total_while_its_own_update_runs_and_counts
     ends = threading.Event()
     machine.updater.thread = threading.Thread(target=ends.wait)
     machine.updater.thread.start()
-    assert machine.updater.unstartable() == "An update runs now"
-    running = checks.read()
-    assert (running["available"], running["updates"]) == (0, idle["updates"])  # its entry still newer, available
-
-    ends.set()
-    machine.updater.thread.join()  # it ended failed or refused: OwlBear is still offered
+    try:
+        assert machine.updater.unstartable() == "An update runs now"
+        running = checks.read()
+        assert (running["available"], running["updates"]) == (0, idle["updates"])  # its entry still newer, available
+    finally:
+        ends.set()
+        machine.updater.thread.join()  # it ended failed or refused: OwlBear is still offered
     assert checks.read() == idle
 
 
