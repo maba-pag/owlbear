@@ -53,7 +53,7 @@ function addForm() {
   const add = () => addIdea(), clones = state.loaded.clones;
   if (!clones.some((c) => c.id === state.idea.clone)) state.idea.clone = clones[0]?.id ?? "";
   const where = clones.length > 1 ? select("Found in", clones.map((c) => [c.id, c.label]), state.idea.clone,
-    (v) => { state.idea.clone = v; }) : nothing;
+    (v) => { state.idea.clone = v; }, { draft: true }) : nothing;
   return html`<section class="panel" aria-labelledby="add-title">
     <p-heading size="md"><h2 id="add-title">Add an idea</h2></p-heading>
     <div id="add" class="row">${where}
