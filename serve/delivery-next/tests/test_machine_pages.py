@@ -2327,9 +2327,13 @@ def test_changes_whose_first_read_failed_says_its_own_error_then_drops_an_unlist
 
 @pytest.mark.browser
 @pytest.mark.timeout(90)  # a poll 5 s after the failed read, and published decisions
-@pytest.mark.parametrize("view", [
-    ("decisions", "#scopes .scope h3", ["Global", "OwlBear", "alpha"]), ("maintenance", "#projects h3", ["alpha"]),
-])  # fmt: skip
+@pytest.mark.parametrize(
+    "view",
+    [
+        ("decisions", "#scopes .scope h3", ["Global", "OwlBear", "alpha"]),
+        ("maintenance", "#projects h3", ["alpha"]),
+    ],
+)
 def test_a_page_that_fixes_all_projects_at_start_shows_its_all_projects_view_once_a_poll_is_answered(
     tmp_path: Path, monkeypatch, pds, shared_repo, view: tuple[str, str, list[str]]
 ) -> None:
@@ -2366,8 +2370,11 @@ def test_an_unsaved_edit_stays_when_a_poll_answers_after_a_failed_first_read(
     a = registry.register(clone(tmp_path / "alpha"))
     with browsing(monkeypatch, pds) as (page, base):
         answers = failing_first(page, base, "busy")
-        address = {"settings": f"/config?project={a.id}", "decisions": f"/decisions?project={a.id}",
-                   "projects": "/projects?add=1"}[where]  # fmt: skip
+        address = {
+            "settings": f"/config?project={a.id}",
+            "decisions": f"/decisions?project={a.id}",
+            "projects": "/projects?add=1",
+        }[where]
         page.goto(f"{base}{address}#token=t")
         field, value = typed(page, pds, where)
         page.evaluate("window.unreloaded = true")
