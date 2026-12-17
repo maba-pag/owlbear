@@ -2358,7 +2358,7 @@ def test_a_page_that_fixes_all_projects_at_start_shows_its_all_projects_view_onc
 
 @pytest.mark.browser
 @pytest.mark.timeout(90)  # a poll 5 s after the failed read
-@pytest.mark.parametrize("where", ["settings", "decisions", "projects"])
+@pytest.mark.parametrize("where", ["settings", "decisions", "projects", "unchecked"])
 def test_an_unsaved_edit_stays_when_a_poll_answers_after_a_failed_first_read(
     tmp_path: Path, monkeypatch, pds, shared_repo, where: str
 ) -> None:
@@ -2374,6 +2374,7 @@ def test_an_unsaved_edit_stays_when_a_poll_answers_after_a_failed_first_read(
             "settings": f"/config?project={a.id}",
             "decisions": f"/decisions?project={a.id}",
             "projects": "/projects?add=1",
+            "unchecked": "/projects?add=1",  # the install link's draft starts on GitHub
         }[where]
         page.goto(f"{base}{address}#token=t")
         field, value = typed(page, pds, where)
@@ -2382,11 +2383,14 @@ def test_an_unsaved_edit_stays_when_a_poll_answers_after_a_failed_first_read(
         expect(page.locator("#machine").get_by_role("button", name="Resume")).to_be_visible(timeout=12_000)
         expect(pds.select(page.locator("#top"), "Project")).to_be_visible()
         assert page.evaluate("window.unreloaded") is True
-        expect(field).to_have_value(value)
+        if value is None:
+            expect(field).not_to_be_checked()
+        else:
+            expect(field).to_have_value(value)
 
 
-def typed(page: Page, pds, where: str) -> tuple[Any, str]:
-    """The field the owner typed into on *where*, once he did, and what he typed."""
+def typed(page: Page, pds, where: str) -> tuple[Any, str | None]:
+    """The field the owner typed into on *where*, once he did, and what he typed; None for a box he unchecked."""
     if where == "settings":
         pds.group(page, "agents")
         field, value = page.get_by_label("Minutes per session, builder"), "42"
@@ -2395,6 +2399,10 @@ def typed(page: Page, pds, where: str) -> tuple[Any, str]:
         card.locator("summary").click()
         card.get_by_role("button", name="Replace").click()
         field, value = page.get_by_label("New rule"), "Notes live in Postgres."
+    elif where == "unchecked":
+        field = pds.modal(page).get_by_role("checkbox", name="Put it on GitHub")
+        field.uncheck()
+        return field, None
     else:
         field, value = pds.modal(page).get_by_role("textbox", name="Name"), "shop"
     field.fill(value)

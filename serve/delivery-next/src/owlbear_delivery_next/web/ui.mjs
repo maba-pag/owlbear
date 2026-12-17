@@ -445,29 +445,56 @@ function polled() {  // what a page shows of the machine's state
   document.dispatchEvent(new CustomEvent("owlbear-polled", { detail: bar.data }));
 }
 
-// The controls the owner changed on this page since it loaded, outside the top row and the bar.
-const touched = new Set();
+// What a control the owner can enter a draft in holds; undefined for any other element. A select or switch filters
+// or picks a view, so it holds no draft.
+function draftOf(c) {
+  const tag = c.localName;
+  if ((tag === "input" && ["checkbox", "radio"].includes(c.type)) || tag === "p-checkbox") return Boolean(c.checked);
+  if (["input", "textarea", "p-textarea", "p-radio-group"].includes(tag) || tag.startsWith("p-input-")) {
+    return c.value ?? "";
+  }
+  return undefined;
+}
+
+function draftControl(target) {  // the draft control an event is on, outside the top row and the bar
+  for (let c = target instanceof Element ? target : null; c; c = c.parentElement) {
+    if (draftOf(c) !== undefined) return c.closest("#top, #machine") ? null : c;
+  }
+  return null;
+}
+
+// Each draft control the owner reached on this page: what it held before he changed it, and what it held when last
+// seen on the page. A page keeps its draft in its own state, so one that left the page (a dialog's next step, a
+// closed form) still counts as it was last seen. The controls he changed since the page loaded are the touched ones.
+const reached = new Map(), touched = new Set(), UNKNOWN = {};
+const glance = () => { for (const [c, was] of reached) if (c.isConnected) was.last = draftOf(c); };
+for (const kind of ["focusin", "pointerdown", "keydown"]) {  // before any change they lead to
+  document.addEventListener(kind, (e) => {
+    const c = draftControl(e.target);
+    if (c && !reached.has(c)) reached.set(c, { before: draftOf(c), last: draftOf(c) });
+    glance();
+  }, { capture: true });
+}
 for (const kind of ["input", "change", "update"]) {
   document.addEventListener(kind, (e) => {
-    if (e.target instanceof Element && !e.target.closest("#top, #machine")) touched.add(e.target);
+    const c = draftControl(e.target);
+    if (!c) return;
+    if (!reached.has(c)) reached.set(c, { before: UNKNOWN });
+    touched.add(c);
+    glance();
+    setTimeout(glance);  // a component that sets its state after announcing the change
   }, { capture: true });
 }
 
-// Whether a control the owner changed still holds what he entered; a select or switch filters or picks a view.
-function holds(c) {
-  if (!c.isConnected) return false;
-  const tag = c.localName;
-  if (tag === "input" && ["checkbox", "radio"].includes(c.type)) return c.checked;
-  if (tag === "p-checkbox") return Boolean(c.checked);
-  if (["input", "textarea", "p-textarea", "p-radio-group"].includes(tag) || tag.startsWith("p-input-")) {
-    return Boolean(c.value);
-  }
-  return false;
-}
-
-// Whether the page holds unsaved edits now: its guard says, or else what the owner entered and left in place.
+// Whether the page holds unsaved edits now: its guard says, or else a control the owner changed, as last seen, holds
+// other than before his first change of it.
 function editing() {
-  return guarded ? Boolean(unsaved()) : [...touched].some(holds);
+  if (guarded) return Boolean(unsaved());
+  glance();
+  return [...touched].some((c) => {
+    const { before, last } = reached.get(c);
+    return before === UNKNOWN || last !== before;
+  });
 }
 
 if (bar.data) await start();
