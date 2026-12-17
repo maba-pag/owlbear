@@ -451,7 +451,7 @@ def answered(c: Change, item: AnswerItem, now: datetime, dropped: list[tuple[Ans
     else:
         f = next(f for f in c.loops[key(a)].findings if f.id == own[1].removeprefix("finding "))
         if item.option == RECONSIDER.id:
-            f.reconsider, f.note = "due", " ".join(item.text.split())[:2000]
+            f.reconsider, f.note = "due", item.text[:2000]
         else:
             f.state, f.reconsider = ("owner-fix" if item.option == FIX.id else "owner-drop"), ""
             f.note = item.text or item.option or ""
