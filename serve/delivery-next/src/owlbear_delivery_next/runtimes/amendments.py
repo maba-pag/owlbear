@@ -210,7 +210,7 @@ def reconsider(c: Change, a: Amendment, at: Path) -> str:
     for f in (f for f in lp.findings if f.reconsider == "due"):
         out += [f"- {f.id}: {' '.join(f.text.split())}", f"  Shaper's reason: {' '.join(f.reason.split())}"]
         out += [f"  Earlier recheck: {' '.join(f.judgement.split())}"] if f.judgement else []
-        out += [f"  The owner's note: {f.note}"]
+        out += ["  The owner's note:", *(f"    > {line}" for line in f.note.split("\n"))]
     return "\n".join([
         (f"You reconsider challenge findings of brief amendment {a.id} of the Change `{c.slug}`, in the worktree "
          f"{at}. You only read."), "", *_current(c), *step_decisions.held(), "",
