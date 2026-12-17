@@ -2392,8 +2392,13 @@ def test_an_unsaved_edit_stays_when_a_poll_answers_after_a_failed_first_read(
         expect(pds.select(page.locator("#top"), "Project")).to_be_visible()
         assert page.evaluate("window.unreloaded") is True
         kept()
-        with page.expect_event("load", timeout=8000):  # within one further poll
-            restore()
+        answers.then, asked = "abort", answers.asked  # the host went away: a failed poll keeps the page where it is
+        restore()
+        until(page, lambda: answers.asked > asked)
+        page.wait_for_timeout(1000)
+        assert page.evaluate("window.unreloaded") is True
+        with page.expect_event("load", timeout=8000):  # on the next poll the host answers
+            answers.then = "ok"
         assert page.evaluate("window.unreloaded") is None
         expect(bar).to_be_visible()
         if where == "settings":

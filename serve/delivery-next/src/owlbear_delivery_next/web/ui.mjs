@@ -520,10 +520,11 @@ else if (failed) {  // read again on the poll's rhythm until the host answers; o
       handOver();
       return;
     }
-    await start();  // the bar shows under his edits; the page loads itself again on the first poll they are gone
+    // the bar shows under his edits; the page loads itself again on the first answered poll after they are gone
+    await start();
     polled();
     const later = () => {
-      if (editing()) return;
+      if (failed || !bar.data || editing()) return;
       document.removeEventListener("owlbear-polled", later);
       handOver();
     };
