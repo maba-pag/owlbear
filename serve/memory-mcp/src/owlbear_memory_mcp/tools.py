@@ -593,7 +593,9 @@ async def recall_memory(
     read_errors: dict[str, str] = {}
     readable = _readable(ctx, read_errors=read_errors)
     known_agents = _recognized_agent_names([entry for entry, _ in readable])
-    caller = agent if isinstance(agent, str) and bool(agent.strip()) and agent in known_agents else None
+    named = getattr(ctx.request_context.lifespan_context, "agents", frozenset())
+    recognised = isinstance(agent, str) and bool(agent.strip()) and agent != "*"
+    caller = agent if recognised and (agent in named or agent in known_agents) else None
     ranked = selection.ranked(readable, caller, outstanding_boost=values["outstanding_boost"])
     parts = [_recall_fallback(known_agents)] if caller is None else []
     if ids is not None:
