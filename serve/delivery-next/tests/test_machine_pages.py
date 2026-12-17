@@ -1193,8 +1193,10 @@ def test_show_details_holds_for_every_change_of_every_project(tmp_path: Path, mo
 
 
 @pytest.mark.browser
-def test_a_paused_page_runs_updates_now_shows_the_update_and_says_once_which_version_runs(pds) -> None:
-    """TD-288, TD-352, TD-299: Run updates now on the paused bar; the version taken is said once."""
+@pytest.mark.timeout(60)  # a poll 5 s after the page loaded
+def test_a_paused_page_runs_updates_now_and_shows_the_update_but_no_note_of_the_version_it_runs_on(pds) -> None:
+    """TD-288, TD-352: Run updates now on the paused bar; a page polled with the version that served it says nothing
+    of that version and stays."""
     with serve() as (machine, _server, base):
         machine.updated = "v0.2"
         asked: list[bool] = []
@@ -1210,10 +1212,16 @@ def test_a_paused_page_runs_updates_now_shows_the_update_and_says_once_which_ver
 
         machine.updater.run_now = run_now
         with page_at(base, pds) as page:
+            answers = Answers("ok")
+            page.route(f"{base}/api/next/projects", answers)
             page.goto(f"{base}/#token=t")
-            expect(page.locator("#update-done")).to_contain_text("OwlBear now runs v0.2")
-            page.locator("#update-done").get_by_role("button", name="OK").click()
+            expect(page.locator("#machine").get_by_role("button", name="Resume")).to_be_visible()
+            page.evaluate("window.unreloaded = true")
+            polled = answers.asked
+            until(page, lambda: answers.asked > polled)
+            page.wait_for_timeout(1000)
             expect(page.locator("#update-done")).to_have_count(0)
+            assert page.evaluate("window.unreloaded") is True
             page.get_by_role("button", name="Run updates now").click()
             pds.answer(page, "Run updates now")
             expect(page.locator("#update-state")).to_contain_text(
@@ -1222,7 +1230,88 @@ def test_a_paused_page_runs_updates_now_shows_the_update_and_says_once_which_ver
             assert asked == [True]
             page.reload()
             expect(page.locator("#update-state")).to_be_visible()
-            expect(page.locator("#update-done")).to_have_count(0)  # told once
+            expect(page.locator("#update-done")).to_have_count(0)
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(60)  # polls 5 s apart
+def test_a_page_without_an_edit_loads_itself_again_on_the_version_a_poll_says_and_then_says_nothing(pds) -> None:
+    """A poll says OwlBear runs another version than the one that served the page: with no unsaved edit the page loads
+    itself again, starting from that answer as from a first read's, and is then on that version."""
+    with serve() as (machine, _server, base):
+        machine.updated = "v0.2"
+        with page_at(base, pds) as page:
+            answers = Answers("ok")
+            page.route(f"{base}/api/next/projects", answers)
+            page.goto(f"{base}/#token=t")
+            resume = page.locator("#machine").get_by_role("button", name="Resume")
+            expect(resume).to_be_visible()
+            page.evaluate("window.unreloaded = true")
+            with page.expect_event("load", timeout=8000):  # the poll that says v0.3; every read after it waits
+                answers.said, answers.then = ["ok"], "hold"
+                machine.updated = "v0.3"
+            assert page.evaluate("window.unreloaded") is None
+            expect(resume).to_be_visible()  # no read of this document was answered: the handed answer shows it
+            until(page, lambda: answers.held)
+            page.evaluate("window.unreloaded = true")
+            answers.then, polled = "ok", answers.asked
+            answers.held.pop().fallback()
+            until(page, lambda: answers.asked > polled)  # a further poll, answered with v0.3
+            page.wait_for_timeout(1000)
+            expect(page.locator("#update-done")).to_have_count(0)
+            assert page.evaluate("window.unreloaded") is True
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(90)  # polls 5 s apart
+@pytest.mark.parametrize("where", ["settings", "projects"])
+def test_a_page_with_an_unsaved_edit_offers_reload_on_the_version_a_poll_says(
+    tmp_path: Path, monkeypatch, pds, where: str
+) -> None:
+    """With an unsaved edit the page stays on the old version and says so in the machine bar, also when the owner is
+    in the top row; Reload loads it again from the newest answer, dropping the edit, as does the next poll once the
+    edit is gone."""
+    monkeypatch.setattr(project.readiness, "ready", lambda _store, _repo, **_kwargs: [])
+    monkeypatch.setattr(Host, "_launch", lambda _self, _slug: False)
+    a = registry.register(clone(tmp_path / "alpha"))
+    with serve() as (machine, _server, base), page_at(base, pds) as page:
+        machine.updated = "v0.2"
+        answers = Answers("ok")
+        page.route(f"{base}/api/next/projects", answers)
+        page.goto(f"{base}{f'/config?project={a.id}' if where == 'settings' else '/projects?add=1'}#token=t")
+        kept, restore = typed(page, pds, where)
+        if where == "settings":  # the owner is in the top row, where routine polls never render
+            pds.select(page.locator("#top"), "Project").get_by_role("combobox").focus()
+        page.evaluate("window.unreloaded = true")
+        machine.updated = "v0.3"
+        note = page.locator("#machine #update-done")
+        expect(note).to_contain_text("OwlBear now runs v0.3", timeout=8000)
+        expect(note).to_contain_text("This page still runs the old version")
+        expect(note).to_contain_text("Reload loads the new one and discards unsaved edits")
+        expect(note.get_by_role("button", name="OK")).to_have_count(0)
+        kept()
+        assert page.evaluate("window.unreloaded") is True
+        if where == "settings":
+            with page.expect_event("load", timeout=8000):  # on the next poll once the edit is gone
+                restore()
+        else:
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).to_have_count(0)
+            answers.then = "hold"  # every read of the new document waits
+            with page.expect_event("load", timeout=8000):
+                note.get_by_role("button", name="Reload").click()
+            expect(page.locator("#machine").get_by_role("button", name="Resume")).to_be_visible()  # the handed answer
+            expect(pds.modal(page).get_by_role("textbox", name="Name")).to_have_value("")
+            until(page, lambda: answers.held)
+            answers.then = "ok"
+            answers.held.pop().fallback()
+        assert page.evaluate("window.unreloaded") is None
+        page.evaluate("window.unreloaded = true")
+        polled = answers.asked
+        until(page, lambda: answers.asked > polled)
+        page.wait_for_timeout(1000)
+        expect(note).to_have_count(0)
+        assert page.evaluate("window.unreloaded") is True
 
 
 @pytest.mark.browser
