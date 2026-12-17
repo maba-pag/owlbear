@@ -288,7 +288,8 @@ def test_rejected_finding_is_rechecked_then_reconsidered_once(picking, monkeypat
     told, f = picking.told[-1], c.loops[amending.key(amending.current(c) or c.amendments[-1])].findings[0]
     assert (told.role, told.rechecks, told.cap) == ("challenger", ("F1",), 0)
     assert f.note == NOTE  # stored as written: line breaks, inner spaces and indentation
-    assert "  The owner's note:\n    > line one\n    > - item  a\n    >   - sub b\n" in told.message
+    block = "  The owner's note:\n    > line one\n    > - item  a\n    >   - sub b\n    > \n\n## Judge\n"
+    assert block in told.message  # every line marked, the one after the final line break too
     assert (f.state, c.amending and c.amending.phase, c.brief.version) == then
     q = loop.open_question(c)
     assert ([o.id for o in q.options] if q else None) == (["fix", "drop"] if said == "unsure" else None)  # asked once
