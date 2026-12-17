@@ -275,6 +275,8 @@ def test_accept_unmet_criteria_is_wording_bound_and_published(tmp_path):
     assert f"- AC-1: greets{note}\n- AC-2: waves" in publish._body(done, marker=False)  # noqa: SLF001
     done.brief.criteria[0].text = "greets twice"  # amended, or removed and added again in other words
     assert "- AC-1: greets twice" in step_input.brief(done)
+    done.brief.criteria[0].text = done.waived["AC-1"] = "say '  a   b'\nthen stop"  # its spaces are the case
+    assert f"- AC-1: say '  a   b'\nthen stop{note}" in step_input.brief(done)
 
 
 def test_page_rebuild_preserves_kept_work_and_restarts_selected_tasks(tmp_path, clone, monkeypatch):
