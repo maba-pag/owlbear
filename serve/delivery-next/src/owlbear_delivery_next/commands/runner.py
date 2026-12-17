@@ -322,10 +322,9 @@ def _visual(store: Store, lock: Lock, change: Change, repo: Path) -> None:
             )  # fmt: skip
             old = store.before_dir(change.slug, change.before.head) if change.before else None
             images = judges.blind(change, shots, out, old)
+            capture = judges.Capture(shots, out, old, errors, scans)
+            mine = [("visual-review", r) for r in judges.reviews(base, change, head, capture)]
             given = {"errors": errors, "scans": scans}
-            mine = [
-                ("visual-review", r) for r in judges.reviews(base, change, head, shots, out, before_dir=old, **given)
-            ]
             theirs = [("design-review", d) for d in judges.sessions(base, change, head, images, **given)]
             ran = sessions.judges(store, lock, change, path, lambda _at: [*mine, *theirs], settings, hold=True)
             reviewed, designed = ran[: len(mine)], ran[len(mine) :]

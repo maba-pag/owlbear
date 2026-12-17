@@ -139,34 +139,35 @@ def _attached(images: Sequence[Image]) -> tuple[dict[str, str], ...]:
     )
 
 
-def reviews(  # noqa: PLR0913 - one session per batch of the capture
-    base: Session,
-    c: Change,
-    head: str,
-    shots: Sequence[visual.Shot],
-    out: Path,
-    *,
-    errors: Errors,
-    scans: Sequence[DetectorScan],
-    before_dir: Path | None,
-) -> list[Session]:
+@dataclass(frozen=True)
+class Capture:
+    """One round's capture as the correctness judge gets it: its shots and directory, the before's, its evidence."""
+
+    shots: Sequence[visual.Shot]
+    out: Path
+    before_dir: Path | None
+    errors: Errors
+    scans: Sequence[DetectorScan]
+
+
+def reviews(base: Session, c: Change, head: str, capture: Capture) -> list[Session]:
     """The correctness judge's sessions: one per batch of screenshots, each with its states' evidence.
 
     A screenshot with a comparable "before" comes with it, named as the before, for reference only: the judge covers
     and places its findings on the "after" files alone.
     """
-    shots_max, size, images = visual.MAX_SHOTS, visual.MAX_BYTES, []
-    for s in (s for s in shots if s.file):
+    shots_max, size, out, images = visual.MAX_SHOTS, visual.MAX_BYTES, capture.out, []
+    for s in (s for s in capture.shots if s.file):
         images.append(Image(s.file, out / s.file, "after", s.state, s.width))
-        if (old := comparable(c, s, out, before_dir, size)) is not None:
+        if (old := comparable(c, s, out, capture.before_dir, size)) is not None:
             images.append(Image(f"{s.state}-{s.width}-before.png", old, "before", s.state, s.width))
     made = []
     for batch in batches(images, shots=shots_max, size=size):
         states = {i.state for i in batch}
-        mine = [s for s in scans if s.state in states or s.kind == "source"]
+        mine = [s for s in capture.scans if s.state in states or s.kind == "source"]
         afters = [i for i in batch if i.side == "after"]
         befores = {a.name: i.name for a in afters for i in batch if i.side == "before" and i.stem == a.stem}
-        message = step_input.visual(c, [(i.state, i.width, i.name) for i in afters], errors, mine, befores)
+        message = step_input.visual(c, [(i.state, i.width, i.name) for i in afters], capture.errors, mine, befores)
         names = tuple(i.name for i in afters)
         observe = lambda names=names: tools.Worktree(head, head, changed=names)  # noqa: E731
         made.append(dataclasses.replace(base, message=message, attachments=_attached(batch), observe=observe))

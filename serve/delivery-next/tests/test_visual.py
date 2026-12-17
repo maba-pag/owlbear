@@ -586,10 +586,15 @@ def paired(flow, states=None, *, on_disk=True):
     return c
 
 
+def judged(flow, c):
+    """The real round: runner._visual with only the SDK session and the capture replaced."""
+    runner._visual(flow.store, Lock("c1"), c, flow.clone)  # noqa: SLF001 - the visual round's own entry
+
+
 def test_the_correctness_judge_sees_a_matching_before_next_to_its_after_and_judges_the_after_alone(flow):
     c = paired(flow)
     flow.mp.setattr(judges, "SHUFFLE", SimpleNamespace(random=lambda: 0.9))
-    runner._visual(flow.store, Lock("c1"), c, flow.clone)  # noqa: SLF001
+    judged(flow, c)
     [cfg] = flow.review.calls
     assert [(a["displayName"], base64.b64decode(a["data"])) for a in cfg.attachments] == [
         ("home-1280.png", PNG),
@@ -636,7 +641,7 @@ def test_a_failed_shot_beside_a_matching_pair_still_goes_to_repair_before_either
         return [ok, visual.Shot("home", 1920, error="/ answered 500")]
 
     flow.mp.setattr(visual, "CAPTURE", half)
-    runner._visual(flow.store, Lock("c1"), c, flow.clone)  # noqa: SLF001
+    judged(flow, c)
     after = flow.store.read("c1")
     assert (flow.review.calls, flow.review.designs) == ([], [])
     assert (after.step.kind, after.visual.passed, after.visual.findings) == (
@@ -655,7 +660,7 @@ def test_a_shot_without_a_usable_before_is_judged_from_its_after_alone(flow, sta
     c = paired(flow, states, on_disk=on_disk)
     if budget:
         flow.mp.setattr(visual, "MAX_BYTES", budget)
-    runner._visual(flow.store, Lock("c1"), c, flow.clone)  # noqa: SLF001
+    judged(flow, c)
     [cfg] = flow.review.calls
     assert [a["displayName"] for a in cfg.attachments] == ["home-1280.png", "home-1920.png"]
     assert "-before.png" not in cfg.message
@@ -693,7 +698,7 @@ def test_the_correctness_judges_pairs_stay_whole_within_each_sessions_limits(tmp
         observe=lambda: tools.Worktree("h", "h"),
         checks=(),
     )
-    made = judges.reviews(base, c, "h", shots, out, errors=((), ()), scans=(), before_dir=old)
+    made = judges.reviews(base, c, "h", judges.Capture(shots, out, old, ((), ()), ()))
     attached = [[(a["displayName"], len(base64.b64decode(a["data"]))) for a in m.attachments] for m in made]
     assert len(made) > 1
     for names in attached:
