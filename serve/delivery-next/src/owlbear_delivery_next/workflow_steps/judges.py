@@ -77,6 +77,15 @@ class Image:
         return f"{self.state}-{self.width}"
 
 
+def comparable(c: Change, s: visual.Shot, out: Path, before_dir: Path | None, size: int) -> Path | None:
+    """A captured shot's "before": the same file at the same state version, on disk, the pair within one review."""
+    b, version = c.before, next((v.version for v in c.brief.visual if v.name == s.state), None)
+    if b is None or before_dir is None or s.file not in b.files or b.states.get(s.state) != version:
+        return None
+    old = before_dir / s.file
+    return old if old.is_file() and old.stat().st_size + (out / s.file).stat().st_size <= size else None
+
+
 def blind(
     c: Change, shots: Sequence[visual.Shot], out: Path, before_dir: Path | None, size: int = visual.MAX_BYTES
 ) -> list[Image]:
@@ -84,12 +93,10 @@ def blind(
 
     A pair that one review cannot take whole is judged by its "after" alone, against the rubric.
     """
-    b, states, images = c.before, {s.name: s.version for s in c.brief.visual}, []
+    images = []
     for s in (s for s in shots if s.file):
         stem, after = f"{s.state}-{s.width}", (out / s.file, "after")
-        comparable = b is not None and s.file in b.files and b.states.get(s.state) == states.get(s.state)
-        old = before_dir / s.file if comparable and before_dir else None
-        if old is None or not old.is_file() or old.stat().st_size + (out / s.file).stat().st_size > size:
+        if (old := comparable(c, s, out, before_dir, size)) is None:
             images.append(Image(f"{stem}-A.png", out / s.file, "after", s.state, s.width))
             continue
         pair = (after, (old, "before")) if SHUFFLE.random() < 0.5 else ((old, "before"), after)  # noqa: PLR2004
@@ -132,24 +139,36 @@ def _attached(images: Sequence[Image]) -> tuple[dict[str, str], ...]:
     )
 
 
-def reviews(  # noqa: PLR0913 - one session per batch of the capture
-    base: Session,
-    c: Change,
-    head: str,
-    shots: Sequence[visual.Shot],
-    out: Path,
-    *,
-    errors: Errors,
-    scans: Sequence[DetectorScan],
-) -> list[Session]:
-    """The correctness judge's sessions: one per batch of screenshots, each with its states' evidence."""
-    images = [Image(s.file, out / s.file, "after", s.state, s.width) for s in shots if s.file]
+@dataclass(frozen=True)
+class Capture:
+    """One round's capture as the correctness judge gets it: its shots and directory, the before's, its evidence."""
+
+    shots: Sequence[visual.Shot]
+    out: Path
+    before_dir: Path | None
+    errors: Errors
+    scans: Sequence[DetectorScan]
+
+
+def reviews(base: Session, c: Change, head: str, capture: Capture) -> list[Session]:
+    """The correctness judge's sessions: one per batch of screenshots, each with its states' evidence.
+
+    A screenshot with a comparable "before" comes with it, named as the before, for reference only: the judge covers
+    and places its findings on the "after" files alone.
+    """
+    shots_max, size, out, images = visual.MAX_SHOTS, visual.MAX_BYTES, capture.out, []
+    for s in (s for s in capture.shots if s.file):
+        images.append(Image(s.file, out / s.file, "after", s.state, s.width))
+        if (old := comparable(c, s, out, capture.before_dir, size)) is not None:
+            images.append(Image(f"{s.state}-{s.width}-before.png", old, "before", s.state, s.width))
     made = []
-    for batch in batches(images):
+    for batch in batches(images, shots=shots_max, size=size):
         states = {i.state for i in batch}
-        mine = [s for s in scans if s.state in states or s.kind == "source"]
-        message = step_input.visual(c, [(i.state, i.width, i.name) for i in batch], errors, mine)
-        names = tuple(i.name for i in batch)
+        mine = [s for s in capture.scans if s.state in states or s.kind == "source"]
+        afters = [i for i in batch if i.side == "after"]
+        befores = {a.name: i.name for a in afters for i in batch if i.side == "before" and i.stem == a.stem}
+        message = step_input.visual(c, [(i.state, i.width, i.name) for i in afters], capture.errors, mine, befores)
+        names = tuple(i.name for i in afters)
         observe = lambda names=names: tools.Worktree(head, head, changed=names)  # noqa: E731
         made.append(dataclasses.replace(base, message=message, attachments=_attached(batch), observe=observe))
     return made

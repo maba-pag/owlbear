@@ -569,6 +569,151 @@ def test_both_judges_run_and_the_round_keeps_the_design_judges_blind_two_phase_v
     )
 
 
+OLD = PNG + b"before"  # a before picture, told apart from the after by its bytes
+
+
+def paired(flow, states=None, *, on_disk=True):
+    """A Change whose before capture holds home-1280.png, and no home-1920.png, at both widths."""
+    c = checking(flow.store, flow.clone)
+    old = flow.store.before_dir("c1", "b" * 40)
+    old.mkdir(parents=True)
+    if on_disk:
+        (old / "home-1280.png").write_bytes(OLD)
+    c.before = VisualResult(
+        head="b" * 40, tree="t", states=states or {"home": 1}, files=["home-1280.png"], widths=[1280, 1920], at=NOW
+    )
+    flow.store.write(Lock("c1"), c)
+    return c
+
+
+def judged(flow, c):
+    """The real round: runner._visual with only the SDK session and the capture replaced."""
+    runner._visual(flow.store, Lock("c1"), c, flow.clone)  # noqa: SLF001 - the visual round's own entry
+
+
+def test_the_correctness_judge_sees_a_matching_before_next_to_its_after_and_judges_the_after_alone(flow):
+    c = paired(flow)
+    flow.mp.setattr(judges, "SHUFFLE", SimpleNamespace(random=lambda: 0.9))
+    judged(flow, c)
+    [cfg] = flow.review.calls
+    assert [(a["displayName"], base64.b64decode(a["data"])) for a in cfg.attachments] == [
+        ("home-1280.png", PNG),
+        ("home-1280-before.png", OLD),
+        ("home-1920.png", PNG),
+    ]
+    lines = {line.split(":")[0]: line for line in cfg.message.splitlines() if line.startswith("- home-")}
+    assert lines["- home-1280.png"] == (
+        "- home-1280.png: state `home` at 1280px, / \u00b7 expect The greeting is centred \u00b7 home-1280-before.png "
+        "is the page before the Change and home-1280.png the page after it: judge the expectation on the after "
+        "picture, home-1280.png; the before shows what the Change changed"
+    )
+    plain_line = "- home-1920.png: state `home` at 1920px, / \u00b7 expect The greeting is centred"
+    assert lines["- home-1920.png"] == plain_line
+    judge = cfg.message.split("## Judge")[1]
+    assert "Place: the screenshot file name" not in judge
+    assert "every screenshot file name you looked at" not in judge
+    assert "covered_paths: every after file name. A before file is reference only" in judge
+    [design_cfg] = flow.review.designs
+    blind = ["home-1280-A.png", "home-1280-B.png", "home-1920-A.png"]
+    assert [a["displayName"] for a in design_cfg.attachments] == blind
+    assert (
+        "- home-1280-A.png and home-1280-B.png: state `home` at 1280px, a blind pair; The greeting is centred"
+        in design_cfg.message.splitlines()
+    )
+    tree = cfg.observe()
+    assert tree.changed == ("home-1280.png", "home-1920.png")
+    covered = ["home-1280.png", "home-1920.png"]
+    passed = tools.ReviewResult(verdict="pass", covered_paths=covered)
+    assert tools.check_result(passed, tree, (), flow.clone, visual=True) == []
+    on_before = {"place": "home-1280-before.png", "problem": "AC-1: off centre", "fix": "centre it"}
+    placed = tools.ReviewResult(verdict="fix", findings=[on_before], covered_paths=covered)
+    assert tools.check_result(placed, tree, (), flow.clone, visual=True) == [
+        "place: home-1280-before.png is not a screenshot - name the screenshot file it is seen in"
+    ]
+
+
+def test_a_failed_shot_beside_a_matching_pair_still_goes_to_repair_before_either_judge(flow):
+    c = paired(flow)
+    plain = visual.CAPTURE
+
+    def half(base, states, out, widths, **k):
+        ok, _ = plain(base, states, out, widths, **k)
+        return [ok, visual.Shot("home", 1920, error="/ answered 500")]
+
+    flow.mp.setattr(visual, "CAPTURE", half)
+    judged(flow, c)
+    after = flow.store.read("c1")
+    assert (flow.review.calls, flow.review.designs) == ([], [])
+    assert (after.step.kind, after.visual.passed, after.visual.findings) == (
+        StepKind.BUILD,
+        False,
+        ["home at 1920px: / answered 500"],
+    )
+
+
+@pytest.mark.parametrize(
+    ("states", "on_disk", "budget"),
+    [({"home": 2}, True, None), (None, False, None), (None, True, len(PNG) + len(OLD) - 1)],
+    ids=["stale-state-version", "missing-on-disk", "pair-over-budget"],
+)
+def test_a_shot_without_a_usable_before_is_judged_from_its_after_alone(flow, states, on_disk, budget):
+    c = paired(flow, states, on_disk=on_disk)
+    if budget:
+        flow.mp.setattr(visual, "MAX_BYTES", budget)
+    judged(flow, c)
+    [cfg] = flow.review.calls
+    assert [a["displayName"] for a in cfg.attachments] == ["home-1280.png", "home-1920.png"]
+    assert "-before.png" not in cfg.message
+    assert "the page before the Change" not in cfg.message
+    assert "Place: the screenshot file name. covered_paths: every screenshot file name you looked at." in cfg.message
+
+
+def test_the_correctness_judges_pairs_stay_whole_within_each_sessions_limits(tmp_path, monkeypatch):
+    menu = VisualState(name="menu", path="/menu", expect="The menu opens")
+    about = VisualState(name="about", path="/about", expect="The team is listed")
+    widths, paired_states = (1280, 1920), ("home", "about")
+    out, old = tmp_path / "after", tmp_path / "before"
+    out.mkdir()
+    old.mkdir()
+    shots = [visual.Shot(s, w, f"{s}-{w}.png") for s in ("home", "about", "menu") for w in widths]
+    for s in shots:
+        (out / s.file).write_bytes(PNG)
+        if s.state in paired_states:
+            (old / s.file).write_bytes(OLD)
+    files = [s.file for s in shots if s.state in paired_states]
+    c = change(states=(HOME, about, menu))
+    c.before = VisualResult(
+        head="b", tree="t", states={"home": 1, "about": 1}, files=files, widths=list(widths), at=NOW
+    )
+    shots_max, size = 3, 2 * len(PNG) + len(OLD) + 2  # a pair and one after alone fit; two pairs do not
+    monkeypatch.setattr(visual, "MAX_SHOTS", shots_max)
+    monkeypatch.setattr(visual, "MAX_BYTES", size)
+    base = sdk_adapter.Session(
+        kind=StepKind.REVIEW,
+        worktree=tmp_path,
+        session_id="",
+        message="",
+        resume=False,
+        policy=Policy(tmp_path, write=False),
+        observe=lambda: tools.Worktree("h", "h"),
+        checks=(),
+    )
+    made = judges.reviews(base, c, "h", judges.Capture(shots, out, old, ((), ()), ()))
+    attached = [[(a["displayName"], len(base64.b64decode(a["data"]))) for a in m.attachments] for m in made]
+    assert len(made) > 1
+    for names in attached:
+        assert len(names) <= shots_max
+        assert sum(n for _, n in names) <= size
+        stems = {name.removesuffix("-before.png") for name, _ in names if name.endswith("-before.png")}
+        assert stems <= {name.removesuffix(".png") for name, _ in names}  # each before beside its after
+    assert sorted(name for names in attached for name, _ in names) == sorted(
+        [s.file for s in shots] + [f.replace(".png", "-before.png") for f in files]
+    )
+    assert [m.observe().changed for m in made] == [
+        tuple(name for name, _ in names if not name.endswith("-before.png")) for names in attached
+    ]
+
+
 def test_a_judge_without_a_verified_verdict_runs_again_with_the_capture(flow):
     done = processes.Termination(confirmed=True)
     flow.review.design = lambda cfg: Run(cfg.session_id, ending="error", termination=done)
