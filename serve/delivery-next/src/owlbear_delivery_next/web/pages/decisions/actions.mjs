@@ -106,7 +106,8 @@ export function form(e) {
     replace: () => [field("Title", draft.title, set("title"), { description: `Empty keeps “${e.title}”` }),
       field("New rule", draft.statement, set("statement"), { multiline: true, max: 240 }),
       field("Why", draft.rationale, set("rationale"), { multiline: true, max: 4000 }),
-      select("Effect on existing work", EFFECTS, draft.effect, (v) => { draft.effect = v; show(); })],
+      select("Effect on existing work", EFFECTS, draft.effect, (v) => { draft.effect = v; show(); },
+        { draft: true })],
   };
   fields.exception = () => [...fields.replace().slice(1, -1)];
   return html`<section class="form" aria-label=${SUBMIT[action]}>${fields[action]()}
@@ -208,7 +209,8 @@ export function actions(e) {
   }
   if (!parts.length || state.form) return nothing;
   const effect = e.state === "draft" && e.links.some((l) => l.type === "replaces")
-    ? select("Effect on existing work", EFFECTS, state.effect, (v) => { state.effect = v; show(); }) : nothing;
+    ? select("Effect on existing work", EFFECTS, state.effect, (v) => { state.effect = v; show(); },
+      { draft: true }) : nothing;
   const ordered = [...parts.filter(([a]) => a === first), ...parts.filter(([a]) => a !== first)];
   return html`<div class="row" role="group" aria-label="Actions">${effect}${ordered.map(([, b]) => b)}
     <span class="apart">${asks("Withdraw", withdraw, "withdraw")[1]}</span></div>`;

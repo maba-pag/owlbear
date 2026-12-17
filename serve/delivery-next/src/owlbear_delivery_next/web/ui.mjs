@@ -445,12 +445,13 @@ function polled() {  // what a page shows of the machine's state
   document.dispatchEvent(new CustomEvent("owlbear-polled", { detail: bar.data }));
 }
 
-// What a control the owner can enter a draft in holds; undefined for any other element. A select or switch filters
-// or picks a view, so it holds no draft.
+// What a control the owner can enter a draft in holds; undefined for any other element. A switch, or a select a page
+// does not mark data-draft, filters or picks a view, so it holds no draft.
 function draftOf(c) {
   const tag = c.localName;
   if ((tag === "input" && ["checkbox", "radio"].includes(c.type)) || tag === "p-checkbox") return Boolean(c.checked);
-  if (["input", "textarea", "p-textarea", "p-radio-group"].includes(tag) || tag.startsWith("p-input-")) {
+  if (["input", "textarea", "p-textarea", "p-radio-group"].includes(tag) || tag.startsWith("p-input-")
+    || (tag === "p-select" && c.hasAttribute("data-draft"))) {
     return c.value ?? "";
   }
   return undefined;
@@ -497,6 +498,11 @@ function editing() {
   });
 }
 
+function handOver() {  // the page loads itself again, starting from the newest answer as from a first read's
+  sessionStorage.setItem(HANDED, JSON.stringify(bar.data));
+  location.reload();
+}
+
 if (bar.data) await start();
 else if (failed) {  // read again on the poll's rhythm until the host answers; one that says it has no state ends it
   let recovered = false;
@@ -510,12 +516,17 @@ else if (failed) {  // read again on the poll's rhythm until the host answers; o
     }
     recovered = true;
     clearInterval(again);
-    if (!editing()) {  // the page loads itself again, starting from this answer as from a first read's
-      sessionStorage.setItem(HANDED, JSON.stringify(bar.data));
-      location.reload();
+    if (!editing()) {
+      handOver();
       return;
     }
-    await start();  // what the page fixed at start stays until the owner reloads it; his edits stay
+    await start();  // the bar shows under his edits; the page loads itself again on the first poll they are gone
     polled();
+    const later = () => {
+      if (editing()) return;
+      document.removeEventListener("owlbear-polled", later);
+      handOver();
+    };
+    document.addEventListener("owlbear-polled", later);
   }, 5000);
 }

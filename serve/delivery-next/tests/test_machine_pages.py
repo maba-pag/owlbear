@@ -2286,6 +2286,7 @@ def test_a_page_whose_first_read_of_the_machine_failed_shows_the_bar_once_a_poll
         answers.said, answers.then = ["ok"], "hold"
         control, other = ("Resume", "Pause Delivery") if first == "paused" else ("Pause Delivery", "Resume")
         expect(page.locator("#top, #machine").get_by_role("button", name=control)).to_be_visible(timeout=12_000)
+        assert not answers.held  # on the answered poll: no read has begun since
         expect(page.get_by_role("button", name=other)).to_have_count(0)
         assert of_ui(page, "[ui.shown(), ui.loaded()].map((ps) => ps.map((p) => p.id))") == [[a.id], [a.id]]
         expect(page.get_by_role("listitem", name="alpha")).to_be_visible()
@@ -2362,12 +2363,18 @@ def test_a_page_that_fixes_all_projects_at_start_shows_its_all_projects_view_onc
 def test_an_unsaved_edit_stays_when_a_poll_answers_after_a_failed_first_read(
     tmp_path: Path, monkeypatch, pds, shared_repo, where: str
 ) -> None:
-    """The page does not load itself again under the owner's edit; it shows the bar where it is."""
+    """The page does not load itself again under the owner's edit; it shows the bar where it is, and loads itself again
+    on the first poll after he put back what the field held."""
     shared = shared_repo[0]
     monkeypatch.setenv(data_place.VIEW, str(shared))
     decided(shared, "alpha", "Notes live in SQLite.")
     publish_decisions(shared)
     a = registry.register(clone(tmp_path / "alpha"))
+    if where == "settings":  # another project's setting, which Settings' Overview shows once it loaded itself again
+        beta = registry.register(clone(tmp_path / "beta"))
+        Store.open(Path(beta.path)).config_path.write_text(
+            json.dumps({"format": config.CONFIG_FORMAT, "agents": {"builder": {"minutes": 20}}})
+        )
     with browsing(monkeypatch, pds) as (page, base):
         answers = failing_first(page, base, "busy")
         address = {
@@ -2377,36 +2384,48 @@ def test_an_unsaved_edit_stays_when_a_poll_answers_after_a_failed_first_read(
             "unchecked": "/projects?add=1",  # the install link's draft starts on GitHub
         }[where]
         page.goto(f"{base}{address}#token=t")
-        field, value = typed(page, pds, where)
+        kept, restore = typed(page, pds, where)
         page.evaluate("window.unreloaded = true")
         answers.said, answers.then = ["ok"], "ok"
-        expect(page.locator("#machine").get_by_role("button", name="Resume")).to_be_visible(timeout=12_000)
+        bar = page.locator("#machine").get_by_role("button", name="Resume")
+        expect(bar).to_be_visible(timeout=12_000)
         expect(pds.select(page.locator("#top"), "Project")).to_be_visible()
         assert page.evaluate("window.unreloaded") is True
-        if value is None:
-            expect(field).not_to_be_checked()
-        else:
-            expect(field).to_have_value(value)
+        kept()
+        with page.expect_event("load", timeout=8000):  # within one further poll
+            restore()
+        assert page.evaluate("window.unreloaded") is None
+        expect(bar).to_be_visible()
+        if where == "settings":
+            pds.group(page, "overview")
+            expect(page.locator("#across-table")).to_contain_text("beta: 20")
 
 
-def typed(page: Page, pds, where: str) -> tuple[Any, str | None]:
-    """The field the owner typed into on *where*, once he did, and what he typed; None for a box he unchecked."""
-    if where == "settings":
-        pds.group(page, "agents")
-        field, value = page.get_by_label("Minutes per session, builder"), "42"
-    elif where == "decisions":
+def typed(page: Page, pds, where: str) -> tuple[Callable[[], None], Callable[[], None]]:
+    """The owner's change on *where*, once he made it: a check that it is still there, and how he puts back what the
+    field held before."""
+    if where == "decisions":  # only the effect, a choice the Replace form's draft holds
         card = page.locator(".entry", has_text="Notes live in SQLite")
         card.locator("summary").click()
         card.get_by_role("button", name="Replace").click()
-        field, value = page.get_by_label("New rule"), "Notes live in Postgres."
-    elif where == "unchecked":
-        field = pds.modal(page).get_by_role("checkbox", name="Put it on GitHub")
-        field.uncheck()
-        return field, None
+        effect = pds.select(page, "Effect on existing work")
+        pds.pick(page, "Effect on existing work", "forbids")
+        return (
+            lambda: expect(effect).to_have_js_property("value", "forbids"),
+            lambda: pds.pick(page, "Effect on existing work", ""),
+        )
+    if where == "unchecked":
+        box = pds.modal(page).get_by_role("checkbox", name="Put it on GitHub")
+        box.uncheck()
+        return lambda: expect(box).not_to_be_checked(), box.check
+    if where == "settings":
+        pds.group(page, "agents")
+        field, value = page.get_by_label("Minutes per session, builder"), "42"
     else:
         field, value = pds.modal(page).get_by_role("textbox", name="Name"), "shop"
+    before = field.input_value()
     field.fill(value)
-    return field, value
+    return lambda: expect(field).to_have_value(value), lambda: field.fill(before)
 
 
 @pytest.mark.browser
