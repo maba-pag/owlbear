@@ -229,7 +229,9 @@ Reload Settings before relying on its values or editing after an update.
   pages 2 minutes ahead. **Global** in **Settings: Machine** chooses major versions only, and whether it
   updates when idle or while paused.
 - **Run updates now** on a paused page, or `owlbear update`, updates at once.
-- After an update, the pages say once which version OwlBear now runs. The host serves only the chat
+- After an update, an open page loads itself again on the new version. A page with unsaved edits keeps them
+  and says which version OwlBear now runs, with **Reload**, which discards them; it loads itself again once
+  the edits are gone. The host serves only the chat
   contract of that version's `owlbear-delivery` server. A chat with a different contract receives
   `OwlBear does not serve this chat's ...` before any tool reads or writes state. Start a new
   Copilot-runtime chat, or focus that chat and use **MCP: List Servers** > `owlbear-delivery` >

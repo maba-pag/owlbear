@@ -152,6 +152,9 @@ if (bar.data && !listed(project) && (project || scope !== "all")) {
   }
 }
 sessionStorage.removeItem(HANDED);  // a redirect above leaves it to the page it opens
+// The OwlBear version that served this page, as the answer it started from said it ("" from an untagged host), and
+// the newer one a poll said while unsaved edits keep the page on the old scripts.
+let served = bar.data?.updated ?? "", behind = "";
 
 // The projects a page shows: this one, or under the All filter every loaded one; null when no machine host serves it.
 export function shown() {
@@ -275,7 +278,7 @@ function controls() {
 // What the owner should know under the top row: the shown project's trouble, the pause, updates and errors.
 function notes() {
   if (!bar.data) return bar.error ? html`<p role="alert">${bar.error}</p>` : nothing;
-  const { projects, paused, waiting, ending, left = [], stop_error, update, updated, announce } = bar.data;
+  const { projects, paused, waiting, ending, left = [], stop_error, update, announce } = bar.data;
   const p = projects.find((o) => o.id === project), who = p && displayName(p);
   const trouble = location.pathname !== "/projects" && p && (p.state !== "loaded" ? `${who} is ${p.state}: ${
     p.reason}` : p.setup ? `${who} needs setup before its chats reach Delivery.` : "");
@@ -295,8 +298,8 @@ function notes() {
     ${update?.phase && update.phase !== "idle" ? note("update-state", "info", html`Update${update.version
       ? ` to ${update.version}` : ""}: ${update.phase}${update.detail ? ` · ${update.detail}` : ""} ·
       ${updates("owlbear", "OwlBear")}`) : nothing}
-    ${updated && localStorage.getItem(SEEN) !== updated ? note("update-done", "success", `OwlBear now runs
-      ${updated}.`, ["OK", () => { localStorage.setItem(SEEN, updated); showBar(); }]) : nothing}
+    ${behind ? note("update-done", "warning", `OwlBear now runs ${behind}. This page still runs the old version;
+      Reload loads the new one and discards unsaved edits.`, ["Reload", handOver]) : nothing}
     ${banners(bar.data.pack)}
     ${bar.error ? html`<p role="alert">${bar.error}</p>` : nothing}`;
 }
@@ -354,7 +357,6 @@ async function installPack() {
   });
 }
 
-const SEEN = "owlbear-version-seen";  // the version the owner was told about, so he is told once (TD-299)
 // Plain Pause may still update; the stop-when-idle choice starts nothing and stops (TD-288).
 const PAUSE_TIP = "Holds Delivery's work on Changes. OwlBear may still update itself while paused.";
 const STOP_TIP = "Starts no work, waits for running steps, then stops OwlBear.";
@@ -389,8 +391,8 @@ function updating(update) {
 export async function runUpdates() {
   const yes = await window.ask({ title: "Run updates now?",
     now: "OwlBear installs the newest version of the selected update channel beside the running one and checks it.",
-    then: "Once no step or check environment runs, it switches to that version; this page "
-      + "keeps working and says once which version runs.",
+    then: "Once no step or check environment runs, it switches to that version; this page then loads itself "
+      + "again on it, or offers Reload while it holds unsaved edits.",
     after: "Delivery stays paused or running as it is.", instead: "OwlBear keeps running this version.",
     yes: "Run updates now" });
   if (yes) await act("update", () => call("/update", { method: "POST", machine: true }));
@@ -433,8 +435,17 @@ async function start() {
       showBar();
     }
     counted();
-    // never re-rendered under the owner's typing, unless an announcement starts or runs: its countdown stays true
-    if (!document.activeElement?.closest?.("#machine, #controls") || before || bar.data?.announce) showBar();
+    // OwlBear runs another version: the page loads itself again on it, unless unsaved edits hold it, then it says so
+    const now = failed ? "" : bar.data?.updated, said = behind;
+    if (now && now !== served) {
+      if (!editing()) return handOver();
+      behind = now;
+    }
+    // never re-rendered under the owner's typing, unless an announcement starts or runs, or the version moved on
+    if (!document.activeElement?.closest?.("#machine, #controls") || before || bar.data?.announce
+      || behind !== said) {
+      showBar();
+    }
     if (bar.data?.paused !== was) changed();
     polled();
   }, 5000);
@@ -515,6 +526,7 @@ else if (failed) {  // read again on the poll's rhythm until the host answers; o
       return;
     }
     recovered = true;
+    served = bar.data.updated ?? "";
     clearInterval(again);
     if (!editing()) {
       handOver();
