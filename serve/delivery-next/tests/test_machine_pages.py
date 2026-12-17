@@ -3315,10 +3315,10 @@ class _TwoProjects:
         url = f"{self.base}/p/{p.id}/api/next/changes/same/intent"
         assert self.page.request.post(url, data={"intent": said}, headers={"Authorization": "Bearer t"}).ok
 
-    def live(self) -> None:
-        expect(self.error).to_be_hidden()
-        expect(self.board).not_to_have_class(re.compile(r"\bstale\b"))
-        expect(self.seen).not_to_contain_text("last seen")
+    def live(self, timeout: float | None = None) -> None:
+        expect(self.error).to_be_hidden(timeout=timeout)
+        expect(self.board).not_to_have_class(re.compile(r"\bstale\b"), timeout=timeout)
+        expect(self.seen).not_to_contain_text("last seen", timeout=timeout)
 
     def down(self, said: str) -> None:
         expect(self.error).to_contain_text(said)
@@ -3409,6 +3409,14 @@ def _the_lists_unread_are_the_whole_page_s(t: _TwoProjects) -> None:
         page.route(lists[t.a.id], answer, times=1)
         t.down(said)
         expect(t.error).to_be_hidden(timeout=15000)
+    page.route(lists[t.a.id], _gone, times=1)  # the lists read again show at once, beta's detail still unanswered
+    t.intent(t.b, "resume")
+    t.down("Delivery is not running")
+    detail = _Held(page, t.detail[t.b.id])
+    until(page, lambda: detail.routes, seconds=15)
+    expect(t.card(t.b).locator(".top p-tag")).not_to_have_text("Paused", timeout=3000)
+    t.live(timeout=3000)
+    _release(detail)
     held = [_Held(page, url) for url in lists.values()]
     expect(t.error).to_contain_text("Delivery is slow to answer", timeout=15000)
     expect(t.board).to_have_class(re.compile(r"\bstale\b"))
@@ -3428,10 +3436,10 @@ def _narrow(t: _TwoProjects) -> None:
     t.card(t.a).locator("a.open").click()
     expect(t.shown).to_contain_text(f"Not read just now ({_UNREADABLE}).", timeout=15000)
     expect(t.board).to_be_hidden()
-    t.intent(t.b, "resume")
+    t.intent(t.b, "pause")
     t.page.get_by_role("button", name="All Changes").click()
     expect(t.board).to_be_visible()
-    expect(t.card(t.b).locator(".top p-tag")).not_to_have_text("Paused", timeout=15000)
+    expect(t.card(t.b).locator(".top p-tag")).to_have_text("Paused", timeout=15000)
     t.live()
 
 

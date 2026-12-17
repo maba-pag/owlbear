@@ -274,6 +274,7 @@ export async function refresh() {
       if (state.detail) state.detail.old = true;  // its project did not answer: the detail stays as last read
       state.notRead = null;  // the project's note says why
     } else if (key) {
+      if (page.ready) show();  // the lists as read show at once: the detail's own read may take its time
       const [of, slug] = parts(key);
       let d = null, why = null;
       try {
