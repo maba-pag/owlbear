@@ -437,7 +437,10 @@ def at_v0_2(origin: Path, shared_repo, monkeypatch) -> Path:
 
 @pytest.fixture
 def discovery():
-    return update_checks.Checks(SimpleNamespace(say=print, stopping=threading.Event()), spawn=lambda work: work())
+    return update_checks.Checks(
+        SimpleNamespace(say=print, stopping=threading.Event(), updater=SimpleNamespace(thread=None)),
+        spawn=lambda work: work(),
+    )
 
 
 def look(checks):
@@ -503,7 +506,9 @@ def test_the_owlbear_update_check_finds_a_release_with_the_same_pack_while_off_a
     head = git(runtime, "rev-parse", "HEAD")
     released(origin, "v0.3", json.dumps(pack_files.manifest()))  # the same pack: the banner says nothing
 
-    busy = SimpleNamespace(say=print, stopping=threading.Event(), busy=lambda: ["a running step"])
+    busy = SimpleNamespace(
+        say=print, stopping=threading.Event(), busy=lambda: ["a running step"], updater=SimpleNamespace(thread=None)
+    )
     checks = update_checks.Checks(busy, spawn=lambda work: work())
 
     checks.start("owlbear")

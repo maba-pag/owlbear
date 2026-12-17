@@ -15,6 +15,7 @@ from owlbear_delivery_next.local_system import codebase, data_repo, local_home
 from owlbear_delivery_next.local_system.data_repo import DataRepo
 from owlbear_delivery_next.machine_host import app, update_checks, versions
 from owlbear_delivery_next.machine_host.machine import Machine
+from owlbear_delivery_next.machine_host.update import Updater
 from owlbear_delivery_next.machine_host.update_checks import CHECKS, Checks, Failed
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.settings.config import GlobalLayer, MachineValues
@@ -37,8 +38,10 @@ class Clock:
 
 
 def stub() -> SimpleNamespace:
-    """A machine for the checks alone: what they say, and its stop."""
-    return SimpleNamespace(say=lambda _line: None, stopping=threading.Event())
+    """A machine for the checks alone: what they say, its stop and its update, which runs none."""
+    machine = SimpleNamespace(say=lambda _line: None, stopping=threading.Event(), ending=False, busy=list)
+    machine.updater = Updater(machine)
+    return machine
 
 
 def hours(shared: DataRepo, **each: int) -> None:
@@ -120,7 +123,8 @@ def test_a_failing_check_says_why_whole_on_the_page_and_in_the_log(expected, who
         monkeypatch.setitem(CHECKS, "owlbear", broken)
         why = f"RuntimeError: {whole_error}"
     said: list[str] = []
-    checks = Checks(SimpleNamespace(say=said.append, stopping=threading.Event()), Clock(), lambda work: work())
+    machine = SimpleNamespace(say=said.append, stopping=threading.Event(), updater=SimpleNamespace(thread=None))
+    checks = Checks(machine, Clock(), lambda work: work())
 
     assert [s[1] for s in seen(checks, "owlbear", 2)] == ["", why]
     assert said == [f"update check of OwlBear failed: {why}"] * 2
@@ -140,6 +144,29 @@ def test_a_newer_version_stays_available_through_failures_until_withdrawn_or_app
     said = seen(checks, "owlbear", 1)[0]
     assert said == ("unknown", "", 1, False)  # Sol F3: never offers what is installed, never says current offline
     assert (shown(checks, "owlbear")["current"], checks.read()["available"]) == ("v2", 0)
+
+
+def test_owlbear_leaves_the_available_total_while_its_own_update_runs_and_counts_again_once_it_ended(monkeypatch):
+    """Its start is refused with "An update runs now" then; its entry stays, and work running counts as before."""
+    outcomes(monkeypatch, "owlbear", NEWER)
+    machine = stub()
+    checks = Checks(machine, Clock(), lambda work: work())
+    checks.start("owlbear")
+    idle = checks.read()
+    machine.busy = lambda: ["a running step"]
+    assert (idle["available"], checks.read()["available"]) == (1, 1)
+
+    ends = threading.Event()
+    machine.updater.thread = threading.Thread(target=ends.wait)
+    machine.updater.thread.start()
+    try:
+        assert machine.updater.unstartable() == "An update runs now"
+        running = checks.read()
+        assert (running["available"], running["updates"]) == (0, idle["updates"])  # its entry still newer, available
+    finally:
+        ends.set()
+        machine.updater.thread.join()  # it ended failed or refused: OwlBear is still offered
+    assert checks.read() == idle
 
 
 @pytest.mark.usefixtures("intervals_unset")
