@@ -109,6 +109,7 @@ from owlbear_delivery_next.state_store.store import Store, StoreError
 from owlbear_delivery_next.workflow_steps import captures, decision, design, judges, publish, retry, visual
 from owlbear_delivery_next.workflow_steps.engine import Ctx
 
+from .test_decisions_page import begin, open_entry
 from .test_delivery_target_page import in_dom_order
 
 if TYPE_CHECKING:
@@ -2411,8 +2412,8 @@ def typed(page: Page, pds, where: str) -> tuple[Callable[[], None], Callable[[],
     field held before."""
     if where == "decisions":  # only the effect, a choice the Replace form's draft holds
         card = page.locator(".entry", has_text="Notes live in SQLite")
-        card.locator("summary").click()
-        card.get_by_role("button", name="Replace").click()
+        open_entry(pds, card)
+        begin(pds, card, "Replace")
         effect = pds.select(page, "Effect on existing work")
         pds.pick(page, "Effect on existing work", "forbids")
         return (

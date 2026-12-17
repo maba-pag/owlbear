@@ -861,6 +861,8 @@ def test_the_owner_reruns_a_stopped_step_after_confirming_what_follows(page_url,
             if case == "inventory":
                 expect(note.get_by_role("button")).to_have_count(0)
             return
+        recovery = note.locator("p-button", has=page.get_by_role("button", name=named))
+        expect(recovery).to_have_attribute("variant", "primary")
         _confirmed(store, c, case, again, expect)
 
 
