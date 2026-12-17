@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from owlbear_delivery_next.change_contracts import brief_review, chat_contract, failures
 from owlbear_delivery_next.change_contracts.amend_tools import CandidateItem, CandidateResult, VerdictResult
-from owlbear_delivery_next.change_contracts.amendment_records import Amending
+from owlbear_delivery_next.change_contracts.amendment_records import Amending, Amendment
 from owlbear_delivery_next.change_contracts.evidence import check_inputs, next_check
 from owlbear_delivery_next.change_contracts.inbox import AnswerItem, CheckResult, IntentItem
 from owlbear_delivery_next.change_contracts.merge_records import Pullback
@@ -494,7 +494,12 @@ def test_a_runner_gone_without_an_exit_is_charged_once_and_the_second_stops(stor
     committed = apply(c, StepResult(exit=Exit.DONE), later)
     rec = RunnerRecord(pid=1, created=1.0, started_at=later - timedelta(seconds=5))
     assert not host.disappeared(committed, rec, later)
-    assert host.disappeared(committed, rec.model_copy(update={"started_at": later + timedelta(seconds=1)}), later)
+    late = rec.model_copy(update={"started_at": later + timedelta(seconds=1)})
+    assert host.disappeared(committed, late, later)
+    proposed = Amendment(id="A1", at=late.started_at, step="build", base=1, items=[])  # by this runner's worker
+    assert not host.disappeared(committed.model_copy(update={"amendments": [proposed]}), late, later)
+    earlier = proposed.model_copy(update={"at": later})  # one proposed before this runner started is not its exit
+    assert host.disappeared(committed.model_copy(update={"amendments": [earlier]}), late, later)
 
 
 def test_disposal_is_verified_over_recorded_pids_and_the_whole_group_without_its_leader():

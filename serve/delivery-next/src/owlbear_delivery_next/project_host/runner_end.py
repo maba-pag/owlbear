@@ -52,11 +52,15 @@ def disappeared(prior: Change, rec: RunnerRecord, now: datetime) -> bool:
     """Whether the runner ended without committing an exit while its step was runnable.
 
     A person check's environment means its preparer already exited; the visual runner captures while one exists.
-    A "before" capture (TD-24) or amendment completion counts as its exit.
+    A "before" capture (TD-24) or amendment completion counts as its exit, and so does an amendment its worker
+    proposed: the runner records that instead of a result, and the amendment runs next.
     """
     o, env, b = prior.outcome, prior.env, prior.before
     runner = env is None or env.check == VISUAL
-    amended = any(a.ran_at and a.ran_at >= rec.started_at for a in prior.amendments)
+    amended = any(
+        (a.ran_at and a.ran_at >= rec.started_at) or (a.source == "worker" and a.at >= rec.started_at)
+        for a in prior.amendments
+    )
     exited = amended or any(r and r.at >= rec.started_at for r in (o, b))
     return not exited and runner and loop.next_step(prior, now) is not None
 
