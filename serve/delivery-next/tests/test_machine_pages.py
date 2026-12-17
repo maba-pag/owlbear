@@ -1127,8 +1127,8 @@ def test_a_changes_card_shows_only_overlaps_that_can_still_collide(tmp_path: Pat
     path, now = Path(alpha.path), datetime.now(UTC)
     recorded = [Overlap(other=o, paths=[f"src/{o}.ts"]) for o in ("c2", "c3")]
     shaping(path, "Live brief", "live", overlaps=recorded)
-    shaping(path, "Merged brief", "merged", handle="c2", step=Step(kind=StepKind.CLEANUP), finished_at=now,
-            overlaps=recorded[1:])  # fmt: skip
+    finished = {"handle": "c2", "step": Step(kind=StepKind.CLEANUP), "finished_at": now, "overlaps": recorded[1:]}
+    shaping(path, "Merged brief", "merged", **finished)
     shaping(path, "Open brief", "open", handle="c3")
     with browsing(monkeypatch, pds, required=True) as (page, base):
         said = errors(page)
