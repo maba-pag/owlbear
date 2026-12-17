@@ -368,8 +368,8 @@ export function restartButton(d) {
 }
 
 // A notice's action: a button in its text, since the notice's own action button cannot show a send's checkmark.
-function noteAction(label, onclick) {
-  const control = button(label, onclick, { variant: "secondary", icon: "refresh", aria: DIALOG });
+function noteAction(label, onclick, variant) {
+  const control = button(label, onclick, { variant, icon: "refresh", aria: DIALOG });
   return html`<div class="note-action">${control}</div>`;
 }
 
@@ -387,7 +387,8 @@ export function pullbackNote(p, d) {
     if (sure) send("/pull", {}, d);
   };
   return html`<p-inline-notification state=${behind ? "warning" : "success"} heading=${title} heading-tag="h3"
-    dismiss-button="false">${p.reason || ""}${behind ? noteAction("Pull", pull) : nothing}</p-inline-notification>`;
+    dismiss-button="false">${p.reason || ""}${behind ? noteAction("Pull", pull, "secondary")
+      : nothing}</p-inline-notification>`;
 }
 
 const ANOTHER = "Run one more challenge round";  // the plan challenge's extra round (plan_rounds.ANOTHER)
@@ -525,8 +526,8 @@ export function stopNotice(d, asked = nothing) {
     show();
   };
   const alert = html`<p-inline-notification class="recorded" state="error" heading="Stopped" heading-tag="h3"
-    dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear)}${asked === nothing
-      ? stopEvidence(d) : nothing}</p-inline-notification>`;
+    dismiss-button="false">${said}${held ? nothing : noteAction(another ? action : RERUN, clear, "primary")}${
+      asked === nothing ? stopEvidence(d) : nothing}</p-inline-notification>`;
   // a gate's stop is one framed group named for it: its question stays its own panel, outside the alert, between
   // what to do and the stop's evidence, which closes the group
   return asked === nothing ? alert : html`<div class="stop-group" role="group" aria-label="Stopped">${alert}${
