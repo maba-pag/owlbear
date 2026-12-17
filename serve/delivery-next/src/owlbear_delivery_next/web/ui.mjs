@@ -136,7 +136,11 @@ async function read() {
 }
 
 const bar = { data: null, busy: "", error: "", packed: "", installing: false };
-await read();
+// The answer a page that recovered from a failed first read loaded itself again with: taken as its first read's.
+const HANDED = "owlbear-machine-answer";
+const handed = sessionStorage.getItem(HANDED);
+if (handed) bar.data = JSON.parse(handed);
+else await read();
 const listed = (id) => bar.data.projects.some((p) => p.id === id);
 if (bar.data && !listed(project) && (project || scope !== "all")) {
   const first = bar.data.projects.find((p) => p.state === "loaded") ?? bar.data.projects[0];
@@ -147,6 +151,7 @@ if (bar.data && !listed(project) && (project || scope !== "all")) {
     await new Promise(() => {});
   }
 }
+sessionStorage.removeItem(HANDED);  // a redirect above leaves it to the page it opens
 
 // The projects a page shows: this one, or under the All filter every loaded one; null when no machine host serves it.
 export function shown() {
@@ -155,9 +160,10 @@ export function shown() {
 }
 
 // What keeps the page from opening another project or page: a page with unsaved edits registers it, saying why.
-let unsaved = () => "";
+let unsaved = () => "", guarded = false;
 export function guard(why) {
   unsaved = why;
+  guarded = true;
 }
 
 // Whether unsaved edits keep the page where it is; the bar says why. Checked before anything changes or opens.
@@ -411,7 +417,8 @@ function showBar() {
   render(notes(), root);
 }
 
-if (bar.data) {
+// The machine's state polled every 5 s once read, with the bar shown and an announced update counted down.
+async function start() {
   await defined(["p-select", "p-select-option", "p-link", "p-button"]);
   showBar();
   const counted = () => { until = bar.data?.announce ? Date.now() + bar.data.announce.left * 1000 : 0; };
@@ -429,7 +436,98 @@ if (bar.data) {
     // never re-rendered under the owner's typing, unless an announcement starts or runs: its countdown stays true
     if (!document.activeElement?.closest?.("#machine, #controls") || before || bar.data?.announce) showBar();
     if (bar.data?.paused !== was) changed();
-    document.dispatchEvent(new CustomEvent("owlbear-polled", { detail: bar.data }));  // what a page shows of it
+    polled();
   }, 5000);
   setInterval(() => { if (bar.data?.announce) showBar(); }, 1000);
+}
+
+function polled() {  // what a page shows of the machine's state
+  document.dispatchEvent(new CustomEvent("owlbear-polled", { detail: bar.data }));
+}
+
+// What a control the owner can enter a draft in holds; undefined for any other element. A switch, or a select a page
+// does not mark data-draft, filters or picks a view, so it holds no draft.
+function draftOf(c) {
+  const tag = c.localName;
+  if ((tag === "input" && ["checkbox", "radio"].includes(c.type)) || tag === "p-checkbox") return Boolean(c.checked);
+  if (["input", "textarea", "p-textarea", "p-radio-group"].includes(tag) || tag.startsWith("p-input-")
+    || (tag === "p-select" && c.hasAttribute("data-draft"))) {
+    return c.value ?? "";
+  }
+  return undefined;
+}
+
+function draftControl(target) {  // the draft control an event is on, outside the top row and the bar
+  for (let c = target instanceof Element ? target : null; c; c = c.parentElement) {
+    if (draftOf(c) !== undefined) return c.closest("#top, #machine") ? null : c;
+  }
+  return null;
+}
+
+// Each draft control the owner reached on this page: what it held before he changed it, and what it held when last
+// seen on the page. A page keeps its draft in its own state, so one that left the page (a dialog's next step, a
+// closed form) still counts as it was last seen. The controls he changed since the page loaded are the touched ones.
+const reached = new Map(), touched = new Set(), UNKNOWN = {};
+const glance = () => { for (const [c, was] of reached) if (c.isConnected) was.last = draftOf(c); };
+for (const kind of ["focusin", "pointerdown", "keydown"]) {  // before any change they lead to
+  document.addEventListener(kind, (e) => {
+    const c = draftControl(e.target);
+    if (c && !reached.has(c)) reached.set(c, { before: draftOf(c), last: draftOf(c) });
+    glance();
+  }, { capture: true });
+}
+for (const kind of ["input", "change", "update"]) {
+  document.addEventListener(kind, (e) => {
+    const c = draftControl(e.target);
+    if (!c) return;
+    if (!reached.has(c)) reached.set(c, { before: UNKNOWN });
+    touched.add(c);
+    glance();
+    setTimeout(glance);  // a component that sets its state after announcing the change
+  }, { capture: true });
+}
+
+// Whether the page holds unsaved edits now: its guard says, or else a control the owner changed, as last seen, holds
+// other than before his first change of it.
+function editing() {
+  if (guarded) return Boolean(unsaved());
+  glance();
+  return [...touched].some((c) => {
+    const { before, last } = reached.get(c);
+    return before === UNKNOWN || last !== before;
+  });
+}
+
+function handOver() {  // the page loads itself again, starting from the newest answer as from a first read's
+  sessionStorage.setItem(HANDED, JSON.stringify(bar.data));
+  location.reload();
+}
+
+if (bar.data) await start();
+else if (failed) {  // read again on the poll's rhythm until the host answers; one that says it has no state ends it
+  let recovered = false;
+  const again = setInterval(async () => {
+    await read();
+    if (recovered) return;
+    if (!bar.data) {
+      if (!failed) clearInterval(again);
+      polled();
+      return;
+    }
+    recovered = true;
+    clearInterval(again);
+    if (!editing()) {
+      handOver();
+      return;
+    }
+    // the bar shows under his edits; the page loads itself again on the first answered poll after they are gone
+    await start();
+    polled();
+    const later = () => {
+      if (failed || !bar.data || editing()) return;
+      document.removeEventListener("owlbear-polled", later);
+      handOver();
+    };
+    document.addEventListener("owlbear-polled", later);
+  }, 5000);
 }

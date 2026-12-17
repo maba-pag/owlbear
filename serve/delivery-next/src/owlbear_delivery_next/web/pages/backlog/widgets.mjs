@@ -7,10 +7,11 @@ export function button(label, onclick, { variant, icon, aria, busy = false, disa
     @click=${onclick}>${label}</p-button>`;
 }
 
-// A choice list showing *value* as the data has it; *chosen* gets the person's pick.
-export function select(label, options, value, chosen, { compact = false, hideLabel = false } = {}) {
+// A choice list showing *value* as the data has it; *chosen* gets the person's pick. A *draft* one holds part of a
+// draft the page keeps.
+export function select(label, options, value, chosen, { compact = false, hideLabel = false, draft = false } = {}) {
   const changed = (e) => chosen(e.target.value);
-  return html`<p-select label=${label} compact=${compact ? "true" : nothing}
+  return html`<p-select label=${label} compact=${compact ? "true" : nothing} ?data-draft=${draft}
       hide-label=${hideLabel ? "true" : nothing} .value=${live(value)} @change=${changed}>
     ${options.map(([v, said]) => html`<p-select-option value=${v}>${said}</p-select-option>`)}</p-select>`;
 }

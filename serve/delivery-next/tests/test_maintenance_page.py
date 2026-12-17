@@ -55,9 +55,9 @@ def test_the_maintenance_page_lists_each_action_and_says_when_delivery_stops(tmp
         page.route("**/api/next/project", lambda r: r.abort("connectionrefused"))
         caught = page.evaluate("""async () => {
           const ui = await import("/assets/ui.mjs"), caught = [];
-          for (const [path, method] of [["/maintenance/subagents", "GET"], ["/maintenance/subagents", "POST"],
-            ["/project", "GET"]]) {
-            await ui.call(path, { method, timeout: 200 }).catch((e) => caught.push({ slow: e instanceof ui.Slow,
+          for (const [path, options] of [["/maintenance/subagents", { method: "GET", timeout: 200 }],
+            ["/maintenance/subagents", { method: "POST", timeout: 200 }], ["/project", { method: "GET" }]]) {
+            await ui.call(path, options).catch((e) => caught.push({ slow: e instanceof ui.Slow,
               down: e instanceof ui.HostDown, sent: e.sent ?? null, said: e.message }));
           }
           return caught;

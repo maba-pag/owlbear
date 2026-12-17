@@ -6,9 +6,10 @@ export function button(label, onclick, { variant, icon, aria, busy = false } = {
     aria=${aria ?? nothing} .loading=${busy} @click=${onclick}>${label}</p-button>`;
 }
 
-// A choice list showing *value*; *chosen* gets the owner's pick.
-export function select(label, options, value, chosen) {
-  return html`<p-select label=${label} .value=${live(value)} @change=${(e) => chosen(e.target.value)}>
+// A choice list showing *value*; *chosen* gets the owner's pick. A *draft* one holds part of a draft the page keeps.
+export function select(label, options, value, chosen, { draft = false } = {}) {
+  return html`<p-select label=${label} ?data-draft=${draft} .value=${live(value)}
+    @change=${(e) => chosen(e.target.value)}>
     ${options.map(([v, said]) => html`<p-select-option value=${v}>${said}</p-select-option>`)}</p-select>`;
 }
 
