@@ -131,13 +131,14 @@ const held = {
   },
 };
 
-// In place of a detail the page does not hold, while the Change's project is not read: which Change, and why.
+// In place of a detail the page does not hold, while the Change's project or its own detail is not read: which
+// Change, and why.
 function unreadView() {
   const [of, slug] = state.selected ? parts(state.selected) : [], why = state.unread.get(of);
-  if (why === undefined) return nothing;
+  if (why === undefined && !state.notRead) return nothing;
   const row = state.changes.find((c) => c.key === state.selected);
-  return html`${hd(2, row?.title || slug, "xl", { tabindex: "-1" })}${text(`Not read just now (${why}). It shows once
-    its project answers.`)}`;
+  return html`${hd(2, row?.title || slug, "xl", { tabindex: "-1" })}${text(why === undefined
+    ? `Not read just now (${state.notRead}).` : `Not read just now (${why}). It shows once its project answers.`)}`;
 }
 
 export function view() {
@@ -159,6 +160,7 @@ export function view() {
       <div id="chosen"><p-button-pure type="button" icon="arrow-left" class="back" @click=${() => choose(null)}>All
         Changes</p-button-pure>
         ${d?.old ? text("Shown as last read: its controls are off until it is read again.") : nothing}
+        ${d && state.notRead ? text(`Not read just now (${state.notRead}).`) : nothing}
         <section id="detail" aria-label="Selected Change" class=${d?.old ? "stale" : ""}
           @click=${d?.old ? held : nothing}>${d ? detailView(d) : unreadView()}</section>
       </div>
@@ -193,7 +195,8 @@ export function choose(key, push = true) {
   state.selected = wanted(key);
   page.arrived = Boolean(state.selected);
   if (state.selected !== was) {
-    [state.started, state.detail] = [null, null];  // a note and a detail belong to a Change
+    [state.started, state.detail, state.notRead] = [null, null, null];  // a note and a detail belong to a Change
+    page.chosen += 1;
     forget();  // and so do the reads beside the detail
     if (push) history.pushState(null, "", here({ change: state.selected }));
   }
@@ -258,29 +261,45 @@ export async function refresh() {
     }
     const unread = state.selected && failing.has(parts(state.selected)[0]);  // absent only once its project answers
     if (state.selected && !unread && !rows.some((c) => c.key === state.selected)) {  // gone, or a stale link
-      [state.selected, state.detail] = [null, null];
+      [state.selected, state.detail, state.notRead] = [null, null, null];
+      page.chosen += 1;
       history.replaceState(null, "", here({ change: "" }));
     }
     page.lastSeen = new Date();
     state.error = null;
     state.seen = "";
     state.stale = false;
-    const key = state.selected;
+    const key = state.selected, chosen = page.chosen;
     if (unread) {
       if (state.detail) state.detail.old = true;  // its project did not answer: the detail stays as last read
+      state.notRead = null;  // the project's note says why
     } else if (key) {
-      const [of, slug] = parts(key), d = await call(`/changes/${encodeURIComponent(slug)}`, undefined, of);
-      const row = state.changes.find((c) => c.key === key);
-      Object.assign(d, { key, project: of, projectName: row?.projectName ?? "" });
+      const [of, slug] = parts(key);
+      let d = null, why = null;
+      try {
+        d = await call(`/changes/${encodeURIComponent(slug)}`, undefined, of);
+        const row = state.changes.find((c) => c.key === key);
+        Object.assign(d, { key, project: of, projectName: row?.projectName ?? "" });
+      } catch (e) {
+        if (e instanceof HostDown || e instanceof Restarted) throw e;  // the host's: the whole page says so
+        why = e.message;  // anything else is this Change's own, and the lists as read stay live
+      }
       if (holding()) {  // read before a send's answer: it may already lack the form held for its checkmark
         page.skipped = true;
         return;
       }
-      if (key === state.selected) state.detail = d;  // the person may have chosen another Change meanwhile
+      // The person may have chosen another Change meanwhile, or left this one and come back: the read is dropped.
+      if (chosen === page.chosen) {
+        if (d) [state.detail, state.notRead] = [d, null];
+        else {
+          if (state.detail) state.detail.old = true;
+          state.notRead = why;
+        }
+      }
     }
     page.ready = true;
     show();
-    if (page.arrived && (state.detail || unread)) {  // also what says why an unread Change shows no detail
+    if (page.arrived && (state.detail || unread || state.notRead)) {  // also what says why a Change shows no detail
       page.arrived = false;
       focusHeading();
     }
