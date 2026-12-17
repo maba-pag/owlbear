@@ -18,6 +18,7 @@ import psutil
 import pytest
 import uvicorn
 from copilot import JsonRpcError
+from copilot.session_events import ToolExecutionCompleteData, ToolExecutionStartData
 from playwright.sync_api import Error, sync_playwright
 
 from owlbear_delivery_next.change_contracts.models import Brief, Change, Exit, Plan, Step, StepKind, Task
@@ -27,6 +28,7 @@ from owlbear_delivery_next.change_flow import loop
 from owlbear_delivery_next.change_flow.status import Activity
 from owlbear_delivery_next.local_system import processes
 from owlbear_delivery_next.local_system.codebase import CURRENT
+from owlbear_delivery_next.local_system.preload import MEMORY
 from owlbear_delivery_next.project_host import api
 from owlbear_delivery_next.project_host.host import HostRecord
 from owlbear_delivery_next.runtimes import (
@@ -773,19 +775,28 @@ async def _submit(world, st):
     return await st._submitted(world.cfg.submit, call)  # noqa: SLF001 - the owned worker
 
 
-def test_a_run_ended_by_its_result_reads_its_final_usage_once_its_turn_went_idle(world, monkeypatch):
+@pytest.mark.parametrize("memory", [False, True], ids=["result-only", "memory-beside-result"])
+def test_a_run_ended_by_its_result_reads_its_final_usage_once_its_turn_went_idle(world, monkeypatch, memory):
     """#780: the runtime ends the submit tool's turn itself, milliseconds after the tool returns; a read before that
     left every such run a lower bound. Idle comes 50 ms after the task list, or as the final read starts."""
     _waited(world, monkeypatch)
     order = []
+    if memory:
+        monkeypatch.setattr(sdk_teardown, "IDLE", 0.0)
 
     def idle():
         if "idle" not in order:
             order.append("idle")
             world.steps[0].on_event(SimpleNamespace(type="session.idle", data=_TURN))
 
+    def finish_turn():
+        data = ToolExecutionCompleteData(success=True, tool_call_id="vote")
+        world.steps[0].on_event(SimpleNamespace(type="tool.execution_complete", data=data))
+        order.append("memory complete")
+        idle()
+
     async def tasks():
-        asyncio.get_running_loop().call_later(0.05, idle)
+        asyncio.get_running_loop().call_later(0.05, finish_turn if memory else idle)
         return SimpleNamespace(tasks=[])
 
     async def once(_session, _model):
@@ -803,13 +814,19 @@ def test_a_run_ended_by_its_result_reads_its_final_usage_once_its_turn_went_idle
     async def scenario():
         task = asyncio.create_task(sdk_adapter.run(world.cfg))
         st = await _turn_started(world)
+        if memory:
+            data = ToolExecutionStartData(
+                tool_call_id="vote", tool_name="owlbear-memory-assess_memories", mcp_server_name=MEMORY
+            )
+            st.on_event(SimpleNamespace(type="tool.execution_start", data=data))
         submitted = await _submit(world, st)
         async with asyncio.timeout(5):
             return submitted.result_type, await task
 
     accepted, run = asyncio.run(scenario())
     _, end = _spend()
-    assert (accepted, run.ending, order) == ("success", "result", ["idle", "final usage", "disconnect"])
+    assert (accepted, run.ending) == ("success", "result")
+    assert order == (["memory complete"] if memory else []) + ["idle", "final usage", "disconnect"]
     assert (end["usage"]["credits"], end["usage"].get("incomplete")) == (2.0, None)
 
 

@@ -33,6 +33,8 @@ CALL = 30.0  # one request while the step runs
 STOP_CALL = 10.0  # one teardown request
 GRACE = 5.0  # between terminate and kill
 IDLE = 2.0  # for the turn a submitted result ended; the runtime ends it within ~0.1 s (#780)
+# A Memory call waits up to 30 s for the data repo lock, then runs its batch; 2 s left uncommitted receipts (#1534).
+MEMORY_IDLE = 60.0
 LOG = logging.getLogger(__name__)
 
 
@@ -170,7 +172,7 @@ async def _idle(st: _Step) -> None:
     if st.run.ending != "result" or not st.turn:
         return
     with contextlib.suppress(TimeoutError):
-        async with asyncio.timeout(IDLE):
+        async with asyncio.timeout(MEMORY_IDLE if st.memory_calls else IDLE):
             while st.turn:
                 await st.changed.wait()
                 st.changed.clear()
