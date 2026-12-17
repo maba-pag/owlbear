@@ -119,11 +119,10 @@ def _brief(
                 lines += [f"{key} ({what}):", _quote(text, None)]
     if crit := change.brief.criteria[:20]:  # TD-341: one the owner accepted unmet is his decision, not a finding
         lines += ["", "Acceptance criteria:"]
-        for c in crit:
-            text = _flat(c.text)
+        for c in crit:  # as saved: a criterion's spaces and line breaks can be what it asks for
             if sources is not None:
-                sources[c.id] = text
-            lines.append(f"- {c.id}: {text}{evidence.waived(change, c)}")
+                sources[c.id] = c.text
+            lines.append(f"- {c.id}: {c.text}{evidence.waived(change, c)}")
     if goals := [_flat(n) for n in change.brief.non_goals[:10]]:
         if sources is not None:  # labelled like the criteria, so that a blocker can quote one
             sources.update({f"NG-{i}": n for i, n in enumerate(goals, 1)})
