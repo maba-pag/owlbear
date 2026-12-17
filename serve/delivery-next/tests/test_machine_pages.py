@@ -1119,6 +1119,31 @@ def test_an_erring_changes_card_shows_its_whole_error(tmp_path: Path, monkeypatc
 
 
 @pytest.mark.browser
+@pytest.mark.timeout(90)  # a real browser and the machine host
+def test_a_changes_card_shows_only_overlaps_that_can_still_collide(tmp_path: Path, monkeypatch, pds) -> None:
+    """#1436: an open Change's card shows its overlap with an open Change and none with a finished one; a finished
+    Change's card, in Done, shows none. The records keep every overlap they recorded."""
+    alpha = registry.register(clone(tmp_path / "alpha", "live"))
+    path, now = Path(alpha.path), datetime.now(UTC)
+    recorded = [Overlap(other=o, paths=[f"src/{o}.ts"]) for o in ("c2", "c3")]
+    shaping(path, "Live brief", "live", overlaps=recorded)
+    finished = {"handle": "c2", "step": Step(kind=StepKind.CLEANUP), "finished_at": now, "overlaps": recorded[1:]}
+    shaping(path, "Merged brief", "merged", **finished)
+    shaping(path, "Open brief", "open", handle="c3")
+    with browsing(monkeypatch, pds, required=True) as (page, base):
+        said = errors(page)
+        page.goto(f"{base}/#token=t")
+        live, merged = (page.locator("li.card", has=page.locator(f'a[data-key$="/{s}"]')) for s in ("live", "merged"))
+        expect(live).to_contain_text("overlaps with c3: src/c3.ts", timeout=15000)
+        expect(live).not_to_contain_text("overlaps with c2")
+        page.locator("details.group > summary", has_text="Done").click()
+        expect(merged).to_be_visible()
+        expect(merged).not_to_contain_text("overlaps with")
+        assert said == []
+    assert Store.open(path).read("live").overlaps == recorded
+
+
+@pytest.mark.browser
 def test_a_brief_that_cannot_take_a_revision_shows_no_button(tmp_path: Path, monkeypatch, pds) -> None:
     alpha = registry.register(clone(tmp_path / "alpha", "planned"))
     approved = Brief(version=1, approved_version=1, title="Planned brief", outcome="Planned: approved and planned.")

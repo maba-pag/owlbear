@@ -26,9 +26,11 @@ from owlbear_delivery_next.change_contracts.models import (
     Exit,
     HandOver,
     Inputs,
+    Intent,
     Names,
     Option,
     Outcome,
+    Overlap,
     Part,
     PersonCheck,
     Plan,
@@ -1873,6 +1875,35 @@ def test_the_changes_list_names_the_owners_choice_after_a_revision_is_saved_thro
     assert briefs.save_brief(store, DRAFT | {"change": "c1"})[0] == 200
     (row,) = client(store, fake).get("/api/next/changes").json()
     assert (row["reading"]["why"], row["line"].endswith(CHOICE)) == (CHOICE, True)
+
+
+def test_a_changes_page_row_shows_only_overlaps_that_can_still_collide(store, tmp_path):
+    """#1436: a finished or abandoned Change shows no overlap; an open one hides only an overlap whose other names
+    finished Changes alone, by handle or slug. An unknown, open, partly open or unreadable other keeps its line."""
+    fake, step = Fake(store, tmp_path), Step(kind=StepKind.BUILD)
+    others = ["c2", "aban", "c3", "c6", "c5", "gone-change"]
+    overlaps = [Overlap(other=o, paths=[f"src/{o}.ts"]) for o in others]
+    for slug, handle, update in [
+        ("live", "c1", {}),
+        ("merged", "c2", {"finished_at": NOW}),
+        ("aban", "c4", {"intent": Intent(abandoned_at=NOW)}),
+        ("open", "c3", {}),
+        ("c6", "c7", {}),  # c6 is this open Change's slug and the next one's handle
+        ("ended", "c6", {"finished_at": NOW}),
+    ]:
+        save(store, Change(slug=slug, handle=handle, step=step, overlaps=overlaps, **update))
+    raw(store, "broken", json.dumps({"handle": "c5", "step": "not a step"}))
+    with pytest.raises(StoreError):
+        store.read("broken")
+    rows = {r["slug"]: r for r in client(store, fake).get("/api/next/changes").json()}
+    assert rows["live"]["reading"]["overlaps"] == [
+        "overlaps with c3: src/c3.ts",
+        "overlaps with c6: src/c6.ts",
+        "overlaps with c5: src/c5.ts",
+        "overlaps with slug: gone-change: src/gone-change.ts",
+    ]
+    assert ("overlaps" in rows["merged"]["reading"], "overlaps" in rows["aban"]["reading"]) == (False, False)
+    assert store.read("merged").overlaps == overlaps  # the record keeps what was recorded
 
 
 @pytest.mark.parametrize("pause", ["delivery", "change"])
