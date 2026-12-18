@@ -571,5 +571,5 @@ class Change(Record):
     pullback: Pullback | None = None
     pull_requested: datetime | None = None  # the owner asked to pull the target again
     handled: list[Handling] = Field(default_factory=list)  # pull-request conversation items, oldest first
-    tests: None = None  # Stored records hold tests: null; test curation is parked, see PARKED.md.
+    tests: None = None  # Stored records hold tests: null, left by the removed test curation.
     pending_question: PendingQuestion | None = None
