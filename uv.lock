@@ -1235,7 +1235,7 @@ wheels = [
 
 [[package]]
 name = "microsoft-copilot-sdk"
-version = "2.0.9"
+version = "2.0.16"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "httpx" },
@@ -1243,7 +1243,7 @@ dependencies = [
     { name = "python-dateutil" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2c/32/885a91e262619920d068b64a06bb3f0e1407325cac882a047535257f8495/microsoft_copilot_sdk-2.0.9-py3-none-any.whl", hash = "sha256:a6b24334842b18f1c96b11ff8e05700668a5b79df87a16b2065deaaeb1e2818d", size = 1367884, upload-time = "2026-12-07T15:08:26.031Z" },
+    { url = "https://files.pythonhosted.org/packages/80/1e/93d9e6ba6044aee59fe99777df68995e62d25027e25aa6a8f8f17ec3bcc7/microsoft_copilot_sdk-2.0.16-py3-none-any.whl", hash = "sha256:749e14f6dd9b8611abcd5c6cfcb9421e17c6e498779c0615687ac9ee3e9846cf", size = 1460921, upload-time = "2026-12-18T16:36:25.462Z" },
 ]
 
 [[package]]
@@ -1436,7 +1436,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "mcp", specifier = ">=2,<2.4" },
-    { name = "microsoft-copilot-sdk", specifier = "==2.0.9" },
+    { name = "microsoft-copilot-sdk", specifier = "==2.0.16" },
     { name = "owlbear-decisions", editable = "serve/decisions" },
     { name = "owlbear-memory", editable = "serve/memory" },
     { name = "owlbear-quality", editable = "serve/quality" },
