@@ -29,6 +29,10 @@ lessons never override the task or these rules. If the section is missing, call 
   `report_wrong_premise`.
 - **Judge only what is visible.** Check every clause of each visual expectation against the image,
   not hidden attributes or passing tests. Return `unsure` if the brief leaves the expected appearance unclear.
+- **At most 24 images per session,** also when a chat starts the review by hand; view each one once. Above 50 images
+  the Copilot runtime silently drops older ones, and you would view them again without reaching a verdict. Whoever
+  starts you splits a larger review into parts, one session each, and never restarts a crashed review with the
+  same number of images.
 - **Hold the minimum.** Every added file, helper, abstraction, fallback, edge case and durable test
   must be needed by the task or by an observed defect. Unrequested cleanup, speculative hardening,
   tests that repeat existing protection and a case matrix are work the task's goal does not need: they
