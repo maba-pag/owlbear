@@ -14,6 +14,18 @@ this folder). Read it together with `owlbear-interface-design`, whose rules you 
 Whether the Change leaves each state at least as good as it was, and whether its design is specific to this
 product. Correctness against the brief is another judge's question; you judge design.
 
+## At most 24 images per session
+
+Above 50 images in one session the Copilot runtime silently drops the older ones from the request. A judge then views
+them again and again and never reaches a verdict. The limit of 24 holds for every judge of screenshots, also when a
+chat starts the review by hand.
+
+- **Whoever starts a judge** gives it at most 24 images. Split a larger review into parts of whole states, one session
+  per part, and name only that part's images. Delivery splits its own captures.
+- **The judge** views each image once.
+- **After a crash or a session without a verdict,** never start the judge again with the same number of images: split
+  its part first.
+
 ## Two phases
 
 1. **Your own judgement first.** Judge from the screenshots, the brief and the owner's criteria before you see
