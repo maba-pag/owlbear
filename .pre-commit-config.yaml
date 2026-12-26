@@ -62,7 +62,7 @@ repos:
 
   # ── Python ──────────────────────────────────────────────
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.8
     hooks:
       - id: ruff
         alias: ruff-fix
@@ -105,7 +105,7 @@ repos:
 
   # ── Markdown ────────────────────────────────────────────
   - repo: https://github.com/DavidAnson/markdownlint-cli2
-    rev: v0.24.2
+    rev: v0.25.0
     hooks:
       - id: markdownlint-cli2
         alias: markdownlint-fix
