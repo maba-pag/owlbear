@@ -8,7 +8,7 @@ dependencies = [
   "fastapi>=0.142.2",
   "microsoft-copilot-sdk==2.0.9",
   "jsonschema>=4.26.0",
-  "mcp>=2,<2.4",
+  "mcp>=2,<2.5",
   "owlbear-decisions",
   "owlbear-memory",
   "owlbear-quality",
